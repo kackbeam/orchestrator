@@ -804,6 +804,21 @@ def changed_test_files(st, task, base):
     return out
 
 
+def norm_findings(data):
+    """Models sometimes drop a field from a finding; fill the gaps so a review never crashes."""
+    if isinstance(data, dict) and isinstance(data.get("findings"), list):
+        fixed = []
+        for f in data["findings"]:
+            if not isinstance(f, dict):
+                f = {"problem": str(f)}
+            sev = f.get("severity")
+            fixed.append({**f, "severity": sev if sev in ("important", "minor") else "minor",
+                          "file": f.get("file") or "?", "problem": f.get("problem") or "(intet problem angivet)",
+                          "fix": f.get("fix") or "(intet forslag)"})
+        data["findings"] = fixed
+    return data
+
+
 def show_findings(found):
     for f in found:
         mark = "❗" if f["severity"] == "important" else "·"
@@ -1442,6 +1457,7 @@ class CloudReviewer(DeepSeekPlanner):
         except Exception as e:
             say(f"  review sprunget over: {e}")
             return None
+        data = norm_findings(data)
         u = self.last_usage or {}
         hit = u.get("prompt_cache_hit_tokens", 0)
         miss = u.get("prompt_cache_miss_tokens", max(0, (u.get("prompt_tokens") or 0) - hit))
