@@ -1,0 +1,456 @@
+# Orchestrator til dsh og Hermes
+
+En orchestrator, der kender hele målet, deler det op i milepæle og små opgaver og
+uddelegerer hver opgave til en dsh-worker med en frisk context.
+
+## Sådan virker den
+
+1. **Planlægning.** Planneren (DeepSeek, Claude eller lokal qwen) læser målet, `HANDOVER.md`,
+   `analyse.md`, git-loggen og historikken. Den foreslår **én milepæl ad gangen**
+   med 2-8 små opgaver. Hver opgave har en prompt, de filer den rører, en testkommando
+   og et "færdig når".
+2. **Du godkender** milepælen eller skriver rettelser. Så planlægger den igen med
+   din feedback.
+3. **Udførelse.** Hver opgave køres på `qwen4-35b-256k` (256k kontekst), enten med
+   `dsh --profile headless` (standard) eller med Hermes (`hermes -z`, vælg med
+   `--worker hermes`). Hver opgave får en ny, tom context, så workeren ikke løber tør.
+4. **Test.** Scriptet kører selv opgavens test, ikke modellen. Består testen,
+   laver scriptet `git commit`.
+5. **Fejl.** Workeren får ét nyt forsøg med testfejlen. Fejler det igen, vurderer
+   planneren, om opgaven skal prøves igen, deles op, springes over eller sendes til dig.
+   Ucommittede ændringer fra en opgave, der gives op, gemmes med `git stash`.
+6. **Dokumentation.** Når milepælen er færdig, skriver planneren et afsnit i
+   `analyse.md` og en ny `HANDOVER.md`, og scriptet committer. Derefter spørger
+   den, før den starter næste milepæl.
+
+Al tilstand ligger i `<projekt>\.orch\plan.json`. Du kan afbryde med Ctrl+C og
+køre `run` igen for at fortsætte, hvor du slap.
+
+**Pause.** Vil du stoppe uden at smide en halv opgave væk, så kør `pause` (eller læg
+en tom fil `PAUSE` eller `PAUSE.txt` i `<projekt>\.orch\`). Orchestratoren gør den
+aktuelle opgave færdig, committer, fjerner filen og stopper. Den tjekker også før
+den planlægger en ny milepæl. `run` fortsætter med næste opgave. En PAUSE-fil, der
+ligger, når `run` starter, fjernes som forældet. Filen holdes ude af git via
+`.git\info\exclude`. Logs for hvert forsøg (prompt,
+svar, reasoning, test) ligger i `.orch\logs\` og bliver ikke committet.
+
+## Testkørsel uden sandkasse (test-bro)
+
+dsh-workeren kører i en sandkasse, hvor browsere (Edge/Chrome, også headless),
+emulatorer og programmer med vindue ikke kan starte. Derfor kan workeren bede
+orchestratoren om at køre **opgavens egen test** uden sandkasse undervejs:
+
+```powershell
+python .orch\logs\bridge\koer_test.py
+```
+
+- Orchestratoren kører kun den test, planneren har skrevet. Workeren kan ikke sende
+  andre kommandoer igennem.
+- I hovedvinduet ses det som `⇄ worker bad om testkørsel uden sandkasse (#1)`.
+- Højst 20 kørsler pr. forsøg (`ORCH_BRIDGE_MAX_RUNS`). Hjælperen venter 9 min
+  (`ORCH_BRIDGE_WAIT_S`); tager testen længere, giver den exit 3 og en `--vent`-kommando.
+- Logs: `.orch\logs\<opgave>-<forsøg>.bridge<N>.txt`.
+- Midlertidige mapper i projektets kode skal ligge under `.tmp\` (lavet med
+  `os.makedirs`), ikke `tempfile.mkdtemp`, som låser mappen, så sandkassen nægter adgang.
+
+## Kommandoer
+
+```powershell
+python orchestrator.py init <projekt> --goal-file mål.md [--offset 2]
+python orchestrator.py run <projekt>
+python orchestrator.py run <projekt> --worker hermes
+python orchestrator.py run <projekt> --planner local
+python orchestrator.py status <projekt>
+python orchestrator.py pause <projekt>
+python orchestrator.py live <projekt>
+python orchestrator.py web <projekt>
+```
+
+- `--offset N`: antallet af milepæle, der allerede er lavet uden orchestratoren,
+  så nummereringen fortsætter (M3, M4 ...).
+- `--planner deepseek` (standard) bruger DeepSeeks API med `DEEPSEEK_API_KEY`.
+  Den vælger `deepseek-flash` (V4.1); vælg en anden med `ORCH_DEEPSEEK_MODEL`,
+  fx `deepseek-v4-pro`. Et planlægningskald koster typisk under en cent.
+- `--planner claude` bruger `claude-opus-5-5` via `ANTHROPIC_API_KEY` og kræver
+  kredit på API-kontoen. Prisen vises efter hvert kald. `--planner local` bruger
+  din lokale qwen og er gratis, men er svagere til at dele svære opgaver op.
+
+## Indstillinger (miljøvariabler)
+
+| Variabel | Standard | Betydning |
+|---|---|---|
+| `ORCH_WORKER_TIMEOUT_MIN` | 150 (dsh) / 90 (hermes) | Maks. minutter pr. worker-forsøg |
+| `ORCH_WORKER_CONTEXT_K` | 256 (dsh) / 64 (hermes) | Workerens kontekst i k tokens, som prompterne oplyser |
+| `ORCH_DSH_MODEL_TIMEOUT_MIN` | 60 | Maks. minutter pr. modelkald fra dsh til Ollama (via live-proxyen) |
+| `ORCH_BRIDGE_MAX_RUNS` | 20 | Maks. testkørsler uden sandkasse pr. worker-forsøg |
+| `ORCH_BRIDGE_WAIT_S` | 540 | Sekunder hjælperen venter på en testkørsel |
+| `ORCH_NO_LIVE` | (tom) | `1` slår live-proxyen fra |
+| `ORCH_DEEPSEEK_MODEL` | `deepseek-flash` | Model til `--planner deepseek` |
+| `ORCH_LOCAL_MODEL` | `qwen4-35b-64k:latest` | Model til `--planner local` |
+| `ORCH_CONTEXT_MAX` | fra Ollama | Kontekstvinduets størrelse i live-visningen |
+| `ORCH_HERMES_MODEL` | Hermes' standardmodel | Model til `--worker hermes` (fx `qwen4-35b-64k`) |
+| `DSH_CMD` | dsh.cmd i DeepSeek Harness | Sti til dsh |
+
+## Bemærk
+
+- Workerne bruger headless-profilen (`~\.dsh\profiles\headless\cordis.patch.yml`),
+  som nu har dine Ollama-modeller med `qwen4-35b-256k` som standard (skiftet fra 64k
+  12-12-2026, fordi lange opgaver løb tør for kontekst). Backup:
+  `cordis.patch.yml.before-orchestrator.bak`.
+- Kompaktering for Qwen4 har `maxTokens: 16384`: med 4096 brugte modellens tænkning
+  hele budgettet, og kompakteringen fejlede med "no text summary content".
+- Har du rettet i `orchestrator.py`, skal en kørende orchestrator genstartes: Python
+  læser scriptet ved start. Alt ligger i `.orch\plan.json`, så den fortsætter, hvor den slap.
+- Hermes-workeren bruger Hermes' egen konfiguration (`~\AppData\Local\hermes\config.yaml`,
+  model `qwen4-35b-64k` via Ollama). I `-z`-tilstand godkender Hermes selv alle
+  kommandoer. Tokenforbrug pr. opgave skrives til `.orch\logs\*.usage.json`.
+- DeepSeek-kontoen (login) virker ikke i headless. Det er en begrænsning i dsh.
+- Kør ikke en dsh-chat på den samme lokale model samtidig. Ollama sætter
+  kaldene i kø, og så venter de på hinanden.
+
+## Snyd-vagt før commit
+
+Når testen er bestået, kigger orchestratoren på ændringerne, før den committer. Den stopper
+og spørger dig, hvis
+- en testfil (testkommandoens script, eller `test_*`, `selftest_*`, `check_*`, `tests/`) er
+  ændret, slettet eller omdøbt, uden at den står i opgavens filer (rapporter i `findings/`,
+  f.eks. `findings/test_byg_firmware.txt`, er ikke testfiler og tæller ikke), eller
+- en ny linje indeholder `TEMP DIAG`, `DEBUG-MIDLERTIDIG`, `mock`, `fake`, `MemReg` eller
+  "midlertidig" sammen med diagnose, debug, hack, fix, kode, patch, ændring o.l. ("midlertidige
+  testfiler" er almindelig oprydning og tæller ikke). Markdown-filer, `.orch` og meget lange
+  minificerede linjer tælles ikke med, og "ingen mocks" o.l. ignoreres.
+
+`mock` og `fake` er tilladt i unit-test-mapper (`src/test/`, `src/androidTest/`, `__tests__/`,
+`*.test.js`/`.ts`, `*.spec.*`), hvor testdoubles er normale, f.eks. en falsk Cast-kanal i en
+JVM-test. Det gælder ikke testkommandoens egne scripts, og `TEMP DIAG` o.l. bliver stadig fanget
+overalt.
+
+Du svarer `c` (commit alligevel), `r` (send tilbage til workeren med en forklaring), `q`
+(stop; ændringerne ligger ucommittet) eller skriver din egen besked til workeren.
+Se ændringerne med `git diff --cached` i projektmappen.
+
+Er du i tvivl, så svar `a` (send til Claude for analyse). Claude læser opgaven, vagtens fund
+og hele ændringen og anbefaler commit, send tilbage eller stop med en kort begrundelse.
+Spørgsmålet kommer igen med anbefalingen, og du vælger selv. Foreslår Claude at sende
+tilbage, sender `m` Claudes besked til workeren. Orchestratoren bruger først Claude Code
+(dit Claude-abonnement; log ind én gang med `claude` i en terminal og så `/login`) og
+ellers API-nøglen `ANTHROPIC_API_KEY` (kræver credits på console.anthropic.com).
+
+## Push-beskeder til telefonen (ntfy)
+
+Orchestratoren sender en besked, når den stopper, spørger dig om noget, går ned, eller når
+en opgave har kørt mere end 3 timer uden at bestå (`ORCH_NOTIFY_HOURS`).
+
+1. Kør `python orchestrator.py notify`. Den opretter `notify.txt` med et tilfældigt emne.
+2. Installer appen **ntfy** på telefonen, tryk + og abonnér på emnet.
+3. Kør `python orchestrator.py notify` igen: så kommer der en testbesked.
+
+Emnet er hemmeligt: alle, der kender navnet, kan læse beskederne. Derfor indeholder de kun
+projektmappens navn, opgavens id og en kort grund, aldrig kode eller testoutput.
+Slet `notify.txt` for at slå beskederne fra.
+Kommer der ingen beskeder, selvom orchestratoren kører: tjek først, at ntfy.sh har dem
+(`https://ntfy.sh/<emne>/json?poll=1&since=6h` i en browser). Har serveren dem, men appen
+viser "0 notifikationer", er abonnementet gået i stå: slet emnet i ntfy-appen, tilføj det
+igen, og sæt ntfy til **Ubegrænset** under Android → Apps → ntfy → Batteri (OnePlus lukker
+ellers appen i baggrunden). `ORCH_NTFY` kan bruges i stedet for filen
+(emne eller fuld adresse til en egen ntfy-server).
+
+## Webside til telefonen (`web`)
+
+`run` starter selv en lille webside (port 8765), hvor du kan følge orchestratoren fra
+telefonen: **Log** (alt det, konsollen viser), **Live** (modellens tekst, mens den skriver)
+og **Plan** (milepælens opgaver med ✔/✘/▶). Når orchestratoren spørger om noget, kommer
+spørgsmålet frem øverst med knapper ([j] ja, [q] stop ...) og et felt til rettelser.
+Svaret går samme vej som `svar`-kommandoen. **⏸ Pause** gør det samme som `pause`.
+
+- **Live** er delt i to: øverst (ca. 1/3) **💭 Overvejelser**, modellens tænkning; nederst
+  (ca. 2/3) **🛠 Gør**: det, den skriver, værktøjskald (filer den læser/skriver, kommandoer)
+  og markeringerne for hvert modelkald. Hver boks ruller for sig; "● tænker nu"/"● skriver
+  nu" viser, hvilken del der er i gang. "↓ nyeste" sætter begge til at følge med igen.
+- Ændringer i `webview.py` tages i brug af den kørende webside ved næste sideindlæsning
+  (genindlæs siden på telefonen); en fil med fejl ignoreres, og den gamle side bliver.
+- Ved start skriver den links med en hemmelig nøgle (`?k=...`). Åbn et af dem ÉN gang på
+  telefonen; derefter husker browseren nøglen (cookie), og adressen uden nøgle virker.
+  Vælg "Føj til startskærm" i browserens menu, så får den sit eget ikon.
+- Nøglen ligger i `web-token.txt`. Slet filen for at lave en ny (så skal telefonen bruge
+  det nye link).
+- Uden for huset: brug **Tailscale** (se nedenfor). Åbn aldrig porten i routeren.
+- Med push-beskeder (ntfy) åbner et tryk på beskeden websiden, når Tailscale kører.
+- `python orchestrator.py web <projekt>` starter websiden for sig, fx mens orchestratoren
+  ikke kører, eller hvis den kørende `run` er startet før websiden fandtes.
+- `ORCH_WEB=0` slår den fra; `ORCH_WEB_PORT` skifter port; `ORCH_WEB_HOST=127.0.0.1`
+  gør den usynlig på hjemmenettet (brug det sammen med `tailscale serve`).
+- Den læser `.orch/logs/orchestrator.log` (kopi af konsollen), `.orch/QUESTION.json`
+  (spørgsmålet, der ventes på) og `.orch/RUN.json` (kører den?). De to sidste holdes uden
+  for git.
+
+### ⚙ Indstillinger (fanen på websiden)
+- Her kan du vælge planlægger, worker, cloud-worker (til / fra / kun cloud), lokal model til
+  dsh og Hermes, DeepSeek-modeller, cloud-tænkning, højst ☁-opgaver pr. milepæl, reviews,
+  worker-timeout og hvornår en lang opgave giver push. Tryk **Gem**.
+- Gemmes i `<projekt>/.orch/settings.json` (holdes uden for git). Orchestratoren opdager
+  ændringen mellem to opgaver og genstarter sig selv med de nye indstillinger; den opgave,
+  der kører, gøres færdig først. Står den stoppet, bruges de ved næste `run`.
+- "standard" / "som ved start" betyder: det, `run` blev startet med (flag og miljøvariabler).
+  Indstillingerne på siden vinder over flagene, fx `--planner`.
+- Lokal model til dsh: kun modeller, som dsh-profilen kender (`cordis.patch.yml`);
+  kontekststørrelsen følger modellen. Virker sammen med live-visningen (standard til).
+- "Nulstil til standard" sletter `settings.json`.
+
+### Flere projekter: projektvælger, start og pause
+
+Tryk på projektnavnet øverst på websiden ("MitProjekt ▾"). Så kommer listen over dine projekter:
+
+- **Status:** 🟢 kører, ❓ venter på dig, ⏸ pause efter opgaven eller ⏹ stoppet, plus milepæl og fremskridt (f.eks. `M11 · 8/10`) og hvornår projektet sidst var aktivt.
+- **👁 Vis:** Websiden viser det projekt i alle faner (Log, Live, Plan og ⚙). Valget huskes i den browser. Indstillinger under ⚙ gælder det projekt, du ser.
+- **▶ Start:** Starter `run` på projektet i et nyt vindue på pc'en. Der kører kun ét projekt ad gangen. Kører et andet allerede, spørger siden, om det skal holde pause først. Svarer du ja, lægges en PAUSE i det kørende projekt, og det nye starter af sig selv, når opgaven er committet. Øverst står så "⏳ X starter efter Y", og **✕ Fortryd kø** fjerner både køen og pausen.
+- **⏸ Pause / ▶ Fortryd pause:** Det samme som `pause`-kommandoen, for det valgte projekt.
+
+Et projekt kommer på listen, når du kører `init` eller `run` på det. Listen ligger i `projects.json` i orchestrator-mappen (den kommer ikke med i git).
+
+### Fælles webside, der altid kører
+
+Websiden kører i baggrunden (`pythonw.exe`, intet vindue) og viser alle projekter, også når intet projekt kører. Den startes automatisk, når du logger ind i Windows, via genvejen "Orchestrator webside" i Startup-mappen. Kører en `run` allerede siden, venter den fælles webside og overtager, når kørslen slutter.
+
+| Kommando | Hvad den gør |
+|---|---|
+| `python orchestrator.py web --wait` | starter den fælles webside (venter, hvis porten er optaget) |
+| `python orchestrator.py web --stop` | stopper den fælles webside |
+| `powershell -File autostart.ps1` | lægger genvejen i Startup-mappen |
+| `powershell -File autostart.ps1 -Remove` | fjerner genvejen igen |
+
+Den kører kun én ad gangen (`web-service.pid`). Siden kan starte programmer på pc'en, men kun `orchestrator.py run` på projekter fra listen, og kun med nøglen.
+
+### Tailscale: websiden overalt
+
+Tailscale laver et privat net mellem dine egne enheder, så telefonen kan nå pc'en
+hjemmefra, på mobildata eller på arbejdet, uden at der åbnes noget i routeren.
+
+**Din adresse (fast):** `https://<din-pc>.<dit-tailnet>.ts.net`
+Den virker kun på enheder, der er logget ind på din Tailscale-konto.
+
+#### Opsætning (én gang)
+1. Pc: installer Tailscale (tailscale.com/download eller `winget install Tailscale.Tailscale`)
+   og log ind.
+2. Telefon: installer **Tailscale** fra Play Butik og log ind med samme konto.
+3. Pc: kør `tailscale serve --bg 8765`. Så sender `https://<din-pc>.<dit-tailnet>.ts.net`
+   videre til websiden på port 8765. Indstillingen huskes, også efter genstart af pc'en.
+   (Første gang beder den dig måske slå HTTPS til i Tailscale-kontoen via et link.)
+4. Åbn linket med nøglen (se nedenfor) ÉN gang på telefonen. Derefter er adressen uden
+   nøgle nok, og "Føj til startskærm" giver den et ikon.
+
+#### Hvor finder jeg linket?
+- **Ved start:** `run` og `web` skriver links i konsollen, fx
+  `Tailscale  https://<din-pc>.<dit-tailnet>.ts.net/?k=...`. Brug Tailscale-linjen.
+- **Nøglen alene:** står i `web-token.txt` i orchestrator-mappen. Linket er så
+  `https://<din-pc>.<dit-tailnet>.ts.net/?k=<nøglen>`. Hold nøglen for dig selv.
+- **Allerede åbnet én gang:** telefonen husker nøglen. Skriv bare adressen, eller tryk på
+  ikonet på startskærmen eller på en ntfy-besked.
+- **Vis linkene igen** uden at genstarte (mens orchestratoren kører, giver den en fejl om
+  porten, men linkene står først):
+  ```powershell
+  python orchestrator.py web C:\sti\til\projekt
+  ```
+
+#### Nyttige kommandoer (på pc'en)
+Hvis `tailscale` ikke findes i PowerShell, brug fuld sti: `& "C:\Program Files\Tailscale\tailscale.exe" ...`
+
+| Kommando | Hvad den gør |
+|---|---|
+| `tailscale status` | Viser dine enheder, og om de er online |
+| `tailscale ip -4` | Pc'ens Tailscale-IP (100.x.x.x) |
+| `tailscale serve status` | Viser https-adressen, og hvad den sender videre til (skal være `http://127.0.0.1:8765`) |
+| `tailscale serve --bg 8765` | Slår adressen til (én gang) |
+| `tailscale serve reset` | Slår adressen fra igen |
+| `tailscale up` | Logger pc'en på igen, hvis den er "stopped" |
+| `tailscale down` | Kobler pc'en fra Tailscale |
+
+Uden `serve` kan websiden også nås direkte på `http://100.96.1.24:8765`, men det kræver,
+at Windows Firewall tillader port 8765. `serve`-adressen er nemmest og bruger https.
+
+#### Når det ikke virker
+- **ERR_CONNECTION_REFUSED / "refused to connect":** adressen er åbnet med `http://`.
+  `tailscale serve` svarer kun på `https://`, så skriv `https://<din-pc>.<dit-tailnet>.ts.net`.
+  En anden computer skal desuden selv have Tailscale og være logget ind på samme konto
+  (`tailscale status` viser, hvilke enheder der er med).
+- **HTTP ERROR 502:** Tailscale virker, men websiden kører ikke. Den lukker, når
+  orchestratoren stopper eller holder pause. Start orchestratoren igen, eller start kun
+  websiden med `web`-kommandoen ovenfor.
+- **"Ingen adgang":** telefonen sendte ikke nøglen. Genindlæs siden. Hjælper det ikke,
+  åbn linket med `?k=...` én gang til.
+- **Siden kan ikke findes / loader evigt:** Tailscale er slået fra på telefonen (åbn appen
+  og slå den til) eller på pc'en (`tailscale status`, evt. `tailscale up`). Pc'en skal
+  være tændt og ikke i dvale.
+- **Forkert side eller gammel udgave:** `tailscale serve status` skal pege på port 8765.
+  Kør `netstat -ano | findstr :8765` for at se, hvilken proces der lytter.
+
+## Billedværktøj: workeren kan få beskrevet billeder
+
+Worker-modellerne (qwen4, DeepSeek) kan ikke se billeder. Derfor kan workeren køre
+`python .orch\logs\bridge\se_billede.py <billedfil> "<spørgsmål>"`, fx på et screenshot fra
+testen. Orchestratoren sender billedet til en lille billedmodel og giver workeren en
+tekstbeskrivelse tilbage: al tekst ordret, layout og farver, og om billedet ser sort,
+tomt eller forkert ud.
+
+- Model: `qwen2.5vl:7b` (5,3 GB, i Ollama). Skift med `ORCH_VISION_MODEL`.
+- Cloud-opgaver: billedmodellen kører på grafikkortet (ca. 4-15 s pr. billede).
+- Lokale opgaver: den kører på CPU'en (ca. 1,5-2 min pr. billede), så qwen4 bliver liggende
+  på grafikkortet og ikke skal læse workerens prompt forfra bagefter.
+- Kun filer i projektmappen; højst 15 billeder pr. forsøg (`ORCH_VISION_MAX`).
+- Hovedvinduet viser `👁 billede <fil> beskrevet af ... (GPU/CPU, N s)`.
+- Beskrivelsen kan tage fejl i detaljer. Testen afgør stadig, om opgaven er bestået.
+
+## Ustabile tests, løkker og afbrudte forsøg
+
+- **Ustabil test:** Har testen fejlet tidligere i samme opgave, køres den en gang til, når den
+  består. Fejler gentagelsen, tæller det som fejlet med beskeden "USTABIL TEST", så workeren og
+  planlæggeren ved, at testen eller koden er timing-afhængig. `ORCH_TEST_RECHECK=always` gentager
+  efter hver bestået test, `never` slår det fra.
+- **Modellen går i ring:** Proxyen advarer med "⚠ modellen gentager sig", når de sidste 400 tegn
+  af et modelkald allerede er skrevet 2 gange før i samme kald. Orchestratoren advarer også, når
+  workeren kalder samme værktøj med præcis de samme argumenter 3 gange i træk. Begge dele giver
+  én push-besked pr. forsøg. Workeren bliver ikke stoppet; det afgør du.
+- **Afbrudt forsøg:** Stopper orchestratoren midt i et forsøg (Ctrl+C, lukket vindue, dræbt
+  proces), tæller forsøget ikke med, når du starter igen.
+
+## Cloud-worker: DeepSeek tager de sværeste opgaver
+
+De fleste opgaver kører på den lokale model. To slags opgaver kører i stedet på DeepSeek's
+API (`deepseek-flash` med tænkning slået til), i samme dsh-sandkasse og med samme regler:
+- **☁-opgaver:** Planlæggeren markerer højst 4 opgaver pr. milepæl som de sværeste eller
+  vigtigste. De står med ☁, når du godkender milepælen; skriv fx "M5.T2 lokalt" som rettelse,
+  hvis du vil ændre det.
+- **Eskalering:** Har den lokale model fejlet en opgave 2 gange, tager DeepSeek over (højst 2
+  forsøg) og bygger videre på de ucommittede ændringer.
+
+Efter hvert cloud-forsøg skriver orchestratoren antal tokens og en anslået pris i dollar
+(ud fra DeepSeek's prisside, inkl. billigere off-peak-tider). Alle forsøg logges i
+`.orch\logs\cloud-usage.jsonl`. Live-visningen virker også for cloud-opgaver.
+
+Projektets kode sendes til DeepSeek i de opgaver, der kører i skyen. Nøglen er den samme
+`DEEPSEEK_API_KEY`, som planlæggeren bruger. Din egen dsh-konfiguration ændres ikke:
+orchestratoren skriver sin egen `.orch\logs\dsh-cloud.patch.yml`.
+
+- `--no-cloud` kører alt lokalt.
+- `ORCH_CLOUD_MAX` (standard 4) er antal ☁-opgaver pr. milepæl.
+- `--cloud-only` (eller `ORCH_CLOUD_ONLY=1`): alle opgaver kører på DeepSeek, og den lokale model bruges ikke af workeren. Planlæggeren markerer alle opgaver med ☁, og der er ingen eskalering. Kan DeepSeek-workeren ikke startes (fx ingen API-nøgle), stopper den i stedet for at falde tilbage til den lokale model.
+- `ORCH_CLOUD_EFFORT` er tænkeniveau: `off`, `low`, `high` (standard) eller `max`.
+- `ORCH_CLOUD_MODEL` vælger en anden model (fx `deepseek-v4-pro`, dyrere).
+- `ORCH_CLOUD_CONTEXT_K` (standard 256) er den kontekst, dsh planlægger efter; modellen kan 1M,
+  men grænsen holder prisen nede.
+
+## Cloud-review af tests og milepæle
+
+Når cloud-workeren er slået til, laver DeepSeek også to slags review. Det er almindelige
+API-kald, så reviewet kan ikke ændre noget i projektet:
+- **Test-review:** Skriver eller ændrer en opgave en test (testkommandoens script, eller
+  `test_*`, `selftest_*`, `check_*`, `tests/`), gennemgås testen før commit: tester den virkelig
+  "færdig når", kan den bestå selvom koden ikke virker, er den ustabil, er der rester af
+  diagnose? Vigtige fund sender opgaven tilbage til workeren én gang.
+- **Milepæls-review:** Når milepælens sidste opgave er bestået, gennemgås hele milepælens diff.
+  Fundene vises før "Planlæg næste?", står i `.orch\logs\review-M<n>.md`, kommer med i
+  dokumentationen, og planlæggeren får de vigtige med, så næste milepæl starter med at rette dem.
+
+Prisen står efter hvert review og i `cloud-usage.jsonl` (prøvekørslerne kostede ca. 1 cent
+pr. review). `ORCH_REVIEW_TESTS=0` og `ORCH_REVIEW_MILESTONE=0` slår dem fra hver for sig;
+`--no-cloud` slår begge fra.
+
+## Nye regler uden genstart
+
+`run` starter selve orchestratoren som en underproces. Mellem opgaverne (og før en ny
+milepæl planlægges) tjekker den, om `orchestrator.py` eller `liveproxy.py` er ændret. Er de
+det, og kan den nye kode oversættes, gemmer den sin tilstand og starter forfra på den nye
+kode ("↻ Ny orchestrator-kode fundet"). Den opgave, der kører, bliver altid gjort færdig
+først. Har den nye kode en syntaksfejl, fortsætter den på den gamle og siger det én gang.
+En PAUSE-fil bliver ikke slettet ved sådan en genstart.
+
+## Review af fejlede tests
+
+Fejler en testkørsel, som workeren har bedt om (test-broen), kigger DeepSeek på opgaven,
+testoutputtet og ændringerne indtil nu, og sender sit bud på årsagen og næste skridt med
+tilbage til workeren sammen med resultatet. Det samme sker, når orchestratorens egen test
+fejler, før opgaven sendes tilbage til workeren. Højst `ORCH_FAIL_REVIEWS` (standard 3) pr.
+forsøg, og den samme fejl med de samme ændringer reviewes kun én gang. Prøven på M2.T6's
+fejl tog 40 sekunder og kostede ca. et halvt cent.
+
+## Når workeren ikke kom i gang eller intet lavede
+
+- **Infrastrukturfejl:** Svarer workeren med en fejl som "SERVER: 502", "Ollama ikke
+  tilgængelig" eller "intet svar fra worker", og har den ikke ændret noget, tæller forsøget
+  ikke, og testen køres ikke. Er Ollama nede, venter orchestratoren (push-besked én gang) og
+  kører forsøget om, når Ollama svarer igen. Højst 3 gange pr. opgave.
+- **Ingen ændringer:** Består testen, uden at workeren har ændret nogen filer (ud over
+  `.orch`), bliver opgaven ikke committet som færdig af sig selv. Den spørger: `r` prøv igen
+  (workeren får besked om at lave selve opgaven), `d` godkend som færdig, `q` stop.
+
+## Live-visning i terminalen
+
+Med dsh-workeren (standard) viser terminalen løbende, hvad workeren gør:
+
+```
+[22:22:52]     ▸ write: tools\dc6.py
+[22:26:50]     ▸ pwsh: python tools\dc6.py --check  [kontekst 21k/256k = 8%]
+[22:27:08]     » RESULTAT: Round-trip OK for 40 filer ...
+[22:27:08]     worker brugte 3 trin, største kontekst 21k af 256k (8%)
+```
+
+- `▸` er et værktøjskald (skriv fil, kør kommando osv.), `»` er tekst fra workeren,
+  `✘` er en fejl.
+- Konteksten er den, workeren havde ved sidste afsluttede trin. Kontekstvinduets
+  størrelse hentes fra Ollama (den indlæste model). Sæt `ORCH_CONTEXT_MAX` for at
+  overstyre den.
+- Alle hændelser gemmes i `.orch\logs\<opgave>-<forsøg>.events.jsonl`.
+- Med `--worker hermes` er der ingen live-visning. Når opgaven er færdig, vises
+  antal modelkald og tokens.
+
+### Se modellen skrive (`live`)
+
+`live` viser også planlæggerens kald (planlægning, reviews, dokumentation og vurdering af fejlede opgaver), mens DeepSeek skriver dem: tænkningen og selve svaret. De ligger i `.orch\logs\planner-*.live.txt`, og vinduet skifter selv mellem planlægger og worker. Under lange planlægger-kald skriver hovedvinduet en hjertelinje hvert minut.
+
+
+Linjerne ovenfor kommer først, når modellen er færdig med et trin, og det kan tage
+20 minutter eller mere. For at se teksten, mens den bliver skrevet, starter
+orchestratoren en lille proxy mellem dsh og Ollama. Proxyen sender alt uændret
+videre og skriver samtidig modellens tekst (tænkning, svar og værktøjskald) i
+`.orch\logs\<opgave>-<forsøg>.live.txt`.
+
+Følg den i et andet PowerShell-vindue:
+
+```powershell
+python orchestrator.py live <projekt>
+```
+
+Den viser slutningen af den nyeste live-fil og skifter selv til næste opgave.
+Ctrl+C stopper kun visningen, ikke orchestratoren.
+
+Hjertelinjen i hovedvinduet viser også, hvad modellen laver:
+
+```
+worker arbejder ... 12 min · tænker · 3.412 tokens (19 tok/s) · "…sidste tekst"
+worker arbejder ... 14 min · modellen læser prompten (2 min, intet output endnu)
+⚠ modelkald #7 blev afbrudt af dsh efter 10.0 min (11800 tokens) – timeout?
+```
+
+- Proxyen kobles på med `--patch .orch\logs\dsh-live.patch.yml`. Filen er en kopi af
+  `llm-pi-ai`-afsnittet i `%USERPROFILE%\.dsh\profiles\headless\cordis.patch.yml`,
+  hvor kun Ollama-adressen er ændret. Din egen dsh-konfiguration ændres ikke.
+- `ORCH_NO_LIVE=1` slår proxyen fra.
+- Samme overlay hæver to af dsh's grænser for Ollama til 60 minutter
+  (`ORCH_DSH_MODEL_TIMEOUT_MIN`): `timeoutMs` (hele kaldet, normalt 10 min) og
+  `streamIdleTimeoutMs` (stilhed fra modellen, normalt 5 min). Ollama sender et
+  værktøjskald samlet, når det er færdigt. Skriver modellen en hel fil på én gang, er der
+  derfor stille i mere end 5 minutter, og så gav dsh op og startede trinnet forfra igen og
+  igen. Slår du proxyen fra, gælder de gamle grænser igen.
+- Er der stille i mere end 90 sekunder, skriver hjertelinjen "stille i N min" og hvorfor.
+  Proxyen sender et lille signal hvert 30. sekund. Har dsh lagt på, lukker proxyen kaldet
+  til Ollama, så modellen ikke regner videre på et svar, ingen venter på.
+
+## Se hvor meget kontekst workeren har brugt
+
+```powershell
+node kontekst.mjs C:\sti\til\projekt --watch
+```
+
+Viser model, brugte tokens af kontekstvinduet, antal trin og kompakteringer for den
+nyeste dsh-session i projektet, hvert 30. sekund (uden `--watch`: én gang). Tallet
+opdateres efter hvert trin, ikke mens modellen tænker.

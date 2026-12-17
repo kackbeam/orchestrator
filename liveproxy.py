@@ -1,0 +1,418 @@
+"""Live view of what the worker model writes, while it writes it.
+
+dsh headless only reports a step when the model has finished it, which can take
+20+ minutes on a local model. dsh talks to Ollama over the OpenAI-compatible
+streaming API, so the orchestrator puts this small HTTP proxy between them:
+everything is passed through unchanged, and the streamed text (thinking, answer,
+tool-call arguments) is also appended to a live file that `orchestrator.py live`
+follows. The proxy never alters requests or responses; if parsing fails it just
+passes the bytes on.
+"""
+import http.client, json, queue, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
+
+HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te",
+       "trailer", "transfer-encoding", "upgrade", "content-length", "host"}
+PHASE_NAMES = {"thinking": "tænker", "content": "skriver", "tool": "værktøjskald"}
+# Repetition check: every LOOP_EVERY new characters of a model call, the last LOOP_WINDOW
+# characters are looked up in the earlier text of the same call. Seen LOOP_HITS times or
+# more means the model is going round in circles (a verbatim loop). One notice per call.
+LOOP_WINDOW, LOOP_EVERY, LOOP_HITS = 400, 1000, 2
+# Ollama sends a tool call only when it is complete, so while the model writes a whole
+# file as one tool call the stream is silent for a long time. dsh's own idle limit
+# (pi-ai streamIdleTimeoutMs) is raised in the overlay (make_patch); SSE comments do
+# not reset it. The proxy still sends an SSE comment (": keepalive", ignored by SSE
+# clients) every KEEPALIVE_S seconds of silence: if dsh has hung up, that write fails
+# and the proxy closes the call to Ollama, so the model stops working on an answer
+# nobody is waiting for (otherwise the retry queues behind it).
+KEEPALIVE_S = 30
+
+
+class LiveProxy:
+    def __init__(self, upstream="http://127.0.0.1:11434"):
+        u = urlsplit(upstream)
+        self.https = u.scheme == "https"
+        self.up_host, self.up_port = u.hostname, u.port or (443 if self.https else 80)
+        self.lock = threading.Lock()
+        self.log_path = None
+        self.events = []          # short notices for the orchestrator (aborted calls etc.)
+        self.reset()
+        proxy = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.0"   # close-delimited bodies: simplest safe streaming
+
+            def log_message(self, *a):
+                pass
+
+            def _relay(self):
+                proxy._handle(self)
+
+            do_GET = do_POST = do_PUT = do_DELETE = do_HEAD = do_OPTIONS = _relay
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    @property
+    def url(self):
+        return f"http://127.0.0.1:{self.port}"
+
+    # ------------------------------------------------------------ state
+    def reset(self, log_path=None):
+        with self.lock:
+            self.log_path = log_path
+            self.calls = 0
+            self.active = False
+            self.phase = None
+            self.tokens = 0          # streamed chunks in the current call (~ tokens)
+            self.total_tokens = 0
+            self.call_start = None
+            self.first_token = None
+            self.last_token = None
+            self.tail = ""
+            self.calltext = ""
+            self.loop_checked = 0
+            self.loop_warned = False
+            self.events = []
+            self.keepalives = 0
+
+    def _write(self, text):
+        if not self.log_path:
+            return
+        try:
+            with open(self.log_path, "a", encoding="utf-8") as f:
+                f.write(text)
+        except OSError:
+            pass
+
+    def _piece(self, kind, text):
+        if not text:
+            return
+        with self.lock:
+            now = time.time()
+            if self.first_token is None:
+                self.first_token = now
+            self.last_token = now
+            self.tokens += 1
+            self.total_tokens += 1
+            if kind != self.phase:
+                self.phase = kind
+                self._write(f"\n\n--- {PHASE_NAMES.get(kind, kind)} ---\n")
+            self._write(text)
+            self.tail = (self.tail + text)[-300:]
+            self.calltext += text
+            if len(self.calltext) - self.loop_checked >= LOOP_EVERY and not self.loop_warned:
+                self.loop_checked = len(self.calltext)
+                self._check_loop()
+
+    def _check_loop(self):
+        """Called with the lock held."""
+        t = self.calltext
+        if len(t) < LOOP_WINDOW * (LOOP_HITS + 1):
+            return
+        hits = t.count(t[-LOOP_WINDOW:], 0, len(t) - LOOP_WINDOW)
+        if hits >= LOOP_HITS:
+            self.loop_warned = True
+            msg = (f"modelkald #{self.calls}: modellen gentager sig (de sidste {LOOP_WINDOW} tegn "
+                   f"er skrevet {hits} gange før i samme kald)")
+            self.events.append("LOOP: " + msg)
+            self._write(f"\n\n⚠ [proxy] {msg}\n")
+
+    def status(self):
+        """One short line for the orchestrator's heartbeat, or '' when idle."""
+        with self.lock:
+            if not self.calls:
+                return ""
+            if not self.active:
+                return f"mellem modelkald · {self.total_tokens:,} tokens i alt".replace(",", ".")
+            now = time.time()
+            if self.first_token is None:
+                waited = now - (self.call_start or now)
+                return f"modellen læser prompten ({waited/60:.0f} min, intet output endnu)"
+            dur = max(1e-6, (self.last_token or now) - self.first_token)
+            rate = self.tokens / dur if self.tokens > 1 else 0
+            tail = " ".join(self.tail.split())[-70:]
+            quiet = now - (self.last_token or now)
+            if quiet > 90:
+                what = ("modellen skriver et værktøjskald (fx en hel fil); Ollama sender det samlet til sidst"
+                        if self.phase == "tool" else "intet nyt fra modellen")
+                return (f"{PHASE_NAMES.get(self.phase, '?')} · {self.tokens:,} tokens · stille i "
+                        f"{quiet/60:.0f} min: {what}").replace(",", ".")
+            return (f"{PHASE_NAMES.get(self.phase, '?')} · {self.tokens:,} tokens ({rate:.0f} tok/s)"
+                    .replace(",", ".") + (f' · "…{tail}"' if tail else ""))
+
+    def pop_events(self):
+        with self.lock:
+            ev, self.events = self.events, []
+        return ev
+
+    # ------------------------------------------------------------ relay
+    def _parse_sse(self, buf, chunk):
+        buf += chunk.decode("utf-8", errors="replace")
+        *lines, buf = buf.split("\n")
+        for line in lines:
+            line = line.strip()
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if not data or data == "[DONE]":
+                continue
+            try:
+                ev = json.loads(data)
+                for ch in ev.get("choices") or []:
+                    d = ch.get("delta") or {}
+                    self._piece("thinking", d.get("reasoning_content") or d.get("reasoning") or "")
+                    self._piece("content", d.get("content") or "")
+                    for tc in d.get("tool_calls") or []:
+                        fn = tc.get("function") or {}
+                        if fn.get("name"):
+                            self._piece("tool", f"\n[{fn['name']}] ")
+                        self._piece("tool", fn.get("arguments") or "")
+            except (ValueError, AttributeError, TypeError):
+                pass
+        return buf
+
+    def _handle(self, h):
+        length = int(h.headers.get("Content-Length") or 0)
+        body = h.rfile.read(length) if length else None
+        headers = {k: v for k, v in h.headers.items() if k.lower() not in HOP}
+        is_chat = h.command == "POST" and "chat/completions" in h.path
+        if is_chat:
+            with self.lock:
+                self.calls += 1
+                self.active = True
+                self.phase = None
+                self.tokens = 0
+                self.calltext = ""
+                self.loop_checked = 0
+                self.loop_warned = False
+                self.call_start = time.time()
+                self.first_token = self.last_token = None
+                n = self.calls
+            self._write(f"\n\n===== modelkald #{n} kl. {time.strftime('%H:%M:%S')} "
+                        f"(prompt {len(body or b'')//1024} KB) =====\n")
+        # Ask for an uncompressed body: the proxy reads the stream to show the text
+        # (Ollama never compresses; DeepSeek's API does when the client allows it).
+        headers = {k: v for k, v in headers.items() if k.lower() not in ("host", "accept-encoding")}
+        headers["Accept-Encoding"] = "identity"
+        headers["Host"] = self.up_host if self.up_port in (80, 443) else f"{self.up_host}:{self.up_port}"
+        conn = http.client.HTTPSConnection if self.https else http.client.HTTPConnection
+        up = conn(self.up_host, self.up_port, timeout=None)
+        streaming = is_chat and b'"stream":true' in (body or b"").replace(b" ", b"")
+        q = queue.Queue()
+
+        def pump():
+            # Reads Ollama in its own thread so the relay loop can send keepalives.
+            try:
+                up.request(h.command, h.path, body=body, headers=headers)
+                r = up.getresponse()
+                q.put(("resp", r))
+                while True:
+                    chunk = r.read1(65536)
+                    if not chunk:
+                        break
+                    q.put(("data", chunk))
+                q.put(("end", None))
+            except Exception as e:   # includes the error when we close `up` ourselves
+                q.put(("err", e))
+
+        threading.Thread(target=pump, daemon=True).start()
+        aborted = False
+        headers_sent = False
+        err_status = None
+        errbuf = b""
+        at_boundary = True
+        buf = ""
+        try:
+            while True:
+                try:
+                    kind, val = q.get(timeout=KEEPALIVE_S)
+                except queue.Empty:
+                    if not streaming:
+                        continue
+                    try:
+                        if not headers_sent:
+                            # Ollama has not answered yet (long prompt or queued behind
+                            # another call): start the event stream ourselves.
+                            h.send_response(200)
+                            h.send_header("Content-Type", "text/event-stream")
+                            h.send_header("Cache-Control", "no-cache")
+                            h.end_headers()
+                            headers_sent = True
+                        if at_boundary:
+                            h.wfile.write(b": keepalive\n\n")
+                            h.wfile.flush()
+                            with self.lock:
+                                self.keepalives += 1
+                    except OSError:
+                        aborted = True
+                        break
+                    continue
+                if kind == "resp":
+                    if headers_sent:
+                        if val.status != 200:
+                            err_status = val.status
+                    else:
+                        h.send_response(val.status, val.reason)
+                        for k, v in val.getheaders():
+                            if k.lower() not in HOP:
+                                h.send_header(k, v)
+                        h.end_headers()
+                        headers_sent = True
+                elif kind == "data":
+                    if err_status:
+                        errbuf += val
+                        continue
+                    try:
+                        h.wfile.write(val)
+                        h.wfile.flush()
+                    except OSError:
+                        aborted = True    # dsh hung up
+                        break
+                    at_boundary = val.endswith(b"\n\n") or val.endswith(b"\r\n\r\n")
+                    if is_chat:
+                        buf = self._parse_sse(buf, val)
+                elif kind == "end":
+                    if err_status:
+                        # Headers already went out as 200: pass the error on as an SSE
+                        # error event, which the OpenAI client turns into an exception.
+                        msg = errbuf.decode("utf-8", "replace")[:2000]
+                        ev = json.dumps({"error": {"message": f"Ollama HTTP {err_status}: {msg}"}})
+                        try:
+                            h.wfile.write(f"data: {ev}\n\n".encode())
+                            h.wfile.flush()
+                        except OSError:
+                            pass
+                    break
+                else:   # "err"
+                    if is_chat:
+                        self._write(f"\n[proxy: forbindelsen til Ollama fejlede: {val}]\n")
+                    try:
+                        if headers_sent:
+                            ev = json.dumps({"error": {"message": f"proxy: Ollama-forbindelsen fejlede: {val}"}})
+                            h.wfile.write(f"data: {ev}\n\n".encode())
+                            h.wfile.flush()
+                        else:
+                            h.send_error(502, "Ollama ikke tilgængelig")
+                    except OSError:
+                        pass
+                    break
+        finally:
+            up.close()   # closing also makes Ollama stop generating for an aborted call
+            if is_chat:
+                with self.lock:
+                    self.active = False
+                    dur = time.time() - (self.call_start or time.time())
+                    toks = self.tokens
+                    if aborted:
+                        self.events.append(f"modelkald #{self.calls} blev afbrudt af dsh efter "
+                                           f"{dur/60:.1f} min ({toks} tokens)")
+                self._write(f"\n===== {'AFBRUDT af dsh' if aborted else 'slut'}: {toks} tokens "
+                            f"på {dur/60:.1f} min =====\n")
+
+
+def make_patch(user_patch_text, proxy_url, timeout_min=None):
+    """Build a dsh --patch overlay: the user's own `llm-pi-ai` entry with the Ollama
+    baseURL pointed at the proxy and, if timeout_min is given, the Ollama provider's
+    request timeout (timeoutMs) raised. A patch config replaces the whole entry config,
+    so the entry is copied verbatim and only those values change. Returns None if the
+    entry or the URL is not there."""
+    lines = user_patch_text.splitlines()
+    start = next((i for i, l in enumerate(lines) if l.strip() == "- id: llm-pi-ai"), None)
+    if start is None:
+        return None
+    end = next((i for i in range(start + 1, len(lines))
+                if lines[i].startswith("- ")), len(lines))
+    entry = "\n".join(lines[start:end])
+    old = "http://127.0.0.1:11434/v1"
+    if old not in entry:
+        return None
+    if timeout_min:
+        # Only the ollama provider block: from its "ollama:" key to the next key at
+        # the same indent.
+        el = entry.split("\n")
+        o = next((i for i, l in enumerate(el) if l.strip() == "ollama:"), None)
+        if o is not None:
+            ind = len(el[o]) - len(el[o].lstrip())
+            for i in range(o + 1, len(el)):
+                l = el[i]
+                if l.strip() and len(l) - len(l.lstrip()) <= ind:
+                    break
+                if l.strip().startswith("timeoutMs:"):
+                    pad = l[:len(l) - len(l.lstrip())]
+                    ms = int(timeout_min * 60000)
+                    # streamIdleTimeoutMs (default 300000) is pi-ai's watchdog for "no
+                    # model output for N ms". Ollama sends a tool call only when it is
+                    # complete, so a model writing a whole file goes quiet for longer
+                    # than 5 min and was aborted and retried from scratch.
+                    el[i] = f"{pad}timeoutMs: {ms}\n{pad}streamIdleTimeoutMs: {ms}"
+                    break
+            entry = "\n".join(el)
+    return ("# Lavet af orchestratoren: dsh -> live-proxy -> Ollama. Slet ikke mens den kører.\n"
+            + entry.replace(old, proxy_url + "/v1") + "\n")
+
+
+def _entry(lines, entry_id):
+    """(start, end) line range of a top-level patch entry, or None."""
+    start = next((i for i, l in enumerate(lines) if l.strip() == f"- id: {entry_id}"), None)
+    if start is None:
+        return None
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("- ")), len(lines))
+    while end > start + 1 and not lines[end - 1].strip():
+        end -= 1
+    return start, end
+
+
+def make_cloud_patch(user_patch_text, base_url, model, timeout_min=60, context=262144, effort="high"):
+    """dsh --patch overlay that makes DeepSeek's API (key in DEEPSEEK_API_KEY) the agent's
+    model: the user's llm-pi-ai entry with a `deepseek` provider added, agent-default-model
+    pointed at it, and a compaction policy for it. The user's own files are not changed.
+    `context` caps the window dsh plans for (the model has 1M), which keeps cost bounded."""
+    lines = user_patch_text.splitlines()
+    r = _entry(lines, "llm-pi-ai")
+    if r is None:
+        return None
+    el = lines[r[0]:r[1]]
+    pi = next((i for i, l in enumerate(el) if l.strip() == "providers:"), None)
+    if pi is None:
+        return None
+    ind = " " * (len(el[pi]) - len(el[pi].lstrip()) + 2)
+    ms = int(timeout_min * 60000)
+    block = [f"{ind}deepseek:",
+             f"{ind}  displayName: DeepSeek API",
+             f"{ind}  apiKeyEnv: DEEPSEEK_API_KEY",
+             f"{ind}  api: openai-completions",
+             f"{ind}  baseURL: {base_url}",
+             f"{ind}  timeoutMs: {ms}",
+             f"{ind}  streamIdleTimeoutMs: {ms}",
+             f"{ind}  models:",
+             f"{ind}    - id: {model}",
+             f"{ind}      contextWindow: {context}",
+             f"{ind}      maxTokens: 65536"]
+    el[pi + 1:pi + 1] = block
+    out = ["# Lavet af orchestratoren: cloud-worker (DeepSeek API). Slet ikke mens den kører."]
+    out += el
+    out += ["- id: agent-default-model",
+            '  name: "@deepseek-ai/dsh-agent-default-model"',
+            "  config:",
+            "    provider: deepseek",
+            f"    model: {model}"]
+    if effort and effort != "off":
+        # dsh sends thinking: disabled unless an effort is set; this turns DeepSeek's
+        # thinking mode on (thinking: enabled, reasoning_effort: <effort>).
+        out.append(f"    reasoningEffort: {effort}")
+    policy = ["      - provider: deepseek",
+              f"        model: {model}",
+              "        headroomTokens: 40960",
+              "        maxTokens: 16384",
+              "        retainTokens: 32768"]
+    c = _entry(lines, "compaction-basic")
+    if c is not None and any(l.strip() == "modelPolicies:" for l in lines[c[0]:c[1]]):
+        out += lines[c[0]:c[1]] + policy
+    else:
+        out += ["- id: compaction-basic", '  name: "@deepseek-ai/dsh-compaction-basic"',
+                "  config:", "    modelPolicies:"] + policy
+    return "\n".join(out) + "\n"

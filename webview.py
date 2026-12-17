@@ -1,0 +1,3994 @@
+"""Web view of a running orchestrator, for the phone.
+
+Serves one page that shows the orchestrator's console log, the live model text, the
+milestone plan and any question the orchestrator is waiting on, with buttons to answer
+and to pause. Everything is read from <project>/.orch; answers and pauses are written
+there the same way the `svar` and `pause` commands do, so the web view never talks to
+the orchestrator process directly and keeps working across restarts and hot reloads.
+
+Access needs the secret key in web-token.txt next to this file: open the printed link
+once (…/?k=<key>) and the browser keeps a cookie. Meant for the home network and
+Tailscale; do not forward the port on the router.
+"""
+import hmac, importlib, json, os, re, secrets, socket, subprocess, sys, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+HERE = Path(__file__).resolve().parent
+TOKEN_FILE = HERE / "web-token.txt"
+DEFAULT_PORT = int(os.environ.get("ORCH_WEB_PORT", "8765"))
+DEFAULT_HOST = os.environ.get("ORCH_WEB_HOST", "0.0.0.0")
+COOKIE = "orchk"
+FIRST_CHUNK = 24000     # bytes of a log shown when the page opens
+MAX_CHUNK = 200000      # most bytes sent per poll
+
+
+def token():
+    if TOKEN_FILE.exists():
+        for l in TOKEN_FILE.read_text(encoding="utf-8").splitlines():
+            if l.strip() and not l.startswith("#"):
+                return l.strip()
+    t = secrets.token_urlsafe(18)
+    TOKEN_FILE.write_text("# nøgle til orchestratorens webside (hemmelig; slet filen for at lave en ny)\n"
+                          + t + "\n", encoding="utf-8")
+    return t
+
+
+def pid_alive(pid):
+    """True if the process runs. (os.kill(pid, 0) would send Ctrl+C on Windows.)"""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+    import ctypes
+    k = ctypes.windll.kernel32
+    h = k.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return False
+    code = ctypes.c_ulong()
+    ok = k.GetExitCodeProcess(h, ctypes.byref(code))
+    k.CloseHandle(h)
+    return bool(ok) and code.value == 259    # STILL_ACTIVE
+
+
+def read_json(p):
+    try:
+        return json.loads(p.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+
+
+def read_chunk(path, pos):
+    """Bytes of path from pos (pos < 0: the recent end). Returns (text, new_pos, reset)."""
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return "", 0, True
+    reset = False
+    if pos < 0 or pos > size:          # first poll, or the file was replaced
+        pos, reset = max(0, size - FIRST_CHUNK), True
+    end = min(size, pos + MAX_CHUNK)
+    if end <= pos:
+        return "", pos, reset
+    with open(path, "rb") as f:
+        f.seek(pos)
+        data = f.read(end - pos)
+    # never cut a UTF-8 character in half: hold back an incomplete last character
+    cut, i = len(data), len(data) - 1
+    while i >= 0 and cut - i < 4 and (data[i] & 0xC0) == 0x80:
+        i -= 1
+    if i >= 0 and data[i] >= 0xC0:
+        need = 2 if data[i] < 0xE0 else 3 if data[i] < 0xF0 else 4
+        if cut - i < need:
+            cut = i
+    if reset and pos > 0:              # started mid-file: begin at a line
+        nl = data.find(b"\n")
+        if 0 <= nl < 2000:
+            data, pos = data[nl + 1:], pos + nl + 1
+            cut -= nl + 1
+    return data[:cut].decode("utf-8", "replace"), pos + cut, reset
+
+
+LIVE_MARKS = ("--- tænker ---", "--- skriver ---", "--- værktøjskald ---")
+
+
+def live_section(path, start):
+    """The live text was read from the middle: return the section marker in force at
+    `start` (thinking / writing / tool calls), so the page puts the text in the right box."""
+    if start <= 0:
+        return ""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(start)
+    except OSError:
+        return ""
+    best, mark = -1, ""
+    for m in LIVE_MARKS:
+        i = head.rfind(("\n" + m).encode("utf-8"))
+        if i > best:
+            best, mark = i, m
+    out = ""
+    call = head.rfind(b"\n===== modelkald ")
+    if call >= 0 and call > head.rfind(b"\n===== slut"):   # that model call is still open: repeat
+        end = head.find(b"\n", call + 1)                   # its header so the page opens its card
+        out = head[call + 1:end if end > 0 else None].decode("utf-8", "replace").strip() + "\n"
+    if head.rfind(b"\n===== ") > best:   # a new model call started after the last marker
+        return out
+    return out + (mark + "\n" if mark else "")
+
+
+_TODO_CACHE = {}
+_TD_ITEM = re.compile(r"^ {0,3}(\d{1,2})[.)]\s+(\S.{2,})$")
+_TD_SUB = re.compile(r"^(?: {2,}|\t)\s*(?:[-*•+]|\d{1,2}[.)]|[a-z][.)])\s+(\S.+)$")
+_TD_FILE = re.compile(r"([\w-]+\.(?:py|js|mjs|cjs|ts|html|css|json|md|kt|kts|java|xml|txt|ps1|sh|ya?ml|toml|gradle|cfg|ini))\b", re.I)
+_TD_STEP = re.compile(r"\b(?:let me|let's|i need to|i'll|i will|i should)\s+(?:now\s+|first\s+|also\s+|quickly\s+|just\s+|then\s+)?"
+                      r"((\w+)\b(?:[^.?!;\n]|[.](?=\S)){4,110})", re.I)
+_TD_VERBS = set("""check read look write run fix update verify add remove create implement test edit apply grep glob search rewrite
+insert modify change replace delete build install execute inspect open examine explore commit clean confirm make start view
+find list compare move rename refactor restructure split extract copy patch print debug validate set configure ensure use
+call try rerun re-run review revert define wire hook handle convert simplify adjust append prepend tighten relax""".split())
+
+
+def _td_clean(s, n=300):
+    s = re.sub(r"\*\*|__", "", s).strip()
+    s = re.sub(r"\s+", " ", s).rstrip(":").strip()
+    return s[:n] + ("…" if len(s) > n else "")
+
+
+def live_todo(path):
+    """The 📋 pane: the worker's own todo_write list, the latest numbered plan in its
+    thinking ("1. … 2. …") and its "Let me …" steps, read from the whole live file."""
+    try:
+        st = path.stat()
+    except OSError:
+        return {"name": None}
+    key = str(path)
+    c = _TODO_CACHE.get(key)
+    if c and c[0] == (st.st_mtime, st.st_size):
+        return c[1]
+    try:
+        text = path.read_text("utf-8", "replace")
+    except OSError:
+        return {"name": None}
+    mode, call, tools, fence, in_list = "act", 0, 0, False, False
+    todos, todos_call, block, plan, edits, steps = None, 0, None, None, [], []
+    for raw in text.splitlines():
+        s = raw.strip()
+        if s == "--- tænker ---":
+            mode, fence, in_list = "think", False, False
+            continue
+        if s == "--- skriver ---":
+            mode, fence, in_list = "say", False, False
+            continue
+        if s == "--- værktøjskald ---":
+            mode = "tool"
+            continue
+        m = re.match(r"^={5} modelkald #(\d+)", s)
+        if m:
+            call, mode = int(m.group(1)), "act"
+            continue
+        if s.startswith("=====") or s.startswith("#####"):
+            mode = "act"
+            continue
+        tm = re.match(r"^\[([\w.-]+)\]\s*(\{.*)$", s)
+        if tm and mode != "think":
+            tools += 1
+            name = tm.group(1).lower()
+            try:
+                a = json.loads(tm.group(2))
+            except ValueError:
+                a = None
+            if isinstance(a, dict):
+                if name == "todo_write" and isinstance(a.get("todos"), list):
+                    todos = [{"t": _td_clean(str(x.get("content", ""))), "s": str(x.get("status", "pending"))}
+                             for x in a["todos"] if isinstance(x, dict)][:40]
+                    todos_call = call
+                elif name in ("edit", "write", "multiedit", "multi_edit", "apply_patch"):
+                    fp = str(a.get("file_path") or a.get("path") or "")
+                    if fp:
+                        edits.append((tools, re.split(r"[\\/]", fp)[-1].lower()))
+            continue
+        if mode not in ("think", "say"):
+            continue
+        if s.startswith("```"):
+            fence = not fence
+            continue
+        if fence:
+            continue
+        line = raw.rstrip()
+        mi = _TD_ITEM.match(line)
+        if mi:
+            n, t = int(mi.group(1)), _td_clean(mi.group(2))
+            if n == 1:
+                block = {"c": call, "k": tools, "items": [{"n": 1, "t": t, "subs": []}]}
+            elif block and block["c"] == call and n == block["items"][-1]["n"] + 1:
+                block["items"].append({"n": n, "t": t, "subs": []})
+                block["k"] = tools
+            if block and len(block["items"]) >= 2 and (plan is None or plan is block or
+                                                         len(block["items"]) >= len(plan["items"])):
+                plan = block   # the longest list wins (a later short recap or list of options does not)
+            in_list = True
+        elif in_list and block and _TD_SUB.match(line):
+            subs = block["items"][-1]["subs"]
+            if len(subs) < 12:
+                subs.append(_td_clean(_TD_SUB.match(line).group(1), 220))
+        elif s and not line[:1].isspace():
+            in_list = False
+        for sm in _TD_STEP.finditer(s):
+            if sm.group(2).lower() not in _TD_VERBS:
+                continue
+            t = sm.group(1).strip().rstrip(":,").strip()
+            if t.count("`") % 2:
+                t = t.replace("`", "")
+            t = t[:1].upper() + t[1:]
+            k = t.lower()[:60]
+            recent = steps[-8:]
+            if any(x["k"] == k for x in recent):   # said again: move it to the end
+                steps = steps[:-8] + [x for x in recent if x["k"] != k]
+            steps.append({"t": t, "c": call, "i": tools, "k": k})
+            steps = steps[-60:]
+    out_plan = None
+    if plan:
+        P, last = plan["k"], {}
+        items = []
+        for i, it in enumerate(plan["items"]):
+            files = {f.lower() for f in _TD_FILE.findall(it["t"] + " " + " ".join(it["subs"]))}
+            ks = [k for k, f in edits if k > P and f in files]
+            if ks:
+                last[i] = max(ks)
+            items.append({"n": it["n"], "t": it["t"], "subs": it["subs"], "f": sorted(files)})
+        cur = max(last, key=last.get) if last else None
+        for i, it in enumerate(items):
+            it["s"] = "now" if i == cur else "done" if i in last else "open"
+        out_plan = {"c": plan["c"], "items": items}
+    out_steps = [{"t": x["t"], "c": x["c"], "s": "done" if tools > x["i"] else "now"} for x in steps]
+    for x in out_steps[:-1]:
+        if x["s"] == "now":
+            x["s"] = "done"   # a later step was stated: the model moved on
+    res = {"name": path.name, "calls": call, "tools": tools, "todos": todos, "todos_call": todos_call,
+           "plan": out_plan, "steps": out_steps}
+    _TODO_CACHE.clear()
+    _TODO_CACHE[key] = ((st.st_mtime, st.st_size), res)
+    return res
+
+
+def _timeout_min(orch, run):
+    s = read_json(orch / "settings.json") or {}
+    try:
+        return int(float(s.get("worker_timeout_min") or os.environ.get("ORCH_WORKER_TIMEOUT_MIN") or 0)) or \
+            (90 if (s.get("worker") or run.get("worker")) == "hermes" else 150)
+    except ValueError:
+        return 150
+
+
+def project_state(orch):
+    plan = read_json(orch / "plan.json") or {}
+    run = read_json(orch / "RUN.json") or {}
+    running = pid_alive(run.get("pid"))
+    q = read_json(orch / "QUESTION.json") if running else None
+    if q and not pid_alive(q.get("pid")):
+        q = None
+    ms = plan.get("milestones") or []
+    cur = next((m for m in ms if m.get("status") != "done"), None) or (ms[-1] if ms else None)
+    tasks = []
+    if cur:
+        for t in cur.get("tasks") or []:
+            tasks.append({"id": t.get("id"), "title": t.get("title"), "status": t.get("status"),
+                          "cloud": t.get("worker") == "cloud", "done_when": t.get("done_when", ""),
+                          "attempts": t.get("attempts") or 0, "test": t.get("test") or "",
+                          "files": [str(f) for f in (t.get("files") or [])][:20],
+                          "result": str(t.get("result") or "")[:1500],
+                          "started": t.get("started_at") if t.get("in_progress") else None,
+                          "began": t.get("started_at"), "finished": t.get("finished_at"),
+                          "usd": t.get("usd"),
+                          "notes": [{"sev": n.get("severity", ""), "file": n.get("file", ""),
+                                     "problem": str(n.get("problem") or n.get("issue") or "")[:600],
+                                     "fix": str(n.get("fix") or n.get("suggestion") or "")[:400]}
+                                    for n in (t.get("review_notes") or []) if isinstance(n, dict)][:12]})
+    spent = read_json(orch / "logs" / "cloud-spent.json") or {}
+    return {
+        "project": orch.parent.name,
+        "pid": project_id(orch.parent),
+        "running": running,
+        "run": {k: run.get(k) for k in ("started", "worker", "planner", "cloud_only", "no_cloud")} if running else None,
+        "question": q and {"text": q.get("text", ""), "asked": q.get("asked"), "push": q.get("push") or ""},
+        "pause_pending": any(orch.glob("PAUSE*")),
+        "milestone": cur and {"title": cur.get("title"), "status": cur.get("status"),
+                              "rationale": cur.get("rationale", ""), "tasks": tasks,
+                              "number": ms.index(cur) + 1 + int(plan.get("offset") or 0),
+                              "review": bool(cur.get("review"))},
+        "milestones_done": sum(1 for m in ms if m.get("status") == "done"),
+        "milestones": [{"number": i + 1 + int(plan.get("offset") or 0), "title": m.get("title"),
+                        "status": m.get("status"), "tasks": len(m.get("tasks") or []),
+                        "list": [{"id": t.get("id"), "title": t.get("title"), "status": t.get("status"),
+                                  "cloud": t.get("worker") == "cloud"} for t in (m.get("tasks") or [])]}
+                       for i, m in enumerate(ms)],
+        "goal": str(plan.get("goal") or "")[:20000],
+        "cloud_usd": spent.get("usd"),
+        "task_spent": {"id": spent.get("task_id"), "usd": spent.get("task_usd")},
+        "timeout_min": _timeout_min(orch, run),
+        "settings_pending": bool(running and run.get("settings", "") != settings_sig(orch)),
+        "now": time.time(),
+    }
+
+
+def git_diff(proj, staged, limit=90000):
+    """The change a question is about: staged (what would be committed) or everything since HEAD."""
+    def g(*a):
+        r = subprocess.run(["git", "-C", str(proj), "-c", "core.quotepath=off", *a], capture_output=True,
+                           timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else ""
+    out = g("diff", "--no-color", "--no-ext-diff", "-U2", *(["--cached"] if staged else ["HEAD"]))
+    files, used, cut = [], 0, False
+    for part in re.split(r"(?m)^diff --git ", out)[1:]:
+        head, _, body = part.partition("\n")
+        m = re.match(r"a/(.*?) b/(.*)$", head)
+        path = m.group(2) if m else head
+        lines = body.split("\n")
+        add = sum(1 for l in lines if l.startswith("+") and not l.startswith("+++"))
+        rem = sum(1 for l in lines if l.startswith("-") and not l.startswith("---"))
+        hunk = "\n".join(l for l in lines if not l.startswith(("index ", "--- ", "+++ ")))
+        if used + len(hunk) > limit:
+            hunk, cut = hunk[:max(0, limit - used)] + "\n…", True
+        used += len(hunk)
+        files.append({"path": path, "add": add, "del": rem, "text": hunk,
+                      "binary": "Binary files" in body[:400]})
+    untracked = [] if staged else [l for l in g("ls-files", "--others", "--exclude-standard").splitlines() if l][:50]
+    return {"files": files[:60], "untracked": untracked, "truncated": cut or len(files) > 60}
+
+
+def newest_live(logs):
+    try:
+        files = sorted(logs.glob("*.live.txt"), key=lambda f: f.stat().st_mtime)
+    except OSError:
+        return None
+    return files[-1] if files else None
+
+
+# ---------------------------------------------------------------- settings (⚙ tab)
+# Saved to .orch/settings.json; the orchestrator restarts between tasks when it changes.
+# "" always means "default" (the run's own flags / environment).
+MODEL_RE = re.compile(r"^[\w.:/@-]{1,120}\Z")
+SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
+    "planner": ("choice", ["", "deepseek", "claude", "local"]),
+    "worker": ("choice", ["", "dsh", "hermes"]),
+    "cloud": ("choice", ["", "auto", "off", "only"]),
+    "dsh_model": ("model", None), "hermes_model": ("model", None), "local_model": ("model", None),
+    "deepseek_model": ("model", None), "cloud_model": ("model", None),
+    "cloud_effort": ("choice", ["", "off", "low", "high", "max"]),
+    "cloud_max": ("int", (0, 50)),
+    "review_milestone": ("choice", ["", "1", "0"]), "review_tests": ("choice", ["", "1", "0"]),
+    "worker_timeout_min": ("int", (5, 600)), "notify_hours": ("num", (0, 48)),
+}
+_DS_CACHE = {"t": 0, "ids": []}
+
+
+def settings_sig(orch):
+    import hashlib
+    try:
+        return hashlib.sha256((orch / "settings.json").read_bytes()).hexdigest()[:16]
+    except OSError:
+        return ""
+
+
+def clean_settings(body):
+    """Validate what the page sent; returns (settings, error)."""
+    out = {}
+    for k, (kind, arg) in SETTINGS_SPEC.items():
+        v = body.get(k, "")
+        v = "" if v is None else str(v).strip()
+        if v == "":
+            continue
+        if kind == "choice" and v not in arg:
+            return None, f"ugyldig værdi for {k}"
+        if kind == "model" and not MODEL_RE.match(v):
+            return None, f"ugyldigt modelnavn for {k}"
+        if kind in ("int", "num"):
+            try:
+                n = int(v) if kind == "int" else float(v)
+            except ValueError:
+                return None, f"{k} skal være et tal"
+            if not arg[0] <= n <= arg[1]:
+                return None, f"{k} skal være mellem {arg[0]} og {arg[1]}"
+            v = str(n)
+        out[k] = v
+    return out, None
+
+
+def _http_json(url, headers=None, timeout=4):
+    import urllib.request
+    with urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), timeout=timeout) as r:
+        return json.loads(r.read())
+
+
+def _ds_key():
+    key = os.environ.get("DEEPSEEK_API_KEY", "")
+    if not key and os.name == "nt":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as h:
+                key = winreg.QueryValueEx(h, "DEEPSEEK_API_KEY")[0]
+        except OSError:
+            pass
+    return key
+
+
+_SYS = {"t": 0, "v": None, "bt": 0, "bal": None}
+_SHOW = {}            # model name -> architecture facts from Ollama /api/show
+_WARM = {}            # model name -> {"state": loading|ok|error, "t": time, "act": warm|free}
+_MEM_FILE = Path(__file__).with_name("model-mem.json")   # sizes Ollama reported for loaded models
+
+
+def _http_post(url, body, timeout=10):
+    import urllib.request
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read() or b"{}")
+
+
+def _kv_bytes():
+    t = os.environ.get("OLLAMA_KV_CACHE_TYPE", "")
+    if not t and os.name == "nt":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as h:
+                t = winreg.QueryValueEx(h, "OLLAMA_KV_CACHE_TYPE")[0]
+        except OSError:
+            pass
+    return {"q8_0": 1.07, "q4_0": 0.57}.get(t.strip().lower(), 2.0)
+
+
+def _model_facts(name):
+    if name in _SHOW:
+        return _SHOW[name]
+    f = {}
+    try:
+        d = _http_post("http://127.0.0.1:11434/api/show", {"model": name}, 6)
+        mi, arch = d.get("model_info") or {}, (d.get("model_info") or {}).get("general.architecture", "")
+        g = lambda k: mi.get(f"{arch}.{k}")
+        one = lambda v: max(v) if isinstance(v, list) and v else v
+        layers, heads = one(g("block_count")) or 0, one(g("attention.head_count")) or 1
+        kvh = one(g("attention.head_count_kv")) or heads
+        kl = one(g("attention.key_length")) or ((one(g("embedding_length")) or 0) // max(1, heads))
+        vl = one(g("attention.value_length")) or kl
+        iv = one(g("full_attention_interval"))
+        full = -(-layers // iv) if iv else layers   # hybrid models keep a KV cache in every n-th layer only
+        m = re.search(r"num_ctx\s+(\d+)", d.get("parameters") or "")
+        ctx = int(m.group(1)) if m else 4096
+        lab = mi.get("general.size_label") or ""
+        act = (re.search(r"-A(\d+(?:\.\d+)?B)", lab) or [None, ""])[1]
+        fam = " ".join((d.get("details") or {}).get("families") or []) + " " + arch
+        f = {"ctx": ctx, "kv_gb": ctx * full * kvh * (kl + vl) * _kv_bytes() / 1e9,
+             "moe": bool(act) or "moe" in fam.lower() or bool(g("expert_count")), "active": act}
+    except Exception:
+        pass
+    _SHOW[name] = f
+    return f
+
+
+def _measured():
+    try:
+        return json.loads(_MEM_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def model_fit(tags, vram_gb):
+    """For each Ollama model: estimated memory (measured if it has been loaded) and how much fits on the GPU."""
+    meas, out = _measured(), {}
+    budget = max(0.0, vram_gb - 0.7) if vram_gb else 0   # Windows and the desktop keep some VRAM
+    # Ollama never fills the whole budget with weights (buffers, KV cache): learn how much from a measured model
+    cal = [x["vram"] / budget for x in meas.values() if budget and x.get("vram") and x["vram"] < x["gb"] * 0.95]
+    eff = budget * min(0.9, max(0.6, sum(cal) / len(cal))) if cal else budget * 0.85
+    for m in tags:
+        n, gbs = m["name"], (m.get("size") or 0) / 1e9
+        f = _model_facts(n)
+        mm = meas.get(n)
+        est = mm["gb"] if mm else gbs + f.get("kv_gb", 0) + 0.6
+        if mm and mm.get("vram") is not None:
+            gpu = round(min(100, mm["vram"] / mm["gb"] * 100))
+        else:
+            gpu = round(min(100, eff / est * 100)) if eff and est else None
+        out[n] = {"est": round(est, 1), "measured": bool(mm), "moe": f.get("moe", False),
+                  "active": f.get("active", ""), "ctx": f.get("ctx"), "gpu": gpu}
+    return out
+
+
+def system_info():
+    """DeepSeek balance, GPU, RAM and what Ollama has loaded, for the settings tab."""
+    now = time.time()
+    if _SYS["v"] and now - _SYS["t"] < 3:
+        return _SYS["v"]
+    out = {}
+    if now - _SYS["bt"] > 120:   # the balance changes slowly; do not ask DeepSeek every poll
+        bal, key = None, _ds_key()
+        if key:
+            try:
+                j = _http_json("https://api.deepseek.com/user/balance", {"Authorization": f"Bearer {key}"}, 6)
+                bi = [x for x in j.get("balance_infos", []) if x.get("currency") == "USD"] or j.get("balance_infos", [])
+                if bi:
+                    bal = {"amount": float(bi[0].get("total_balance") or 0), "cur": bi[0].get("currency", "USD"),
+                           "ok": bool(j.get("is_available", True))}
+            except Exception:
+                bal = _SYS["bal"]
+        _SYS.update(bt=now, bal=bal)
+    out["balance"] = _SYS["bal"]
+    try:
+        r = subprocess.run(["nvidia-smi", "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw",
+                            "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=4,
+                           creationflags=0x08000000 if os.name == "nt" else 0)
+        g = [x.strip() for x in r.stdout.splitlines()[0].split(",")]
+        num = lambda x: float(x) if x.replace(".", "", 1).isdigit() else None
+        out["gpu"] = {"name": g[0].replace("NVIDIA ", "").replace("GeForce ", ""), "util": num(g[1]),
+                      "mem": (num(g[2]) or 0) / 1024, "memt": (num(g[3]) or 0) / 1024, "temp": num(g[4]), "w": num(g[5])}
+    except Exception:
+        pass
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            class MS(ctypes.Structure):
+                _fields_ = [("len", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong),
+                            ("avail", ctypes.c_ulonglong), ("tp", ctypes.c_ulonglong), ("ap", ctypes.c_ulonglong),
+                            ("tv", ctypes.c_ulonglong), ("av", ctypes.c_ulonglong), ("ae", ctypes.c_ulonglong)]
+            ms = MS(); ms.len = ctypes.sizeof(MS)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms))
+            out["ram"] = {"used": (ms.total - ms.avail) / 2**30, "total": ms.total / 2**30}
+        except Exception:
+            pass
+    try:
+        from datetime import datetime
+        ms = []
+        for m in _http_json("http://127.0.0.1:11434/api/ps").get("models", []):
+            exp = None
+            try:
+                e = re.sub(r"(\.\d{6})\d+", r"\1", m.get("expires_at") or "")
+                exp = max(0, int(datetime.fromisoformat(e).timestamp() - now))
+            except Exception:
+                pass
+            ms.append({"name": m.get("name"), "gb": (m.get("size") or 0) / 1e9, "vram": (m.get("size_vram") or 0) / 1e9,
+                       "ctx": m.get("context_length"), "exp": exp})
+        out["ollama"] = ms
+        meas = _measured()
+        new = {x["name"]: {"gb": round(x["gb"], 2), "vram": round(x["vram"], 2)} for x in ms if x["gb"]}
+        if any(meas.get(k) != v for k, v in new.items()):
+            meas.update(new)
+            try:
+                _MEM_FILE.write_text(json.dumps(meas, indent=1), encoding="utf-8")
+            except OSError:
+                pass
+    except Exception:
+        out["ollama"] = None   # Ollama is not running
+    for k, w in list(_WARM.items()):   # forget finished warm-ups after a while
+        if w["state"] != "loading" and now - w["t"] > 120:
+            _WARM.pop(k, None)
+    out["warm"] = {k: w["state"] + ":" + w.get("act", "warm") for k, w in _WARM.items()}
+    _SYS.update(t=now, v=out)
+    return out
+
+
+_STATS = {}   # log path -> (mtime, size, attempts)
+_TASK_RE = re.compile(r"^\[(\d\d):(\d\d):(\d\d)\] ▶ (M\d+\.T\d+) .*?\(forsøg (\d+)\)(?:\s*☁ (\S+))?(?:\s*🛠 (\w+) · (\S+))?\s*$")
+
+
+def _parse_attempts(path, dsh_models, dsh_default):
+    """Every worker attempt in one orchestrator.log: model, speed, steps, cost and how it ended."""
+    from datetime import datetime, timedelta
+    out, cur, day, worker, run_model, last = [], None, None, "dsh", None, None
+
+    def close(how):
+        nonlocal cur
+        if cur:
+            cur["end"] = how
+            out.append(cur)
+        cur = None
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            m = re.match(r"^=+ (\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) orchestrator startet", line)
+            if m:
+                close("afbrudt")
+                day = datetime.strptime(m.group(1) + " " + m.group(2), "%Y-%m-%d %H:%M:%S")
+                last, worker, run_model = day, "dsh", None
+                continue
+            tm = re.match(r"^\[(\d\d):(\d\d):(\d\d)\]", line)
+            ts = None
+            if tm and day:
+                ts = day.replace(hour=int(tm.group(1)), minute=int(tm.group(2)), second=int(tm.group(3)))
+                while last and ts < last - timedelta(hours=12):
+                    ts += timedelta(days=1)
+                last = ts
+            if "] Worker: " in line:
+                worker = line.split("] Worker: ", 1)[1].split()[0].strip().lower()
+            mm = re.search(r"dsh-worker bruger model (\S+)", line)
+            if mm:
+                run_model = mm.group(1)
+            m = _TASK_RE.match(line.rstrip())
+            if m:
+                close("tilbage")
+                cloud, wk, mdl = m.group(6), m.group(7), m.group(8)
+                cur = {"task": m.group(4), "n": int(m.group(5)), "cloud": bool(cloud), "worker": "☁" if cloud else (wk or worker),
+                       "model": cloud or mdl or (run_model if worker == "dsh" else None), "run_worker": worker,
+                       "t0": ts.timestamp() if ts else None, "tps": [], "ctxk": None, "steps": None, "usd": 0.0,
+                       "fails": 0, "t1": None}
+                continue
+            if not cur:
+                continue
+            mm = re.search(r"\((\d+(?:[.,]\d+)?) tok/s\)", line)
+            if mm:
+                cur["tps"].append(float(mm.group(1).replace(",", ".")))
+            mm = re.search(r"kontekst \d+k/(\d+)k", line)
+            if mm:
+                cur["ctxk"] = int(mm.group(1))
+            mm = re.search(r"worker brugte (\d+) trin", line)
+            if mm:
+                cur["steps"] = int(mm.group(1))
+            mm = re.search(r"☁ DeepSeek: .*?ca\. \$([\d.]+)", line)
+            if mm:
+                cur["usd"] += float(mm.group(1))
+            if "✘ test fejlede" in line:
+                cur["fails"] += 1
+            mm = re.search(r"✔ (M\d+\.T\d+) bestået", line)
+            if mm and mm.group(1) == cur["task"]:
+                cur["t1"] = ts.timestamp() if ts else None
+                close("ok")
+    close("kører")
+    for a in out:   # old lines do not name the local model: work it out from the context size
+        if not a["model"] and a["run_worker"] == "dsh":
+            k = a["ctxk"]
+            if dsh_default and (not k or re.search(rf"-{k}k\b", dsh_default)):
+                a["model"] = dsh_default
+            else:
+                cand = [m for m in dsh_models if k and re.search(rf"-{k}k\b", m)]
+                a["model"] = cand[0] if len(cand) == 1 else None
+            a["guessed"] = True
+        a["model"] = (a["model"] or a["worker"] + " · ?").removesuffix(":latest")
+    return out
+
+
+def model_stats(orch):
+    """Speed and success per model, from this project's log and its sibling projects' logs."""
+    dsh_models, dsh_default = _dsh_models()
+    logs = {orch / "logs" / "orchestrator.log"}
+    try:
+        logs |= set(orch.parent.parent.glob("*/.orch/logs/orchestrator.log"))
+    except OSError:
+        pass
+    att, projects = [], 0
+    for p in logs:
+        try:
+            st = p.resolve().stat()
+        except OSError:
+            continue
+        key = str(p.resolve()).lower()
+        c = _STATS.get(key)
+        if not c or c[0] != st.st_mtime or c[1] != st.st_size:
+            try:
+                c = (st.st_mtime, st.st_size, _parse_attempts(p, dsh_models, dsh_default))
+            except Exception:
+                continue
+            _STATS[key] = c
+        if any(a.get("_src") == key for a in att):
+            continue
+        projects += 1
+        att += [dict(a, project=p.parent.parent.parent.name, _src=key) for a in c[2]]
+    by = {}
+    for a in att:
+        if a["end"] in ("afbrudt", "kører"):
+            continue
+        s = by.setdefault(a["model"], {"model": a["model"], "cloud": a["cloud"], "attempts": 0, "ok": 0,
+                                       "first": 0, "first_ok": 0, "tps": [], "dur": [], "steps": [], "usd": 0.0,
+                                       "guessed": 0, "last": 0, "projects": set()})
+        s["attempts"] += 1
+        s["ok"] += a["end"] == "ok"
+        if a["n"] == 1:
+            s["first"] += 1
+            s["first_ok"] += a["end"] == "ok"
+        s["tps"] += a["tps"]
+        if a["end"] == "ok" and a["t0"] and a["t1"]:
+            s["dur"].append(a["t1"] - a["t0"])
+        if a["steps"]:
+            s["steps"].append(a["steps"])
+        s["usd"] += a["usd"]
+        s["guessed"] += bool(a.get("guessed"))
+        s["last"] = max(s["last"], a["t0"] or 0)
+        s["projects"].add(a["project"])
+    med = lambda v: sorted(v)[len(v) // 2] if v else None
+    res = [{"model": s["model"], "cloud": s["cloud"], "attempts": s["attempts"], "ok": s["ok"],
+            "first": s["first"], "first_ok": s["first_ok"], "tps": med(s["tps"]), "dur": med(s["dur"]),
+            "steps": med(s["steps"]), "usd": round(s["usd"], 4),
+            "usd_task": round(s["usd"] / s["ok"], 4) if s["ok"] and s["usd"] else None,
+            "guessed": s["guessed"], "last": s["last"], "projects": sorted(s["projects"])} for s in by.values()]
+    res.sort(key=lambda x: (-x["attempts"], x["model"]))
+    return {"models": res, "projects": projects}
+
+
+_LEDGER = {}   # ledger path -> (mtime, size, entries)
+
+
+def spend_history(orch):
+    """DeepSeek spend over time from every project's cloud-usage.jsonl: per day, month, milestone and task."""
+    import datetime as dt
+    files = {orch / "logs" / "cloud-usage.jsonl"}
+    try:
+        files |= set(orch.parent.parent.glob("*/.orch/logs/cloud-usage.jsonl"))
+    except OSError:
+        pass
+    rows, seen = [], set()
+    for p in files:
+        try:
+            key = str(p.resolve()).lower()
+            st = p.stat()
+        except OSError:
+            continue
+        if key in seen:
+            continue
+        seen.add(key)
+        c = _LEDGER.get(key)
+        if not c or c[0] != st.st_mtime or c[1] != st.st_size:
+            ent = []
+            with open(p, encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    try:
+                        d = json.loads(line)
+                        t = dt.datetime.fromisoformat(d["time"])
+                        ent.append((t, str(d.get("task", "")), float(d.get("usd") or 0)))
+                    except (ValueError, KeyError, TypeError):
+                        continue
+            c = _LEDGER[key] = (st.st_mtime, st.st_size, ent)
+        proj = p.parent.parent.parent.name
+        rows += [(t, task, usd, proj) for t, task, usd in c[2]]
+    now = dt.datetime.now()
+    today, month = now.date(), (now.year, now.month)
+    kind = lambda task: "review" if task.startswith("review:") else "plan" if task == "plan" else "worker"
+    days = {(today - dt.timedelta(days=i)).isoformat(): {"worker": 0.0, "review": 0.0, "plan": 0.0} for i in range(30)}
+    months, ms, tasks, projects = {}, {}, {}, {}
+    tot = {"all": 0.0, "today": 0.0, "month": 0.0, "week": 0.0, "calls": len(rows)}
+    first = min((r[0] for r in rows), default=None)
+    for t, task, usd, proj in rows:
+        k = kind(task)
+        tot["all"] += usd
+        if t.date() == today:
+            tot["today"] += usd
+        if (t.year, t.month) == month:
+            tot["month"] += usd
+        if (today - t.date()).days < 7:
+            tot["week"] += usd
+        d = days.get(t.date().isoformat())
+        if d is not None:
+            d[k] += usd
+        mk = f"{t.year}-{t.month:02d}"
+        months[mk] = months.get(mk, 0.0) + usd
+        projects[proj] = projects.get(proj, 0.0) + usd
+        m = re.search(r"\bM(\d+)", task)
+        if m:
+            e = ms.setdefault((proj, "M" + m.group(1)), {"project": proj, "ms": "M" + m.group(1), "usd": 0.0,
+                                                          "worker": 0.0, "review": 0.0, "calls": 0, "last": 0})
+            e["usd"] += usd
+            e[k if k != "plan" else "worker"] += usd
+            e["calls"] += 1
+            e["last"] = max(e["last"], t.timestamp())
+        tm = re.search(r"\bM\d+\.T\d+", task)
+        if tm and k == "worker":
+            e = tasks.setdefault((proj, tm.group(0)), {"project": proj, "task": tm.group(0), "usd": 0.0, "tries": 0})
+            e["usd"] += usd
+            e["tries"] += 1
+    active = [sum(v.values()) for k, v in days.items() if (today - dt.date.fromisoformat(k)).days < 14 and sum(v.values()) > 0]
+    r4 = lambda x: round(x, 4)
+    return {
+        "total": {k: (r4(v) if isinstance(v, float) else v) for k, v in tot.items()},
+        "since": first.date().isoformat() if first else None,
+        "per_active_day": r4(sum(active) / len(active)) if active else None,
+        "days": [{"date": k, **{kk: r4(vv) for kk, vv in v.items()}} for k, v in sorted(days.items())],
+        "months": [{"month": k, "usd": r4(v)} for k, v in sorted(months.items())],
+        "milestones": sorted(({**e, "usd": r4(e["usd"]), "worker": r4(e["worker"]), "review": r4(e["review"])}
+                              for e in ms.values()), key=lambda e: -e["last"])[:12],
+        "tasks": sorted(({**e, "usd": r4(e["usd"])} for e in tasks.values()), key=lambda e: -e["usd"])[:5],
+        "projects": [{"project": k, "usd": r4(v)} for k, v in sorted(projects.items(), key=lambda x: -x[1])],
+    }
+
+
+PUSH_DEFAULTS = {"on": True, "events": {"question": True, "error": True, "done": True, "long": True, "loop": True},
+                 "quiet": {"on": False, "from": "22:00", "to": "07:00", "allow": "urgent"}}
+TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d\Z")
+
+
+def _ntfy_target():
+    v = os.environ.get("ORCH_NTFY", "").strip()
+    if not v:
+        try:
+            v = next((l.strip() for l in Path(__file__).with_name("notify.txt").read_text(encoding="utf-8").splitlines()
+                      if l.strip() and not l.strip().startswith("#")), "")
+        except OSError:
+            v = ""
+    if not v:
+        return None
+    return v.rstrip("/") if v.startswith("http") else "https://ntfy.sh/" + v
+
+
+def push_prefs(orch):
+    p = json.loads(json.dumps(PUSH_DEFAULTS))
+    try:
+        d = json.loads((orch / "push.json").read_text(encoding="utf-8"))
+        p["on"] = bool(d.get("on", True))
+        p["events"].update({k: bool(v) for k, v in (d.get("events") or {}).items() if k in p["events"]})
+        p["quiet"].update({k: v for k, v in (d.get("quiet") or {}).items() if k in p["quiet"]})
+    except (OSError, ValueError, AttributeError):
+        pass
+    return p
+
+
+def push_info(orch):
+    url = _ntfy_target()
+    tgt = None
+    if url:
+        server, _, topic = url.rpartition("/")
+        tgt = {"server": server.split("://", 1)[-1], "topic": topic[:6] + "…" if len(topic) > 8 else topic}
+    log = []
+    try:
+        with open(orch / "logs" / "push-log.jsonl", encoding="utf-8", errors="replace") as fh:
+            for line in fh.readlines()[-8:]:
+                try:
+                    log.append(json.loads(line))
+                except ValueError:
+                    pass
+    except OSError:
+        pass
+    try:
+        held = json.loads((orch / "logs" / "push-held.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        held = []
+    rs = read_json(orch / "settings.json") or {}
+    return {"target": tgt, "prefs": push_prefs(orch), "log": log[::-1], "held": len(held),
+            "click": bool(os.environ.get("ORCH_WEB_URL")), "hours": (rs or {}).get("notify_hours")}
+
+
+def push_save(orch, body):
+    ev = body.get("events") or {}
+    q = body.get("quiet") or {}
+    if not TIME_RE.match(str(q.get("from", "22:00"))) or not TIME_RE.match(str(q.get("to", "07:00"))):
+        return "Tid skal skrives som TT:MM"
+    p = {"on": bool(body.get("on", True)),
+         "events": {k: bool(ev.get(k, True)) for k in PUSH_DEFAULTS["events"]},
+         "quiet": {"on": bool(q.get("on")), "from": str(q.get("from", "22:00")), "to": str(q.get("to", "07:00")),
+                   "allow": "none" if q.get("allow") == "none" else "urgent"}}
+    tmp = orch / "push.tmp"
+    tmp.write_text(json.dumps(p, indent=1), encoding="utf-8")
+    os.replace(tmp, orch / "push.json")
+    return None
+
+
+def push_test(orch):
+    import urllib.request
+    url = _ntfy_target()
+    if not url:
+        return "Push er ikke sat op (kør: python orchestrator.py notify)"
+    server, _, topic = url.rpartition("/")
+    msg = "📨 Testbesked fra websiden: push-beskeder virker."
+    data = {"topic": topic, "title": f"Orchestrator: {orch.parent.name}", "message": msg, "priority": 3, "tags": ["robot"]}
+    if os.environ.get("ORCH_WEB_URL"):
+        data["click"] = os.environ["ORCH_WEB_URL"]
+    status, err = "sent", None
+    try:
+        urllib.request.urlopen(urllib.request.Request(server + "/", data=json.dumps(data).encode(),
+                                                      headers={"Content-Type": "application/json"}), timeout=10).read()
+    except Exception as e:
+        status, err = "failed", f"Kunne ikke sende: {e}"
+    try:
+        (orch / "logs").mkdir(parents=True, exist_ok=True)
+        with open(orch / "logs" / "push-log.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "cat": "test", "msg": msg, "status": status}) + "\n")
+    except OSError:
+        pass
+    return err
+
+
+def warm_model(name, act):
+    """Load a model into memory for 30 min (or free it) in the background."""
+    _WARM[name] = {"state": "loading", "t": time.time(), "act": act}
+    _SYS["t"] = 0
+
+    def run():
+        try:
+            _http_post("http://127.0.0.1:11434/api/generate",
+                       {"model": name, "keep_alive": "30m" if act == "warm" else 0}, 900)
+            _WARM[name] = {"state": "ok", "t": time.time(), "act": act}
+        except Exception:
+            _WARM[name] = {"state": "error", "t": time.time(), "act": act}
+        _SYS["t"] = 0
+    threading.Thread(target=run, daemon=True).start()
+
+
+def _deepseek_ids():
+    if time.time() - _DS_CACHE["t"] < 3600 and _DS_CACHE["ids"]:
+        return _DS_CACHE["ids"]
+    key = _ds_key()
+    ids = []
+    if key:
+        try:
+            ids = [m["id"] for m in _http_json("https://api.deepseek.com/models",
+                                              {"Authorization": f"Bearer {key}"}, 8).get("data", [])]
+        except Exception:
+            pass
+    if ids:
+        _DS_CACHE.update(t=time.time(), ids=ids)
+    return ids or _DS_CACHE["ids"]
+
+
+def _dsh_models():
+    """Ollama models the dsh headless profile knows (only those can be chosen for dsh)."""
+    home = Path(os.environ.get("DSH_HOME") or Path.home() / ".dsh")
+    try:
+        lines = (home / "profiles" / "headless" / "cordis.patch.yml").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return [], ""
+    out, default, in_ollama, ind = [], "", False, 0
+    for i, l in enumerate(lines):
+        s = l.strip()
+        if s == "ollama:":
+            in_ollama, ind = True, len(l) - len(l.lstrip())
+            continue
+        if in_ollama:
+            if s and len(l) - len(l.lstrip()) <= ind:
+                in_ollama = False
+            elif s.startswith("- id:"):
+                out.append(s[5:].strip())
+        if s == "- id: agent-default-model":
+            for nxt in lines[i + 1:i + 6]:
+                if nxt.strip().startswith("model:"):
+                    default = nxt.split(":", 1)[1].strip()
+    return out, default
+
+
+def settings_options():
+    info, loaded, tags = {}, [], []
+    try:
+        tags = _http_json("http://127.0.0.1:11434/api/tags").get("models", [])
+        ollama = sorted(m["name"] for m in tags)
+        for m in tags:
+            d = m.get("details") or {}
+            info[m["name"]] = {"gb": round((m.get("size") or 0) / 1e9, 1), "params": d.get("parameter_size") or "",
+                               "quant": d.get("quantization_level") or ""}
+        loaded = [m.get("name") for m in _http_json("http://127.0.0.1:11434/api/ps").get("models", [])]
+    except Exception:
+        ollama, tags = sorted(info), []
+    g = (system_info() or {}).get("gpu") or {}
+    fit = model_fit(tags, g.get("memt") or 0) if tags else {}
+    dsh, dsh_default = _dsh_models()
+    return {"ollama": ollama, "dsh": dsh, "dsh_default": dsh_default, "deepseek": _deepseek_ids(),
+            "info": info, "loaded": loaded, "fit": fit, "vram": round(g.get("memt") or 0, 1)}
+
+
+def save_settings(orch, s):
+    ex = orch.parent / ".git" / "info" / "exclude"   # never let a worker commit it
+    try:
+        if ex.parent.exists() and ".orch/settings*" not in ex.read_text(encoding="utf-8", errors="replace"):
+            with open(ex, "a", encoding="utf-8") as f:
+                f.write("\n.orch/settings*\n")
+    except OSError:
+        pass
+    if not s:
+        try:
+            (orch / "settings.json").unlink()
+        except FileNotFoundError:
+            pass
+        return
+    tmp = orch / "settings.tmp"
+    tmp.write_text(json.dumps(s, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, orch / "settings.json")
+
+
+_RELOAD_LOCK = threading.Lock()
+_LOADED_MTIME = None
+
+
+def _fresh():
+    """Pick up an edited webview.py without restarting the run: reloading re-executes the
+    file in this module's namespace, so the running server sees the new page and routes.
+    A broken file is ignored (the old code keeps serving)."""
+    global _LOADED_MTIME
+    mod = sys.modules.get(__name__)
+    if __name__ == "__main__" or mod is None:
+        return
+    try:
+        mt = Path(__file__).stat().st_mtime
+    except OSError:
+        return
+    if _LOADED_MTIME is None:
+        _LOADED_MTIME = mt
+        return
+    if mt == _LOADED_MTIME:
+        return
+    with _RELOAD_LOCK:
+        if mt == _LOADED_MTIME:
+            return
+        old = mt
+        try:
+            compile(Path(__file__).read_text(encoding="utf-8"), __file__, "exec")
+            importlib.reload(mod)
+        except Exception:
+            pass
+        mod._LOADED_MTIME = old   # also stops retrying a broken file
+
+
+# ---------------------------------------------------------------- projects
+# projects.json (next to this file) lists the projects that were `init`ed or `run`; the page
+# shows one at a time, chosen per browser with the cookie PCOOKIE, and can start or queue a run.
+PROJECTS_FILE = Path(__file__).resolve().parent / "projects.json"
+QUEUE_FILE = Path(__file__).resolve().parent / "start-queue.json"
+PCOOKIE = "orchp"
+_PROJ_LOCK = threading.Lock()
+
+
+def project_id(proj):
+    import hashlib
+    return hashlib.sha1(str(Path(proj).resolve()).lower().encode("utf-8")).hexdigest()[:10]
+
+
+def register_project(proj):
+    """Remember a project for the project picker (called by init and run). Never raises."""
+    try:
+        proj = str(Path(proj).resolve())
+        with _PROJ_LOCK:
+            d = read_json(PROJECTS_FILE) or {}
+            lst = [x for x in d.get("projects") or [] if isinstance(x, dict) and x.get("path")]
+            if not any(Path(x["path"]).resolve() == Path(proj) for x in lst):
+                lst.append({"path": proj, "added": time.time()})
+                tmp = PROJECTS_FILE.with_suffix(".tmp")
+                tmp.write_text(json.dumps({"projects": lst}, indent=2, ensure_ascii=False), encoding="utf-8")
+                os.replace(tmp, PROJECTS_FILE)
+    except OSError:
+        pass
+
+
+def projects(extra=None):
+    """Registered projects that still have .orch/plan.json: [(id, project dir)]."""
+    paths = [x.get("path") for x in (read_json(PROJECTS_FILE) or {}).get("projects") or [] if isinstance(x, dict)]
+    if extra:
+        paths.append(str(Path(extra).parent))
+    out, seen = [], set()
+    for pth in paths:
+        try:
+            d = Path(pth).resolve()
+        except (OSError, TypeError):
+            continue
+        i = project_id(d)
+        if i not in seen and (d / ".orch" / "plan.json").is_file():
+            seen.add(i)
+            out.append((i, d))
+    return out
+
+
+def project_running(proj):
+    return pid_alive((read_json(Path(proj) / ".orch" / "RUN.json") or {}).get("pid"))
+
+
+def pick_orch(handler):
+    """The .orch folder this request is about: the browser's choice, else a running
+    project, else the server's own, else the first one."""
+    default = getattr(handler, "orch_default", None) or type(handler).orch
+    lst = projects(default)
+    want = ""
+    for part in (handler.headers.get("Cookie") or "").split(";"):
+        n, _, v = part.strip().partition("=")
+        if n == PCOOKIE:
+            want = v.strip()
+    for i, d in lst:
+        if i == want:
+            return d / ".orch"
+    for i, d in lst:
+        if project_running(d):
+            return d / ".orch"
+    if default is not None:
+        return Path(default)
+    return lst[0][1] / ".orch" if lst else None
+
+
+def _ago(t):
+    if not t:
+        return ""
+    s = max(0, time.time() - t)
+    if s < 90:
+        return "lige nu"
+    if s < 5400:
+        return f"for {round(s / 60)} min siden"
+    if s < 129600:
+        return f"for {round(s / 3600)} t siden"
+    return f"for {round(s / 86400)} dage siden"
+
+
+def projects_info(current):
+    q = read_json(QUEUE_FILE) or {}
+    out = []
+    for i, d in projects(current):
+        orch = d / ".orch"
+        plan = read_json(orch / "plan.json") or {}
+        ms = plan.get("milestones") or []
+        cur = next((m for m in ms if m.get("status") != "done"), None) or (ms[-1] if ms else None)
+        tasks = (cur or {}).get("tasks") or []
+        done = sum(1 for t in tasks if t.get("status") in ("done", "skipped"))
+        run = project_running(d)
+        qn = read_json(orch / "QUESTION.json") if run else None
+        last = None
+        for f in (orch / "logs" / "orchestrator.log", orch / "plan.json"):
+            try:
+                last = max(last or 0, f.stat().st_mtime)
+            except OSError:
+                pass
+        status = ("ask" if qn and pid_alive(qn.get("pid")) else "run") if run else "stop"
+        out.append({"id": i, "name": d.name, "path": str(d), "status": status,
+                    "pause": run and any(orch.glob("PAUSE*")),
+                    "ms": (f"M{ms.index(cur) + 1 + int(plan.get('offset') or 0)} · {done}/{len(tasks)}"
+                           if cur else "ingen milepæle endnu"),
+                    "title": (cur or {}).get("title") or "",
+                    "all_done": bool(ms) and all(m.get("status") == "done" for m in ms),
+                    "last": _ago(last), "last_t": last,
+                    "current": current is not None and Path(current).resolve() == orch.resolve(),
+                    "queued": q.get("id") == i})
+    out.sort(key=lambda x: (x["status"] == "stop", -(x["last_t"] or 0)))
+    return {"projects": out, "queue": q or None}
+
+
+def _python_console():
+    """python.exe (not pythonw.exe): a run needs a console for its questions."""
+    exe = Path(sys.executable)
+    alt = exe.with_name("python.exe")
+    return str(alt if exe.name.lower() == "pythonw.exe" and alt.exists() else exe)
+
+
+def launch_run(proj):
+    """Start `orchestrator.py run <proj>` in its own console window on the PC."""
+    env = {k: v for k, v in os.environ.items() if k not in ("ORCH_CHILD", "ORCH_RELOADED", "ORCH_WEB_URL")}
+    flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+    subprocess.Popen([_python_console(), str(Path(__file__).resolve().with_name("orchestrator.py")), "run", str(proj)],
+                     cwd=str(proj), env=env, creationflags=flags, close_fds=True)
+
+
+def run_queue(finished=None):
+    """Start the queued project if the one it waits for has stopped. `finished` is the
+    project dir of a run that just ended in this process. Returns the started name or None."""
+    with _PROJ_LOCK:
+        q = read_json(QUEUE_FILE)
+        if not q:
+            return None
+        target = next((d for i, d in projects() if i == q.get("id")), None)
+        after = q.get("after")
+        if target is None:
+            QUEUE_FILE.unlink(missing_ok=True)
+            return None
+        waiting = after and project_running(after) and not (finished and Path(after).resolve() == Path(finished).resolve())
+        if waiting or project_running(target):
+            if project_running(target):
+                QUEUE_FILE.unlink(missing_ok=True)
+            return None
+        # Claim the entry by renaming it: two processes may watch the queue (a run's own web
+        # page and the always-on service); only the one whose rename works starts the run.
+        claim = QUEUE_FILE.with_name(f"start-queue.{os.getpid()}.claim")
+        try:
+            os.replace(QUEUE_FILE, claim)   # fails if another process took it first
+        except OSError:
+            return None
+        if read_json(claim) != q:
+            claim.unlink(missing_ok=True)
+            return None
+        claim.unlink(missing_ok=True)
+        try:
+            launch_run(target)
+        except OSError:
+            return None
+        return target.name
+
+
+def _queue_loop():
+    while True:
+        time.sleep(4)
+        try:
+            run_queue()
+        except Exception:
+            pass
+
+
+_QUEUE_THREAD = None
+
+
+def start_queue_thread():
+    global _QUEUE_THREAD
+    if _QUEUE_THREAD is None:
+        _QUEUE_THREAD = threading.Thread(target=lambda: _queue_loop(), daemon=True, name="startqueue")
+        _QUEUE_THREAD.start()
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "orchestrator-web"
+    orch = None          # chosen per request (pick_orch)
+    orch_default = None  # the server's own project (None for `web` without a project)
+    key = ""
+
+    def log_message(self, fmt, *args):   # keep the orchestrator's console clean
+        pass
+
+    # ---------------------------------------------------------------- helpers
+    def _authed(self, q):
+        k = (q.get("k") or [""])[0]
+        if k and hmac.compare_digest(k, self.key):
+            return "url"
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            n, _, v = part.strip().partition("=")
+            if n == COOKIE and hmac.compare_digest(v, self.key):
+                return "cookie"
+        return None
+
+    def _send(self, code, body, ctype="application/json; charset=utf-8", extra=None):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body, ensure_ascii=False)
+        if isinstance(body, str):
+            body = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    # ---------------------------------------------------------------- routes
+    def do_GET(self):
+        _fresh()
+        return _route_get(self)
+
+    def do_POST(self):
+        _fresh()
+        return _route_post(self)
+
+
+def _route_get(self):
+        self.orch = pick_orch(self)
+        u = urlparse(self.path)
+        q = parse_qs(u.query)
+        if u.path == "/manifest.json":
+            return self._send(200, MANIFEST, "application/manifest+json")
+        if u.path == "/icon.svg":
+            return self._send(200, ICON, "image/svg+xml")
+        how = self._authed(q)
+        if not how:
+            return self._send(403, LOCKED, "text/html; charset=utf-8")
+        start_queue_thread()
+        if u.path == "/api/projects":
+            return self._send(200, projects_info(self.orch))
+        if self.orch is None:
+            if u.path == "/" and how != "url":
+                return self._send(200, NO_PROJECT, "text/html; charset=utf-8")
+            if u.path != "/":
+                return self._send(404, {"error": "intet projekt"})
+        if u.path == "/":
+            if how == "url":   # store the key and drop it from the address bar
+                c = f"{COOKIE}={self.key}; Max-Age=31536000; Path=/; HttpOnly; SameSite=Lax"
+                return self._send(303, "", "text/plain", {"Set-Cookie": c, "Location": "/"})
+            # Lax (not Strict): a tap on a push message is a cross-site navigation, and a
+            # Strict cookie is not sent then. Refreshing it here upgrades old Strict cookies.
+            page = PAGE.replace("@@PROJECT@@", self.orch.parent.name).replace(
+                "@@ROOT@@", json.dumps(str(self.orch.parent.resolve()) + os.sep).replace("<", "\\u003c")).replace(
+                "@@VER@@", PAGE_VER).replace("@@PID@@", project_id(self.orch.parent))
+            return self._send(200, page,
+                              "text/html; charset=utf-8",
+                              {"Set-Cookie": f"{COOKIE}={self.key}; Max-Age=31536000; Path=/; HttpOnly; SameSite=Lax",
+                               "Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; "
+                               "style-src 'unsafe-inline'; img-src 'self' data:"})
+        if u.path == "/api/diff":
+            if not project_state(self.orch).get("question"):
+                return self._send(409, json.dumps({"error": "intet spørgsmål"}))
+            try:
+                d = git_diff(self.orch.parent, (q.get("staged") or ["0"])[0] == "1")
+            except (OSError, subprocess.SubprocessError) as e:
+                return self._send(500, json.dumps({"error": str(e)}))
+            return self._send(200, json.dumps(d))
+        if u.path == "/api/state":
+            st = project_state(self.orch)
+            logs = self.orch / "logs"
+            lp = int((q.get("log_pos") or ["-1"])[0])
+            txt, pos, reset = read_chunk(logs / "orchestrator.log", lp)
+            st["log"] = {"text": txt, "pos": pos, "reset": reset}
+            st["ver"] = PAGE_VER
+            live = newest_live(logs)
+            name = (q.get("live_name") or [""])[0]
+            vp = int((q.get("live_pos") or ["-1"])[0])
+            if live:
+                if live.name != name:
+                    vp = -1
+                txt, pos, reset = read_chunk(live, vp)
+                if reset and txt:
+                    txt = live_section(live, pos - len(txt.encode("utf-8"))) + txt
+                st["live"] = {"name": live.name, "text": txt, "pos": pos, "reset": reset,
+                              "age": time.time() - live.stat().st_mtime}
+            else:
+                st["live"] = None
+            return self._send(200, st)
+        if u.path == "/api/todo":
+            live = newest_live(self.orch / "logs")
+            return self._send(200, live_todo(live) if live else {"name": None})
+        if u.path == "/api/settings":
+            s = read_json(self.orch / "settings.json") or {}
+            try:
+                saved = (self.orch / "settings.json").stat().st_mtime
+            except OSError:
+                saved = None
+            return self._send(200, {"settings": s, "options": settings_options(), "saved": saved})
+        if u.path == "/api/system":
+            return self._send(200, system_info())
+        if u.path == "/api/stats":
+            return self._send(200, model_stats(self.orch))
+        if u.path == "/api/spend":
+            return self._send(200, spend_history(self.orch))
+        if u.path == "/api/push":
+            return self._send(200, push_info(self.orch))
+        return self._send(404, {"error": "ukendt"})
+
+
+def _route_post(self):
+        self.orch = pick_orch(self)
+        u = urlparse(self.path)
+        if not self._authed(parse_qs(u.query)):
+            return self._send(403, {"error": "ingen adgang"})
+        if self.headers.get("X-Orch") != "1":   # blocks cross-site form posts
+            return self._send(400, {"error": "mangler header"})
+        try:
+            n = min(int(self.headers.get("Content-Length") or 0), 20000)
+            body = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            return self._send(400, {"error": "ugyldig json"})
+        if u.path in ("/api/select", "/api/start", "/api/start-cancel", "/api/project-pause"):
+            return _route_projects(self, u.path, body if isinstance(body, dict) else {})
+        orch = self.orch
+        if orch is None:
+            return self._send(404, {"error": "intet projekt"})
+        if u.path == "/api/answer":
+            text = " ".join(str(body.get("text", "")).split())[:4000]
+            q = project_state(orch)["question"]
+            if not q:
+                return self._send(409, {"error": "Orchestratoren venter ikke på et svar lige nu."})
+            if body.get("asked") and body["asked"] != q.get("asked"):
+                return self._send(409, {"error": "Spørgsmålet er skiftet; se det nye."})
+            tmp = orch / "SVAR.tmp"
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, orch / "SVAR.txt")
+            return self._send(200, {"ok": True})
+        if u.path == "/api/pause":
+            if body.get("cancel"):
+                for p in orch.glob("PAUSE*"):
+                    try:
+                        p.unlink()
+                    except OSError:
+                        pass
+            else:
+                (orch / "PAUSE").write_text("", encoding="utf-8")
+            return self._send(200, {"ok": True})
+        if u.path == "/api/push":
+            err = push_save(orch, body if isinstance(body, dict) else {})
+            return self._send(400 if err else 200, {"error": err} if err else {"ok": True})
+        if u.path == "/api/push-test":
+            err = push_test(orch)
+            return self._send(502 if err else 200, {"error": err} if err else {"ok": True})
+        if u.path == "/api/warm":
+            name, act = str(body.get("model") or ""), "free" if body.get("action") == "free" else "warm"
+            try:
+                names = [m["name"] for m in _http_json("http://127.0.0.1:11434/api/tags").get("models", [])]
+            except Exception:
+                return self._send(503, {"error": "Ollama svarer ikke"})
+            if name not in names and name + ":latest" in names:
+                name += ":latest"
+            if name not in names:
+                return self._send(400, {"error": "ukendt model"})
+            if (_WARM.get(name) or {}).get("state") != "loading":
+                warm_model(name, act)
+            return self._send(200, {"ok": True, "model": name})
+        if u.path == "/api/settings":
+            body = body if isinstance(body, dict) else {}
+            if isinstance(body.get("changes"), dict):
+                # Only what the user changed on this page is applied to the file as it is
+                # now, so a page opened before someone else saved cannot undo their change.
+                merged = dict(read_json(orch / "settings.json") or {})
+                for k, v in body["changes"].items():
+                    if k in SETTINGS_SPEC:
+                        if v is None or str(v).strip() == "":
+                            merged.pop(k, None)
+                        else:
+                            merged[k] = v
+                body = merged
+            elif not body.get("reset"):
+                return self._send(400, {"error": "siden er forældet; genindlæs den"})
+            s, err = clean_settings(body)
+            if err:
+                return self._send(400, {"error": err})
+            save_settings(orch, s)
+            return self._send(200, {"ok": True, "settings": s})
+        return self._send(404, {"error": "ukendt"})
+
+
+def _route_projects(self, path, body):
+    lst = dict(projects(self.orch))
+    pid = str(body.get("id") or "")
+    if path == "/api/start-cancel":
+        q = read_json(QUEUE_FILE) or {}
+        QUEUE_FILE.unlink(missing_ok=True)
+        if q.get("paused_by_queue") and q.get("after"):   # undo the pause we added for it
+            for p in (Path(q["after"]) / ".orch").glob("PAUSE*"):
+                p.unlink(missing_ok=True)
+        return self._send(200, {"ok": True})
+    if pid not in lst:
+        return self._send(404, {"error": "ukendt projekt"})
+    target = lst[pid]
+    if path == "/api/select":
+        c = f"{PCOOKIE}={pid}; Max-Age=31536000; Path=/; HttpOnly; SameSite=Lax"
+        return self._send(200, {"ok": True}, extra={"Set-Cookie": c})
+    if path == "/api/project-pause":
+        orch = target / ".orch"
+        if body.get("cancel"):
+            for p in orch.glob("PAUSE*"):
+                p.unlink(missing_ok=True)
+        elif project_running(target):
+            (orch / "PAUSE").write_text("", encoding="utf-8")
+        else:
+            return self._send(409, {"error": f"{target.name} kører ikke"})
+        return self._send(200, {"ok": True})
+    # /api/start
+    if project_running(target):
+        return self._send(409, {"error": f"{target.name} kører allerede"})
+    busy = [d for i, d in lst.items() if i != pid and project_running(d)]
+    if busy:
+        other = busy[0]
+        if not body.get("after_pause"):
+            return self._send(409, {"error": f"{other.name} kører", "busy": other.name})
+        added = not any((other / ".orch").glob("PAUSE*"))
+        (other / ".orch" / "PAUSE").write_text("", encoding="utf-8")
+        tmp = QUEUE_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"id": pid, "name": target.name, "after": str(other),
+                                   "after_name": other.name, "paused_by_queue": added,
+                                   "at": time.time()}, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, QUEUE_FILE)
+        return self._send(200, {"ok": True, "queued": True, "after": other.name})
+    try:
+        launch_run(target)
+    except OSError as e:
+        return self._send(500, {"error": f"kunne ikke starte: {e}"})
+    QUEUE_FILE.unlink(missing_ok=True)
+    return self._send(200, {"ok": True, "started": target.name})
+
+
+NO_PROJECT = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width">
+<title>Orchestrator</title><body style="font:16px system-ui;background:#14161a;color:#e9edf2;padding:24px">
+<h2>Ingen projekter endnu</h2><p>Kør <code>orchestrator.py init &lt;projekt&gt; --goal-file …</code> på pc'en,
+så dukker projektet op her.</p>"""
+
+
+def addresses(port):
+    """Links to show the user: localhost, LAN and Tailscale (name first, if known)."""
+    out = []
+    ts_name, ts_ips = None, []
+    try:
+        r = subprocess.run(["tailscale", "status", "--json"], capture_output=True, text=True,
+                           timeout=5, encoding="utf-8", errors="replace")
+        if r.returncode == 0:
+            self_ = (json.loads(r.stdout).get("Self") or {})
+            ts_name = (self_.get("DNSName") or "").rstrip(".") or None
+            ts_ips = [ip for ip in self_.get("TailscaleIPs") or [] if ":" not in ip]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    for url in serve_urls(port):   # `tailscale serve` in front of us: https, no firewall rule needed
+        out.append(("Tailscale", url))
+    if ts_name:
+        out.append(("Tailscale", f"http://{ts_name}:{port}"))
+    for ip in ts_ips:
+        out.append(("Tailscale", f"http://{ip}:{port}"))
+    try:
+        ips = socket.gethostbyname_ex(socket.gethostname())[2]
+    except OSError:
+        ips = []
+    for ip in ips:
+        if ip.startswith("127.") or ip in ts_ips:
+            continue
+        a, b = (int(x) for x in ip.split(".")[:2])
+        kind = "Tailscale" if a == 100 and 64 <= b <= 127 else "hjemmenet"
+        out.append((kind, f"http://{ip}:{port}"))
+    out.append(("denne pc", f"http://localhost:{port}"))
+    return out
+
+
+def serve_urls(port):
+    """https addresses that `tailscale serve` proxies to this port (e.g. after
+    `tailscale serve --bg 8765`)."""
+    try:
+        r = subprocess.run(["tailscale", "serve", "status", "--json"], capture_output=True, text=True,
+                           timeout=5, encoding="utf-8", errors="replace")
+        web = (json.loads(r.stdout or "{}") or {}).get("Web") or {} if r.returncode == 0 else {}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    urls = []
+    for hostport, cfg in web.items():
+        for path, h in ((cfg or {}).get("Handlers") or {}).items():
+            proxy = str((h or {}).get("Proxy") or "").rstrip("/")
+            if path == "/" and re.search(rf"(localhost|127\.0\.0\.1):{port}$", proxy):
+                host, _, p = hostport.rpartition(":")
+                urls.append(f"https://{host}" + ("" if p == "443" else f":{p}"))
+    return urls
+
+
+def phone_url(port):
+    """Best address for links in push messages (no key: the phone has the cookie)."""
+    for kind, url in addresses(port):
+        if kind == "Tailscale":
+            return url
+    return None
+
+
+def serve(orch, port=DEFAULT_PORT, host=DEFAULT_HOST):
+    """Create the server (raises OSError if the port is taken). orch=None: no project of its
+    own (the always-on web service); the page then shows a registered project."""
+    orch = Path(orch) if orch else None
+    if orch is not None:
+        register_project(orch.parent)
+    start_queue_thread()
+    h = type("H", (Handler,), {"orch": orch, "orch_default": orch, "key": token()})
+    # No SO_REUSEADDR: on Windows it lets a second server bind the same port, and the two
+    # then answer requests at random (old and new page mixed). Fail instead.
+    cls = type("Srv", (ThreadingHTTPServer,), {"allow_reuse_address": False})
+    srv = cls((host, port), h)
+    srv.daemon_threads = True
+    return srv
+
+
+def describe(port, say=print):
+    k = token()
+    say(f"Webside (mobil): åbn ÉN gang med nøglen, så husker telefonen den:")
+    for kind, url in addresses(port):
+        say(f"  {kind:10} {url}/?k={k}")
+
+
+def port_in_use(port, host="127.0.0.1"):
+    """True if something already listens on the port (another run or the web service)."""
+    try:
+        with socket.create_connection((host, port), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
+def start_background(orch, port=DEFAULT_PORT, host=DEFAULT_HOST, say=print):
+    """Start in a daemon thread; never raises (the web view must not stop a run)."""
+    try:
+        srv = serve(orch, port, host)
+    except OSError as e:
+        say(f"Webside ikke startet (port {port} optaget? {e}). Kør evt. 'web' for sig.")
+        return None
+    threading.Thread(target=srv.serve_forever, daemon=True, name="webview").start()
+    describe(port, say)
+    return srv
+
+
+# ---------------------------------------------------------------- static content
+MANIFEST = json.dumps({
+    "name": "Orchestrator", "short_name": "Orchestrator", "start_url": "/",
+    "display": "standalone", "background_color": "#14161a", "theme_color": "#14161a",
+    "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml"}]})
+
+ICON = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<rect width="64" height="64" rx="14" fill="#14161a"/>
+<circle cx="32" cy="32" r="7" fill="#7cc4ff"/>
+<g stroke="#7cc4ff" stroke-width="4" stroke-linecap="round">
+<line x1="32" y1="25" x2="32" y2="12"/><line x1="38" y1="36" x2="49" y2="43"/>
+<line x1="26" y1="36" x2="15" y2="43"/></g>
+<g fill="#e9edf2"><circle cx="32" cy="10" r="5"/><circle cx="51" cy="44" r="5"/>
+<circle cx="13" cy="44" r="5"/></g></svg>"""
+
+LOCKED = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width">
+<title>Orchestrator</title><body style="font:16px system-ui;background:#14161a;color:#e9edf2;padding:24px">
+<h2>Ingen adgang</h2><p>Åbn linket med <code>?k=…</code>, som orchestratoren skriver ved start
+(eller se <code>web-token.txt</code> i orchestrator-mappen). Bagefter husker browseren nøglen.</p>
+<script>/* opened from another app: an old SameSite=Strict cookie is only sent on a same-site
+reload, so try that once */
+if (!sessionStorage.getItem("orchRetry")) { sessionStorage.setItem("orchRetry","1"); location.reload(); }
+else sessionStorage.removeItem("orchRetry");</script>"""
+
+PAGE = r"""<!doctype html>
+<html lang="da"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14161a">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg">
+<title>@@PROJECT@@ · Orchestrator</title>
+<style>
+:root{--bg:#14161a;--panel:#1d2026;--line:#2c3038;--text:#e9edf2;--dim:#9aa3ae;
+  --blue:#7cc4ff;--green:#6fd08c;--amber:#f2c14e;--red:#ff7a7a;--violet:#c4a7ff}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+  font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{display:flex;flex-direction:column;height:100dvh}
+header{position:relative;overflow:hidden;padding:10px 14px 8px;padding-top:max(10px,env(safe-area-inset-top));
+  border-bottom:1px solid var(--line);background:var(--panel)}
+header>*:not(#xp){position:relative;z-index:1}
+#xp{position:absolute;inset:0;pointer-events:none}
+#xpd{position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,rgba(111,208,140,.14),rgba(111,208,140,.30));
+  box-shadow:inset -2px 0 0 rgba(111,208,140,.55);transition:width 1.2s ease}
+#xpc{position:absolute;top:0;bottom:0;width:0;transition:left 1.2s ease,width 1.2s ease;
+  background:repeating-linear-gradient(-45deg,rgba(111,208,140,.13) 0 8px,rgba(111,208,140,.05) 8px 16px);
+  background-size:22.6px 22.6px;animation:xpmove 1.5s linear infinite}
+@keyframes xpmove{to{background-position:22.6px 0}}
+#xpbar{position:absolute;left:0;bottom:0;height:3px;width:0;background:var(--green);transition:width 1.2s ease;
+  box-shadow:0 0 8px var(--green)}
+header.lvl #xpd{background:rgba(111,208,140,.45);transition:width 1.2s ease,background .3s}
+
+.row{display:flex;align-items:center;gap:8px}
+h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{font-size:12px;padding:3px 9px;border-radius:99px;background:#2a2e36;color:var(--dim);white-space:nowrap}
+.pill.run{background:#1f3a29;color:var(--green)}
+h1#pjbtn{cursor:pointer;flex:0 1 auto;display:flex;align-items:center;gap:5px;min-width:0}
+h1#pjbtn span{overflow:hidden;text-overflow:ellipsis}
+h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
+#pjq{font-size:12px;color:var(--amber);white-space:nowrap}
+#pj{position:fixed;left:0;right:0;top:0;z-index:41;max-height:85vh;overflow:auto;background:var(--panel);
+  border-bottom:1px solid var(--line);border-radius:0 0 16px 16px;padding:12px 12px 14px;
+  padding-top:max(12px,env(safe-area-inset-top));transform:translateY(-105%);visibility:hidden;
+  transition:transform .25s ease,visibility 0s .25s;box-shadow:0 10px 30px #0008}
+#pj.show{transform:none;visibility:visible;transition:transform .28s cubic-bezier(.2,.9,.3,1)}
+#pj h2{font-size:15px;margin:2px 4px 10px;color:var(--dim);font-weight:600;display:flex;align-items:center}
+#pj h2 button{margin-left:auto;background:none;border:0;color:var(--dim);font-size:20px;cursor:pointer}
+.pjr{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;background:#1b1e24}
+.pjr.cur{border-color:var(--blue);box-shadow:inset 3px 0 0 var(--blue)}
+.pjr .t{display:flex;align-items:center;gap:8px}
+.pjr .n{font-weight:700;font-size:16px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pjr .m{font-size:13px;color:#c9d1db;margin-top:5px}
+.pjr .s{font-size:12.5px;color:var(--dim);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pjr .b{display:flex;gap:8px;margin-top:9px;flex-wrap:wrap}
+.pjr .b button{font-size:14px;padding:7px 12px;border-radius:10px;border:1px solid var(--line);
+  background:#262a31;color:var(--text);cursor:pointer}
+.pjr .b button.go{background:#1f3a29;border-color:#2f6b45;color:var(--green)}
+.pjr .b button.pz{background:#3d3418;border-color:#6b5720;color:var(--amber)}
+#pjback{position:fixed;inset:0;z-index:40;background:#000a;opacity:0;pointer-events:none;transition:opacity .25s}
+#pjback.show{opacity:1;pointer-events:auto}
+#wake{margin-left:auto;font-size:13px;padding:3px 9px;border-radius:99px;border:1px solid var(--line);
+  background:transparent;color:var(--dim);white-space:nowrap;cursor:pointer}
+#wake.on{background:#3d3418;color:var(--amber);border-color:rgba(230,180,80,.5)}
+.pill.ask{background:#3d3418;color:var(--amber)}
+.pill.off{background:#3a2222;color:var(--red)}
+.pill.net{background:#3a2222;color:var(--red)}
+/* the header "now" card: what the orchestrator/model is doing right now (phase, task, last line) */
+#hnow{--hc:#c9d1db;--hb:#262a31;margin-top:7px;padding:8px 10px 8px 12px;border-radius:12px;
+  background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.01));border:1px solid #2c323b;
+  border-left:3px solid var(--hc);transition:border-color .3s}
+#hnow .hn1{display:flex;align-items:center;flex-wrap:wrap;gap:5px 8px;min-width:0}
+#hnow .hph{flex:none;font-weight:700;font-size:17px;padding:3px 11px;border-radius:99px;background:var(--hb);color:var(--hc);
+  white-space:nowrap;transition:background .3s,color .3s}
+#hnow .hph.run::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;
+  margin-right:7px;vertical-align:1px;animation:pulse 1.4s ease-in-out infinite;box-shadow:0 0 8px currentColor}
+#hnow .hc{color:var(--dim);font-size:14px;white-space:nowrap} #hnow .hc b{color:var(--text);font-weight:600}
+#hnow .hctx{display:inline-flex;align-items:center;gap:5px;margin-left:auto;color:var(--dim);font-size:13.5px;white-space:nowrap}
+#hnow .bar{width:46px;height:6px;border-radius:3px;background:#2a2e36;overflow:hidden}
+#hnow .bar i{display:block;height:100%;background:linear-gradient(90deg,#6fd08c,#9be3b0)}
+#hnow .bar.hi i{background:linear-gradient(90deg,#e0b44a,#f0cf73)} #hnow .bar.max i{background:linear-gradient(90deg,#e06a6a,#ff9b9b)}
+#hnow .hdo{margin-top:7px;font-size:15.5px;line-height:1.35;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0}
+#hnow .hdo:empty,#hnow .hact:empty,#hnow .hwhim:empty{display:none}
+#hnow .hact{color:#dfe5ec;font-weight:600}
+#hnow .hwhim{font-style:italic;font-size:14.5px;background:linear-gradient(90deg,var(--hc) 0%,#fff 45%,var(--hc) 90%);background-size:220% 100%;
+  -webkit-background-clip:text;background-clip:text;color:transparent;animation:hshim 2.6s linear infinite}
+#hnow .hwhim.plain{animation:none;background:none;color:var(--dim)}
+@keyframes hshim{from{background-position:110% 0}to{background-position:-110% 0}}
+#hnow.prompt{--hc:#a9d4ff;--hb:#1e3247} #hnow.think{--hc:#cdb8ff;--hb:#2c2440} #hnow.say{--hc:var(--green);--hb:#1f3a29}
+#hnow.tool,#hnow.wait{--hc:var(--amber);--hb:#3d3418} #hnow.test{--hc:#8fe0e8;--hb:#173439}
+#hnow.plan{--hc:#a9d4ff;--hb:#1e3247} #hnow.ask{--hc:var(--amber);--hb:#3d3418} #hnow.stop{--hc:var(--red);--hb:#3a2222}
+#q{--qa:#f2c14e;--qb1:#33290f;--qb2:#1c1810;--qbd:#6b5720;--qi:#4a3a14;
+  position:fixed;left:0;right:0;bottom:0;z-index:41;max-height:84vh;overflow:auto;overscroll-behavior:contain;
+  padding:8px 14px calc(14px + env(safe-area-inset-bottom));border-radius:22px 22px 0 0;
+  background:linear-gradient(170deg,var(--qb1),var(--qb2) 60%);border:1px solid var(--qbd);border-bottom:0;
+  box-shadow:0 -10px 40px #000a;transform:translateY(105%);visibility:hidden;transition:transform .32s cubic-bezier(.2,.9,.3,1),visibility 0s .32s}
+#q.show{transform:none;visibility:visible;transition:transform .32s cubic-bezier(.2,.9,.3,1)}
+#q.t-ms{--qa:#8fc4ff;--qb1:#16263a;--qb2:#121820;--qbd:#2e5478;--qi:#1e3247}
+#q.t-ok{--qa:#7fdc9c;--qb1:#16301f;--qb2:#111a14;--qbd:#2f6b45;--qi:#1f3a29}
+#q.t-err{--qa:#ff9b9b;--qb1:#361c1c;--qb2:#1b1212;--qbd:#6a2c2c;--qi:#4a2424}
+#qback{position:fixed;inset:0;z-index:40;background:#000a;opacity:0;pointer-events:none;transition:opacity .3s}
+#qback.show{opacity:1;pointer-events:auto}
+.qgrab{display:block;width:42px;height:5px;border-radius:3px;background:var(--qbd);margin:2px auto 12px;padding:0}
+.qhead{display:flex;gap:11px;align-items:center;margin-bottom:10px;touch-action:none}
+.qic{width:42px;height:42px;flex:none;border-radius:14px;display:grid;place-items:center;background:var(--qi);font-size:22px;
+  box-shadow:0 0 0 0 var(--qa);animation:qping 2.4s ease-out infinite}
+@keyframes qping{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--qa) 45%,transparent)}70%,100%{box-shadow:0 0 0 12px transparent}}
+.qt{font:700 17px system-ui,sans-serif;color:var(--qa)} #qsub{font-size:12.5px;color:#b8b2a2;margin-top:1px}
+#qmin{margin-left:auto;flex:none;width:38px;height:38px;border-radius:12px;padding:0;background:#ffffff10;color:#ddd;font-size:18px}
+#qpill{position:fixed;left:50%;bottom:calc(var(--fh,64px) + 12px);z-index:39;transform:translateX(-50%);display:none;
+  align-items:center;gap:8px;padding:10px 16px;border-radius:999px;background:#4a3a14;color:#ffe3a3;font-weight:600;
+  border:1px solid #6b5720;box-shadow:0 6px 20px #000a;white-space:nowrap;animation:qbob 2s ease-in-out infinite}
+#qpill.show{display:flex}
+@keyframes qbob{50%{transform:translateX(-50%) translateY(-3px)}}
+#qprev{margin:2px 0 10px;padding:10px 12px;border-radius:12px;background:#00000038;border:1px solid #ffffff12}
+#qprev .pt{font-weight:700;font-size:14.5px;margin-bottom:6px} #qprev .pt span{font:700 12px system-ui;padding:1px 7px;border-radius:6px;
+  background:var(--qi);color:var(--qa);margin-right:6px;vertical-align:1px}
+#qprev .pr{display:flex;gap:8px;padding:4px 0;font-size:13.5px;color:#d5dbe3;border-top:1px solid #ffffff0d}
+#qprev .pr b{flex:none;font:600 12px ui-monospace,Consolas,monospace;color:var(--dim);width:2.2em}
+#qprev details summary{font-size:13px;color:var(--qa);margin-top:6px}
+.qact{position:sticky;bottom:calc(-14px - env(safe-area-inset-bottom));margin:0 -14px calc(-14px - env(safe-area-inset-bottom));
+  padding:4px 14px calc(14px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--qb2) 14px)}
+#qrecent{display:flex;gap:6px;overflow-x:auto;margin:0 0 8px;scrollbar-width:none} #qrecent::-webkit-scrollbar{display:none}
+#qrecent button{flex:none;max-width:70%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:5px 11px;border-radius:999px;
+  font-size:12.5px;background:#ffffff10;color:#d7d2c4}
+#qctx .rows{padding:4px 2px 2px;font-size:13.5px;max-height:34vh;overflow:auto}
+#qctx .lr{grid-template-columns:0 1.6em minmax(0,1fr)} #qctx .lr .tm{overflow:hidden}
+#qdiff{margin:2px 0 6px} #qdiff>summary{font-size:13px;color:var(--qa);margin:2px 0 6px}
+#qdiff>summary .st{color:var(--dim)} .df{border:1px solid #ffffff14;border-radius:10px;margin:6px 0;overflow:hidden;background:#0000003a}
+.df>summary{margin:0;padding:7px 10px;display:flex;gap:8px;align-items:baseline;font:12.5px ui-monospace,Consolas,monospace;color:#dfe6ee}
+.df>summary::before{content:none!important} .df>summary .p{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.df>summary .n{margin-left:auto;flex:none} .da{color:#8fe0a8} .dd{color:#ff9b9b} .dh{color:#8fc4ff}
+.df pre{margin:0;padding:6px 0;max-height:40vh;overflow:auto;font:11.5px/1.45 ui-monospace,Consolas,monospace;border-top:1px solid #ffffff10}
+.df pre span{display:block;padding:0 10px;white-space:pre} .df pre .da{background:#1d3326aa} .df pre .dd{background:#3a2222aa}
+.df pre .dh{background:#1e324766;margin-top:4px}
+#qrecent button.tp{background:#ffffff08;border:1px dashed #ffffff26}
+#qbtns button.stop.armed{background:#6a2020;color:#fff;animation:pulse .9s ease-in-out infinite}
+#qsent{display:none;align-items:center;gap:10px;margin-top:10px;padding:11px 12px;border-radius:12px;background:#1f3a29;color:#c9f2d6;font-weight:600}
+#q.sent #qsent{display:flex} #q.sent #qbtns,#q.sent .qin,#q.sent #qrecent{opacity:.35;pointer-events:none}
+.spin{width:16px;height:16px;flex:none;border-radius:50%;border:2px solid #c9f2d655;border-top-color:#c9f2d6;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#qpush{font-weight:600;font-size:15px;line-height:1.4;margin-bottom:6px}
+#qtext{white-space:pre-wrap;font-size:15px;line-height:1.4;margin-bottom:8px;color:#efe6cc}
+#qctx summary{font-size:13px;color:var(--qa);margin:2px 0 6px}
+#qctx pre{max-height:30vh;overflow:auto;margin:0 0 8px;padding:8px 10px;border-radius:10px;background:#00000040;
+  font-size:12px;color:#d8d2c0}
+#qbtns{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:10px 0}
+#qbtns button{display:flex;align-items:center;gap:8px;padding:12px;border-radius:12px;font-size:15px;font-weight:600;
+  background:#3a3325;color:var(--text);border:1px solid #5b4f35;text-align:left}
+#qbtns button .k{margin-left:auto;font:600 11px ui-monospace,Consolas,monospace;color:#c9b98a;
+  border:1px solid #6b5f45;border-radius:6px;padding:1px 5px}
+#qbtns button.go{background:#1f3a29;border-color:#2f6b45;color:#c9f2d6}
+#qbtns button.again{background:#1e3247;border-color:#2e5478;color:#cfe6ff}
+#qbtns button.stop{background:#3a2222;border-color:#6a2c2c;color:#ffc9c9}
+#qbtns button.claude{background:#3a2a1f;border-color:#7a4e2e;color:#ffd9bd}
+#qbtns.ex{grid-template-columns:1fr} #qbtns.ex button{padding:10px 12px}
+#qbtns .bi{flex:none;font-size:18px} #qbtns .bl{display:flex;flex-direction:column;min-width:0;gap:1px}
+#qbtns .bl small{font-size:12.5px;font-weight:400;opacity:.78;line-height:1.3}
+#qtask{display:flex;gap:9px;align-items:flex-start;margin:0 0 10px;padding:9px 11px;border-radius:12px;background:#00000033;border:1px solid #ffffff12}
+#qtask .id{flex:none;font:700 12px ui-monospace,Consolas,monospace;padding:2px 7px;border-radius:6px;background:var(--qi);color:var(--qa)}
+#qtask .tt2{min-width:0;font-size:14px;font-weight:600;line-height:1.35;color:#e6e1d4}
+#qtask .cs{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+#qtask .cs span{font-size:11.5px;font-weight:400;padding:1px 8px;border-radius:99px;background:#ffffff12;color:#cfc8b6}
+#qinx{font-size:12px;color:#b8b2a2;margin:5px 2px 0} #qinx:empty{display:none}
+.qin #qmic{background:#ffffff14;color:var(--text);display:none} .qin #qmic.ok{display:block}
+.qin #qmic.on{background:#6a2020;color:#fff;animation:pulse 1s ease-in-out infinite}
+#qplan{background:none;border:0;color:var(--qa);padding:2px 0;font-size:13.5px;text-decoration:underline}
+button{font:inherit;border:0;border-radius:10px;padding:10px 14px;background:#2f343d;color:var(--text)}
+button:active{filter:brightness(1.3)}
+button.pri{background:var(--blue);color:#0b1420;font-weight:600}
+button.warn{background:#4a3a14;color:var(--amber)}
+.qin{display:flex;gap:8px;align-items:flex-end}
+.qin textarea{flex:1;min-width:0;font:inherit;font-size:15px;padding:10px 12px;border-radius:12px;border:1px solid #5b4f35;
+  background:#16140e;color:var(--text);resize:none;max-height:30vh;line-height:1.35}
+.qin button{width:48px;height:44px;flex:none;border-radius:12px;font-size:18px;padding:0}
+nav{display:flex;border-bottom:1px solid var(--line);margin-top:10px}
+nav button{flex:1;border-radius:0;background:none;color:var(--dim);padding:10px 0;border-bottom:2px solid transparent}
+nav button.on{color:var(--text);border-bottom-color:var(--blue)}
+main{flex:1;min-height:0;position:relative}
+.pane{position:absolute;inset:0;overflow:auto;display:none;-webkit-overflow-scrolling:touch}
+.pane.on{display:block}
+pre{margin:0;padding:10px 12px 40px;white-space:pre-wrap;word-break:break-word;
+  font:13.5px/1.45 ui-monospace,"Cascadia Mono",Consolas,monospace}
+#logbar{position:sticky;top:0;z-index:3;display:flex;gap:6px;align-items:center;padding:7px 8px;
+  background:rgba(20,22,26,.94);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+#logbar button{padding:5px 12px;border-radius:999px;font-size:13px;background:#232830;color:var(--dim)}
+#logbar button.on{background:#2b3a4f;color:var(--text);font-weight:600}
+#logbar .n{margin-left:auto;font-size:12px;color:var(--dim)}
+#log{padding:6px 8px 48px;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.lr{display:grid;grid-template-columns:4.9em 1.7em minmax(0,1fr);column-gap:3px;align-items:baseline;padding:2px 0}
+.lr .tm{font:12px ui-monospace,"Cascadia Mono",Consolas,monospace;color:var(--dim)}
+.lr .ic{text-align:center;font-size:14px}
+.lr .tx{white-space:pre-wrap;word-break:break-word}
+.lr .tag{font-weight:600;margin-right:6px}
+.lr .ctx{display:inline-block;margin-left:6px;padding:0 6px;border-radius:7px;font:11px/1.6 system-ui,sans-serif;
+  background:#262a31;color:var(--dim);vertical-align:1px}
+.lr .ctx.hi{background:#3d3418;color:var(--amber)} .lr .ctx.max{background:#3a2222;color:var(--red)}
+.lr.mono .tx{font:400 13.5px/1.45 ui-monospace,"Cascadia Mono",Consolas,monospace}
+.lr.cont{padding-top:0}
+.lr.blank{height:6px;padding:0}
+.k-tool .tag{color:var(--blue)} .k-tool .tx{color:#c4d3e2;font-weight:400}
+.k-say .tx{color:var(--green)} .k-cloud .tx{color:#a9d4ff} .k-bridge .tx{color:var(--violet)}
+.k-ok .tx{color:var(--green);font-weight:600} .k-err .tx{color:var(--red)} .k-warn .tx{color:var(--amber)}
+.k-fix .tx{color:#b7c0cb} .k-dim .tx,.k-dim .ic{color:var(--dim);opacity:.8} .k-test .tx{color:#e6d38a}
+.k-plan .tx{color:var(--violet)} .k-ask .tx{color:var(--amber);font-weight:600}
+.lr.k-task{margin:12px -8px 4px;padding:8px 8px 7px;background:#1b2028;
+  border-top:1px solid var(--line);border-bottom:1px solid var(--line);box-shadow:0 4px 10px #0006}
+.tsec{margin:10px -8px 4px;border-top:1px solid var(--line)}
+.tsec>summary{position:sticky;top:41px;z-index:2;list-style:none;margin:0;padding:8px 30px 7px 8px;color:inherit;font-size:inherit;
+  background:#1b2028;border-bottom:1px solid var(--line);box-shadow:0 4px 10px #0005;cursor:pointer}
+.tsec>summary::-webkit-details-marker{display:none} .tsec>summary::before{content:none!important}
+.tsec>summary::after{content:"▾";position:absolute;right:11px;top:10px;color:var(--dim);transition:transform .2s}
+.tsec:not([open])>summary::after{transform:rotate(-90deg)}
+.tsec>summary .lr.k-task{margin:0;padding:0;background:none;border:0;box-shadow:none}
+.tsec .sb{padding:4px 8px 6px}
+.tsm{display:flex;flex-wrap:wrap;gap:5px;margin:5px 0 0 calc(4.9em + 1.7em + 6px)}
+.tsm span{font-size:11.5px;padding:1px 8px;border-radius:99px;background:#262a31;color:#b9c1cc}
+.tsec.ok>summary{border-left:3px solid #2f6b45} .tsec.fail>summary{border-left:3px solid #6a2c2c}
+.tsec.run>summary{border-left:3px solid var(--blue)} .tsec.run>summary .ic{animation:pulse 1.6s ease-in-out infinite}
+.tsec.ok .tsm .st{background:#1f3a29;color:var(--green)} .tsec.fail .tsm .st{background:#3a2222;color:var(--red)}
+.tsec.run .tsm .st{background:#1e3247;color:#a9d4ff}
+.tsec.retry>summary{border-left:3px solid #6b5720} .tsec.retry .tsm .st,.tsm .tr{background:#3d3418;color:var(--amber)}
+.tsec.stop .tsm .st{background:#2a2e36;color:var(--dim)}
+.tsec:not([open])>summary{box-shadow:none}
+#logbar #lsb{padding:5px 10px} #lq{display:none;flex:1;min-width:0;font:inherit;font-size:13.5px;padding:5px 11px;border-radius:999px;
+  border:1px solid var(--line);background:var(--bg);color:var(--text)}
+#logbar.srch #lq{display:block} #logbar.srch [data-f]{display:none}
+#logn{cursor:pointer} .lr.nohit{display:none}
+.k-task .tx{font-weight:700;color:var(--text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.lgrp.g-rev .lr:first-child .tx{color:#dbe3ec;font-weight:400}
+.k-task .tid{display:inline-block;margin-right:7px;padding:0 7px;border-radius:7px;background:#2b3a4f;color:#cfe3ff;
+  font:700 12.5px/1.7 system-ui,sans-serif;vertical-align:1px}
+.k-task .try{margin-left:6px;font-weight:400;font-size:12.5px;color:var(--dim)}
+.lr.bn .tx{justify-self:start;padding:3px 11px;border-radius:9px;font-weight:600}
+.lr.k-ok.bn .tx{background:#1d3326;border:1px solid #2f6b45} .lr.k-err.bn .tx{background:#3a2222;border:1px solid #6a2c2c}
+.lr.k-warn.bn .tx{background:#33290f;border:1px solid #6b5720}
+.lr.k-res .tx{border-left:3px solid var(--green);padding:5px 9px;background:#18241c;border-radius:0 9px 9px 0;color:#cdeed7}
+.k-tool .tag{display:inline-block;min-width:3.4em;margin-right:7px;padding:0 6px;border-radius:6px;background:#1f2a38;
+  font:600 11.5px/1.75 system-ui,sans-serif;text-align:center;vertical-align:1px}
+.k-tool .dir{color:var(--dim);word-break:normal;overflow-wrap:anywhere} .k-tool b{word-break:normal;overflow-wrap:anywhere}
+.k-tool .dir{color:var(--dim)} .k-tool b{color:#e3ecf5;font-weight:600}
+.k-tool .ex{margin-left:4px;font:12px system-ui,sans-serif;color:var(--dim)} .k-tool .dl{color:#ff9b9b} .k-tool .ad{color:#8fe0a8}
+.lgrp{margin:6px 0 6px calc(4.9em + 3px);border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden}
+.lgrp>summary{list-style:none;display:flex;gap:8px;align-items:baseline;padding:9px 11px;cursor:pointer;margin:0;
+  color:var(--text);font-size:14.5px}
+.lgrp>summary::before{content:none!important}
+.lgrp>summary::-webkit-details-marker{display:none}
+.lgrp>summary .st{font-weight:600} .lgrp>summary .sm{color:var(--dim);font-size:12.5px;margin-left:auto;white-space:nowrap}
+.lgrp>summary .ar{color:var(--dim);transition:transform .2s} .lgrp[open]>summary .ar{transform:rotate(90deg)}
+.lgrp>.gb{padding:2px 10px 8px;border-top:1px solid var(--line)} .lgrp .lr{grid-template-columns:0 1.7em minmax(0,1fr)}
+.lgrp .lr .tm{overflow:hidden}
+.lgrp.g-start>summary .st{color:var(--violet)} .lgrp.g-rev>summary .st{color:#a9d4ff}
+#log.f-imp .k-tool,#log.f-imp .k-say:not(.k-res),#log.f-imp .k-dim,#log.f-imp .k-bridge,#log.f-imp .k-fix,
+#log.f-imp .k-test,#log.f-imp .blank,#log.f-imp .lr.cont:not(.k-err):not(.k-warn){display:none}
+#log.f-imp .lgrp .lr{display:grid}
+#log.f-err .lr:not(.k-err):not(.k-warn):not(.k-task),#log.f-err .lgrp{display:none}
+.lr.k-start{margin-top:12px;padding:6px 0;border-top:2px solid var(--line)} .k-start .tx{color:var(--violet);font-weight:600}
+.l-tool{color:var(--blue)} .l-err{color:var(--red)} .l-ok{color:var(--green)}
+.l-warn{color:var(--amber)} .l-say{color:var(--violet)} .l-beat{color:var(--dim)}
+#plan{padding:12px 12px 40px}
+.road{display:flex;align-items:center;overflow-x:auto;padding:4px 2px 12px;scrollbar-width:none}
+.road::-webkit-scrollbar{display:none}
+.road .rd{flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:42px}
+.rd .dot{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font:700 11.5px system-ui,sans-serif;
+  background:#2a2e36;color:var(--dim);border:2px solid #3a3f48}
+.rd.done .dot{background:#1f3a29;border-color:#2f6b45;color:var(--green)}
+.rd.cur .dot{background:#26364a;border-color:var(--blue);color:#dcebff;box-shadow:0 0 0 4px #6cb4ff22;animation:pulse 2s ease-in-out infinite}
+.rd small{font-size:11px;color:var(--dim)} .rd.cur small{color:var(--blue);font-weight:600}
+.rl{flex:1;min-width:14px;height:2px;background:#3a3f48;margin-bottom:18px} .rl.done{background:#2f6b45}
+.goal{margin-bottom:10px} .goal summary{margin-top:0}
+.goal .why{max-height:45vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:13.5px}
+.mhero{display:flex;gap:14px;align-items:center}
+.ring{flex:none;position:relative;width:74px;height:74px}
+.ring svg{transform:rotate(-90deg)} .ring b{position:absolute;inset:0;display:grid;place-items:center;font:700 16px system-ui,sans-serif}
+.ring b small{display:block;font-size:10.5px;font-weight:400;color:var(--dim);text-align:center;line-height:1}
+.mstats{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.tl{position:relative;padding-left:34px}
+.tl::before{content:"";position:absolute;left:14px;top:14px;bottom:20px;width:2px;background:#2f343d;border-radius:1px}
+.tl .tcard{position:relative}
+.tl .node{position:absolute;left:-30px;top:11px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;
+  font-size:12px;background:var(--bg);border:2px solid #3a3f48;color:var(--dim)}
+.tl .tcard.done .node{background:#1f3a29;border-color:#2f6b45;color:var(--green)}
+.tl .tcard.failed .node{background:#3a2222;border-color:#6a2c2c;color:var(--red)}
+.tl .tcard.skipped .node{border-style:dashed}
+.tl .tcard.cur .node{background:#26364a;border-color:var(--blue);color:#dcebff;box-shadow:0 0 0 4px #6cb4ff22}
+.tcard .trow .tid{background:#262a31;padding:1px 6px;border-radius:6px}
+.tcard.cur .trow .tid{background:#26364a;color:#cfe3ff}
+.note{border-left:3px solid #6b5720;background:#211d12;border-radius:0 8px 8px 0;padding:6px 9px;margin-top:6px;font-size:13px;color:#e3dcc6}
+.note.major,.note.important,.note.critical{border-left-color:var(--red);background:#251718}
+.note b{font-size:11.5px;color:var(--dim);font-weight:600;display:block;margin-bottom:2px}
+.note i{display:block;color:#b9c1cc;margin-top:4px;font-style:normal}
+.mhist{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin-bottom:7px;overflow:hidden}
+.mhist>summary{margin:0;padding:10px 12px;display:flex;gap:9px;align-items:baseline;color:var(--text);font-size:14.5px}
+.mhist>summary::before{content:none!important}
+.mhist>summary .mn{flex:none;font:700 12px system-ui,sans-serif;padding:1px 7px;border-radius:6px;background:#262a31;color:var(--dim)}
+.mhist.done>summary .mn{background:#1f3a29;color:var(--green)} .mhist.cur>summary .mn{background:#26364a;color:var(--blue)}
+.mhist>summary .mc{margin-left:auto;flex:none;font-size:12px;color:var(--dim)}
+.mhist .ml{padding:4px 12px 9px;border-top:1px solid var(--line)}
+.mhist .ml div{display:flex;gap:8px;padding:4px 0;font-size:13.5px;color:#c4ccd6}
+.mhist .ml span:first-child{flex:none;width:1.3em;text-align:center}
+.mcard{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+.mtop{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.mnum{font:700 13px system-ui,sans-serif;background:#26364a;color:var(--blue);padding:3px 9px;border-radius:8px}
+.mstat{font-size:12.5px;padding:3px 9px;border-radius:99px;background:#2a2e36;color:var(--dim)}
+.mstat.s-approved{background:#1f3a29;color:var(--green)} .mstat.s-proposed{background:#3d3418;color:var(--amber)}
+.mstat.s-done{background:#26364a;color:var(--blue)}
+.mcard h2{font-size:19px;line-height:1.3;margin:2px 0 10px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:12px}
+.tile{background:#1b1f26;border:1px solid var(--line);border-radius:11px;padding:8px 10px;min-width:0}
+.tile b{display:block;font:700 17px system-ui,sans-serif;color:var(--text);white-space:nowrap}
+.tile small{display:block;font-size:11.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile.eta b{color:#a9d4ff} .tile.usd b{color:#a9d4ff}
+.segs{display:flex;gap:3px;margin-top:12px;height:22px}
+.sg{min-width:24px;border-radius:5px;background:#2a2e36;display:grid;place-items:center;font:600 10.5px system-ui,sans-serif;color:var(--dim);cursor:pointer;overflow:hidden}
+.sg.done{background:#2f6b45;color:#d6f5df} .sg.cur{background:var(--blue);color:#0e1a2a;animation:pulse 2s ease-in-out infinite}
+.sg.failed{background:#6a2c2c;color:#ffd6d6} .sg.skipped{background:repeating-linear-gradient(45deg,#2a2e36 0 4px,#23262c 4px 8px)}
+.seglg{display:flex;justify-content:space-between;margin-top:5px;font-size:11.5px;color:var(--dim)}
+details.tcard>summary{margin:0;color:inherit;font-size:inherit;display:block;list-style:none}
+details.tcard>summary::before{content:none!important}
+.trow .dur{margin-left:auto;flex:none;font-size:12px;color:var(--dim);white-space:nowrap;padding-left:6px}
+details.tcard:not([open])>summary .tt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+details.tcard:not([open]){padding-top:9px;padding-bottom:9px}
+.tcard.pend{opacity:.6} .tcard.pend.nxt{opacity:.92;border-style:dashed}
+.chip.next{background:#26364a;color:#a9d4ff}
+.now{margin-top:9px;padding:8px 10px;border-radius:9px;background:#16202c;border:1px solid #2b4560;font-size:13px;display:flex;gap:8px;align-items:baseline}
+.now .ph{flex:none;font-weight:700;color:#a9d4ff} .now .w{min-width:0;color:#c9d1db;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tcard.flash{animation:tflash 1.4s ease-out} @keyframes tflash{0%{box-shadow:0 0 0 3px var(--blue)}100%{box-shadow:0 0 0 0 transparent}}
+.prog{height:8px;border-radius:4px;background:#2a2e36;overflow:hidden}
+.prog>div{height:100%;background:linear-gradient(90deg,var(--green),#9be3b0);border-radius:4px}
+.pdesc{color:var(--dim);font-size:13.5px;margin-top:6px}
+details summary{cursor:pointer;color:var(--blue);font-size:14px;margin-top:10px;list-style:none}
+details summary::-webkit-details-marker{display:none}
+details summary::before{content:"▸ ";} details[open] summary::before{content:"▾ ";}
+.why{color:#b9c1cc;font-size:14px;white-space:pre-wrap;margin-top:6px}
+.sect{font:700 17px system-ui,sans-serif;color:var(--text);margin:20px 2px 8px;display:flex;justify-content:space-between;align-items:baseline}
+.sect small{font-weight:400;font-size:13px;color:var(--dim)}
+.tcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px 12px;margin-bottom:8px}
+.tcard.cur{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue) inset}
+.tcard.done{opacity:.9} .tcard.failed{border-color:#6a2c2c}
+.trow{display:flex;gap:9px;align-items:baseline}
+.tic{flex:none;width:1.4em;text-align:center}
+.tid{flex:none;font:600 12.5px ui-monospace,Consolas,monospace;color:var(--dim)}
+.tt{font-weight:600;font-size:15.5px;line-height:1.35}
+.tcard.cur .tt{color:var(--blue)}
+.tmeta{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0 calc(1.4em + 9px)}
+.chip{font-size:12px;padding:2px 8px;border-radius:99px;background:#262a31;color:#b9c1cc}
+.chip.cloud{background:#1e3247;color:#a9d4ff} .chip.live{background:#1f3a29;color:var(--green)}
+.chip.warn{background:#3d3418;color:var(--amber)}
+.tdone{color:#b9c1cc;font-size:13.5px;margin:8px 0 0 calc(1.4em + 9px)}
+.tcard details{margin-left:calc(1.4em + 9px)} .tcard details summary{font-size:13px;margin-top:6px}
+.tcard pre{padding:6px 0 0;font-size:12.5px;color:#b9c1cc}
+.mrow{display:flex;gap:9px;align-items:baseline;padding:8px 2px;border-top:1px solid var(--line);font-size:14.5px}
+.mrow .mn{flex:none;font:600 12.5px ui-monospace,Consolas,monospace;color:var(--dim);width:2.6em}
+.mrow.cur{color:var(--blue);font-weight:600}
+@keyframes pulse{50%{opacity:.35}} .pulse{animation:pulse 1.6s ease-in-out infinite}
+#p-live.on{display:flex;flex-direction:column;overflow:hidden}
+.lbox{position:relative;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch}
+#lb-think{flex:none;height:33%;background:#181a1f}
+#lnow{display:none!important;flex:none;align-items:center;gap:7px;flex-wrap:wrap;padding:7px 10px;background:#1b2028;border-bottom:1px solid var(--line);font-size:13px}
+#lnow .ph{font-weight:700;padding:3px 10px;border-radius:99px;background:#262a31;color:#c9d1db;white-space:nowrap}
+#lnow .ph.prompt{background:#1e3247;color:#a9d4ff} #lnow .ph.think{background:#2c2440;color:#cdb8ff}
+#lnow .ph.say{background:#1f3a29;color:var(--green)} #lnow .ph.tool,#lnow .ph.wait{background:#3d3418;color:var(--amber)}
+#lnow .ph.run::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-right:6px;vertical-align:1px;animation:pulse 1.4s ease-in-out infinite}
+#lnow .c{color:var(--dim);white-space:nowrap} #lnow .c b{color:var(--text);font-weight:600}
+#lnow .ctx{display:inline-flex;align-items:center;gap:5px;margin-left:auto;color:var(--dim);white-space:nowrap}
+#lnow .bar{width:40px;height:6px;border-radius:3px;background:#2a2e36;overflow:hidden}
+#lnow .bar i{display:block;height:100%;background:linear-gradient(90deg,#6fd08c,#9be3b0)}
+#lnow .bar.hi i{background:linear-gradient(90deg,#e0b44a,#f0cf73)} #lnow .bar.max i{background:linear-gradient(90deg,#e06a6a,#ff9b9b)}
+.tgrp{margin:6px 0}
+.tgrp>summary{display:flex;align-items:center;gap:8px;margin:8px 0 4px;color:var(--dim);font-size:12.5px}
+.tgrp>summary::before{content:none!important}
+.tgrp>summary::after{content:"";flex:1;border-top:1px dashed #3a3f48;order:5}
+.tgrp>summary b{color:#c9b8f0;font-weight:700} .tgrp>summary .t{font:12px ui-monospace,Consolas,monospace}
+.tgrp>summary .n{order:6;flex:none;padding:1px 8px;border-radius:99px;background:#262a31;color:#b9b0d4;font-size:11.5px}
+.tgrp:not([open])>summary .n::after{content:" ›"} .tgrp.empty{display:none}
+.cblk{margin:4px 0 6px 4px;padding:5px 0;border:1px solid #2e2a3d;border-radius:9px;background:#121317;overflow-x:auto}
+.cblk .lr{padding:0 10px} #lthink .cblk .k-think{border-left:0;margin-left:0;padding-left:10px}
+#lthink .cblk .k-think .tx{white-space:pre}
+#tail-think .tx::after,#tail-act .tx::after{content:"▍";color:var(--blue);margin-left:1px;animation:pulse 1s steps(2) infinite}
+.tdet>summary{margin:0;padding:0;color:inherit;font-size:inherit;position:relative}
+.tdet>summary::before{content:none!important}
+.tdet>summary::after{content:"›";position:absolute;right:2px;top:3px;color:var(--dim);transition:transform .15s}
+.tdet[open]>summary::after{transform:rotate(90deg)} .tdet>summary .tx{padding-right:14px}
+.tdb{margin:3px 0 7px 1.7em;border:1px solid var(--line);border-radius:9px;background:#121317;overflow:hidden}
+.tdb .h{padding:5px 10px;font-size:12px;color:var(--dim);border-bottom:1px solid #ffffff10}
+.tdb .sc{max-height:45vh;overflow:auto}
+.tdb pre{margin:0;padding:6px 10px;width:max-content;min-width:100%;box-sizing:border-box;font:11.5px/1.45 ui-monospace,"Cascadia Mono",Consolas,monospace;white-space:pre;color:#cfd6df}
+.tdb pre .dd{color:#ff9b9b;background:#ff6b6b14;display:block} .tdb pre .da{color:#8fe0a8;background:#5fd08c14;display:block}
+.tdb pre .dc{color:#7d8590;display:block} .tdb .dd0{color:#ff9b9b} .tdb .da0{color:#8fe0a8}
+#lthink .cblk .k-think.fence .tx{color:#6f6888;font-size:11.5px}
+.tdb .more{padding:4px 10px 6px;font-size:12px;color:var(--dim)}
+.k-tool .cmd{display:block;margin-top:1px;font:12px ui-monospace,Consolas,monospace;color:var(--dim);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.turn .th .tn{font-size:12px;color:var(--dim)} .turn .th .el{font:12px ui-monospace,Consolas,monospace;color:var(--green)}
+#lb-act{flex:1}
+#lrow{flex:1;min-height:0;display:flex}
+#lcol{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+#lvsplit{position:relative;z-index:4;flex:none;width:18px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+  background:var(--panel);border-left:1px solid var(--line);border-right:1px solid var(--line);
+  cursor:col-resize;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+/* invisible grab zone around the knob: catches a finger 22px to each side (only there, so the
+   'N linjer ›' chips and to-do boxes beside the bar stay tappable) */
+#lvsplit::before{content:"";position:absolute;top:50%;height:170px;transform:translateY(-50%);left:-22px;right:-22px}
+/* the knob: a fat pill with grip lines, easy to see and hit */
+#lvsplit .vg{position:relative;width:16px;height:72px;border-radius:9px;flex:none;background:#3a414c;border:1px solid #59616d;
+  box-shadow:0 2px 8px #0007;
+  background-image:linear-gradient(90deg,transparent 4px,#8c95a2 4px 5.5px,transparent 5.5px 8.5px,#8c95a2 8.5px 10px,transparent 10px)}
+#lvsplit:active .vg,#lvsplit.drag .vg{background-color:#2b4a6b;border-color:var(--blue);transform:scaleX(1.25)}
+#lvsplit.drag{background:#2a3340}
+#lvsplit .vb{display:none;writing-mode:vertical-rl;font-size:12.5px;color:#c9d1db;white-space:nowrap}
+/* closed: wider strip, the whole strip is a tap target; the grab zone stays off the screen edge
+   (Android's back gesture lives there), so tap to open, then drag the knob */
+#lrow.tdclosed #lvsplit{width:34px;cursor:pointer} #lrow.tdclosed #lvsplit .vb{display:block}
+#lrow.tdclosed #lvsplit::before{left:-26px;right:0}
+#lrow.tdclosed #lb-todo{display:none}
+#lb-todo{flex:none;width:32%;min-width:0;background:#16181d;container-type:inline-size}
+@container (max-width:250px){ .tdsec>summary .src,.ti .cn,.tdsec>summary .pc{display:none} .ti{padding:7px 6px;gap:7px}
+  details.ti>summary{padding:7px 6px;gap:7px} details.ti ul{margin-left:20px;padding-left:10px} #todo{padding:4px 5px 20px;font-size:13.5px} }
+#lb-todo .lhead{background:#1a1d23}
+#tdn{font-size:12px;font-weight:700;padding:1px 9px;border-radius:99px;background:#1f3a29;color:var(--green)} #tdn:empty{display:none}
+#todo{padding:4px 7px 20px;font-size:14px}
+.tdsec{margin:4px 0 10px}
+.tdsec>summary{list-style:none;display:flex;align-items:center;gap:6px;margin:0;padding:7px 3px 5px;color:var(--dim);font-size:12.5px;cursor:pointer}
+.tdsec>summary::-webkit-details-marker{display:none} .tdsec>summary::before{content:none!important}
+.tdsec>summary b{color:#dfe6ee;font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tdsec>summary .src{font:11.5px ui-monospace,Consolas,monospace;color:#6c7480;white-space:nowrap}
+.tdsec>summary .pc{margin-left:auto;flex:none;padding:1px 8px;border-radius:99px;background:#262a31;color:#b9c1cc;font-size:11.5px;font-weight:600}
+.tdsec>summary .pc.all{background:#1f3a29;color:var(--green)}
+.tdsec>summary::after{content:"›";flex:none;color:var(--dim);transition:transform .15s;margin-left:4px}
+.tdsec[open]>summary::after{transform:rotate(90deg)}
+.tdbar{height:4px;border-radius:2px;background:#2a2e36;margin:0 3px 5px;overflow:hidden}
+.tdbar i{display:block;height:100%;border-radius:2px;background:linear-gradient(90deg,#4fb873,#6fd08c);transition:width .4s}
+.tdl{border:1px solid var(--line);border-radius:11px;background:var(--panel);overflow:hidden}
+.ti{display:flex;align-items:flex-start;gap:8px;padding:7px 8px;line-height:1.38}
+details.ti{display:block;padding:0} details.ti>summary{list-style:none;display:flex;align-items:flex-start;gap:8px;margin:0;padding:7px 8px;color:inherit;font-size:inherit;cursor:pointer}
+details.ti>summary::-webkit-details-marker{display:none} details.ti>summary::before{content:none!important}
+.tdl>.ti+.ti{border-top:1px solid #ffffff0d}
+.ti .ck{flex:none;width:16px;height:16px;margin-top:1px;border-radius:50%;border:2px solid #4f5662;display:grid;place-items:center;
+  font:normal 800 10px/1 system-ui,sans-serif;color:#10301b}
+.ti.done .ck{background:var(--green);border-color:var(--green)} .ti.done .ck::before{content:"✓"}
+.ti.done .tx2{color:#8d96a2}
+.ti.now{background:#1b2636} .ti.now .ck{border-color:var(--blue);box-shadow:0 0 0 3px #7cc4ff22}
+.ti.now .ck::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--blue);animation:pulse 1.4s ease-in-out infinite}
+.ti.now .tx2{color:#e4f1ff;font-weight:600}
+#lb-todo.stop .ti.now .ck::before{animation:none}
+.ti.plain .ck{display:none} .ti.plain .nn{color:#c4a7ff;min-width:1.3em}
+.ti.skip .tx2{text-decoration:line-through;color:#6c7480} .ti.skip .ck{border-style:dashed}
+.ti .nn{flex:none;min-width:1.1em;margin-top:1px;font:600 12px/1.5 ui-monospace,Consolas,monospace;color:#6c7480}
+.ti .tx2{flex:1;min-width:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.ti.full .tx2,details.ti[open] .tx2{-webkit-line-clamp:unset} div.ti{cursor:pointer}
+.ti .tx2 b{font-weight:700}
+.ti code{font:12px ui-monospace,"Cascadia Mono",Consolas,monospace;background:#262a31;border-radius:5px;padding:0 4px;color:#cfd6df}
+.ti .sn{flex:none;margin-top:1px;padding:0 7px;border-radius:99px;background:#262a31;color:var(--dim);font-size:11px;line-height:1.6}
+details.ti[open] .sn{background:#2e3542;color:#c9d1db}
+details.ti ul{margin:0 8px 8px 32px;padding:6px 0 0 12px;border-top:1px dashed #ffffff14;font-size:13px;color:#b9c1cc}
+details.ti li{margin:2px 0 4px}
+details.ti li::marker{color:#5d6470}
+.ti .cn{flex:none;margin-top:2px;font:11px ui-monospace,Consolas,monospace;color:#5d6470}
+.tdmore{display:block;width:100%;padding:6px 8px;border:0;background:none;color:var(--dim);font-size:12px;text-align:left;cursor:pointer}
+.tdempty{margin:14px 4px;padding:16px 12px;border:1px dashed #3a3f48;border-radius:12px;color:var(--dim);font-size:13.5px;line-height:1.5;text-align:center}
+.tdempty b{display:block;font-size:22px;margin-bottom:6px}
+.tdnote{margin:6px 4px 0;font-size:11.5px;color:#6c7480;line-height:1.4}
+#lsplit{position:static;flex:none;align-items:center;padding:7px 12px;border-top:2px solid var(--line);
+  cursor:row-resize;touch-action:none;user-select:none;-webkit-user-select:none}
+#lsplit .grip{width:44px;height:5px;border-radius:3px;background:#4a505b;flex:none}
+#lsplit.drag{background:#2a3340} #lsplit.drag .grip{background:var(--blue)}
+#lsplit>span:first-child,#lsplit>span:last-child{flex:1 1 0;white-space:nowrap} #lsplit>span:last-child{text-align:right}
+#lsplit>span:first-child{flex:1 0 auto;padding-right:10px}
+.lhead{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;padding:7px 12px;font-size:15px;font-weight:700;
+  color:var(--text);background:var(--panel);border-bottom:1px solid var(--line)}
+#lt-n,#la-n{font-size:12.5px;font-weight:400;color:var(--green);animation:pulse 1.6s ease-in-out infinite}
+#lthink:empty::before,#lact:empty::before{display:block;padding:18px 6px;color:var(--dim);font-style:italic;text-align:center}
+#lthink:empty::before{content:"Ingen overvejelser endnu"} #lact:empty::before{content:"Venter på modellen …"}
+.turn{margin:9px 0;border:1px solid var(--line);border-radius:13px;background:var(--panel);overflow:hidden}
+.turn.on{border-color:#3d5675;box-shadow:0 0 0 1px #3d567555}
+.turn .th{display:flex;gap:8px;align-items:center;padding:6px 11px;background:#22262e;font-size:13px;color:#c9b8f0}
+.turn .th b{font-weight:700} .turn .th .t{font:12px ui-monospace,Consolas,monospace;color:var(--dim)}
+.turn .th .sm{margin-left:auto;color:var(--dim);font-size:12px}
+.turn.on .th::after{content:"●";color:var(--green);animation:pulse 1.6s ease-in-out infinite}
+.turn .tb{padding:4px 8px 7px}
+.turn.on .tb:empty::before{content:"💭 tænker …";display:block;padding:4px 2px;color:var(--dim);font-style:italic;font-size:13.5px}
+.turn:not(.on) .tb:empty{display:none}
+.turn .lr{grid-template-columns:0 1.7em minmax(0,1fr)} .turn .lr .tm{overflow:hidden}
+.turn .tf{display:flex;justify-content:flex-end;margin-top:4px}
+.turn .tf span{font-size:12px;color:var(--dim);background:#262a31;border-radius:99px;padding:2px 9px}
+.tsep{display:flex;align-items:center;gap:8px;margin:12px 0 6px;color:var(--dim);font-size:12px}
+.tsep::before,.tsep::after{content:"";flex:1;border-top:1px dashed #3a3f48}
+#lthink .k-think{grid-template-columns:0 0 minmax(0,1fr);column-gap:0;margin-left:4px;padding-left:10px;border-left:2px solid #4b3f6b}
+#lthink .k-think .tx{color:#cfc6e6}
+#lthink .k-think.code{padding-top:0;padding-bottom:0}
+#lthink .k-think.code .tx{font:12.5px/1.45 ui-monospace,"Cascadia Mono",Consolas,monospace;font-style:normal;color:#b8b0d4}
+.lbox pre{padding-bottom:16px}
+.rows{padding:4px 8px 16px;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.k-think .tx{color:#c9c2dc;font-style:italic;grid-column:2/4} .k-think .tm,.k-think .ic{display:none}
+.lr.k-call{margin-top:8px;padding-top:6px;border-top:1px solid var(--line)} .k-call .tx{color:var(--violet);font-weight:600}
+.lr.k-pend .tx{opacity:.75;animation:pulse 1.4s ease-in-out infinite}
+.v-sep{color:var(--dim);font-style:normal} .v-tool{color:var(--blue)} .v-say{color:var(--green)}
+.v-mark{color:var(--dim)} .v-warn{color:var(--amber)} .v-tail{opacity:.85}
+#jump{position:absolute;right:14px;bottom:14px;display:none;border-radius:99px;padding:8px 14px;
+  background:var(--blue);color:#0b1420;font-weight:600;box-shadow:0 2px 10px #0008}
+footer{display:flex;gap:8px;align-items:center;padding:8px 12px;padding-bottom:max(8px,env(safe-area-inset-bottom));
+  border-top:1px solid var(--line);background:var(--panel);font-size:12.5px;color:var(--dim)}
+footer .sp{flex:1}
+#foot{display:flex;flex-wrap:wrap;gap:5px;min-width:0}
+footer #pause{white-space:nowrap;flex:none}
+/* phone: one row of chips that scrolls sideways instead of two rows eating the screen */
+@media (max-width:640px){
+  footer{padding:6px 8px;padding-bottom:max(6px,env(safe-area-inset-bottom));gap:6px}
+  footer .sp{display:none}
+  #foot{flex:1;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;
+    -webkit-mask-image:linear-gradient(90deg,#000 85%,transparent);mask-image:linear-gradient(90deg,#000 85%,transparent)}
+  #foot::-webkit-scrollbar{display:none}
+  footer #pause{padding:8px 11px;font-size:13.5px}
+}
+/* wide screens: keep reading width sane instead of stretching cards across the monitor */
+@media (min-width:1000px){
+  #plan,#set{max-width:1240px;margin:0 auto;box-sizing:border-box}
+  /* the question sheet and the project picker sit over the same column, not across the whole monitor */
+  #q,#pj{left:max(12px,calc((100% - 1240px) / 2));right:max(12px,calc((100% - 1240px) / 2))}
+  #jump{right:max(14px,calc((100% - 1240px) / 2 + 14px))}
+  #log{max-width:1240px;margin:0 auto}
+  /* header, model status and the log filters line up with the log column instead of hugging the left edge */
+  header>*,#logbar{max-width:1240px;margin-left:auto;margin-right:auto;box-sizing:border-box}
+  footer{padding-left:max(12px,calc((100% - 1240px) / 2));padding-right:max(12px,calc((100% - 1240px) / 2))}
+  #lnow{padding-left:max(10px,calc((100% - 1240px) / 2));padding-right:max(10px,calc((100% - 1240px) / 2))}
+  /* tool lines use the whole column: one line, cut with … at the edge, the % badge stays visible */
+  #log .lr.k-tool .tx{display:flex;align-items:baseline;white-space:nowrap}
+  #log .lr.k-tool .tag,#log .lr.k-tool .ctx{flex:none}
+  #log .lr.k-tool .tt{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  #lrow{width:100%;max-width:1240px;margin:0 auto;box-sizing:border-box;border-left:1px solid var(--line);border-right:1px solid var(--line)}
+  nav{justify-content:center} nav button{flex:0 1 210px}
+}
+.fc{font-size:12.5px;padding:3px 8px;border-radius:99px;background:#262a31;color:#c4ccd6;white-space:nowrap}
+.fc.hi{background:#3d3418;color:var(--amber)} .fc.max{background:#3a2222;color:var(--red)}
+.fc.ok{background:#1f3a29;color:var(--green)} .fc.sky{background:#1e3247;color:#a9d4ff}
+#set{padding:12px 12px 0}
+#setstat{display:flex;gap:10px;align-items:flex-start;padding:12px;border-radius:14px;background:var(--panel);
+  border:1px solid var(--line);font-size:14px;line-height:1.4}
+#setstat .si{font-size:20px;line-height:1}
+#setstat.pend{background:#2b2612;border-color:#5a4b1c;color:var(--amber)} #setstat.ok{border-color:#2d5a3c}
+#setstat{display:block} #setstat .sr{display:flex;gap:10px;align-items:flex-start}
+#setstat .sx{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0 30px}
+#setstat .sx span{font-size:12.5px;padding:3px 9px;border-radius:99px;background:#262a31;color:#d0d7e0}
+.presets{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.mmeta span.fg{background:#1f3a29;color:var(--green)} .mmeta span.fy{background:#3d3418;color:var(--amber)}
+.mmeta span.fr{background:#3a2222;color:#ff9b9b} .mmeta span.moe{background:#2c2440;color:#cdb8ff}
+.mleg{margin:0 4px 8px;padding:8px 10px;border-radius:10px;background:#1b1f26;font-size:12px;color:var(--dim);line-height:1.45}
+.mwarm{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12.5px;color:var(--dim)}
+.mwarm button,.sym .wb button{padding:6px 11px;border-radius:9px;font-size:12.5px;background:#2a2e36;color:#e6d3a8}
+.mwarm button.armed,.sym .wb button.armed{background:#6a2020;color:#fff}
+.mwarm .on{color:var(--green)} .mwarm .ld{color:#a9d4ff}
+.sym .wb{display:flex;gap:7px;margin-top:9px;flex-wrap:wrap}
+#xp{position:static;display:flex;align-items:center;gap:9px;margin-top:7px;pointer-events:none}
+#xps{flex:1;display:flex;gap:3px;height:7px;min-width:0}
+#xps i{flex:1;border-radius:4px;background:#2a2f37;position:relative;overflow:hidden}
+#xps i.d{background:linear-gradient(90deg,#4fb072,#8fe0a8);box-shadow:0 0 6px #6fd08c55}
+#xps i.s{background:repeating-linear-gradient(45deg,#3a3f48 0 3px,#2a2f37 3px 6px)}
+#xps i.f{background:#a34848}
+#xps i.c{background:#22344a;box-shadow:0 0 0 1px #6cb4ff66}
+#xps i.c b{position:absolute;left:0;top:0;bottom:0;background:repeating-linear-gradient(-45deg,#6cb4ff 0 5px,#4d8fd6 5px 10px);
+  background-size:14px 14px;animation:xpmove 1s linear infinite;transition:width 1.2s ease;min-width:4px}
+@keyframes xpmove{to{background-position:14px 0}}
+#xps i.pop{animation:xppop 1.4s ease-out}
+@keyframes xppop{0%{transform:scaleY(2.2);box-shadow:0 0 14px #8fe0a8}100%{transform:none}}
+#xpn{flex:none;font:700 11.5px ui-monospace,Consolas,monospace;color:var(--green);letter-spacing:.3px}
+#xpn small{color:var(--dim);font-weight:400}
+#xp:empty,#xp.none{display:none}
+#push{margin-top:12px;padding:12px;border-radius:14px;background:var(--panel);border:1px solid var(--line)}
+#push:empty{display:none}
+#push .syh{display:flex;justify-content:space-between;align-items:baseline;font:700 14px system-ui,sans-serif;margin-bottom:8px}
+#push .syh small{font-weight:400;font-size:11.5px;color:var(--dim)}
+#push .pst{font-size:12.5px;color:var(--dim);line-height:1.45;margin-bottom:8px}
+#push .pst b{color:var(--text)} #push .pst code{font-size:12px;background:#262a31;padding:1px 5px;border-radius:5px}
+.prow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.prow:first-of-type{border-top:0}
+.prow .pi{font-size:17px;width:22px;text-align:center}
+.prow .pt{flex:1;min-width:0;font-size:14px}
+.prow .pt small{display:block;font-size:12px;color:var(--dim);margin-top:1px}
+.prow.dis{opacity:.45}
+.sw{flex:none;position:relative;width:44px;height:26px;border-radius:13px;background:#3a3f48;border:0;cursor:pointer;transition:background .15s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#cfd6df;transition:left .15s}
+.sw.on{background:#2f7d4f} .sw.on::after{left:21px;background:#fff}
+.pbox{margin-top:6px;padding:10px;border-radius:11px;background:#1b1f26;border:1px solid var(--line)}
+.ptimes{display:flex;align-items:center;gap:8px;margin:8px 0 2px;font-size:13.5px}
+.ptimes input{flex:1;min-width:0;padding:7px 8px;border-radius:9px;border:1px solid var(--line);background:#14161a;color:var(--text);font:600 15px system-ui,sans-serif;color-scheme:dark}
+.pseg{display:flex;gap:6px;margin-top:8px}
+.pseg button{flex:1;padding:8px 6px;border-radius:9px;border:1px solid var(--line);background:#14161a;color:var(--dim);font-size:12.5px;line-height:1.3}
+.pseg button.on{border-color:#4d86c9;background:#1c2a3d;color:var(--text)}
+.pnote{font-size:12px;color:var(--dim);margin-top:7px;line-height:1.4}
+.pnow{display:inline-block;margin-left:6px;font-size:11.5px;padding:1px 8px;border-radius:99px;background:#2a2547;color:#c9bcff}
+.ptest{display:flex;align-items:center;gap:10px;margin-top:10px}
+.ptest button{padding:9px 14px;border-radius:10px;border:1px solid #3c5f8a;background:#1c2a3d;color:var(--text);font-weight:600;font-size:14px}
+.ptest button:disabled{opacity:.5}
+.ptest span{font-size:12.5px;color:var(--dim)}
+.plog{margin-top:6px}
+.plog div{display:grid;grid-template-columns:auto auto 1fr;gap:8px;align-items:baseline;padding:4px 0;font-size:12.5px}
+.plog .tm{font:11.5px ui-monospace,Consolas,monospace;color:var(--dim)}
+.plog .m{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#c9d1db}
+.plog .off .m,.plog .held .m{color:var(--dim)}
+#push h4{margin:14px 0 4px;font:600 12.5px system-ui,sans-serif;color:var(--dim);text-transform:uppercase;letter-spacing:.4px}
+#spend{margin-top:12px;padding:12px;border-radius:14px;background:var(--panel);border:1px solid var(--line);
+  --s-worker:#338ced;--s-review:#e76624;--s-plan:#00a888}
+#spend:empty{display:none}
+#spend .syh{display:flex;justify-content:space-between;align-items:baseline;font:700 14px system-ui,sans-serif;margin-bottom:9px}
+#spend .syh small{font-weight:400;font-size:11.5px;color:var(--dim)}
+#spend .tiles3{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+#spend .tl{padding:8px 9px;border-radius:11px;background:#1b1f26;border:1px solid var(--line)}
+#spend .tl b{display:block;font:700 18px system-ui,sans-serif;font-variant-numeric:tabular-nums}
+#spend .tl small{font-size:11.5px;color:var(--dim)}
+#spend .run{margin-top:8px;font-size:12.5px;color:var(--dim);line-height:1.45}
+#spend .run b{color:var(--text)}
+#spend h4{margin:14px 0 6px;font:600 12.5px system-ui,sans-serif;color:var(--dim);text-transform:uppercase;letter-spacing:.4px}
+.sleg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--dim);margin-bottom:6px}
+.sleg i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.schart{position:relative;display:flex;align-items:flex-end;justify-content:flex-end;gap:2px;height:96px;padding-top:4px;border-bottom:1px solid #3a3f48}
+.schart .bc{flex:1;max-width:30px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;cursor:pointer;min-width:0}
+.schart .bc i{display:block;width:100%}
+.schart .bc i:first-child{border-radius:3px 3px 0 0}
+.schart .bc.sel{outline:1px solid #5b6472;outline-offset:1px;border-radius:3px}
+.schart .bc.today i{box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
+.sax{display:flex;justify-content:space-between;font-size:11px;color:var(--dim);margin-top:4px}
+.stip{min-height:18px;margin-top:6px;font-size:12.5px;color:var(--text)}
+.stip small{color:var(--dim)}
+.sprow{display:grid;grid-template-columns:minmax(42px,auto) 1fr auto;align-items:center;gap:10px;padding:5px 0;font-size:13px}
+.sprow .lb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
+.sprow .lb small{color:var(--dim)}
+.sprow .tk{height:8px;border-radius:4px;background:#2a2e36;overflow:hidden}
+.sprow .fl{display:flex;gap:2px;height:100%;min-width:4px}
+.sprow .fl i{display:block;height:100%}
+.sprow .fl i:last-child{border-radius:0 4px 4px 0}
+.sprow .v{font-weight:600;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right;min-width:52px}
+#mstat{margin-top:12px;padding:12px;border-radius:14px;background:var(--panel);border:1px solid var(--line)}
+#mstat:empty{display:none}
+#mstat .syh{display:flex;justify-content:space-between;align-items:baseline;font:700 14px system-ui,sans-serif;margin-bottom:4px}
+#mstat .syh small{font-weight:400;font-size:11.5px;color:var(--dim)}
+#mstat .sub{font-size:12px;color:var(--dim);margin-bottom:8px;line-height:1.4}
+.mst{padding:9px 10px;border-radius:11px;background:#1b1f26;border:1px solid var(--line);margin-top:7px}
+.mst .mn{display:flex;gap:7px;align-items:baseline;font-weight:600;font-size:14px;flex-wrap:wrap}
+.mst .mn small{margin-left:auto;font-weight:400;font-size:11.5px;color:var(--dim);white-space:nowrap}
+.mst .ch{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.mst .ch span{font-size:11.5px;padding:1px 8px;border-radius:99px;background:#262a31;color:#c9d1db}
+.mst .ch .g{background:#1f3a29;color:var(--green)} .mst .ch .y{background:#3d3418;color:var(--amber)} .mst .ch .r{background:#3a2222;color:#ff9b9b}
+.mst .sb{display:flex;height:6px;border-radius:3px;overflow:hidden;background:#2a2e36;margin-top:7px}
+.mst .sb i{display:block;height:100%} .mst .sb .ok{background:linear-gradient(90deg,#4fb072,#8fe0a8)} .mst .sb .no{background:#6a2c2c}
+.mst.best{border-color:#2f6b45} .mst .crown{font-size:11px;padding:1px 7px;border-radius:99px;background:#1f3a29;color:var(--green);font-weight:600}
+#sysc{margin-top:12px;padding:12px;border-radius:14px;background:var(--panel);border:1px solid var(--line)}
+#sysc:empty{display:none}
+#sysc .syh{display:flex;justify-content:space-between;align-items:baseline;font:700 14px system-ui,sans-serif;margin-bottom:9px}
+#sysc .syh small{font-weight:400;font-size:11.5px;color:var(--dim)}
+.syg{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.syt{display:flex;gap:9px;align-items:center;padding:8px 10px;border-radius:11px;background:#1b1f26;border:1px solid var(--line);min-width:0}
+.syt .i{font-size:20px;flex:none} .syt b{display:block;font:700 17px system-ui,sans-serif;white-space:nowrap}
+.syt small{display:block;font-size:11.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.syt.good b{color:var(--green)} .syt.mid b{color:var(--amber)} .syt.low b{color:var(--red)}
+.sybar{margin-top:9px} .sybar .l{display:flex;justify-content:space-between;font-size:12px;color:var(--dim);margin-bottom:3px}
+.sybar .l b{color:#d0d7e0;font-weight:600}
+.sybar .t{height:8px;border-radius:4px;background:#2a2e36;overflow:hidden;display:flex}
+.sybar .t i{display:block;height:100%;background:linear-gradient(90deg,#6fd08c,#9be3b0)}
+.sybar .t i.hi{background:linear-gradient(90deg,#e0b44a,#f0cf73)} .sybar .t i.max{background:linear-gradient(90deg,#e06a6a,#ff9b9b)}
+.sybar .t i.calm{background:linear-gradient(90deg,#4d8fd6,#8fc4ff)} .syt b .tc{font-size:13px;font-weight:600;color:var(--dim)}
+.sym .mn{flex-wrap:wrap}
+.sybar .t i.cpu{background:repeating-linear-gradient(45deg,#6b5720 0 5px,#5a4a1c 5px 10px)}
+.sym{margin-top:10px;padding:9px 10px;border-radius:11px;background:#1b1f26;border:1px solid var(--line)}
+.sym .mn{display:flex;gap:7px;align-items:baseline;font-weight:600;font-size:14px}
+.sym .mn span{margin-left:auto;font-weight:400;font-size:11.5px;color:var(--dim);white-space:nowrap}
+.sym .warn{margin-top:7px;font-size:12.5px;color:var(--amber);line-height:1.35}
+.sym .ok{margin-top:7px;font-size:12.5px;color:var(--green)}
+#setdiff{display:none;margin:12px 0 0;padding:10px 12px;border-radius:12px;background:#1c2430;border:1px solid #2e4a6a;font-size:13.5px}
+#setdiff.show{display:block} #setdiff b{display:block;font-size:12.5px;color:var(--blue);margin-bottom:5px}
+#setdiff div{display:flex;gap:7px;align-items:baseline;padding:3px 0;border-top:1px solid #ffffff0d}
+#setdiff div:first-of-type{border-top:0} #setdiff .k{flex:1;min-width:0;color:#c9d1db}
+#setdiff .o{color:var(--dim);text-decoration:line-through} #setdiff .n2{color:#cfe3ff;font-weight:600}
+#setstat .saved{margin:8px 0 0 30px;font-size:12px;color:var(--dim)}
+.preset{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:11px 10px;border-radius:14px;text-align:left;
+  background:var(--panel);border:1px solid var(--line);color:var(--text)}
+.preset .pi{font-size:22px} .preset b{font-size:14px} .preset small{font-size:11.5px;color:var(--dim);line-height:1.3}
+.preset.on{border-color:var(--blue);background:#1c2430;box-shadow:0 0 0 1px #3d5675 inset}
+.mpick{display:flex;align-items:center;gap:8px;width:100%;padding:10px 12px;border-radius:11px;text-align:left;
+  background:var(--bg);border:1px solid var(--line);color:var(--text)}
+.mpick .nm{font-weight:600;font-size:14.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mpick .ar{margin-left:auto;color:var(--dim);flex:none}
+.mmeta{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
+.mmeta span{font-size:11.5px;padding:1px 7px;border-radius:99px;background:#262a31;color:#b9c1cc}
+.mmeta .live{background:#1f3a29;color:var(--green)} .mmeta .miss{background:#3a2222;color:#ffb3b3} .mmeta .std{background:#2a2e36;color:var(--dim)}
+#mback{position:fixed;inset:0;z-index:50;background:#000a;opacity:0;pointer-events:none;transition:opacity .25s}
+#mback.show{opacity:1;pointer-events:auto}
+#msheet{position:fixed;left:0;right:0;bottom:0;z-index:51;max-height:80vh;display:flex;flex-direction:column;
+  padding:8px 0 env(safe-area-inset-bottom);border-radius:22px 22px 0 0;background:#1b1e24;border:1px solid var(--line);border-bottom:0;
+  transform:translateY(105%);visibility:hidden;transition:transform .3s cubic-bezier(.2,.9,.3,1),visibility 0s .3s}
+#msheet.show{transform:none;visibility:visible;transition:transform .3s cubic-bezier(.2,.9,.3,1)}
+#msheet .qgrab{background:#3a3f48}
+#msheet .mh{display:flex;align-items:center;padding:0 14px 8px} #msheet .mh b{font-size:16px}
+#msheet .mh button{margin-left:auto;width:36px;height:36px;padding:0;border-radius:11px}
+#msearch{margin:0 14px 8px;font:inherit;font-size:15px;padding:9px 12px;border-radius:11px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+#mlist{overflow:auto;padding:0 8px 12px}
+.mopt{display:flex;gap:11px;align-items:flex-start;width:100%;padding:10px 8px;border-radius:12px;background:none;text-align:left;color:var(--text)}
+.mopt .rd{flex:none;width:20px;height:20px;margin-top:1px;border-radius:50%;border:2px solid #4a505b}
+.mopt.on{background:#1c2430} .mopt.on .rd{border-color:var(--blue);box-shadow:inset 0 0 0 4px #1c2430;background:var(--blue)}
+.mopt .nm{font-weight:600;font-size:14.5px;word-break:break-all}
+.sgh{display:flex;align-items:center;gap:8px;font:700 17px system-ui,sans-serif;margin:22px 2px 8px}
+.scard{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.srow{padding:12px 13px;border-top:1px solid var(--line);border-left:3px solid transparent}
+.srow:first-child{border-top:0}
+.srow.chg{border-left-color:var(--blue);background:#1c2430}
+.slab{display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px}
+.slab .ico{width:1.4em;text-align:center}
+.slab .dflt{margin-left:auto;font-weight:400;font-size:12px;color:var(--dim)}
+.shelp{color:var(--dim);font-size:12.5px;margin:3px 0 9px calc(1.4em + 8px)}
+.seg{display:flex;background:var(--bg);border:1px solid var(--line);border-radius:11px;padding:3px;gap:3px}
+.seg button{flex:1;min-width:0;padding:8px 4px;border-radius:8px;background:none;color:var(--dim);font-size:13.5px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seg button.on{background:#2b3a4f;color:var(--text);font-weight:600;box-shadow:0 0 0 1px #3d5675 inset}
+.seg button.on.std{background:#2a2e36;color:#c4ccd6;box-shadow:none}
+#set select{width:100%;font:inherit;font-size:14.5px;padding:10px;border-radius:11px;border:1px solid var(--line);
+  background:var(--bg);color:var(--text)}
+.step{display:flex;gap:6px;align-items:center}
+.step button{width:44px;flex:none;font-size:18px;padding:7px 0}
+.step input{flex:1;min-width:0;text-align:center;font:inherit;font-size:15px;padding:9px;border-radius:11px;
+  border:1px solid var(--line);background:var(--bg);color:var(--text)}
+.sreset{display:block;margin:18px auto 6px;background:none;color:var(--dim);text-decoration:underline;font-size:13.5px}
+#setbar{position:sticky;bottom:0;display:flex;gap:8px;align-items:center;margin:14px -12px 0;padding:10px 12px;
+  background:rgba(29,32,38,.96);border-top:1px solid var(--line);backdrop-filter:blur(6px)}
+#setbar .n{flex:1;color:var(--dim);font-size:13.5px} #setbar.dirty .n{color:var(--blue);font-weight:600}
+#setbar button:disabled{opacity:.45}
+#toast{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);background:#333a44;color:var(--text);
+  padding:9px 14px;border-radius:10px;display:none;max-width:90%;font-size:14px}
+</style></head><body>
+<header>
+  <div class="row"><h1 id="pjbtn" title="Skift projekt"><span>@@PROJECT@@</span></h1><span id="pill" class="pill">…</span><span id="pjq"></span><button id="wake" title="Hold skærmen tændt, mens siden er åben">☀️ Skærm</button></div>
+  <div id="hnow"><div class="hn1"><span class="hph" id="hph">Henter status …</span><span class="hc" id="hnt"></span>
+    <span class="hc" id="hel"></span><span class="hctx" id="hctx"></span></div>
+    <div class="hdo" id="hdo"><span class="hact" id="hact"></span><span class="hwhim" id="hwhim"></span></div></div>
+  <div id="xp" class="none"><div id="xps"></div><span id="xpn"></span></div>
+</header>
+<div id="qback"></div>
+<div id="pjback"></div>
+<div id="pj" role="dialog" aria-label="Projekter"><h2>Projekter <button id="pjx" aria-label="Luk">✕</button></h2><div id="pjl">Henter …</div></div>
+<button id="qpill">❓ <span>Venter på dig</span></button>
+<div id="q" role="dialog" aria-label="Spørgsmål fra orchestratoren">
+  <span class="qgrab"></span>
+  <div class="qhead"><div class="qic" id="qic">❓</div><div style="min-width:0"><div class="qt" id="qtt">Orchestratoren venter på dig</div>
+    <div id="qsub"></div></div><button id="qmin" title="Skjul (svar senere)">▾</button></div>
+  <div id="qtask" style="display:none"></div>
+  <div id="qpush"></div>
+  <div id="qtext"></div>
+  <div id="qprev" style="display:none"></div>
+  <details id="qctx"><summary>📋 Hvad skete der</summary><div class="rows"></div></details>
+  <details id="qdiff" style="display:none"><summary>🧾 Ændringer</summary><div class="dfs"></div></details>
+  <button id="qplan" style="display:none">📋 Se planen</button>
+  <div class="qact"><div id="qbtns"></div>
+  <div id="qrecent"></div>
+  <div class="qin"><textarea id="qin" rows="1" placeholder="… eller skriv et svar" enterkeyhint="send"></textarea>
+    <button id="qmic" title="Indtal svaret">🎤</button><button class="pri" id="qsend" title="Send">➤</button></div>
+  <div id="qinx"></div>
+  <div id="qsent"><span class="spin"></span><span id="qsentt">Sendt</span></div></div>
+</div>
+<nav><button data-p="log" class="on">Log</button><button data-p="live">Live</button><button data-p="plan">Plan</button><button data-p="set">⚙</button></nav>
+<main>
+  <div class="pane on" id="p-log"><div id="logbar"><button data-f="all">Alle</button><button data-f="imp">Vigtige</button>
+    <button data-f="err">Fejl</button><input id="lq" placeholder="Søg i loggen …" autocomplete="off" enterkeyhint="search">
+    <span class="n" id="logn"></span><button id="lsb" title="Søg">🔍</button></div><div id="log"></div></div>
+  <div class="pane" id="p-live">
+    <div id="lnow"><span class="ph" id="lph">–</span><span class="c" id="lnt"></span><span class="c" id="lel"></span><span class="ctx" id="lctx"></span></div>
+    <div id="lrow"><div id="lcol">
+    <div class="lbox" id="lb-think"><div class="lhead"><span>💭 Overvejelser</span><span id="lt-n"></span></div><div id="lthink" class="rows"></div></div>
+    <div class="lhead" id="lsplit" title="Træk op/ned · dobbelttryk = standard"><span>🛠 Handlinger</span><span class="grip"></span><span id="la-n"></span></div>
+    <div class="lbox" id="lb-act"><div id="lact" class="rows"></div></div>
+    </div><div id="lvsplit" title="Træk til venstre/højre · tryk = vis/skjul"><span class="vg"></span><span class="vb" id="tdvb">📋 to-do</span></div>
+    <div class="lbox" id="lb-todo"><div class="lhead"><span>📋 To-do</span><span id="tdn"></span></div><div id="todo"></div></div></div>
+  </div>
+  <div class="pane" id="p-plan"><div id="plan"></div></div>
+  <div class="pane" id="p-set"><div id="set"><div id="setstat"><span class="si">⏳</span><span>Henter indstillinger …</span></div>
+    <div id="sysc"></div><div id="push"></div><div id="spend"></div><div id="mstat"></div><div class="presets" id="presets"></div><div id="setform"></div><div id="setdiff"></div><button class="sreset" id="setreset">Nulstil alt til standard</button>
+    <div id="setbar"><span class="n">Ingen ændringer</span><button id="setundo" disabled>Fortryd</button>
+      <button class="pri" id="setsave" disabled>Gem</button></div></div></div>
+  <button id="jump">↓ nyeste</button>
+</main>
+<footer><div id="foot">–</div><span class="sp"></span><button class="warn" id="pause">⏸ Pause</button></footer>
+<div id="toast"></div>
+<div id="mback"></div>
+<div id="msheet"><span class="qgrab"></span><div class="mh"><b id="mtitle">Vælg model</b><button id="mclose">✕</button></div>
+  <input id="msearch" placeholder="Søg model …" autocomplete="off"><div id="mlist"></div></div>
+<script>
+try { sessionStorage.removeItem("orchRetry"); } catch (e) {}
+const $ = s => document.querySelector(s);
+const MAXCH = 400000;   // keep the page light on the phone
+let logPos = -1, liveName = "", livePos = -1, state = null, pane = "log", fails = 0, lastAsked = null;
+const follow = {log: true, live: true};
+const lfollow = {think: true, act: true};
+// Live text is split by the section markers the proxy writes: "--- tænker ---" goes to the
+// top box, "--- skriver ---" / "--- værktøjskald ---" and the call markers to the bottom one.
+// Every line becomes a row (time | symbol | text) like in the Log tab.
+let lmode = "act", lcarry = "", lsay = false;
+const LMARK = /^(--- (tænker|skriver|værktøjskald) ---|={5} .*={5}|#{5} .*#{5}|Live: .*)$/;
+function nowTool(tx){   // "glob  android/gradle.properties" from a live tool row
+  const tg = tx.querySelector(".tag"), rest = [...tx.childNodes].filter(n => n !== tg).map(n => n.textContent).join("");
+  return (tg ? `<b>${esc(tg.textContent.trim())}</b> ` : "") + esc(rest.replace(/\s+/g, " ").trim());
+}
+function lrow(c, tm, ic, html, id){
+  return `<div${id ? ` id="${id}"` : ""} class="lr ${c}"><span class="tm">${tm}</span><span class="ic">${ic}</span><span class="tx">${html}</span></div>`;
+}
+function escPath(s){ return esc(s).replace(/([\\\/])/g, "$1<wbr>"); }
+function relp(s){ s = String(s == null ? "" : s);
+  return ROOT ? s.split(ROOT).join("").split(ROOT.replace(/\\/g, "/")).join("") : s; }
+function nlines(s){ return String(s || "").split("\n").length; }
+function toolRow(line, id){
+  const m = line.match(/^\[([\w.-]+)\]\s*(\{[\s\S]*)$/);
+  if (!m) return null;
+  const name = m[1], ic = TOOLICON[name.toLowerCase()] || "🔧";
+  let a = null; try { a = JSON.parse(m[2]); } catch (e) {}
+  let txt;
+  if (!a) txt = id ? "…" : relp(m[2]);
+  else if (a.command) txt = a.command;
+  else if (a.pattern) txt = a.pattern + (a.path ? "   i " + (relp(a.path) || ".") : "");
+  else if (a.file_path || a.path) {
+    const fp = relp(a.file_path || a.path).replace(/^[\\\/]+/, ""), pm = fp.match(/^(.*[\\\/])?([^\\\/]*)$/);
+    let ex = "";
+    if (a.offset || a.limit) ex += `linje ${a.offset || 1}${a.limit ? "–" + ((a.offset || 1) + a.limit - 1) : ""}`;
+    if (a.old_string != null) { const O = String(a.old_string).split("\n"), N = String(a.new_string || "").split("\n");
+      let p = 0; while (p < O.length && p < N.length && O[p] === N[p]) p++;
+      let s = 0; while (s < O.length - p && s < N.length - p && O[O.length - 1 - s] === N[N.length - 1 - s]) s++;
+      ex += `<span class="dl">−${O.length - p - s}</span> <span class="ad">+${N.length - p - s}</span>`; }
+    else if (a.content != null) ex += `${nlines(a.content)} linjer`;
+    return tdet(lrow("k-tool mono" + (id ? " k-pend" : ""), "", ic, `<span class="tag">${esc(name)}</span><span class="dir">${escPath(pm[1] || "")}</span>` +
+      `<b>${esc(pm[2] || fp)}</b>${ex ? ` <span class="ex">${ex}</span>` : ""}`, id), a, id);
+  } else txt = relp(m[2]);
+  if (a && a.command && a.description) return tdet(lrow("k-tool" + (id ? " k-pend" : ""), "", ic,
+    `<span class="tag">${esc(name)}</span>${esc(a.description)}<span class="cmd">${esc(String(a.command).split("\n")[0])}</span>`, id), a, id);
+  return tdet(lrow("k-tool mono" + (id ? " k-pend" : ""), "", ic, `<span class="tag">${esc(name)}</span>${esc(txt)}`, id), a, id);
+}
+function clip(s, n){ const L = String(s).split("\n"); return [L.slice(0, n), L.length - n]; }
+function tdet(row, a, id){   // tap a finished tool call to see what it did
+  if (!a || id) return row;
+  let body = "";
+  const pre = (lines, cls) => lines.map(l => `<span class="${cls}">${esc(l) || " "}</span>`).join("");
+  if (a.old_string != null) {   // unchanged lines at the start and end are shown dimmed as context
+    const O = String(a.old_string).split("\n"), N = String(a.new_string || "").split("\n");
+    let p = 0; while (p < O.length && p < N.length && O[p] === N[p]) p++;
+    let s = 0; while (s < O.length - p && s < N.length - p && O[O.length - 1 - s] === N[N.length - 1 - s]) s++;
+    const ctxA = O.slice(Math.max(0, p - 3), p), ctxB = O.slice(O.length - s, O.length - s + 3);
+    const [o, om] = clip(O.slice(p, O.length - s).join("\n"), 60), [n, nm] = clip(N.slice(p, N.length - s).join("\n"), 80);
+    const rm = O.length - p - s, ad = N.length - p - s;
+    body = `<div class="h">ændring · <span class="dd0">−${rm}</span> <span class="da0">+${ad}</span>${p + s ? ` · ${p + s} uændrede` : ""}</div>` +
+      `<div class="sc"><pre>${p > 3 ? `<span class="dc">⋯</span>` : ""}${pre(ctxA, "dc")}${rm ? pre(o, "dd") : ""}${ad ? pre(n, "da") : ""}` +
+      `${pre(ctxB, "dc")}${s > 3 ? `<span class="dc">⋯</span>` : ""}</pre></div>` +
+      (om > 0 || nm > 0 ? `<div class="more">… ${Math.max(om, 0) + Math.max(nm, 0)} linjer mere</div>` : "");
+  } else if (a.content != null) {
+    const [c, cm] = clip(a.content, 80);
+    body = `<div class="h">ny fil · ${nlines(a.content)} linjer</div><div class="sc"><pre>${pre(c, "da")}</pre></div>` + (cm > 0 ? `<div class="more">… ${cm} linjer mere</div>` : "");
+  } else if (a.command) {
+    body = `<div class="h">kommando${a.timeoutMs ? ` · timeout ${Math.round(a.timeoutMs / 60000)} min` : ""}</div><div class="sc"><pre>${esc(relp(a.command))}</pre></div>`;
+  } else if (a.file_path || a.path) return row;
+  else body = `<div class="sc"><pre>${esc(relp(JSON.stringify(a, null, 1)).slice(0, 2000))}</pre></div>`;
+  return `<details class="tdet"><summary>${row}</summary><div class="tdb">${body}</div></details>`;
+}
+function lline(line, mode, id){   // one text line in the current section
+  if (mode === "think") {
+    if (!line.trim()) return `<div class="lr blank"></div>`;
+    if (/^\s*```/.test(line)) return lrow("k-think code fence", "", "", esc(line.trim().replace(/^```/, "") || "⋯"), id);
+    const code = /^\s{4,}\S/.test(line) || /[{};]\s*$/.test(line) || /^\s*(function|var|let|const|def|class|import|return|if|for|\}|\/\/|#)\b/.test(line);
+    return lrow("k-think" + (code ? " code" : ""), "", "", esc(code ? line.replace(/^\s+/, m => " ".repeat(Math.min(m.length, 16) / 2)) : line), id);
+  }
+  if (!line.trim()) return "";
+  const t = toolRow(line.trim(), id); if (t) return t;
+  if (/⚠/.test(line)) return lrow("k-warn", "", "⚠️", esc(line.replace(/^\s*⚠\uFE0F?\s?/, "")), id);
+  const ic = lsay && !id ? "💬" : ""; if (!id) lsay = false;
+  return lrow("k-say", "", ic, esc(line), id);
+}
+let lturn = null, lthk = null, lphase = "idle", lt0 = "", lstat = {};   // current call's card / thinking group
+function lput(which, html){
+  if (!html) return;
+  const el = $(which === "think" ? "#lthink" : "#lact");
+  if (which === "act") (lturn && lturn.isConnected ? lturn : el).insertAdjacentHTML("beforeend", html);
+  else {   // runs of code lines in the thinking go into one code box
+    const tgt = lthk && lthk.isConnected ? lthk : el, tp = document.createElement("template");
+    tp.innerHTML = html;
+    for (const n of [...tp.content.children]) {
+      const last = tgt.lastElementChild, inBlk = last && last.classList.contains("cblk");
+      if (n.classList.contains("code") || (inBlk && n.classList.contains("blank"))) {
+        if (inBlk) last.appendChild(n);
+        else { const k = document.createElement("div"); k.className = "cblk"; k.appendChild(n); tgt.appendChild(k); }
+      } else tgt.appendChild(n);
+    }
+    if (tgt !== el) tgt.parentElement.classList.remove("empty");
+  }
+  while (el.childElementCount > 1500) el.firstElementChild.remove();
+}
+function rmTails(){
+  ["think","act"].forEach(w => { const t = document.getElementById("tail-"+w); if (!t) return;
+    const p = t.parentElement; t.remove(); if (p.classList.contains("cblk") && !p.childElementCount) p.remove(); });
+}
+function hms(t){ const m = String(t).match(/(\d+):(\d+):?(\d+)?/); return m ? +m[1] * 3600 + +m[2] * 60 + +(m[3] || 0) : null; }
+function lclock(){
+  const d = new Date(), now = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds(), t = hms(lt0);
+  if (t == null) return "";
+  const s = (now - t + 86400) % 86400; return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+const LPH = {prompt: "📥 læser prompten", think: "💭 tænker", say: "✍️ skriver", tool: "🔧 bruger et værktøj", wait: "⚙️ kører værktøj", idle: "⏳ venter"};
+function lnow(){
+  const run = !!(state && state.running), ph = run ? lphase : "stop", e = $("#lph");
+  e.className = "ph " + ph + (run && ph !== "idle" ? " run" : "");
+  e.textContent = run ? LPH[lphase] : "⏹ stoppet";
+  const tn = lturn && lturn.isConnected ? lturn.parentElement : null;
+  $("#lnt").innerHTML = tn ? `🤖 <b>#${tn.dataset.n}</b>` + (tn.dataset.tools > 0 ? ` · 🔧 ${tn.dataset.tools}` : "") : "";
+  $("#lel").innerHTML = run && lt0 && lphase !== "idle" ? `⏱ <b>${lclock()}</b>` : "";
+  const c = lstat.ctx;
+  $("#lctx").title = c ? `kontekst ${c[1]}k af ${c[2]}k` + (lstat.tps ? ` · ${lstat.tps} tok/s` : "") : "";
+  $("#lctx").innerHTML = run && c ? `<span class="bar ${+c[3] >= 85 ? "max" : +c[3] >= 70 ? "hi" : ""}"><i style="width:${Math.min(100, +c[3])}%"></i></span>kontekst ${c[3]}%` : "";
+  const on = document.querySelector("#lact .turn.on .el"); if (on) on.textContent = run ? "⏱ " + lclock() : "";
+}
+setInterval(() => { if (pane === "live") lnow(); }, 1000);
+let hsub = "";
+function hlog(){   // what the orchestrator itself is doing, from its newest log lines
+  for (let i = logLines.length - 1; i >= 0 && i > logLines.length - 200; i--) {
+    const l = logLines[i];
+    if (/⇄ testen (bestod|fejlede)|worker arbejder|▸ |» |▶ |modelkald|✔ .* bestået/.test(l)) return null;
+    if (/⇄ worker bad om testkørsel/.test(l)) return ["test", "🧪 tester uden sandkasse", l.replace(/^\[[\d:]+\]\s*⇄\s*/, "")];
+    if (/^\[[\d:]+\]\s+test: /.test(l)) return ["test", "🧪 kører testen", l.replace(/^\[[\d:]+\]\s+test:\s*/, "")];
+    if (/Dokumenterer milepælen|Planlægger næste milepæl|review af|Milepæls-review/i.test(l)) return ["plan", "🧠 planlægger", l.replace(/^\[[\d:]+\]\s*/, "")];
+  }
+  return null;
+}
+function hlast(sel){   // newest non-empty line in a live box
+  const rows = document.querySelectorAll(sel + " .lr:not(.blank) .tx");
+  for (let i = rows.length - 1; i >= 0 && i > rows.length - 6; i--) { const t = rows[i].textContent.trim(); if (t) return t; }
+  return "";
+}
+// What the worker is doing, in plain words, from its newest tool call.
+const HDOC = /(^|[\\\/])(docs|findings)[\\\/]|\.(md|txt)$|HANDOVER|analyse/i, HTEST = /(^|[\\\/_])tests?([\\\/_.]|$)|_test\.|test_/i;
+function hdoing(tag, txt){
+  tag = (tag || "").toLowerCase(); const t = txt || "";
+  if (tag === "read") return HDOC.test(t) ? "Læser projektinformation" : HTEST.test(t) ? "Læser testene" : "Læser kode";
+  if (tag === "edit") return HDOC.test(t) ? "Dokumenterer fund" : HTEST.test(t) ? "Retter testene" : "Retter kode";
+  if (tag === "write") return HDOC.test(t) ? "Skriver dokumentation" : HTEST.test(t) ? "Skriver tests" : "Skriver kode";
+  if (/^(grep|glob|ls|list)$/.test(tag)) return "Leder rundt i projektet";
+  if (/^(fetch|web)/.test(tag)) return "Slår noget op på nettet";
+  if (/^(todo|task)$/.test(tag)) return "Holder styr på sin huskeliste";
+  if (/^(pwsh|powershell|bash|shell)$/.test(tag)) {
+    if (/koer_test|bridge/i.test(t)) return "Beder om en testkørsel";
+    if (/\bgit\b/i.test(t)) return "Kigger i git-historikken";
+    if (/esphome/i.test(t)) return "Bygger firmware med ESPHome";
+    if (/gradle/i.test(t)) return "Bygger appen";
+    if (/pip install|npm (i|install)\b|venv/i.test(t)) return "Installerer værktøjer";
+    if (/pytest|unittest|\btest|node --test/i.test(t)) return "Kører tests";
+    if (/py_compile|--check|lint|ruff/i.test(t)) return "Tjekker koden for fejl";
+    if (/Get-Content|Select-String|\bcat\b|\brg\b|grep|Get-ChildItem|\bls\b|dir\b/i.test(t)) return "Læser filer med PowerShell";
+    return "Bruger PowerShell";
+  }
+  return tag ? "Bruger " + tag : "Bruger et værktøj";
+}
+// A little humour under the status, like "noodling" in the Claude app. Changes every ~7 s.
+const HWHIM = {
+  think: ["funderer", "gruber", "spekulerer", "tænker så det knager", "kløer sig i nakken", "vender den lige en gang til", "stirrer ud i luften",
+    "lægger hovedet i blød", "filosoferer", "tygger på det", "sover lige på det", "spørger gummiandem", "tæller på fingrene", "lytter til hjernecellerne",
+    "kigger op i loftet", "regner baglæns", "grubler over livet", "lader tankerne vandre", "hører de små grå arbejde", "stryger sig over skægget"],
+  prompt: ["bladrer", "sluger teksten", "læser med lup", "tager briller på", "skimmer", "suger til sig", "læser det med småt", "slikker på fingeren og bladrer",
+    "pudser brillerne", "læser højt for sig selv", "finder læselampen frem", "sætter sig godt til rette"],
+  say: ["formulerer", "finpudser", "sætter ord sammen", "skriver med sirlig hånd", "spidser blyanten", "dypper pennen", "sletter og skriver igen",
+    "leder efter det rigtige ord", "skriver på skrivemaskinen", "slår op i ordbogen", "retter stavefejl"],
+  tool: ["fifler", "pusler", "roder rundt", "skruer lidt", "klodser", "nørder", "piller ved det", "hamrer løs", "lodder", "strammer bolte", "smører tandhjul",
+    "trykker på knapper", "drejer på potentiometeret", "måler med multimeteret", "skifter en sikring", "leder efter den 10'er nøgle", "finder gaffatapen frem",
+    "slår på maskinen", "skruer bagbeklædningen af", "vikler kabler ud", "blæser støv af printet", "tjekker loddeklatter", "puster i patronen",
+    "bytter om på ledningerne", "spoler kassettebåndet tilbage", "justerer antennen", "prøver at slukke og tænde", "taster løs", "vrider knapper",
+    "rager i skuffen med stumper", "slår op i manualen", "bander stille"],
+  test: ["krydser fingre", "holder vejret", "venter spændt", "bider negle", "tæller til ti", "beder en stille bøn", "kigger væk", "trommer med fingrene",
+    "holder øje med dioderne", "lytter efter mærkelige lyde", "lukker øjnene", "banker under bordet", "tjekker om det ryger", "håber på det bedste"],
+  plan: ["tegner på en serviet", "brygger planer", "lægger kabale", "flytter post-its", "sætter kaffe over", "ruller tegningerne ud", "sliber blyanten",
+    "tegner diagrammer", "laver en huskeseddel", "skriver på tavlen", "kigger i krystalkuglen", "læser kaffegrums"],
+  idle: ["trækker vejret", "strækker sig", "henter kaffe", "samler tankerne", "ryster benene", "kigger ud ad vinduet", "fløjter lidt", "smører en mad"]
+};
+let hwKey = "", hwWord = "", hwAt = 0;
+function hwhim(ph){
+  const pool = HWHIM[ph === "wait" ? "tool" : ph]; if (!pool) return "";
+  const now = Date.now();
+  if (ph !== hwKey || now - hwAt > 7000) {
+    let w; do { w = pool[Math.floor(Math.random() * pool.length)]; } while (pool.length > 1 && w === hwWord);
+    hwKey = ph; hwWord = w; hwAt = now;
+  }
+  return hwWord + " …";
+}
+function hnow(){
+  const s = state, card = $("#hnow"); if (!s || !card) return;
+  const run = !!s.running, t = curTask(s), lg = run ? hlog() : null;
+  let ph, label, act = "", tip = "", fun = true;
+  if (s.question) { ph = "ask"; label = "❓ venter på dig"; act = $("#qtt") ? $("#qtt").textContent : ""; fun = false; }
+  else if (!run) { ph = "stop"; label = "⏹ stoppet"; act = "Orchestratoren kører ikke"; fun = false; }
+  else if (lg && lphase === "idle") { [ph, label, tip] = lg; act = ph === "test" ? "Tester uden for sandkassen" : "Planlægger næste skridt"; }
+  else {
+    ph = lphase; label = LPH[lphase] || "⏳ venter";
+    if (ph === "tool" || ph === "wait") {
+      const lt = [...document.querySelectorAll("#lact .k-tool .tx")].pop(), tg = lt && lt.querySelector(".tag");
+      tip = lt ? lt.textContent.replace(/\s+/g, " ").trim() : ""; act = hdoing(tg && tg.textContent.trim(), tip);
+    }
+    else if (ph === "think") act = "Overvejer næste skridt";
+    else if (ph === "say") act = "Skriver sit svar";
+    else if (ph === "prompt") act = "Læser opgaven og samtalen indtil nu";
+    else { act = "Mellem to skridt"; tip = lastBeat().replace(/^\[[\d:]+\]\s*/, ""); }
+  }
+  card.className = ph;
+  const e = $("#hph"); e.className = "hph" + (run && !["idle", "stop", "ask"].includes(ph) ? " run" : ""); e.textContent = hcap(label);
+  const tn = run && lturn && lturn.isConnected ? lturn.parentElement : null;
+  $("#hnt").innerHTML = tn && !lg ? `🤖 <b>#${tn.dataset.n}</b>` + (tn.dataset.tools > 0 ? ` · 🔧 ${tn.dataset.tools}` : "") : "";
+  $("#hel").innerHTML = run && lt0 && lphase !== "idle" ? `⏱ <b>${lclock()}</b>` : "";
+  const c = lstat.ctx;
+  $("#hctx").innerHTML = run && c ? `<span class="bar ${+c[3] >= 85 ? "max" : +c[3] >= 70 ? "hi" : ""}"><i style="width:${Math.min(100, +c[3])}%"></i></span>kontekst ${c[3]}%` : "";
+  $("#hctx").title = c ? `kontekst ${c[1]}k af ${c[2]}k` + (lstat.tps ? ` · ${lstat.tps} tok/s` : "") : "";
+  $("#hact").textContent = hcap(act);
+  $("#hdo").title = (t ? t.id + " " + (t.title || "") : hsub) + (tip ? "\n" + tip : "");
+  const wh = $("#hwhim"); wh.textContent = fun ? hwhim(ph) : ""; wh.className = "hwhim" + (ph === "idle" ? " plain" : "");
+}
+setInterval(hnow, 1000);
+// ---------------------------------------------------------------- project picker
+let pjData = null;
+const PJS = {run: ["🟢", "kører", "run"], ask: ["❓", "venter på dig", "ask"], stop: ["⏹", "stoppet", "off"]};
+async function pjLoad(){
+  try { pjData = await (await fetch("/api/projects")).json(); } catch (e) { return; }
+  const q = pjData.queue;
+  $("#pjq").textContent = q ? `⏳ ${q.name} starter efter ${q.after_name}` : "";
+  if (!$("#pj").classList.contains("show")) return;
+  $("#pjl").innerHTML = pjData.projects.map(p => {
+    const [ic, tx, cls] = PJS[p.status] || PJS.stop;
+    const st = p.pause ? "⏸ pause efter opgaven" : tx;
+    const btns = [];
+    if (!p.current) btns.push(`<button data-a="select">👁 Vis</button>`);
+    if (p.status === "stop" && !p.queued) btns.push(`<button class="go" data-a="start">▶ Start</button>`);
+    if (p.queued) btns.push(`<button data-a="uncue">✕ Fortryd kø</button>`);
+    if (p.status !== "stop") btns.push(p.pause ? `<button data-a="unpause">▶ Fortryd pause</button>`
+                                               : `<button class="pz" data-a="pause">⏸ Pause</button>`);
+    return `<div class="pjr${p.current ? " cur" : ""}" data-id="${p.id}" data-name="${esc(p.name)}">
+      <div class="t"><span class="n">${esc(p.name)}</span><span class="pill ${cls}">${ic} ${st}</span></div>
+      <div class="m">${esc(p.ms)}${p.all_done && p.status === "stop" ? " · ✅ milepæl færdig" : ""}${p.queued ? " · ⏳ i kø" : ""}</div>
+      <div class="s">${esc(p.title)}</div>
+      <div class="s">Sidst aktiv: ${esc(p.last || "ukendt")}</div>
+      <div class="b">${btns.join("")}</div></div>`;
+  }).join("") || "Ingen projekter.";
+}
+function pjOpen(on){ $("#pj").classList.toggle("show", on); $("#pjback").classList.toggle("show", on); if (on) pjLoad(); }
+$("#pjbtn").addEventListener("click", () => pjOpen(true));
+$("#pjx").addEventListener("click", () => pjOpen(false));
+$("#pjback").addEventListener("click", () => pjOpen(false));
+$("#pjl").addEventListener("click", async ev => {
+  const b = ev.target.closest("button"), row = ev.target.closest(".pjr"); if (!b || !row) return;
+  const id = row.dataset.id, name = row.dataset.name, a = b.dataset.a;
+  b.disabled = true;
+  try {
+    if (a === "select") { await post("/api/select", {id}); location.reload(); return; }
+    if (a === "pause") { await post("/api/project-pause", {id}); toast(`${name} stopper, når opgaven er færdig`); }
+    if (a === "unpause") { await post("/api/project-pause", {id, cancel: true}); toast("Pausen er fortrudt"); }
+    if (a === "uncue") { await post("/api/start-cancel", {}); toast("Køen er fortrudt"); }
+    if (a === "start") {
+      let r;
+      try { r = await post("/api/start", {id}); }
+      catch (e) {
+        const busy = (pjData.projects.find(p => p.status !== "stop" && p.id !== id) || {}).name;
+        if (!busy || !confirm(`${busy} kører. Sæt ${busy} på pause og start ${name}, når opgaven, der kører nu, er committet?`)) throw e;
+        r = await post("/api/start", {id, after_pause: true});
+      }
+      if (r.queued) toast(`⏳ ${name} starter, når ${r.after} har holdt pause`);
+      else { toast(`▶ ${name} startes i et nyt vindue på pc'en`); await post("/api/select", {id}); setTimeout(() => location.reload(), 2500); }
+    }
+  } catch (e) { toast("Fejl: " + e.message); }
+  b.disabled = false; pjLoad();
+});
+setInterval(() => { if (!document.hidden) pjLoad(); }, 5000);
+pjLoad();
+function hcap(t){ return String(t || "").replace(/\p{L}/u, c => c.toUpperCase()); }   // first letter upper case, after any emoji
+
+// Hold skærmen tændt (Screen Wake Lock). Kræver https, dvs. Tailscale-adressen.
+let wakeLock = null;
+const wakeWanted = () => { try { return localStorage.orchWake === "1"; } catch (e) { return false; } };
+function wakeShow(){ const b = $("#wake"); if (!b) return;
+  b.classList.toggle("on", !!wakeLock); b.textContent = wakeLock ? "☀️ Skærm tændt" : "☀️ Skærm"; }
+async function wakeOn(){
+  if (!("wakeLock" in navigator)) { toast(isSecureContext ? "Browseren kan ikke holde skærmen tændt"
+      : "Skærm tændt virker kun via https (Tailscale-adressen)"); return false; }
+  if (wakeLock || document.visibilityState !== "visible") return !!wakeLock;
+  try { wakeLock = await navigator.wakeLock.request("screen");
+        wakeLock.addEventListener("release", () => { wakeLock = null; wakeShow(); });
+  } catch (e) { wakeLock = null; try { localStorage.orchWake = "0"; } catch (e2) {}
+                toast("Kunne ikke holde skærmen tændt: " + e.message); }
+  wakeShow(); return !!wakeLock;
+}
+$("#wake").addEventListener("click", async () => {
+  if (wakeWanted()) { try { localStorage.orchWake = "0"; } catch (e) {}
+    if (wakeLock) await wakeLock.release().catch(() => {}); wakeLock = null; wakeShow(); toast("Skærmen må slukke igen"); }
+  else { try { localStorage.orchWake = "1"; } catch (e) {} if (await wakeOn()) toast("Skærmen holdes tændt, mens siden er åben"); }
+});
+// Låsen slippes, når siden skjules; tag den igen, når den vises.
+document.addEventListener("visibilitychange", () => { if (wakeWanted() && document.visibilityState === "visible") wakeOn(); });
+if (wakeWanted()) wakeOn();
+wakeShow();
+function lgrpN(){   // line count in the current thinking group's header
+  if (!lthk || !lthk.isConnected) return;
+  const n = lthk.querySelectorAll(".lr:not(.blank)").length;
+  lthk.parentElement.querySelector("summary .n").textContent = n + (n === 1 ? " linje" : " linjer");
+}
+$("#lthink").addEventListener("click", e => { const s = e.target.closest(".tgrp>summary"); if (s) s.parentElement.dataset.user = "1"; });
+function ltail(){
+  rmTails();
+  if (lcarry && !/^(-{1,3}|={1,5}|#{1,5}|Live:?)/.test(lcarry.trim()))
+    lput(lmode, lline(lcarry, lmode, "tail-" + lmode));
+}
+function lscroll(){
+  [["think","#lb-think"],["act","#lb-act"]].forEach(([w,id]) => { if (lfollow[w]) { const b=$(id); b.scrollTop=b.scrollHeight; } });
+}
+function liveFeed(text, reset){
+  if (reset) { $("#lthink").innerHTML = ""; $("#lact").innerHTML = ""; lmode = "act"; lcarry = ""; lsay = false; lturn = null; lthk = null; lphase = "idle"; lt0 = ""; }
+  if (text) {
+    rmTails();
+    const lines = (lcarry + text.replace(/\r/g, "")).split("\n");
+    lcarry = lines.pop();
+    const buf = {think: "", act: ""};
+    const flush = () => { lput("think", buf.think); lput("act", buf.act); buf.think = buf.act = ""; };
+    for (const line of lines) {
+      const m = LMARK.test(line.trim()) ? line.trim() : null;
+      let mm;
+      if (!m) { const w = /⚠ \[proxy\]|\[proxy[:\]]/.test(line) ? "act" : lmode; buf[w] += lline(line, w); continue; }
+      if (m === "--- tænker ---") { lmode = "think"; lphase = "think"; continue; }
+      if (m === "--- skriver ---") { lmode = "act"; lsay = true; lphase = "say"; continue; }
+      if (m === "--- værktøjskald ---") { lmode = "act"; lphase = "tool"; continue; }
+      if ((mm = m.match(/^={5} modelkald #(\d+) kl\. ([\d:]+)\s*(?:\((.*?)\))?\s*={5}$/))) {
+        flush(); lgrpN();
+        const tb = $("#lthink");
+        if (lfollow.think) tb.querySelectorAll(".tgrp[open]").forEach(g => { if (!g.dataset.user) g.open = false; });
+        tb.insertAdjacentHTML("beforeend", `<details class="tgrp empty" open><summary><span>🤖</span><b>#${mm[1]}</b>` +
+          `<span class="t">${esc(mm[2])}</span><span class="n"></span></summary><div class="gb"></div></details>`);
+        lthk = tb.lastElementChild.querySelector(".gb");
+        while (tb.childElementCount > 300) tb.firstElementChild.remove();
+        const box = $("#lact"); box.querySelectorAll(".turn.on").forEach(t => { t.classList.remove("on"); const e = t.querySelector(".el"); if (e) e.textContent = ""; });
+        box.insertAdjacentHTML("beforeend", `<div class="turn on" data-n="${mm[1]}" data-tools="0"><div class="th"><span>🤖</span><b>modelkald #${mm[1]}</b>` +
+          `<span class="t">${esc(mm[2])}</span><span class="el"></span><span class="sm">${esc((mm[3] || "").replace(/^prompt\s*/, "prompt "))}</span></div><div class="tb"></div></div>`);
+        lturn = box.lastElementChild.querySelector(".tb"); lt0 = mm[2]; lphase = "prompt";
+        while (box.childElementCount > 400) box.firstElementChild.remove();
+        lmode = "act"; continue; }
+      if ((mm = m.match(/^={5} slut:?\s*(.*?)\s*={5}$/))) {
+        buf.act += `<div class="tf"><span>📊 ${esc(mm[1])}</span></div>`; flush();
+        if (lturn) { const t = lturn.parentElement; t.classList.remove("on"); const e = t.querySelector(".el"); if (e) e.textContent = ""; }
+        lmode = "act"; lphase = "wait"; continue; }
+      if (/^#{5}/.test(m)) { flush(); lgrpN(); lturn = null; lthk = null; lphase = "idle"; lt0 = "";
+        continue; }   // the "Live:" line right after it names the task
+      if (/^Live: /.test(m)) {
+        const t = m.replace(/^#+\s*|\s*#+$/g, "").replace(/^Live:\s*/, "");
+        const tm = (t.match(/kl\. (\d\d:\d\d(?::\d\d)?)/) || [])[1] || "";
+        flush(); lgrpN(); lturn = null; lthk = null; lphase = "idle";
+        const r = lrow("k-start", tm, "🚀", esc(t.replace(/\s*kl\. \d\d:\d\d(:\d\d)?/, "")));
+        buf.think += r; buf.act += r; continue; }
+      buf.act += lrow("k-dim", "", "", esc(m.replace(/^=+\s*|\s*=+$/g, ""))); lmode = "act";
+    }
+    lput("think", buf.think); lput("act", buf.act); lgrpN();
+    if (lturn && lturn.isConnected) { const t = lturn.parentElement, n = lturn.querySelectorAll(".k-tool").length;
+      t.dataset.tools = n; let e = t.querySelector(".th .tn");
+      if (n) { if (!e) { t.querySelector(".th .sm").insertAdjacentHTML("beforebegin", `<span class="tn"></span>`); e = t.querySelector(".th .tn"); }
+        e.textContent = "🔧 " + n; } }
+  }
+  ltail(); lnow();
+  lscroll();
+}
+
+function toast(t){ const e=$("#toast"); e.textContent=t; e.style.display="block";
+  clearTimeout(toast.h); toast.h=setTimeout(()=>e.style.display="none", 3500); }
+
+function cls(line){
+  if (/✘|fejl|Traceback|Error|FAILED|exit [1-9]/i.test(line)) return "l-err";
+  if (/⚠|advarsel|LOOP/.test(line)) return "l-warn";
+  if (/✔|bestået|committet|PASS/i.test(line)) return "l-ok";
+  if (/▸/.test(line)) return "l-tool";
+  if (/worker arbejder|mellem modelkald/.test(line)) return "l-beat";
+  if (/^\s*(\[[\d:]+\]\s*)?»/.test(line)) return "l-say";
+  return "";
+}
+function esc(s){ return s.replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])); }
+function colorize(text){
+  return text.split("\n").map(l => { const c = cls(l); return c ? `<span class="${c}">${esc(l)}</span>` : esc(l); }).join("\n");
+}
+function append(id, text, reset, color){
+  const el = $("#"+id), box = el.parentElement;
+  if (reset) el.innerHTML = "";
+  if (!text) return;
+  text = text.replace(/\r/g, "");
+  el.insertAdjacentHTML("beforeend", color ? colorize(text) : esc(text));
+  if (el.innerHTML.length > MAXCH) {   // drop the oldest part
+    const t = el.textContent; el.innerHTML = color ? colorize(t.slice(-MAXCH/2)) : esc(t.slice(-MAXCH/2));
+  }
+  if (follow[id]) box.scrollTop = box.scrollHeight;
+}
+
+// ---------------------------------------------------------------- log rows
+// Each console line becomes a row: time | symbol | text, so wrapped text stays in its column.
+let logCarry = "", logLines = [];
+const PAGE_VER = "@@VER@@";
+// The project this page was drawn for. With no project chosen, the server follows whichever
+// project is running; if that changes, the name, log and live offsets all belong to another
+// project, so redraw the page instead of mixing them.
+const PAGE_PID = "@@PID@@";
+let verAsked = false;
+function verBusy(){   // don't reload under the user's fingers
+  const a = document.activeElement;
+  if (a && /^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName) && a.value) return true;
+  if ($("#qin") && $("#qin").value.trim()) return true;
+  if ($("#setsave") && !$("#setsave").disabled) return true;
+  return $("#msheet").classList.contains("show");
+}
+function verReload(){
+  if (verBusy()) { if (!verAsked) { verAsked = true; toast("✨ Ny version af siden – genindlæses når du er færdig"); } return; }
+  try { sessionStorage.setItem("orchPane", pane); sessionStorage.setItem("orchVer", "1"); } catch (e) {}
+  location.reload();
+}
+const ROOT = @@ROOT@@;   // the project folder; stripped from paths so lines stay short
+const TOOLICON = {pwsh:"💻", powershell:"💻", bash:"💻", shell:"💻", read:"📖", edit:"✏️", write:"📝",
+  grep:"🔍", glob:"🗂️", ls:"🗂️", list:"🗂️", fetch:"🌐", web:"🌐", task:"🧩", todo:"📋"};
+function kind(t){
+  let m;
+  if ((m = t.match(/^▸\s*([\w.-]+):\s?([\s\S]*)$/)))
+    return {i: TOOLICON[m[1].toLowerCase()] || "🔧", c: "k-tool mono", tag: m[1], t: m[2]};
+  if ((m = t.match(/^»\s*RESULTAT:\s?(.*)$/))) return {i:"🏁", c:"k-say k-res", t:m[1]};
+  const sym = [["»","💬","k-say"],["☁","☁️","k-cloud"],["◆","🔬","k-cloud"],["⇄","🔁","k-bridge"],["▶","▶️","k-task"],
+    ["✔","✅","k-ok"],["✘","❌","k-err"],["⚠","⚠️","k-warn"],["❗","❗","k-warn"],["·","•","k-fix"],
+    ["→","↳","k-fix"],["⏸","⏸️","k-warn"],["↻","🔄","k-dim"],["⚙","⚙️","k-dim"],["❓","❓","k-ask"]];
+  for (const [s, i, c] of sym) if (t.startsWith(s)) return {i, c, t: t.slice(s.length).replace(/^\uFE0F?\s?/, "")};
+  if (/^test:\s/.test(t) || /^(Testkørsel|kører test)/i.test(t)) return {i:"🧪", c:"k-test mono", t};
+  if (/worker arbejder|mellem modelkald/.test(t)) return {i:"⏳", c:"k-dim", t};
+  if (/^(review kostede|deepseek: \d|worker brugte|worker fik|\(i alt)/i.test(t)) return {i:"📊", c:"k-dim", t};
+  if (/^(planlægning|planlægger|DeepSeek-planner|Claude-planner|lokal planlægger)/i.test(t)) return {i:"🧠", c:"k-plan", t};
+  if (/^(Test-review|Review af milepælen|test-reviewet)/i.test(t)) return {i:"🔎", c:"k-cloud", t};
+  if (/^(Worker:|Push-beskeder|Cloud-|Live-visning|dsh-worker bruger)/.test(t)) return {i:"⚙️", c:"k-dim", t};
+  if (/^\[\w\] /.test(t) || /\? \[\w\]/.test(t) || /\[\w\] [^\[]+\/ \[\w\]/.test(t)) return {i:"❓", c:"k-ask", t};
+  if (/^={3,}.*={3,}$/.test(t)) return {i:"🚀", c:"k-start", t: t.replace(/^=+\s*|\s*=+$/g, "")};
+  if (/^færdig når:/.test(t)) return {i:"", c:"k-dim", t};
+  const old = cls(t);
+  return {i:"", c: old === "l-err" ? "k-err" : old === "l-ok" ? "k-ok" : old === "l-warn" ? "k-warn" : "", t};
+}
+function logRow(line){
+  line = line.replace(/\r/g, "");
+  if (!line.trim()) return `<div class="lr blank"></div>`;
+  let tm = "", body = line, m = line.match(/^\[(\d\d:\d\d:\d\d)\]\s?(.*)$/);
+  if (m) { tm = m[1]; body = m[2]; }
+  const ind = body.length - body.trimStart().length;
+  const k = kind(body.trim());
+  let txt = k.t, ctx = "";
+  const cm = txt.match(/\s*\[kontekst (\d+k)\/(\d+k) = (\d+)%\]\s*$/);
+  if (cm) { txt = txt.slice(0, cm.index); const p = +cm[3];
+    ctx = `<span class="ctx${p >= 85 ? " max" : p >= 70 ? " hi" : ""}" title="kontekst ${cm[1]}/${cm[2]}">${p}%</span>`; }
+  const pad = !tm && ind > 3 ? ` style="padding-left:${Math.min(ind - 3, 6) * 0.3}em"` : "";
+  if (ROOT) txt = txt.split(ROOT).join("").split(ROOT.replace(/\\/g, "/")).join("");
+  let html = esc(txt), extra = "";
+  if (k.tag && /^(read|edit|write|grep|glob|ls|list)$/i.test(k.tag)) {
+    const pm = txt.match(/^[\\\/]?((?:[^\s\\\/]+[\\\/])*)([^\s\\\/]+)$/);
+    if (pm) html = `<span class="dir">${escPath(pm[1])}</span><b>${esc(pm[2])}</b>`;
+  }
+  if (k.c.startsWith("k-task")) {
+    const tm2 = txt.match(/^(M\d+\.T\d+)\s+(.*?)(\s*\((forsøg \d+)\))?(?:\s*(☁|🛠)\s*(.+))?$/);
+    if (tm2) html = `<span class="tid">${esc(tm2[1])}</span>${esc(tm2[2])}${tm2[4] ? `<span class="try">${esc(tm2[4])}</span>` : ""}` +
+      (tm2[6] ? `<span class="try">· ${tm2[5]} ${esc(tm2[6].replace(/^dsh · /, ""))}</span>` : "");
+  }
+  if (tm && ind <= 1 && /^k-(ok|err|warn)/.test(k.c)) extra = " bn";
+  return `<div class="lr ${k.c}${extra}${tm ? "" : " cont"}"><span class="tm">${tm}</span><span class="ic">${k.i}</span>` +
+    `<span class="tx"${pad}>${k.tag ? `<span class="tag">${esc(k.tag)}</span><span class="tt">${html}</span>` : html}${ctx}</span></div>`;
+}
+// Start-up blocks and review reports are folded into cards; everything else is a row.
+const taskFin = {};   // task id -> "HH:MM:SS" of its ✔ line in the log
+let logGrp = null, curSec = null, logCnt = {w: 0, e: 0};
+function secClose(except){   // fold finished task sections the user has not opened themselves
+  document.querySelectorAll("#log .tsec[open]").forEach(d => { if (d !== except && !d.dataset.user && $("#log").className !== "f-err") d.open = false; });
+}
+function tsecs(t){ const m = t.match(/^(\d\d):(\d\d):(\d\d)$/); return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : null; }
+const CFG_RE = /^(Worker:|Push-beskeder|Live-visning|Cloud-review|Cloud-worker|DeepSeek-planner bruger|Claude-planner|Lokal planlægger bruger|dsh-worker bruger|⚙|↻|python .*orchestrator\.py live)/i;
+function logPlace(el, line){
+  const raw = line.replace(/\r/g, ""), m = raw.match(/^\[(\d\d:\d\d:\d\d)\]\s?(.*)$/);
+  const tm = m ? m[1] : "", body = (m ? m[2] : raw).trim();
+  let sm;
+  // a task starts: everything until the next task (or a restart) goes into its section
+  if (tm && /^▶\s*M\d+\.T\d+/.test(body)) {
+    logGrp = null;
+    const id = (body.match(/M\d+\.T\d+/) || [""])[0], tr = +((body.match(/\(forsøg (\d+)\)/) || [])[1] || 1);
+    if (curSec) { const p = curSec.el; p.classList.remove("run");
+      if (!p.matches(".ok,.fail")) { const again = curSec.id === id; p.classList.add(again ? "retry" : "stop");
+        p.querySelector(".tsm .st").textContent = again ? "↻ sendt tilbage" : "⏹ afbrudt";
+        if (again) p.querySelector("summary .ic").textContent = "↩️"; } }
+    el.insertAdjacentHTML("beforeend", `<details class="tsec run" open><summary>${logRow(line)}` +
+      `<div class="tsm"><span class="st">▶ i gang</span>${tr > 1 ? `<span class="tr">🔁 forsøg ${tr}</span>` : ""}<span class="tn">🔧 0</span></div></summary><div class="sb"></div></details>`);
+    const d = el.lastElementChild;
+    curSec = {el: d, body: d.querySelector(".sb"), t0: tsecs(tm), tools: 0, id};
+    secClose(d); return;
+  }
+  const tgt = curSec ? curSec.body : el;
+  if ((sm = body.match(/^={3,}\s*(\S+)\s+(\d\d:\d\d):\d\d\s+orchestrator startet.*={3,}$/))) {
+    if (curSec) { curSec.el.classList.remove("run");
+      if (!curSec.el.matches(".ok,.fail")) curSec.el.querySelector(".tsm .st").textContent = "⏹ afbrudt"; }
+    curSec = null;
+    el.insertAdjacentHTML("beforeend", `<details class="lgrp g-start"><summary><span>🚀</span><span class="st">Startet ${esc(sm[2])}</span>` +
+      `<span class="sm">indstillinger</span><span class="ar">›</span></summary><div class="gb"></div></details>`);
+    logGrp = {kind: "start", body: el.lastElementChild.querySelector(".gb"), n: 0}; return;
+  }
+  if ((sm = body.match(/^(Test-review af [\w.]+|Review af milepælen[^:]*):\s?(.*)$/))) {
+    tgt.insertAdjacentHTML("beforeend", `<details class="lgrp g-rev"><summary><span>🔎</span><span class="st">${esc(sm[1])}</span>` +
+      `<span class="sm">ingen fund</span><span class="ar">›</span></summary><div class="gb"></div></details>`);
+    logGrp = {kind: "rev", el: tgt.lastElementChild, body: tgt.lastElementChild.querySelector(".gb"), n: 0};
+    logGrp.body.insertAdjacentHTML("beforeend", logRow(sm[2])); return;
+  }
+  if (logGrp) {
+    const keep = logGrp.kind === "start" ? (!body || CFG_RE.test(body)) : (!tm && body !== "" ? true : !tm && !body);
+    if (keep) {
+      if (body) { logGrp.body.insertAdjacentHTML("beforeend", logRow(raw));
+        if (logGrp.kind === "rev" && body.startsWith("·")) { logGrp.n++;
+          logGrp.el.querySelector(".sm").textContent = logGrp.n + " fund"; } }
+      return;
+    }
+    logGrp = null;
+  }
+  let html = logRow(line);
+  const f0 = tm && body.match(/^✔\s*(M\d+\.T\d+)/); if (f0) taskFin[f0[1]] = tm;
+  if (curSec) {
+    if (/^\s*▸ /.test(body) || /^▸/.test(body)) { curSec.tools++; curSec.el.querySelector(".tn").textContent = "🔧 " + curSec.tools; }
+    const fin = tm && body.match(/^(✔|✘)\s*(M\d+\.T\d+)/);
+    if (fin && fin[2] === curSec.id) {
+      const ok = fin[1] === "✔", s = curSec.el, t1 = tsecs(tm);
+      s.classList.remove("run"); s.classList.add(ok ? "ok" : "fail");
+      s.querySelector("summary .ic").textContent = ok ? "✅" : "❌";
+      s.querySelector(".tsm .st").textContent = ok ? "✓ bestået" : "✕ fejlet";
+      if (curSec.t0 != null && t1 != null) s.querySelector(".tsm").insertAdjacentHTML("beforeend",
+        `<span>⏱ ${dur(((t1 - curSec.t0) + 86400) % 86400)}</span>`);
+    }
+  }
+  if (tm && /k-err/.test(html.slice(0, 40))) logCnt.e++;
+  if (tm && /k-warn/.test(html.slice(0, 40))) logCnt.w++;
+  if (/worker arbejder|mellem modelkald/.test(body)) {   // keep only the newest heartbeat in a row
+    html = html.replace('class="lr ', 'class="lr hb ');
+    const last = tgt.lastElementChild; if (last && last.classList.contains("hb")) last.remove();
+  }
+  tgt.insertAdjacentHTML("beforeend", html);
+}
+function logCount(){
+  const t = [];
+  if (logCnt.w) t.push(`⚠️ ${logCnt.w}`); if (logCnt.e) t.push(`❌ ${logCnt.e}`);
+  if (!$("#logbar").classList.contains("srch")) $("#logn").textContent = t.join("  ");
+}
+$("#logn").onclick = () => setLogFilter("err");
+$("#log").addEventListener("click", e => { const s = e.target.closest(".tsec>summary"); if (s) s.parentElement.dataset.user = "1"; });
+$("#lsb").onclick = () => {
+  const bar = $("#logbar"), on = !bar.classList.toggle("srch");
+  if (on) { $("#lq").value = ""; logSearch(); logCount(); } else { $("#lq").focus(); $("#logn").textContent = ""; }
+  $("#lsb").textContent = on ? "🔍" : "✕";
+};
+$("#lq").addEventListener("input", () => logSearch());
+function logSearch(){
+  const q = $("#lq").value.trim().toLowerCase(); let n = 0;
+  document.querySelectorAll("#log .lr").forEach(r => {
+    if (r.closest("summary")) return;
+    const hit = !q || r.textContent.toLowerCase().includes(q);
+    r.classList.toggle("nohit", !hit);
+    if (q && hit) { n++; const s = r.closest(".tsec"); if (s) s.open = true; const g = r.closest(".lgrp"); if (g) g.open = true; }
+  });
+  if (q) $("#logn").textContent = n + " fund";
+}
+function setLogFilter(f){
+  $("#log").className = f === "all" ? "" : "f-" + f;
+  if (f === "err") document.querySelectorAll("#log .tsec").forEach(d => d.open = true);
+  else if (curSec) secClose(curSec.el);
+  document.querySelectorAll("#logbar [data-f]").forEach(b => b.classList.toggle("on", b.dataset.f === f));
+  try { localStorage.orchLogF = f; } catch (e) {}
+  if (follow.log) { const b = $("#p-log"); b.scrollTop = b.scrollHeight; }
+}
+document.querySelectorAll("#logbar [data-f]").forEach(b => b.onclick = () => setLogFilter(b.dataset.f));
+setLogFilter((() => { try { return localStorage.orchLogF || "all"; } catch (e) { return "all"; } })());
+function logFeed(text, reset){
+  const el = $("#log"), box = el.parentElement;
+  if (reset) { el.innerHTML = ""; logCarry = ""; logLines = []; logGrp = null; curSec = null; logCnt = {w: 0, e: 0}; }
+  const old = document.getElementById("logtail"); if (old) old.remove();
+  if (text) {
+    const lines = (logCarry + text.replace(/\r/g, "")).split("\n");
+    logCarry = lines.pop();
+    if (lines.length) {
+      for (const ln of lines) logPlace(el, ln);
+      logLines = logLines.concat(lines).slice(-400);
+      while (el.childElementCount > 2500) el.firstElementChild.remove();
+    }
+  }
+  if (logCarry.trim()) (curSec ? curSec.body : el).insertAdjacentHTML("beforeend", logRow(logCarry).replace('<div class="lr', '<div id="logtail" class="lr'));
+  logCount();
+  if ($("#lq").value.trim()) logSearch();
+  if (follow.log) box.scrollTop = box.scrollHeight;
+}
+
+function ago(s){ s = Math.max(0, s|0); return s < 90 ? s+" s" : s < 5400 ? Math.round(s/60)+" min" : (s/3600).toFixed(1)+" t"; }
+
+function lastBeat(){
+  const lines = logLines;
+  for (let i = lines.length-1; i >= 0 && i > lines.length-300; i--)
+    if (/worker arbejder|planlægger|modelkald|kører test|Testkørsel/i.test(lines[i])) return lines[i].trim();
+  return "";
+}
+
+function render(s){
+  state = s;
+  const pill = $("#pill");
+  if (!s.running) { pill.className="pill off"; pill.textContent="stoppet"; }
+  else if (s.question) { pill.className="pill ask"; pill.textContent="venter på dig"; }
+  else if (s.pause_pending) { pill.className="pill ask"; pill.textContent="pauser efter opgaven"; }
+  else { pill.className="pill run"; pill.textContent="kører"; }
+  const m = s.milestone;
+  let sub = m ? `M${m.number}: ${m.title}` : "Ingen milepæl endnu";
+  if (m) { const cur = m.tasks.find(t => !["done","failed","skipped"].includes(t.status));
+    const done = m.tasks.filter(t => t.status==="done").length;
+    sub = (cur ? `${cur.id} ${cur.title}` : sub) + ` · ${done}/${m.tasks.length} opgaver`; }
+  hsub = sub; hnow();
+  // question
+  const q = $("#q");
+  if (s.question) {
+    if (lastAsked !== s.question.asked) {
+      lastAsked = s.question.asked; qMin = false;
+      buildQuestion(s.question, s);
+      if (navigator.vibrate) navigator.vibrate([120, 80, 120]);
+    }
+    const wait = s.question.asked ? ago(s.now - s.question.asked) : "";
+    $("#qsub").textContent = (curTask(s) && !$("#qtask").dataset.on ? curTask(s).id + " · " : "") + (wait ? "venter i " + wait : "");
+    if (!document.title.startsWith("❓")) document.title = "❓ " + document.title;
+    $("#qpill span").textContent = $("#qtt").textContent + (wait ? " · " + wait : "");
+    document.documentElement.style.setProperty("--fh", document.querySelector("footer").offsetHeight + "px");
+    q.classList.toggle("show", !qMin); $("#qback").classList.toggle("show", !qMin); $("#qpill").classList.toggle("show", qMin);
+  } else {
+    if (q.classList.contains("sent")) toast("✓ Orchestratoren har fået dit svar");
+    q.classList.remove("show", "sent"); $("#qback").classList.remove("show"); $("#qpill").classList.remove("show"); lastAsked = null;
+    if (document.title.startsWith("❓ ")) document.title = document.title.slice(2);
+  }
+  // plan (only rebuilt when it changed, so open "details" stay open)
+  const pkey = JSON.stringify([m, s.milestones, s.running, Math.floor(s.now / 60), lphase, document.querySelectorAll("#lact .k-tool").length]);
+  if (pkey !== planKey) { planKey = pkey; renderPlan(s); }
+  // footer
+  renderXP(s); renderFoot(s);
+  setStat();
+  const pb = $("#pause");
+  pb.textContent = s.pause_pending ? "Fortryd pause" : "⏸ Pause";
+  pb.disabled = !s.running;
+}
+
+let planKey = "", lastDone = null;
+function curTask(s){ const m = s.milestone; return m && m.tasks.find(t => !["done","failed","skipped"].includes(t.status)); }
+function sinceTask(){   // log lines of the current attempt (after the last "▶ M.. " line)
+  let i = logLines.length - 1; while (i >= 0 && !/^\[[\d:]+\]\s*▶ /.test(logLines[i])) i--;
+  return logLines.slice(Math.max(0, i));
+}
+let xpKey = "";
+function renderXP(s){   // a slim XP bar: one segment per task, the running one fills with time
+  const m = s.milestone, n = m ? m.tasks.length : 0, xp = $("#xp");
+  if (!n) { xp.classList.add("none"); return; }
+  xp.classList.remove("none");
+  const done = m.tasks.filter(t => ["done","skipped"].includes(t.status)).length, t = curTask(s);
+  const cur = s.running ? t : null;
+  const key = m.number + ":" + m.tasks.map(x => x === cur ? "c" : x.status[0]).join("");
+  if (key !== xpKey) {
+    xpKey = key;
+    $("#xps").innerHTML = m.tasks.map(x => x === cur ? `<i class="c" title="${esc(x.id)}"><b></b></i>` :
+      `<i class="${{done: "d", skipped: "s", failed: "f"}[x.status] || ""}" title="${esc(x.id)}"></i>`).join("");
+  }
+  const b = $("#xps i.c b");
+  if (b) { const p = t && +(t.started || t.began) ? Math.min(0.95, (s.now - +(t.started || t.began)) / 60 / (s.timeout_min || 150)) : 0;
+    b.style.width = (p * 100).toFixed(1) + "%"; }
+  const ci = cur ? m.tasks.indexOf(cur) + 1 : 0;
+  $("#xpn").innerHTML = `${done}<small>/${n} færdige</small>` + (ci ? `<small> · nr. ${ci} i gang</small>` : "");
+  $("#xpn").title = cur ? `${cur.id} er opgave nr. ${ci} af ${n} i milepælen` : "";
+  if (lastDone !== null && done > lastDone) {   // a task finished: the new segment pops like a level-up
+    const segs = $("#xps").children, el = segs[Math.min(done, n) - 1];
+    if (el) { el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
+    if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
+  }
+  lastDone = done;
+}
+function renderFoot(s){
+  const c = [], t = curTask(s), lines = sinceTask();
+  const chip = (txt, cls, tip) => c.push(`<span class="fc ${cls || ""}"${tip ? ` title="${esc(tip)}"` : ""}>${txt}</span>`);
+  if (s.run) chip(`🧠 ${esc(s.run.planner || "")} → ${s.run.cloud_only || (t && t.cloud) ? "☁ sky" : "🛠 " + esc(s.run.worker || "")}`,
+                  t && t.cloud ? "sky" : "", "planlægger → worker");
+  if (s.running && t && t.started) chip(`⏱ ${dur(s.now - t.started)}`, "", "tid på opgaven");
+  if (s.running && t && +t.attempts) chip(`🔁 forsøg ${t.attempts}`, +t.attempts > 1 ? "hi" : "", "forsøg på opgaven");
+  let ctx = null, tps = null;
+  for (const l of lines) { let mm = l.match(/\[kontekst (\d+)k\/(\d+)k = (\d+)%\]/); if (mm) ctx = mm;
+    mm = l.match(/\((\d+(?:[.,]\d+)?) tok\/s\)/); if (mm) tps = mm[1]; }
+  lstat = {ctx, tps};
+  if (s.running && ctx) chip(`📏 ${ctx[3]}%`, +ctx[3] >= 85 ? "max" : +ctx[3] >= 70 ? "hi" : "", `kontekst ${ctx[1]}k af ${ctx[2]}k`);
+  if (s.running && tps) chip(`⚡ ${tps} tok/s`, "", "modellens hastighed");
+  const tu = t && s.task_spent && s.task_spent.id === t.id ? s.task_spent.usd : t && t.usd;
+  if (s.running && t) chip(`💰 $${Number(tu || 0).toFixed(3)}`, tu ? "sky" : "", "DeepSeek-pris for denne opgave");
+  if (s.cloud_usd != null) chip(`Σ $${Number(s.cloud_usd).toFixed(2)}`, "", "DeepSeek i alt i denne kørsel");
+  if (s.live && s.running && s.live.age > 120) chip(`📡 ${ago(s.live.age)}`, "hi", "intet nyt fra modellen i et stykke tid");
+  $("#foot").innerHTML = c.join("") || "–";
+}
+
+const MSTAT = {approved: "i gang", proposed: "venter på godkendelse", done: "færdig", review: "review"};
+function shortTitle(t, n){ return String(t || "").replace(new RegExp("^M" + n + "\\s*[–—:-]\\s*"), ""); }
+function dur(sec){ sec = Math.max(0, sec | 0); return sec < 3600 ? Math.round(sec / 60) + " min" : (sec / 3600).toFixed(1) + " t"; }
+function ring(p){
+  const r = 31, c = 2 * Math.PI * r;
+  return `<svg width="74" height="74" viewBox="0 0 74 74"><circle cx="37" cy="37" r="${r}" fill="none" stroke="#2a2e36" stroke-width="8"/>` +
+    `<circle cx="37" cy="37" r="${r}" fill="none" stroke="url(#rg)" stroke-width="8" stroke-linecap="round" ` +
+    `stroke-dasharray="${(c * p).toFixed(1)} ${c.toFixed(1)}"/><defs><linearGradient id="rg"><stop offset="0" stop-color="#6fd08c"/>` +
+    `<stop offset="1" stop-color="#9be3b0"/></linearGradient></defs></svg>`;
+}
+const SEV = {critical: "kritisk", major: "vigtig", important: "vigtig", minor: "mindre"};
+function tEnd(t, i, tasks){   // when a done task finished: field, else its ✔ line in the log, else the next task's start
+  if (+t.finished) return +t.finished;
+  if (taskFin[t.id] && +t.began) {
+    const d = new Date(+t.began * 1000), [h, mi, se] = taskFin[t.id].split(":").map(Number);
+    d.setHours(h, mi, se, 0); let e = d / 1000; if (e < +t.began) e += 86400; return e;
+  }
+  const nx = tasks.slice(i + 1).find(x => +x.began); return nx ? +nx.began : null;
+}
+function hhmm(ep){ const d = new Date(ep * 1000); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
+function renderPlan(s){
+  const m = s.milestone, el = $("#plan");
+  if (!m) { el.innerHTML = `<div class="why">Ingen milepæl endnu.</div>`; return; }
+  const open = new Set([...el.querySelectorAll("details[open]")].map(d => d.dataset.id));
+  const op = id => open.has(id) ? " open" : "";
+  const firstOpen = m.tasks.find(t => !["done","failed","skipped"].includes(t.status));
+  const done = m.tasks.filter(t => t.status === "done").length, n = m.tasks.length;
+  const clouds = m.tasks.filter(t => t.cloud).length;
+  const usd = m.tasks.reduce((a, t) => a + (+t.usd || 0), 0) +
+    (s.task_spent && firstOpen && s.task_spent.id === firstOpen.id && !firstOpen.usd ? +s.task_spent.usd || 0 : 0);
+  const tries = m.tasks.reduce((a, t) => a + (+t.attempts || 0), 0);
+  const nNotes = m.tasks.reduce((a, t) => a + (t.notes || []).length, 0);
+  const cur0 = s.running ? firstOpen : null, curEl = cur0 && +(cur0.started || cur0.began) ? Math.max(0, s.now - +(cur0.started || cur0.began)) : 0;
+  const durs = {}; m.tasks.forEach((t, i) => { if (t.status === "done" && +t.began) { const e = tEnd(t, i, m.tasks); if (e && e > +t.began) durs[t.id] = e - +t.began; } });
+  const dl = Object.values(durs), avg = dl.length ? dl.reduce((a, x) => a + x, 0) / dl.length : 0;
+  const spent = dl.reduce((a, x) => a + x, 0) + curEl;
+  const left = m.tasks.filter(t => !["done", "failed", "skipped"].includes(t.status)).length;
+  const eta = avg && left ? Math.max(avg * 0.15, avg * left - (cur0 ? Math.min(curEl, avg * 0.9) : 0)) : 0;
+  const ms = s.milestones || [];
+  let h = "";
+  // road map of all milestones
+  if (ms.length > 1) {
+    h += `<div class="road">` + ms.map((x, i) => {
+      const c = x.status === "done" ? "done" : x.number === m.number ? "cur" : "";
+      return (i ? `<div class="rl ${ms[i - 1].status === "done" ? "done" : ""}"></div>` : "") +
+        `<div class="rd ${c}"><span class="dot">${x.status === "done" ? "✓" : x.number}</span><small>M${x.number}</small></div>`;
+    }).join("") + `</div>`;
+  }
+  if (s.goal) h += `<details class="goal" data-id="goal"${op("goal")}><summary>🎯 Projektets mål</summary><div class="why">${esc(s.goal)}</div></details>`;
+  // milestone card
+  const st = [];
+  if (clouds) st.push(`<span class="chip cloud">☁ ${clouds} i skyen</span>`);
+  if (nNotes) st.push(`<span class="chip warn">🔎 ${nNotes} review-fund</span>`);
+  if (m.review) st.push(`<span class="chip">🧐 milepæls-review</span>`);
+  h += `<div class="mcard"><div class="mhero"><div class="ring">${ring(n ? done / n : 0)}<b><span>${done}/${n}<small>opgaver</small></span></b></div>` +
+    `<div style="min-width:0"><div class="mtop"><span class="mnum">M${m.number}</span>` +
+    `<span class="mstat s-${esc(m.status || "")}">${esc(MSTAT[m.status] || m.status || "")}</span></div>` +
+    `<h2>${esc(shortTitle(m.title, m.number))}</h2></div></div>` +
+    `<div class="tiles"><div class="tile"><b>${spent ? dur(spent) : "–"}</b><small>⏱ brugt</small></div>` +
+    (left ? `<div class="tile eta"><b>${eta ? "≈ " + dur(eta) : "?"}</b><small>⏳ ${s.running && eta ? "færdig ca. " + hhmm(s.now + eta) : "tilbage"}</small></div>` : "") +
+    `<div class="tile${tries - done > 1 ? " warn" : ""}"><b>${tries}</b><small>🔁 forsøg</small></div>` +
+    `<div class="tile usd"><b>$${usd.toFixed(usd < 0.1 ? 3 : 2)}</b><small>💰 DeepSeek</small></div></div>` +
+    `<div class="segs">` + m.tasks.map(t => { const c = t === cur0 ? "cur" : ["done", "failed", "skipped"].includes(t.status) ? t.status : "";
+      const w = durs[t.id] || (t === cur0 ? Math.max(curEl, avg || 1) : avg || 1);
+      return `<a class="sg ${c}" data-t="${esc(t.id)}" style="flex:${Math.max(0.35, w / (avg || 1)).toFixed(2)}">${esc(String(t.id).replace(/^M\d+\./, ""))}</a>`; }).join("") +
+    `</div>` + (avg ? `<div class="seglg"><span>bredde = tid pr. opgave</span><span>gns. ${dur(avg)}</span></div>` : "") +
+    (st.length ? `<div class="mstats">${st.join("")}</div>` : "") +
+    (m.rationale ? `<details data-id="why"${op("why")}><summary>Hvorfor denne milepæl</summary><div class="why">${esc(m.rationale)}</div></details>` : "") +
+    `</div><div class="sect">Opgaver <small>${done} af ${n} færdige</small></div><div class="tl">`;
+  // task timeline
+  const nxt = m.tasks.find(t => t.status === "pending" && t !== cur0);
+  for (const t of m.tasks) {
+    const cur = t === firstOpen && s.running;
+    const node = {done: "✓", failed: "✕", skipped: "↷"}[t.status] || (cur ? `<span class="pulse">▶</span>` : "");
+    const chips = [];
+    if (cur && t.started) chips.push(`<span class="chip live">⏱ i gang · ${dur(s.now - t.started)}</span>`);
+    else if (durs[t.id]) chips.push(`<span class="chip">⏱ ${dur(durs[t.id])}</span>`);
+    if (t.cloud) chips.push(`<span class="chip cloud">☁ sky</span>`);
+    if (+t.attempts > 1 || (+t.attempts && t.status !== "done")) chips.push(`<span class="chip${+t.attempts > 1 ? " warn" : ""}">🔁 ${t.attempts} forsøg</span>`);
+    const tu = cur && s.task_spent && s.task_spent.id === t.id ? s.task_spent.usd : t.usd;
+    if (+tu) chips.push(`<span class="chip cloud">💰 $${(+tu).toFixed(3)}</span>`);
+    if (t.test) chips.push(`<span class="chip">🧪 ${esc(t.test.replace(/^python\s+/, "").replace(/^tools[\\\/]/, ""))}</span>`);
+    const extra = (t.files.length ? `📁 ${t.files.map(esc).join("\n📁 ")}` : "") + (t.result ? `${t.files.length ? "\n\n" : ""}🏁 ${esc(t.result)}` : "");
+    const notes = (t.notes || []).map(x => `<div class="note ${esc(x.sev)}"><b>${esc(SEV[x.sev] || x.sev || "fund")}${x.file ? " · " + esc(x.file) : ""}</b>` +
+      `${esc(x.problem)}${x.fix ? `<i>→ ${esc(x.fix)}</i>` : ""}</div>`).join("");
+    const fold = !cur && (t.status === "done" || t.status === "pending" || t.status === "skipped");
+    const pend = t.status === "pending" && !cur;
+    if (pend && t === nxt) chips.unshift(`<span class="chip next">næste</span>`);
+    const right = t.status === "done" && durs[t.id] ? dur(durs[t.id]) : pend && t === nxt ? "næste" : "";
+    let nowl = "";
+    if (cur) {
+      const lt = [...document.querySelectorAll("#lact .k-tool .tx")].pop(), tn = document.querySelector("#lact .turn:last-child");
+      nowl = `<div class="now"><span class="ph">${esc(LPH[lphase] || "")}${tn ? " · #" + esc(tn.dataset.n || "") : ""}</span>` +
+        `<span class="w">${lt ? nowTool(lt) : ""}</span></div>`;
+    }
+    const head = `<span class="node">${node}</span><div class="trow">` +
+      `<span class="tid">${esc(String(t.id || "").replace(/^M\d+\./, ""))}</span><span class="tt">${esc(t.title || "")}</span>` +
+      (fold && right ? `<span class="dur">${esc(right)}</span>` : "") + `</div>`;
+    const cls = `tcard ${cur ? "cur" : esc(t.status || "")}${pend ? " pend" : ""}${pend && t === nxt ? " nxt" : ""}`;
+    h += (fold ? `<details class="${cls}" id="tc-${esc(t.id)}" data-id="c-${esc(t.id)}"${op("c-" + t.id)}><summary>${head}</summary>`
+               : `<div class="${cls}" id="tc-${esc(t.id)}">${head}`) + nowl +
+      (chips.length ? `<div class="tmeta" style="margin-left:0">${chips.join("")}</div>` : "") +
+      (t.done_when ? `<div class="tdone" style="margin-left:0">🎯 ${esc(t.done_when)}</div>` : "") +
+      (notes ? `<details data-id="n-${esc(t.id)}"${op("n-" + t.id)} style="margin-left:0"><summary>🔎 ${t.notes.length} review-fund</summary>${notes}</details>` : "") +
+      (extra ? `<details data-id="${esc(t.id)}"${op(t.id)} style="margin-left:0"><summary>Filer og resultat</summary><pre>${extra}</pre></details>` : "") +
+      (fold ? `</details>` : `</div>`);
+  }
+  h += `</div>`;
+  // history
+  if (ms.length) {
+    h += `<div class="sect">Milepæle <small>${s.milestones_done} af ${ms.length} færdige</small></div>`;
+    h += ms.slice().reverse().map(x => {
+      const c = x.status === "done" ? "done" : x.number === m.number ? "cur" : "";
+      const dn = (x.list || []).filter(t => t.status === "done").length;
+      const lst = (x.list || []).map(t => `<div><span>${{done:"✅", failed:"❌", skipped:"⏭️"}[t.status] || "⚪"}</span>` +
+        `<span>${esc(String(t.id || "").replace(/^M\d+\./, ""))} · ${esc(t.title || "")}${t.cloud ? " ☁" : ""}</span></div>`).join("");
+      return `<details class="mhist ${c}" data-id="m-${x.number}"${op("m-" + x.number)}><summary><span class="mn">M${x.number}</span>` +
+        `<span>${esc(shortTitle(x.title, x.number))}</span><span class="mc">${dn}/${x.tasks}</span></summary><div class="ml">${lst}</div></details>`;
+    }).join("");
+  }
+  el.innerHTML = h;
+}
+
+$("#plan").addEventListener("click", e => {   // tap a segment: jump to that task's card
+  const g = e.target.closest(".sg"); if (!g) return;
+  const c = document.getElementById("tc-" + g.dataset.t); if (!c) return;
+  if (c.tagName === "DETAILS") c.open = true;
+  c.scrollIntoView({block: "center"}); c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash");
+});
+async function poll(){
+  try {
+    const u = `/api/state?log_pos=${logPos}&live_name=${encodeURIComponent(liveName)}&live_pos=${livePos}`;
+    const r = await fetch(u, {cache:"no-store"});
+    if (r.status === 403) { location.reload(); return; }
+    const s = await r.json();
+    if (s.ver && s.ver !== PAGE_VER) verReload();
+    if (s.pid && PAGE_PID.length === 10 && s.pid !== PAGE_PID) { location.reload(); return; }
+    logFeed(s.log.text, s.log.reset); logPos = s.log.pos;
+    if (s.live) {
+      if (s.live.name !== liveName) { liveName = s.live.name; s.live.reset = true; }
+      liveFeed(s.live.reset ? `##### ${s.live.name} #####\n` + s.live.text : s.live.text, s.live.reset);
+      livePos = s.live.pos;
+    }
+    todoTick(s.live);
+    render(s); fails = 0;
+  } catch (e) {
+    fails++;
+    if (fails > 1) { const p=$("#pill"); p.className="pill net"; p.textContent="ingen forbindelse"; }
+  }
+  setTimeout(poll, document.hidden ? 8000 : 2000);
+}
+
+async function post(path, body){
+  const r = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json","X-Orch":"1"},
+                               body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+let qMin = false;
+function recentAnswers(){ try { return JSON.parse(localStorage.orchAns || "[]"); } catch (e) { return []; } }
+async function answer(text, label){
+  if (!state || !state.question) return;
+  const q = $("#q");
+  q.classList.add("sent"); $("#qsentt").textContent = `Sendt: ${label ? label.charAt(0).toUpperCase() + label.slice(1) : text} · venter på orchestratoren …`;
+  try { await post("/api/answer", {text, asked: state.question.asked});
+        if (!label && text.length > 1) { const r = recentAnswers().filter(x => x !== text); r.unshift(text);
+          try { localStorage.orchAns = JSON.stringify(r.slice(0, 6)); } catch (e) {} }
+        if (navigator.vibrate) navigator.vibrate(40); }
+  catch (e) { q.classList.remove("sent"); toast("Ikke sendt: " + e.message); }
+}
+function qMinimize(v){ qMin = v; if (state) render(state); }
+$("#qmin").onclick = () => qMinimize(true);
+$("#qback").onclick = () => qMinimize(true);
+$("#qpill").onclick = () => qMinimize(false);
+(() => {   // pull the sheet down to hide it
+  let y0 = null; const h = document.querySelector(".qhead"), g = document.querySelector(".qgrab");
+  [h, g].forEach(el => {
+    el.addEventListener("pointerdown", e => { if (e.target.closest("button")) return; y0 = e.clientY; });
+    el.addEventListener("pointerup", e => { if (y0 != null && e.clientY - y0 > 50) qMinimize(true); y0 = null; });
+  });
+})();
+(() => {   // 🎤 dictate the answer (Chrome on Android; needs https, which tailscale serve gives)
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition, mb = $("#qmic");
+  if (!SR) return;
+  mb.classList.add("ok"); let rec = null;
+  mb.onclick = () => {
+    if (rec) { rec.stop(); return; }
+    const t = $("#qin"), base = t.value ? t.value.replace(/\s*$/, " ") : "";
+    rec = new SR(); rec.lang = "da-DK"; rec.interimResults = true; rec.continuous = false;
+    rec.onresult = e => { t.value = base + [...e.results].map(r => r[0].transcript).join(""); t.dispatchEvent(new Event("input")); };
+    rec.onerror = e => { if (e.error !== "aborted" && e.error !== "no-speech") toast("Mikrofon: " + e.error); };
+    rec.onend = () => { rec = null; mb.classList.remove("on"); mb.textContent = "🎤"; };
+    try { rec.start(); mb.classList.add("on"); mb.textContent = "■"; } catch (e) { rec = null; toast("Mikrofon: " + e.message); }
+  };
+})();
+$("#qsend").onclick = () => { const v = $("#qin").value.trim(); if (v) answer(v); };
+$("#qin").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#qsend").click(); } });
+$("#qin").addEventListener("input", e => { const t = e.target; t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; });
+$("#qplan").onclick = () => document.querySelector('nav [data-p="plan"]').click();
+// The question card: options like "[j] ja" or "'s' = spring over" become buttons, the rest
+// is the question; the log lines just before it are shown as details.
+function qKind(key, label){
+  const l = label.toLowerCase();
+  if (key === "q" || /^stop/.test(l)) return ["⛔", "stop"];
+  if (/spring over|skip/.test(l)) return ["⏭️", ""];
+  if (/claude/.test(l)) return [/besked/.test(l) ? "📨" : "🔬", "claude"];
+  if (/prøv igen|send tilbage|retry/.test(l)) return ["🔁", "again"];
+  if (/^(ja|commit|godkend|yes)/.test(l) || /^(j|y|c|d)$/.test(key)) return ["✅", "go"];
+  return ["▪️", ""];
+}
+function qType(text){
+  if (/Godkend milepælen/i.test(text)) return ["🗺️", "Godkend ny milepæl", "t-ms"];
+  if (/Milepælen er færdig/i.test(text)) return ["🏁", "Milepælen er færdig", "t-ok"];
+  if (/commit alligevel/i.test(text)) return ["🕵️", "Mistænkelig ændring", ""];
+  if (/ingen ændringer/i.test(text)) return ["🤔", "Bestået uden ændringer", ""];
+  if (/ucommittede/i.test(text)) return ["📝", "Ucommittede ændringer", ""];
+  if (/kan ikke løses|besked til workeren og prøv igen/i.test(text)) return ["🧩", "Opgaven sidder fast", "t-err"];
+  return ["❓", "Orchestratoren venter på dig", ""];
+}
+function buildQuestion(q, s){
+  const text = (q.text || "").trim(), opts = [];
+  const [qi, qt, qc] = qType(text + " " + (q.push || ""));
+  const box = $("#q"); box.className = qc; box.classList.remove("sent");
+  $("#qic").textContent = qi; $("#qtt").textContent = qt;
+  // a milestone to approve: show its tasks right here
+  const pv = $("#qprev"), m = s && s.milestone;
+  if (qc === "t-ms" && m && m.tasks && m.tasks.length) {
+    pv.innerHTML = `<div class="pt"><span>M${m.number}</span>${esc(shortTitle(m.title, m.number))}</div>` +
+      m.tasks.map(t => `<div class="pr"><b>${esc(String(t.id || "").replace(/^M\d+\./, ""))}</b><span>${esc(t.title || "")}${t.cloud ? " ☁" : ""}</span></div>`).join("") +
+      (m.rationale ? `<details><summary>Hvorfor denne milepæl</summary><div class="why">${esc(m.rationale)}</div></details>` : "");
+    pv.style.display = "";
+  } else pv.style.display = "none";
+  let rest = text.replace(/\[(\w+)\]\s*([^\/\[\]:]+)/g, (m, k, l) => { opts.push([k, l.trim()]); return ""; });
+  rest = rest.replace(/,?\s*'(\w)'\s*=\s*([^,:']+)/g, (m, k, l) => { opts.push([k, l.trim()]); return ""; });
+  let hint = "";
+  rest = rest.replace(/(?:\/\s*)?eller (skriv[^:]*)/i, (m, h) => { hint = "… eller " + h.trim(); return ""; });
+  rest = rest.replace(/[\s\/:,]+$/, "").replace(/^\s*[\/]\s*/, "").trim();
+  const push = (q.push || "").trim();
+  $("#qpush").textContent = push; $("#qpush").style.display = push ? "" : "none";
+  $("#qtext").textContent = rest; $("#qtext").style.display = rest && rest !== push ? "" : "none";
+  $("#qin").placeholder = hint || (opts.length ? "… eller skriv et svar" : "Skriv dit svar");
+  $("#qin").value = ""; $("#qin").style.height = "auto";
+  const b = $("#qbtns"); b.innerHTML = "";
+  const ex = QEXP[qt] || {};
+  b.classList.toggle("ex", opts.some(([k]) => ex[k.toLowerCase()]));
+  $("#qinx").textContent = ex._ ? "✍️ Skriver du noget: " + ex._.charAt(0).toLowerCase() + ex._.slice(1) : "";
+  // which task the question is about
+  const tk = $("#qtask"), ct = s && curTask(s);
+  if (ct && !["t-ms", "t-ok"].includes(qc) && qt !== "Ucommittede ændringer") {
+    const cs = [];
+    if (+ct.attempts) cs.push(`🔁 forsøg ${ct.attempts}`);
+    const t0 = +(ct.started || ct.began); if (t0) cs.push(`⏱ ${dur(s.now - t0)}`);
+    if (ct.cloud) cs.push("☁ sky");
+    if (ct.test) cs.push(`🧪 ${esc(ct.test.replace(/^python\s+/, "").replace(/^tools[\\\/]/, ""))}`);
+    tk.innerHTML = `<span class="id">${esc(ct.id)}</span><div style="min-width:0"><div class="tt2">${esc(ct.title || "")}</div>` +
+      (cs.length ? `<div class="cs">${cs.map(c => `<span>${c}</span>`).join("")}</div>` : "") + `</div>`;
+    tk.style.display = ""; tk.dataset.on = "1";
+  } else { tk.style.display = "none"; tk.dataset.on = ""; }
+  for (const [key, label] of opts) {
+    const [ic, cls] = qKind(key, label);
+    const btn = document.createElement("button"); btn.className = cls;
+    const sub = ex[key.toLowerCase()] || "";
+    btn.innerHTML = `<span class="bi">${ic}</span><span class="bl"><b>${esc(label.charAt(0).toUpperCase() + label.slice(1))}</b>` +
+      `${sub ? `<small>${esc(sub)}</small>` : ""}</span><span class="k">${esc(key)}</span>`;
+    btn.onclick = () => {
+      if (cls === "stop" && !btn.classList.contains("armed")) {   // two taps to stop
+        btn.classList.add("armed"); const old = btn.innerHTML;
+        btn.innerHTML = `<span class="bi">⛔</span><span class="bl"><b>Tryk igen for at stoppe</b><small>${esc(sub)}</small></span>`;
+        setTimeout(() => { btn.classList.remove("armed"); btn.innerHTML = old; }, 3500); return; }
+      answer(key, label); };
+    b.appendChild(btn);
+  }
+  b.style.display = opts.length ? "" : "none";
+  $("#qplan").style.display = /milepæl/i.test(text) && qc !== "t-ms" ? "" : "none";
+  const rc = recentAnswers().map(r => ["↺", r, ""]).concat((QTPL[qt] || []).map(r => ["💡", r, "tp"]));
+  $("#qrecent").innerHTML = rc.map(([i, r, c]) => `<button type="button" class="${c}" title="${esc(r)}">${i} ${esc(r)}</button>`).join("");
+  $("#qrecent").style.display = rc.length ? "" : "none";
+  $("#qrecent").querySelectorAll("button").forEach((el, i) => el.onclick = () => {
+    const t = $("#qin"); t.value = rc[i][1]; t.dispatchEvent(new Event("input")); t.focus(); });
+  // the change the question is about
+  const dv = $("#qdiff"); dv.style.display = "none"; dv.open = false;
+  const dmode = qt === "Mistænkelig ændring" ? "1" : /sidder fast|uden ændringer|Ucommittede/.test(qt) ? "0" : "";
+  if (dmode) loadDiff(dmode, q.asked);
+  // context: the log lines just before the question (back to the last tool/heartbeat line)
+  const ctx = [];
+  for (let i = logLines.length - 1; i >= 0 && ctx.length < 25; i--) {
+    const l = logLines[i];
+    if (/▸ |worker arbejder|\[kontekst /.test(l)) break;
+    if (l.trim()) ctx.unshift(l.replace(/^\[\d\d:\d\d:\d\d\]\s?/, "").replace(ROOT ? ROOT : "\u0000", ""));
+  }
+  const d = $("#qctx"); d.querySelector(".rows").innerHTML = ctx.map(logRow).join("");
+  d.style.display = ctx.length ? "" : "none";
+  d.open = ctx.length > 0 && ctx.length <= 12 && qt !== "Godkend ny milepæl";
+}
+// what each answer does (from orchestrator.py), shown under the buttons; "_" = a typed answer
+const QEXP = {
+  "Godkend ny milepæl": {j: "Opgaverne går i gang, begyndende med T1", q: "Stopper. Milepælen venter som forslag til næste start",
+    _: "Planlæggeren laver en ny udgave af milepælen ud fra dine rettelser"},
+  "Milepælen er færdig": {j: "Planlæggeren foreslår næste milepæl, som du godkender", q: "Stopper her. Næste start planlægger videre"},
+  "Mistænkelig ændring": {c: "Ændringen committes, som den er", r: "Workeren får besked om at fjerne det mistænkelige og prøver igen",
+    q: "Stopper. Ændringen bliver liggende ucommittet", _: "Workeren får din besked og prøver igen. Intet committes",
+    a: "Claude læser ændringen og giver en anbefaling. Du vælger selv bagefter (koster lidt på Anthropic-kontoen)",
+    m: "Workeren får Claudes forklaring af, hvad der skal rettes, og prøver igen"},
+  "Bestået uden ændringer": {r: "Workeren får opgaven igen med besked om at lave selve opgaven",
+    d: "Opgaven markeres som færdig uden ændringer", q: "Stopper. Opgaven prøves igen ved næste start"},
+  "Ucommittede ændringer": {c: "Committes som »Manuelle ændringer før orchestrator-opgave«", q: "Stopper, så du selv kan rydde op"},
+  "Opgaven sidder fast": {s: "Opgaven springes over og markeres ⏭", q: "Stopper. Opgaven prøves igen ved næste start",
+    _: "Workeren får din besked og starter forfra med nye forsøg"},
+};
+const QTPL = {
+  "Opgaven sidder fast": ["Læs fejlbeskeden fra testen grundigt og ret præcis den fejl",
+    "Hold dig til filerne i opgaven og lav små ændringer", "Kør testen selv, før du siger, at du er færdig",
+    "Vælg den simpleste løsning, der får testen til at bestå"],
+  "Mistænkelig ændring": ["Fjern debug-/diagnosekoden og behold den rigtige løsning",
+    "Testen må ikke svækkes: gendan de oprindelige kontroller"],
+  "Godkend ny milepæl": ["Del de største opgaver op i mindre", "Gør testene mere konkrete"],
+};
+async function loadDiff(staged, asked){
+  try {
+    const r = await fetch(`/api/diff?staged=${staged}`, {cache: "no-store"});
+    if (!r.ok || !state || !state.question || state.question.asked !== asked) return;
+    const d = await r.json(), dv = $("#qdiff");
+    const add = d.files.reduce((a, f) => a + f.add, 0), del = d.files.reduce((a, f) => a + f.del, 0);
+    if (!d.files.length && !d.untracked.length) return;
+    dv.querySelector("summary").innerHTML = `🧾 Ændringer <span class="st">· ${d.files.length} fil${d.files.length === 1 ? "" : "er"}` +
+      ` · <span class="da">+${add}</span> <span class="dd">−${del}</span>${d.untracked.length ? ` · ${d.untracked.length} nye` : ""}</span>`;
+    const line = l => `<span class="${l[0] === "+" ? "da" : l[0] === "-" ? "dd" : l.startsWith("@@") ? "dh" : ""}">${esc(l) || " "}</span>`;
+    dv.querySelector(".dfs").innerHTML = d.files.map(f => `<details class="df"><summary><span class="p">${esc(f.path)}</span>` +
+      `<span class="n"><span class="da">+${f.add}</span> <span class="dd">−${f.del}</span></span></summary>` +
+      (f.binary ? `<pre><span>(binær fil)</span></pre>` : `<pre>${f.text.split("\n").filter(l => !/^(new|deleted) file mode|^similarity|^rename /.test(l)).map(line).join("")}</pre>`) +
+      `</details>`).join("") +
+      (d.untracked.length ? `<div class="df"><pre>${d.untracked.map(u => `<span class="da">+ ${esc(u)}  (ny, ikke tilføjet)</span>`).join("")}</pre></div>` : "") +
+      (d.truncated ? `<div class="why">… resten er skåret fra</div>` : "");
+    dv.style.display = "";
+  } catch (e) {}
+}
+$("#pause").onclick = async () => {
+  const cancel = state && state.pause_pending;
+  if (!cancel && !confirm("Stop pænt, når den opgave der kører nu er færdig?")) return;
+  try { await post("/api/pause", {cancel}); toast(cancel ? "Pause fortrudt" : "Pause bestilt"); }
+  catch (e) { toast("Fejl: " + e.message); }
+};
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  pane = b.dataset.p;
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".pane").forEach(x => x.classList.toggle("on", x.id === "p-"+pane));
+  if (pane === "live") { lscroll(); todoLoad(true); }
+  if (pane === "set") { loadSettings(setLoaded && !Object.keys(setChanges()).length); loadSys(); loadStats(); loadSpend(); loadPush(); }
+  else if (follow[pane]) { const box = $("#p-"+pane); box.scrollTop = box.scrollHeight; }
+  updJump();
+});
+function updJump(){
+  const off = pane === "live" ? (!lfollow.think || !lfollow.act) : (pane in follow && !follow[pane]);
+  $("#jump").style.display = off ? "block" : "none"; }
+[["think","#lb-think"],["act","#lb-act"]].forEach(([w,id]) => $(id).addEventListener("scroll", e => {
+  const b = e.target; lfollow[w] = b.scrollHeight - b.scrollTop - b.clientHeight < 40; updJump();
+}));
+["log"].forEach(id => $("#p-"+id).addEventListener("scroll", e => {
+  const b = e.target; follow[id] = b.scrollHeight - b.scrollTop - b.clientHeight < 40; updJump();
+}));
+// Drag the bar between the two live boxes to give one of them more room (remembered).
+(function(){
+  const sp = $("#lsplit"), th = $("#lb-think"), box = $("#lcol");
+  const apply = r => { th.style.height = (r * 100).toFixed(1) + "%"; };
+  const maxR = () => box.clientHeight ? 1 - sp.offsetHeight / box.clientHeight : 0.9;
+  let saved = parseFloat(localStorage.getItem("orchSplit"));
+  if (saved >= 0 && saved <= 1) apply(saved);
+  let drag = null;
+  sp.addEventListener("pointerdown", e => {
+    drag = {y: e.clientY, h: th.offsetHeight}; sp.setPointerCapture(e.pointerId);
+    sp.classList.add("drag"); e.preventDefault(); });
+  sp.addEventListener("pointermove", e => {
+    if (!drag || !box.clientHeight) return;
+    const r = Math.max(0, Math.min(maxR(), (drag.h + e.clientY - drag.y) / box.clientHeight));
+    apply(r); saved = r; });
+  const end = () => { if (!drag) return; drag = null; sp.classList.remove("drag");
+    if (saved >= 0) localStorage.setItem("orchSplit", saved.toFixed(3)); lscroll(); };
+  sp.addEventListener("pointerup", end); sp.addEventListener("pointercancel", end);
+  sp.addEventListener("dblclick", () => { saved = 0.33; apply(saved); localStorage.setItem("orchSplit", "0.33"); lscroll(); });
+})();
+// Drag the bar between the live boxes and the 📋 to-do sideways (right half at most; tap = show/hide).
+(function(){
+  const row = $("#lrow"), sp = $("#lvsplit"), pn = $("#lb-todo"), MAXR = 0.5, SNAP = 64;
+  let r = parseFloat(localStorage.getItem("orchVSplit"));
+  if (!(r >= 0 && r <= MAXR)) r = innerWidth < 600 ? 0.42 : 0.32;
+  let last = r > 0 ? r : 0.42, drag = null;
+  const apply = () => { pn.style.width = (r * 100).toFixed(1) + "%"; row.classList.toggle("tdclosed", r === 0); };
+  apply();
+  sp.addEventListener("pointerdown", e => {
+    drag = {x: e.clientX, w: r ? pn.offsetWidth : 0, moved: false}; sp.setPointerCapture(e.pointerId); e.preventDefault(); });
+  sp.addEventListener("pointermove", e => {
+    if (!drag || !row.clientWidth) return;
+    const dx = drag.x - e.clientX;
+    if (!drag.moved && Math.abs(dx) < 6) return;
+    if (!drag.moved) { drag.moved = true; sp.classList.add("drag"); row.classList.remove("tdclosed"); }
+    const w = Math.max(0, Math.min(row.clientWidth * MAXR, drag.w + dx));
+    pn.style.width = w + "px"; r = w < SNAP ? 0 : w / row.clientWidth; });
+  const end = () => { if (!drag) return;
+    if (!drag.moved) r = r > 0 ? 0 : last; else if (r > 0) last = r;
+    drag = null; sp.classList.remove("drag"); apply();
+    localStorage.setItem("orchVSplit", r.toFixed(3)); lscroll(); if (r) todoLoad(true); };
+  sp.addEventListener("pointerup", end); sp.addEventListener("pointercancel", end);
+})();
+// ---------------------------------------------------------------- 📋 to-do (from the worker's todo_write and its thinking)
+let todoT = 0, todoDirty = true, todoJ = "", todoBusy = false, todoMoreSteps = false;
+const todoOpen = {};   // section / item key -> user's open state
+function mdl(s){ return esc(String(s)).replace(/`([^`]+)`/g, "<code>$1</code>"); }
+function tdItem(st, html, n, subs, key, cn){
+  const head = `<i class="ck"></i>${n != null ? `<span class="nn">${n}</span>` : ""}<span class="tx2">${html}</span>` +
+    (cn ? `<span class="cn">${cn}</span>` : "");
+  if (!subs || !subs.length) return `<div class="ti ${st}">${head}</div>`;
+  const open = key in todoOpen ? todoOpen[key] : st === "now";
+  return `<details class="ti ${st}" data-k="${key}"${open ? " open" : ""}><summary>${head}<span class="sn">${subs.length}</span></summary>` +
+    `<ul>${subs.map(x => `<li>${mdl(x)}</li>`).join("")}</ul></details>`;
+}
+function tdSec(key, icon, title, src, done, total, body, open){
+  if (key in todoOpen) open = todoOpen[key];
+  const pc = total ? `<span class="pc${done === total ? " all" : ""}">${done}/${total}</span>` : "";
+  const bar = total ? `<div class="tdbar"><i style="width:${Math.round(done / total * 100)}%"></i></div>` : "";
+  return `<details class="tdsec" data-k="${key}"${open ? " open" : ""}><summary><span>${icon}</span><b>${title}</b>` +
+    `${src ? `<span class="src">${src}</span>` : ""}${pc}</summary>${bar}<div class="tdl">${body}</div></details>`;
+}
+function renderTodo(d){
+  const run = !!(state && state.running), box = $("#todo");
+  $("#lb-todo").classList.toggle("stop", !run);
+  let h = "", badge = "";
+  const TS = {completed: "done", in_progress: "now", pending: "open", cancelled: "skip"};
+  if (d.todos && d.todos.length) {
+    const done = d.todos.filter(t => t.s === "completed").length;
+    h += tdSec("todos", "✅", "Workerens liste", d.todos_call ? "🤖 #" + d.todos_call : "", done, d.todos.length,
+      d.todos.map(t => tdItem(TS[t.s] || "open", mdl(t.t))).join(""), true);
+    badge = done + "/" + d.todos.length;
+  }
+  if (d.plan && d.plan.items.length) {
+    const it = d.plan.items, done = it.filter(x => x.s === "done").length, ev = it.some(x => x.s !== "open");
+    // no edit backs any point: a plain numbered list (empty boxes would claim nothing was done)
+    h += tdSec("plan", "🎯", "Plan fra overvejelserne", "🤖 #" + d.plan.c, done, ev ? it.length : 0,
+      it.map((x, i) => tdItem(ev ? x.s : "plain", mdl(x.t), x.n, x.subs, "p" + d.plan.c + "-" + i)).join(""), !(d.todos && d.todos.length));
+    if (!badge) badge = ev ? done + "/" + it.length : it.length + " punkter";
+  }
+  if (d.steps && d.steps.length) {
+    const S = d.steps, N = 8, hid = todoMoreSteps ? 0 : Math.max(0, S.length - N);
+    const rows = (hid ? `<button class="tdmore" data-more="1">⋯ ${hid} tidligere skridt</button>` : "") +
+      S.slice(hid).map(x => tdItem(x.s, mdl(x.t), null, null, "", "#" + x.c)).join("");
+    h += tdSec("steps", "👣", "Skridt", "", 0, 0, rows, true);
+    if (!badge) badge = S.length + " skridt";
+  }
+  if (h && d.plan) h += `<div class="tdnote">🎯 Planen og skridtene er udtrukket af overvejelserne og står på modellens sprog. Et punkt får flueben, når modellen har rettet i en fil, som punktet nævner.</div>`;
+  else if (h && d.steps && d.steps.length) h += `<div class="tdnote">👣 udtrukket af modellens overvejelser ("Let me …") og står på dens sprog.</div>`;
+  box.innerHTML = h || `<div class="tdempty"><b>📋</b>Ingen to-do endnu.<br>Listen fyldes, når workeren laver sin egen to-do, skriver en plan i overvejelserne (“1. … 2. …”) eller siger, hvad den gør nu (“Let me …”).</div>`;
+  $("#tdn").textContent = badge; $("#tdvb").textContent = "📋 to-do" + (badge ? " · " + badge : "");
+}
+$("#todo").addEventListener("toggle", e => { const k = e.target.dataset && e.target.dataset.k; if (k) todoOpen[k] = e.target.open; }, true);
+$("#todo").addEventListener("click", e => { if (e.target.closest("[data-more]")) { todoMoreSteps = true; todoJ = ""; todoLoad(true); return; }
+  const t = e.target.closest("div.ti"); if (t) t.classList.toggle("full"); });
+async function todoLoad(force){
+  if (todoBusy) return;
+  const now = Date.now();
+  if (!force && (!todoDirty || now - todoT < 2500) && now - todoT < 20000) return;
+  todoBusy = true; todoT = now; todoDirty = false;
+  try {
+    const r = await fetch("/api/todo", {cache: "no-store"});
+    if (r.ok) { const j = await r.text(); if (j !== todoJ) { todoJ = j; renderTodo(JSON.parse(j)); } }
+  } catch (e) {} finally { todoBusy = false; }
+}
+function todoTick(live){
+  if (live && (live.text || live.reset)) todoDirty = true;
+  if (pane === "live") todoLoad(false);
+}
+$("#jump").onclick = () => { if (pane === "live") { lfollow.think = lfollow.act = true; lscroll(); updJump(); return; }
+  follow[pane] = true; const b = $("#p-"+pane); b.scrollTop = b.scrollHeight; updJump(); };
+// ---------------------------------------------------------------- ⚙ settings
+// kind: seg (buttons), dsh/ollama/deepseek (model list), int/num (stepper). "" = standard.
+const SET = [
+  ["👥", "Hvem gør arbejdet"],
+  ["planner", "🧠", "Planlægger", "seg", [["deepseek","DeepSeek"],["claude","Claude"],["local","Lokal"]], "Planlægger milepæle og opgaver og vurderer fejl."],
+  ["worker", "🛠", "Worker", "seg", [["dsh","dsh"],["hermes","Hermes"]], "Programmet der udfører opgaverne på den lokale model."],
+  ["cloud", "☁️", "Cloud-worker", "seg", [["auto","Til"],["off","Fra"],["only","Kun sky"]], "Til: svære opgaver og efter 2 fejl. Koster API-kredit."],
+  ["🤖", "Modeller"],
+  ["dsh_model", "💻", "Lokal model til dsh", "dsh", null, "Kun modeller, som dsh-profilen kender. Konteksten følger modellen."],
+  ["hermes_model", "🪶", "Lokal model til Hermes", "ollama", null, ""],
+  ["deepseek_model", "🧠", "Planlægger-model (DeepSeek)", "deepseek", null, "Standard: flash."],
+  ["local_model", "🏠", "Planlægger-model (lokal)", "ollama", null, "Kun med planlægger = Lokal. Standard: qwen4-35b-64k."],
+  ["cloud_model", "☁️", "Cloud-worker-model", "deepseek", null, "Standard: flash."],
+  ["cloud_effort", "💭", "Cloud-tænkning", "seg", [["off","Fra"],["low","Lav"],["high","Høj"],["max","Maks"]], "Standard: Høj."],
+  ["cloud_max", "🔢", "Højst ☁-opgaver pr. milepæl", "int", [0, 50, 1], "Standard: 4."],
+  ["🛡️", "Kontrol"],
+  ["review_milestone", "🔎", "Review af milepæl", "seg", [["1","Til"],["0","Fra"]], "Cloud-review af hele milepælens ændringer. Standard: Til."],
+  ["review_tests", "🧪", "Review af tests", "seg", [["1","Til"],["0","Fra"]], "Tjekker, at testene faktisk tester noget. Standard: Til."],
+  ["worker_timeout_min", "⏱", "Worker-timeout (minutter)", "int", [5, 600, 15], "Standard: 150 (dsh) / 90 (Hermes)."],
+  ["notify_hours", "🔔", "Push, hvis en opgave varer over (timer)", "num", [0, 48, 0.5], "Standard: 3. 0 = aldrig."],
+];
+let setData = null, setLoaded = false;
+async function loadSettings(force){
+  if (setLoaded && !force) return;
+  try {
+    const r = await fetch("/api/settings", {cache:"no-store"});
+    if (!r.ok) throw new Error(r.status);
+    setData = await r.json(); setLoaded = true; buildSettings();
+  } catch (e) { $("#setstat").innerHTML = `<span class="si">⚠️</span><span>Kunne ikke hente indstillinger: ${esc(e.message)}</span>`; }
+}
+let sysData = null, statData = null, spendData = null, spendSel = null, pushData = null, pushT = null, pushMsg = "";
+const PEV = [["question", "❓", "Spørgsmål", "Når orchestratoren venter på dit svar"],
+  ["error", "🛑", "Fejl og stop", "Går ned, stopper, eller Ollama svarer ikke"],
+  ["done", "🏁", "Færdig og pause", "Målet er nået, eller den holdt pause som ønsket"],
+  ["long", "⏳", "Lang opgave", ""],
+  ["loop", "🔁", "Kører i ring", "Workeren gentager sig selv"]];
+const PST = {sent: ["✓", "sendt"], held: ["🌙", "holdt tilbage"], off: ["🔕", "slået fra"], failed: ["⚠️", "fejlede"]};
+async function loadPush(){
+  try { const r = await fetch("/api/push", {cache: "no-store"}); if (r.ok) { pushData = await r.json(); renderPush(); } } catch (e) {}
+}
+function pushQuietNow(q){
+  if (!q.on) return false; const n = new Date(), now = n.getHours() * 60 + n.getMinutes();
+  const m = s => { const [h, mi] = s.split(":").map(Number); return h * 60 + mi; }, a = m(q.from), b = m(q.to);
+  return a < b ? now >= a && now < b : a !== b && (now >= a || now < b);
+}
+function pushSave(){
+  clearTimeout(pushT);
+  pushT = setTimeout(async () => {
+    try { await post("/api/push", pushData.prefs); pushMsg = "✓ Gemt · gælder med det samme"; }
+    catch (e) { pushMsg = "⚠️ " + e.message; }
+    renderPush(); setTimeout(() => { pushMsg = ""; renderPush(); }, 2500);
+  }, 350);
+}
+function renderPush(){
+  const d = pushData, e = $("#push"); if (!d) return;
+  const p = d.prefs, q = p.quiet, act = document.activeElement;
+  if (act && act.closest && act.closest("#push") && act.tagName === "INPUT") return;   // do not redraw under a time picker
+  const sw = (on, attr) => `<button class="sw${on ? " on" : ""}" ${attr} role="switch" aria-checked="${on}"></button>`;
+  const hrs = d.hours != null && d.hours !== "" ? +d.hours : 3;
+  const tgt = d.target ? `<div class="pst">✅ Sendes via <b>${esc(d.target.server)}</b> til emnet <code>${esc(d.target.topic)}</code>` +
+      (d.click ? ". Tryk på beskeden for at åbne denne side." : ".") + `</div>`
+    : `<div class="pst">⚠️ <b>Push er ikke sat op.</b> Kør <code>python orchestrator.py notify</code> på pc'en og følg vejledningen.</div>`;
+  const rows = PEV.map(([k, ic, n, sub]) => `<div class="prow${p.on ? "" : " dis"}"><span class="pi">${ic}</span>` +
+    `<span class="pt">${n}<small>${k === "long" ? (hrs ? `Når en opgave har kørt over ${String(hrs).replace(".", ",")} t (ændres under Kontrol)` : "Slået fra under Kontrol (0 timer)") : sub}</small></span>` +
+    sw(p.events[k], `data-ev="${k}"`) + `</div>`).join("");
+  const quiet = pushQuietNow(q);
+  const log = d.log.length ? `<h4>Seneste beskeder</h4><div class="plog">` + d.log.slice(0, 6).map(l => {
+    const s = PST[l.status] || ["•", l.status], t = new Date(l.time);
+    return `<div class="${esc(l.status)}" title="${s[1]}"><span class="tm">${t.toLocaleTimeString("da-DK", {hour: "2-digit", minute: "2-digit"})}</span>` +
+      `<span>${s[0]}</span><span class="m">${esc(l.msg)}</span></div>`; }).join("") + `</div>` : "";
+  e.innerHTML = `<div class="syh"><span>🔔 Push-beskeder</span><small>${pushMsg ? esc(pushMsg) : ""}</small></div>` + tgt +
+    `<div class="prow"><span class="pi">📲</span><span class="pt"><b>Send push til telefonen</b><small>${p.on ? "Til" : "Alt er slået fra"}</small></span>${sw(p.on, 'data-k="on"')}</div>` +
+    `<h4>Hvad skal give besked</h4>${rows}` +
+    `<h4>Stille timer${quiet ? `<span class="pnow">🌙 lige nu</span>` : ""}</h4><div class="pbox">` +
+    `<div class="prow" style="padding:0"><span class="pi">🌙</span><span class="pt">Ingen push om natten<small>${q.on ? `Fra ${q.from} til ${q.to}` : "Slået fra"}</small></span>${sw(q.on, 'data-k="quiet"')}</div>` +
+    (q.on ? `<div class="ptimes"><span>Fra</span><input type="time" id="pqf" value="${esc(q.from)}"><span>til</span><input type="time" id="pqt" value="${esc(q.to)}"></div>` +
+      `<div class="pseg"><button data-allow="urgent" class="${q.allow !== "none" ? "on" : ""}">❓🛑 Spørgsmål og fejl<br>kommer igennem</button>` +
+      `<button data-allow="none" class="${q.allow === "none" ? "on" : ""}">🔕 Intet<br>kommer igennem</button></div>` +
+      `<div class="pnote">Det, der holdes tilbage, samles i én besked, når de stille timer slutter.` +
+      (d.held ? ` <b>${d.held} venter</b> lige nu.` : "") + `</div>` : "") + `</div>` +
+    `<div class="ptest"><button id="ptest"${d.target ? "" : " disabled"}>📨 Send testbesked</button><span id="ptres"></span></div>` + log;
+  e.querySelectorAll(".sw").forEach(b => b.onclick = () => {
+    if (b.dataset.ev) p.events[b.dataset.ev] = !p.events[b.dataset.ev];
+    else if (b.dataset.k === "on") p.on = !p.on; else q.on = !q.on;
+    renderPush(); pushSave(); });
+  e.querySelectorAll(".pseg button").forEach(b => b.onclick = () => { q.allow = b.dataset.allow; renderPush(); pushSave(); });
+  ["pqf", "pqt"].forEach(id => { const i = $("#" + id); if (i) i.onchange = () => {
+    if (!/^\d\d:\d\d$/.test(i.value)) return; q[id === "pqf" ? "from" : "to"] = i.value; i.blur(); renderPush(); pushSave(); }; });
+  $("#ptest").onclick = async () => {
+    const b = $("#ptest"), r = $("#ptres"); b.disabled = true; r.textContent = "Sender …";
+    try { await post("/api/push-test", {}); r.textContent = "✓ Sendt kl. " + new Date().toLocaleTimeString("da-DK", {hour: "2-digit", minute: "2-digit"}) + ". Tjek telefonen.";
+      setTimeout(loadPush, 800); }
+    catch (err) { r.textContent = "⚠️ " + err.message; }
+    b.disabled = false; };
+}
+async function loadSpend(){
+  try { const r = await fetch("/api/spend", {cache: "no-store"}); if (r.ok) { spendData = await r.json(); renderSpend(); } } catch (e) {}
+}
+const SK = [["worker", "☁ worker"], ["review", "🔎 review"], ["plan", "🧠 planlægning"]];
+function usd(v, d){ return "$" + (+v || 0).toFixed(d == null ? (v >= 1 ? 2 : 3) : d); }
+function renderSpend(){
+  const d = spendData, e = $("#spend"); if (!d) return;
+  if (!d.total.calls) { e.innerHTML = `<div class="syh"><span>💰 Forbrug</span></div><div class="run">Ingen DeepSeek-kald endnu.</div>`; return; }
+  const bal = sysData && sysData.balance && sysData.balance.amount, pad = d.per_active_day;
+  const span = Math.min(30, Math.max(7, Math.round((Date.now() - new Date(d.since + "T00:00")) / 864e5) + 1));
+  const days = d.days.slice(-span), off = d.days.length - span;
+  const max = Math.max(...days.map(x => x.worker + x.review + x.plan), 0.0001);
+  const dn = s => new Date(s + "T12:00").toLocaleDateString("da-DK", {day: "numeric", month: "short"});
+  const bars = days.map((x, j) => { const i = j + off;
+    const sum = x.worker + x.review + x.plan, segs = SK.filter(([k]) => x[k] > 0).map(([k]) =>
+      `<i style="height:${Math.max(2, x[k] / max * 92).toFixed(1)}px;background:var(--s-${k})"></i>`).join("");
+    return `<div class="bc${i === d.days.length - 1 ? " today" : ""}${spendSel === i ? " sel" : ""}" data-i="${i}" ` +
+      `title="${dn(x.date)}: ${usd(sum)}">${sum ? segs : ""}</div>`;
+  }).join("");
+  const tipFor = i => { const x = d.days[i], sum = x.worker + x.review + x.plan;
+    return `<b>${dn(x.date)}</b>: ${usd(sum)} ` + (sum ? `<small>(${SK.filter(([k]) => x[k] > 0).map(([k, n]) => n + " " + usd(x[k])).join(" · ")})</small>` : `<small>ingen kald</small>`); };
+  const mmax = Math.max(...d.milestones.map(m => m.usd), 0.0001), multi = d.projects.length > 1;
+  const msRows = d.milestones.map(m => `<div class="sprow" title="☁ worker ${usd(m.worker)} · 🔎 review ${usd(m.review)}">` +
+    `<span class="lb">${multi ? `<small>${esc(m.project)} · </small>` : ""}${esc(m.ms)}</span>` +
+    `<span class="tk"><span class="fl" style="width:${(m.usd / mmax * 100).toFixed(1)}%">` +
+    `${m.worker > 0 ? `<i style="width:${(m.worker / m.usd * 100).toFixed(1)}%;background:var(--s-worker)"></i>` : ""}` +
+    `${m.review > 0 ? `<i style="width:${(m.review / m.usd * 100).toFixed(1)}%;background:var(--s-review)"></i>` : ""}</span></span>` +
+    `<span class="v">${usd(m.usd)}</span></div>`).join("");
+  const tRows = d.tasks.map(t => `<div class="sprow"><span class="lb">${multi ? `<small>${esc(t.project)} · </small>` : ""}${esc(t.task)} <small>· ${t.tries} forsøg</small></span>` +
+    `<span></span><span class="v">${usd(t.usd)}</span></div>`).join("");
+  const mon = d.months.length > 1 ? `<h4>Pr. måned</h4>` + d.months.slice(-6).map(m => `<div class="sprow"><span class="lb">` +
+    `${new Date(m.month + "-15").toLocaleDateString("da-DK", {month: "long", year: "numeric"})}</span><span></span><span class="v">${usd(m.usd)}</span></div>`).join("") : "";
+  e.innerHTML = `<div class="syh"><span>💰 Forbrug på DeepSeek</span><small>siden ${dn(d.since)}</small></div>` +
+    `<div class="tiles3"><div class="tl"><b>${usd(d.total.today)}</b><small>i dag</small></div>` +
+    `<div class="tl"><b>${usd(d.total.month)}</b><small>denne måned</small></div>` +
+    `<div class="tl"><b>${usd(d.total.all)}</b><small>i alt · ${d.total.calls} kald</small></div></div>` +
+    (pad ? `<div class="run">En dag med kørsel koster i snit <b>${usd(pad)}</b>` +
+      (bal ? `, så saldoen på ${usd(bal, 2)} rækker til ca. <b>${Math.floor(bal / pad)} dage</b> med kørsel.` : ".") + `</div>` : "") +
+    `<h4>${span === 30 ? "De sidste 30 dage" : "Pr. dag"}</h4><div class="sleg">${SK.map(([k, n]) => `<span><i style="background:var(--s-${k})"></i>${n}</span>`).join("")}</div>` +
+    `<div class="schart" id="schart">${bars}</div><div class="sax"><span>${dn(days[0].date)}</span><span>i dag</span></div>` +
+    `<div class="stip" id="stip">${tipFor(spendSel == null ? d.days.length - 1 : spendSel)}</div>` +
+    (msRows ? `<h4>Pr. milepæl</h4>${msRows}` : "") + (tRows ? `<h4>Dyreste opgaver</h4>${tRows}` : "") + mon;
+  $("#schart").onclick = ev => { const b = ev.target.closest(".bc"); if (!b) return; spendSel = +b.dataset.i; renderSpend(); };
+}
+async function loadStats(){
+  try { const r = await fetch("/api/stats", {cache: "no-store"}); if (!r.ok) return;
+    statData = await r.json(); renderStats();
+    if (setLoaded) document.querySelectorAll(".mpick").forEach(el => { const k = el.dataset.pick, inp = $("#setform").querySelector(`[data-k="${k}"]`);
+      el.innerHTML = pickHTML(k, el.dataset.kind, inp ? inp.value : ""); });
+  } catch (e) {}
+}
+function statFor(v){ const n = mName(v); return ((statData && statData.models) || []).find(s => s.model === n); }
+function pctCls(p){ return p >= 0.7 ? "g" : p >= 0.4 ? "y" : "r"; }
+function renderStats(){
+  const d = statData, e = $("#mstat"); if (!d || !d.models.length) { e.innerHTML = ""; return; }
+  const local = d.models.filter(s => !s.cloud && s.tps && s.attempts >= 2);
+  const best = local.length > 1 ? local.reduce((a, s) => (s.ok / s.attempts) * s.tps > (a.ok / a.attempts) * a.tps ? s : a) : null;
+  e.innerHTML = `<div class="syh"><span>📊 Modeller i praksis</span><small>${d.projects} projekt${d.projects === 1 ? "" : "er"}</small></div>` +
+    `<div class="sub">Talt op fra loggene: hvor hurtigt hver model skriver, og hvor tit et forsøg ender med en bestået og committet opgave. ` +
+    `Et forsøg, der sendes tilbage af review eller fejler testen, tæller som ikke bestået.</div>` +
+    d.models.map(s => {
+      const r = s.attempts ? s.ok / s.attempts : 0, ch = [];
+      if (s.tps) ch.push(`<span>⚡ ${s.tps.toFixed(0)} tok/s</span>`);
+      ch.push(`<span class="${pctCls(r)}">✅ ${Math.round(r * 100)} % bestået · ${s.ok}/${s.attempts} forsøg</span>`);
+      if (s.first) ch.push(`<span class="${pctCls(s.first_ok / s.first)}">🎯 1. forsøg ${s.first_ok}/${s.first}</span>`);
+      if (s.dur) ch.push(`<span>⏱ ${dur(s.dur)} pr. bestået</span>`);
+      if (s.steps) ch.push(`<span>👣 ${s.steps} trin</span>`);
+      if (s.usd_task) ch.push(`<span>💰 $${s.usd_task.toFixed(3)} pr. opgave</span>`);
+      const last = s.last ? new Date(s.last * 1000) : null;
+      return `<div class="mst${s === best ? " best" : ""}"><div class="mn">${s.cloud ? "☁" : "🛠"} ${esc(s.model)}` +
+        `${s === best ? ` <span class="crown">bedst lokalt</span>` : ""}` +
+        `<small>${last ? "sidst " + last.toLocaleDateString("da-DK", {day: "numeric", month: "short"}) : ""}</small></div>` +
+        `<div class="ch">${ch.join("")}</div>` +
+        `<div class="sb"><i class="ok" style="width:${(r * 100).toFixed(1)}%"></i><i class="no" style="width:${(100 - r * 100).toFixed(1)}%"></i></div>` +
+        (s.guessed ? `<div class="sub" style="margin:5px 0 0">${s.guessed === s.attempts ? "Alle" : s.guessed + " af"} forsøgene er fra før modellen blev skrevet i loggen; ` +
+          `modellen er regnet ud fra konteksten.</div>` : "") + `</div>`;
+    }).join("");
+}
+async function loadSys(){
+  try { const r = await fetch("/api/system", {cache: "no-store"}); if (r.ok) { sysData = await r.json(); renderSys(); } } catch (e) {}
+}
+setInterval(() => { if (pane === "set" && !document.hidden) loadSys(); }, 5000);
+function gb(x){ return x >= 10 ? x.toFixed(0) : x.toFixed(1); }
+function bar(label, used, total, extra, calm){
+  const p = total ? Math.min(100, used / total * 100) : 0;
+  return `<div class="sybar"><div class="l"><span>${label}</span><span><b>${gb(used)}</b> / ${gb(total)} GB${extra || ""}</span></div>` +
+    `<div class="t"><i class="${calm ? "calm" : p >= 92 ? "max" : p >= 80 ? "hi" : ""}" style="width:${p.toFixed(1)}%"></i></div></div>`;
+}
+function renderSys(){
+  if (spendData && sysData && sysData.balance && !renderSys._b) { renderSys._b = 1; renderSpend(); }
+  const d = sysData, e = $("#sysc"); if (!d) return;
+  let h = `<div class="syh"><span>🖥 System</span><small>opdateres hvert 5. sek.</small></div><div class="syg">`;
+  const b = d.balance;
+  if (b) {
+    const paid = (state && state.milestone ? state.milestone.tasks : []).map(t => +t.usd).filter(x => x > 0);
+    const per = paid.length ? paid.reduce((a, x) => a + x, 0) / paid.length : 0;
+    h += `<div class="syt ${!b.ok || b.amount < 0.5 ? "low" : b.amount < 3 ? "mid" : "good"}"><span class="i">💳</span><div style="min-width:0">` +
+      `<b>${b.cur === "USD" ? "$" : ""}${b.amount.toFixed(2)}${b.cur !== "USD" ? " " + esc(b.cur) : ""}</b>` +
+      `<small>${!b.ok ? "DeepSeek: ikke nok saldo" : per ? "≈ " + Math.floor(b.amount / per) + " betalte opgaver" : "DeepSeek-saldo"}</small></div></div>`;
+  }
+  const g = d.gpu;
+  if (g) h += `<div class="syt ${g.temp >= 83 ? "low" : g.temp >= 75 ? "mid" : ""}"><span class="i">🎮</span><div style="min-width:0">` +
+    `<b>${g.util != null ? Math.round(g.util) + " %" : "–"}${g.temp != null ? ` <span class="tc">${Math.round(g.temp)}°C</span>` : ""}</b><small>${esc(g.name)}` +
+    `${g.w != null ? " · " + Math.round(g.w) + " W" : ""}</small></div></div>`;
+  h += `</div>`;
+  if (g && g.memt) h += bar("🎞 Grafikkort-hukommelse (VRAM)", g.mem, g.memt, "", true);
+  if (d.ram) h += bar("🧮 RAM", d.ram.used, d.ram.total);
+  if (d.ollama === null) h += `<div class="sym"><div class="mn">🦙 Ollama kører ikke</div></div>`;
+  else if (d.ollama && !d.ollama.length) h += `<div class="sym"><div class="mn">🦙 Ingen model i hukommelsen<span>indlæses ved næste modelkald</span></div></div>`;
+  else for (const m of d.ollama || []) {
+    const gp = m.gb ? Math.min(100, m.vram / m.gb * 100) : 0, cpu = Math.max(0, m.gb - m.vram);
+    h += `<div class="sym"><div class="mn">🦙 ${esc(mName(m.name))}<span>${m.ctx ? Math.round(m.ctx / 1024) + "k kontekst · " : ""}` +
+      `${m.exp != null ? (m.exp < 90 ? "frigives om " + m.exp + " s" : "frigives om " + Math.round(m.exp / 60) + " min") : ""}</span></div>` +
+      `<div class="sybar"><div class="l"><span>🎮 ${gb(m.vram)} GB på GPU · 🧮 ${gb(cpu)} GB i RAM</span><span><b>${Math.round(gp)} %</b> GPU</span></div>` +
+      `<div class="t"><i style="width:${gp.toFixed(1)}%"></i><i class="cpu" style="width:${(100 - gp).toFixed(1)}%"></i></div></div>` +
+      (gp < 95 ? `<div class="warn">⚠️ ${gp < 60 ? "Kun " + Math.round(gp) + " %" : Math.round(gp) + " %"} af modellen ligger på grafikkortet. Resten regnes på CPU'en, ` +
+        `og det er derfor, den er langsom. En model med mindre kontekst eller færre parametre kan ligge helt på grafikkortet.</div>`
+        : `<div class="ok">✓ Hele modellen ligger på grafikkortet</div>`) +
+      `<div class="wb"><button type="button" data-m="${esc(m.name)}" data-a="warm">🔥 Hold varm 30 min</button>` +
+      `<button type="button" data-m="${esc(m.name)}" data-a="free">⏏ Frigiv</button></div></div>`;
+  }
+  e.innerHTML = h;
+  e.querySelectorAll(".sym .wb button").forEach(x => x.onclick = () => warmClick(x));
+  updWarm();
+}
+function isLoaded(v){ return ((sysData && sysData.ollama) || []).some(m => m.name === v || m.name === v + ":latest"); }
+function warmState(v){ const w = (sysData && sysData.warm) || {}; return w[v] || w[v + ":latest"] || ""; }
+function updWarm(){   // the "🔥 forvarm" line under each local model picker
+  document.querySelectorAll(".mwarm").forEach(el => {
+    const k = el.dataset.w, inp = $("#setform").querySelector(`[data-k="${k}"]`);
+    const v = (inp && inp.value) || mDefault(k); if (!v) { el.innerHTML = ""; return; }
+    const ws = warmState(v);
+    let h;
+    if (ws.startsWith("loading:warm")) h = `<span class="ld">⏳ Indlæser ${esc(mName(v))} …</span>`;
+    else if (isLoaded(v)) h = `<span class="on">● ${esc(mName(v))} er i hukommelsen</span>`;
+    else if (ws.startsWith("error")) h = `<span>⚠️ Kunne ikke indlæse</span><button type="button" data-m="${esc(v)}" data-a="warm">Prøv igen</button>`;
+    else h = `<button type="button" data-m="${esc(v)}" data-a="warm">🔥 Forvarm nu</button><span>så den er klar til næste opgave</span>`;
+    if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; el.querySelectorAll("button").forEach(x => x.onclick = () => warmClick(x)); }
+  });
+}
+async function warmClick(btn){
+  const m = btn.dataset.m, a = btn.dataset.a;
+  const busy = state && state.running && ((sysData && sysData.ollama) || []).some(x => x.name !== m && x.name !== m + ":latest");
+  if ((a === "free" || busy) && state && state.running && !btn.classList.contains("armed")) {   // could throw out the model in use
+    btn.classList.add("armed"); const old = btn.textContent;
+    btn.textContent = a === "free" ? "Tryk igen – orchestratoren kører" : "Tryk igen – kan smide den aktive model ud";
+    setTimeout(() => { btn.classList.remove("armed"); btn.textContent = old; }, 3500); return;
+  }
+  try { await post("/api/warm", {model: m, action: a}); toast(a === "free" ? "Frigiver " + mName(m) : "Indlæser " + mName(m) + " …");
+        setTimeout(loadSys, 600); }
+  catch (e) { toast("Fejl: " + e.message); }
+}
+function opt(v, label, cur){ return `<option value="${esc(v)}"${v===cur?" selected":""}>${esc(label)}</option>`; }
+const PRESETS = [
+  ["🏠", "Kun lokalt", "Gratis: ingen DeepSeek-kald", {planner: "local", cloud: "off", review_milestone: "0", review_tests: "0"}],
+  ["⚖️", "Standard", "Som orchestratoren blev startet", {}],
+  ["🚀", "Maks kvalitet", "Stærkeste modeller, koster mere",
+   {planner: "deepseek", cloud: "auto", cloud_effort: "max", deepseek_model: "deepseek-v4-pro", cloud_model: "deepseek-v4-pro",
+    review_milestone: "1", review_tests: "1"}],
+];
+const MDESC = {"deepseek-flash": "hurtig og billig", "deepseek-v4-pro": "stærkest · dyrere"};
+function mName(v){ return String(v || "").replace(/:latest$/, ""); }
+function mMeta(kind, v){
+  const o = setData.options || {}, inf = (o.info || {})[v] || (o.info || {})[v + ":latest"] || {}, t = [];
+  const ck = (String(v).match(/-(\d+)k\b/) || [])[1];
+  if (ck) t.push(`<span>📏 ${ck}k kontekst</span>`);
+  if (inf.params) t.push(`<span>${esc(inf.params)}</span>`);
+  if (inf.gb) t.push(`<span>${inf.gb} GB</span>`);
+  if (MDESC[v]) t.push(`<span>${esc(MDESC[v])}</span>`);
+  const ft = (o.fit || {})[v] || (o.fit || {})[v + ":latest"];
+  if (ft && ft.gpu != null) {
+    const tip = `${ft.measured ? "målt" : "anslået"} ${ft.est} GB i alt · grafikkort ${o.vram} GB`;
+    t.push(ft.gpu >= 98 ? `<span class="fg" title="${tip}">🟢 passer på GPU</span>`
+      : `<span class="${ft.gpu >= 60 ? "fy" : "fr"}" title="${tip}">${ft.gpu >= 60 ? "🟡" : "🔴"} ${ft.measured ? "" : "~"}${ft.gpu} % på GPU</span>`);
+  }
+  const st = statFor(v);
+  if (st && st.attempts) t.push(`<span class="${st.ok / st.attempts >= 0.7 ? "fg" : st.ok / st.attempts >= 0.4 ? "fy" : "fr"}" ` +
+    `title="${st.ok} af ${st.attempts} forsøg bestået">✅ ${Math.round(st.ok / st.attempts * 100)} %${st.tps ? " · ⚡ " + st.tps.toFixed(0) + " tok/s" : ""}</span>`);
+  if (ft && ft.moe) t.push(`<span class="moe" title="Mixture of Experts: kun en lille del regnes pr. token, så den tåler bedre at ligge delvist i RAM">MoE${ft.active ? " · " + esc(ft.active) + " aktive" : ""}</span>`);
+  if ((o.loaded || []).some(x => x === v || x === v + ":latest")) t.push(`<span class="live">● i hukommelsen</span>`);
+  if (kind === "dsh" && !(o.ollama || []).some(x => x === v || x === v + ":latest")) t.push(`<span class="miss">ikke hentet</span>`);
+  return t.join("");
+}
+function mDefault(k){
+  const o = setData.options || {};
+  return {dsh_model: o.dsh_default, deepseek_model: "deepseek-flash", cloud_model: "deepseek-flash",
+          local_model: "qwen4-35b-64k"}[k] || "";
+}
+function pickHTML(k, kind, v){
+  const d = mDefault(k);
+  return v ? `<div style="min-width:0;flex:1"><div class="nm">${esc(mName(v))}</div><div class="mmeta">${mMeta(kind, v)}</div></div><span class="ar">›</span>`
+           : `<div style="min-width:0;flex:1"><div class="nm">Standard${d ? " · " + esc(mName(d)) : ""}</div>` +
+             `<div class="mmeta"><span class="std">som orchestratoren blev startet</span>${d ? mMeta(kind, d) : ""}</div></div><span class="ar">›</span>`;
+}
+let pickKey = null;
+function openPick(btn){
+  const k = btn.dataset.pick, kind = btn.dataset.kind, o = setData.options || {};
+  const inp = $("#setform").querySelector(`[data-k="${k}"]`), cur = inp.value;
+  let list = kind === "dsh" ? (o.dsh || []) : kind === "deepseek" ? (o.deepseek || []) : (o.ollama || []);
+  if (cur && !list.includes(cur)) list = list.concat([cur]);
+  pickKey = k;
+  $("#mtitle").textContent = btn.closest(".srow").querySelector(".slab span:nth-child(2)").textContent;
+  $("#msearch").value = ""; $("#msearch").style.display = list.length > 7 ? "" : "none";
+  const leg = (kind === "dsh" || kind === "ollama") && o.vram ? `<div class="mleg">🎮 Grafikkort: ${o.vram} GB. ` +
+    `🟢 passer helt = hurtigst · 🟡 delvist · 🔴 mest i RAM = langsom. ~ = anslået ud fra størrelse og kontekst; ` +
+    `uden ~ er målt, da modellen sidst var indlæst. MoE-modeller tåler RAM bedst.</div>` : "";
+  $("#mlist").innerHTML = leg + [""].concat(list).map(v => `<button type="button" class="mopt${v === cur ? " on" : ""}" data-v="${esc(v)}" data-s="${esc(v.toLowerCase())}">` +
+    `<span class="rd"></span><span style="min-width:0">${pickHTML(k, kind, v).replace(/<span class="ar">›<\/span>$/, "")}</span></button>`).join("");
+  $("#mlist").querySelectorAll(".mopt").forEach(el => el.onclick = () => {
+    inp.value = el.dataset.v; btn.innerHTML = pickHTML(k, kind, el.dataset.v); markSet(); closePick(); });
+  $("#mback").classList.add("show"); $("#msheet").classList.add("show");
+}
+function closePick(){ $("#mback").classList.remove("show"); $("#msheet").classList.remove("show"); pickKey = null; }
+$("#mclose").onclick = closePick; $("#mback").onclick = closePick;
+$("#msearch").addEventListener("input", e => { const t = e.target.value.toLowerCase().trim();
+  $("#mlist").querySelectorAll(".mopt").forEach(el => el.style.display = !t || !el.dataset.v || el.dataset.s.includes(t) ? "" : "none"); });
+function buildPresets(){
+  $("#presets").innerHTML = PRESETS.map(([i, n, d], x) => `<button type="button" class="preset" data-x="${x}"><span class="pi">${i}</span><b>${esc(n)}</b><small>${esc(d)}</small></button>`).join("");
+  $("#presets").querySelectorAll(".preset").forEach(el => el.onclick = () => {
+    const v = {}; SET.forEach(r => { if (r.length > 2) v[r[0]] = ""; });
+    Object.assign(v, PRESETS[+el.dataset.x][3]); buildSettings(v); });
+}
+function buildSettings(form){
+  const s = form || setData.settings || {}, o = setData.options || {};
+  let h = "", open = false;
+  for (const row of SET) {
+    if (row.length === 2) { if (open) h += `</div>`; h += `<div class="sgh">${row[0]} ${esc(row[1])}</div><div class="scard">`; open = true; continue; }
+    const [k, ico, label, kind, arg, help] = row, cur = s[k] == null ? "" : String(s[k]);
+    let ctl, dflt = "";
+    if (kind === "seg") {
+      ctl = `<div class="seg" data-seg="${k}">` + [["", arg.length > 3 ? "Std." : "Standard"]].concat(arg).map(([v, l]) =>
+        `<button type="button" data-v="${esc(v)}" class="${v === cur ? "on" : ""}${v === "" ? " std" : ""}">${esc(l)}</button>`).join("") +
+        `</div><input type="hidden" data-k="${k}" value="${esc(cur)}">`;
+    } else if (kind === "int" || kind === "num") {
+      ctl = `<div class="step"><button type="button" data-step="-1">−</button><input data-k="${k}" inputmode="decimal" ` +
+        `placeholder="standard" value="${esc(cur)}" data-min="${arg[0]}" data-max="${arg[1]}" data-inc="${arg[2]}">` +
+        `<button type="button" data-step="1">+</button></div>`;
+    } else {
+      ctl = `<button type="button" class="mpick" data-pick="${k}" data-kind="${kind}">${pickHTML(k, kind, cur)}</button>` +
+            `<input type="hidden" data-k="${k}" value="${esc(cur)}">` + (kind === "dsh" || kind === "ollama" ? `<div class="mwarm" data-w="${k}"></div>` : "");
+    }
+    h += `<div class="srow" data-row="${k}"><div class="slab"><span class="ico">${ico}</span><span>${esc(label)}</span>` +
+      (dflt ? `<span class="dflt">std: ${esc(dflt)}</span>` : "") + `</div>` +
+      (help ? `<div class="shelp">${esc(help)}</div>` : `<div style="height:8px"></div>`) + ctl + `</div>`;
+  }
+  if (open) h += `</div>`;
+  const f = $("#setform"); f.innerHTML = h;
+  f.querySelectorAll(".seg").forEach(seg => seg.addEventListener("click", e => {
+    const btn = e.target.closest("button"); if (!btn) return;
+    seg.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === btn));
+    f.querySelector(`[data-k="${seg.dataset.seg}"]`).value = btn.dataset.v; markSet();
+  }));
+  f.querySelectorAll(".step").forEach(st => st.addEventListener("click", e => {
+    const btn = e.target.closest("button"); if (!btn) return;
+    const inp = st.querySelector("input"), inc = +inp.dataset.inc, min = +inp.dataset.min, max = +inp.dataset.max;
+    let v = inp.value === "" ? (+btn.dataset.step > 0 ? min : max) : +inp.value + inc * +btn.dataset.step;
+    v = Math.max(min, Math.min(max, Math.round(v / inc) * inc));
+    inp.value = String(+v.toFixed(2)); markSet();
+  }));
+  f.querySelectorAll(".mpick").forEach(el => el.onclick = () => openPick(el));
+  f.querySelectorAll("[data-k]").forEach(el => { el.addEventListener("input", markSet); el.addEventListener("change", markSet); });
+  if (!$("#presets").childElementCount) buildPresets();
+  markSet(); setStat(); updWarm();
+}
+function setValues(){ const b = {}; $("#setform").querySelectorAll("[data-k]").forEach(el => b[el.dataset.k] = el.value.trim()); return b; }
+function markSet(){
+  const saved = setData.settings || {}, cur = setValues(); let n = 0;
+  for (const k in cur) { const ch = cur[k] !== String(saved[k] ?? ""); if (ch) n++;
+    const row = $("#setform").querySelector(`[data-row="${k}"]`); if (row) row.classList.toggle("chg", ch); }
+  $("#setbar").classList.toggle("dirty", n > 0);
+  $("#setbar .n").textContent = n ? `${n} ændring${n > 1 ? "er" : ""}, ikke gemt` : "Ingen ændringer";
+  $("#setsave").disabled = $("#setundo").disabled = !n;
+  const vl = (k, v) => {   // a value as the user sees it
+    if (v === "" || v == null) return "standard";
+    const row = SET.find(r => r[0] === k);
+    if (row && row[3] === "seg") { const o = row[4].find(x => x[0] === v); return o ? o[1] : v; }
+    if (row && /^(dsh|ollama|deepseek)$/.test(row[3])) return mName(v);
+    return v;
+  };
+  const ch = Object.keys(cur).filter(k => cur[k] !== String(saved[k] ?? ""));
+  $("#setdiff").innerHTML = ch.length ? `<b>Det ændres, når du trykker Gem</b>` + ch.map(k => { const row = SET.find(r => r[0] === k) || [k, "", k];
+    return `<div><span>${row[1]}</span><span class="k">${esc(row[2])}</span><span class="o">${esc(vl(k, String(saved[k] ?? "")))}</span>` +
+      `<span>→</span><span class="n2">${esc(vl(k, cur[k]))}</span></div>`; }).join("") : "";
+  $("#setdiff").classList.toggle("show", ch.length > 0);
+  updWarm();
+  document.querySelectorAll("#presets .preset").forEach(el => {
+    const p = PRESETS[+el.dataset.x][3];
+    el.classList.toggle("on", Object.keys(cur).every(k => (cur[k] || "") === (p[k] || ""))); });
+  setStat();
+}
+function setStat(){
+  const e = $("#setstat"); if (!e || !setLoaded) return;
+  const any = Object.keys(setData.settings||{}).length;
+  let ic = "💤", txt = "Orchestratoren kører ikke. Indstillingerne bruges, næste gang den startes.", cls = "";
+  if (state && state.running && state.settings_pending) { ic = "⏳"; cls = "pend";
+    txt = "Gemt. Orchestratoren tager dem i brug, når den opgave, der kører nu, er færdig."; }
+  else if (state && state.running) { ic = "✅"; cls = "ok";
+    txt = any ? "Indstillingerne er i brug." : "Alt står på standard (som orchestratoren blev startet)."; }
+  const v = setData.settings || {}, o = setData.options || {}, run = (state && state.run) || {};
+  const pl = v.planner || run.planner || "deepseek", wk = v.worker || run.worker || "dsh";
+  const PLN = {deepseek: "DeepSeek", claude: "Claude", local: "Lokal"};
+  const plm = pl === "deepseek" ? (v.deepseek_model || "deepseek-flash") : pl === "local" ? (v.local_model || "qwen4-35b-64k") : "";
+  const wm = wk === "hermes" ? (v.hermes_model || "") : (v.dsh_model || o.dsh_default || "");
+  const cl = v.cloud || (run.cloud_only ? "only" : run.no_cloud ? "off" : "auto");
+  const sx = [`🧠 ${PLN[pl] || pl}${plm ? " · " + mName(plm) : ""}`, `🛠 ${wk}${wm ? " · " + mName(wm) : ""}`,
+    `☁ ${{auto: "til", off: "fra", only: "kun sky"}[cl] || cl}${cl !== "off" ? " · maks " + (v.cloud_max || 4) : ""}`];
+  const sv = setData.saved ? new Date(setData.saved * 1000) : null;
+  e.className = cls; e.innerHTML = `<div class="sr"><span class="si">${ic}</span><span>${esc(txt)}</span></div>` +
+    `<div class="sx">${sx.map(x => `<span>${esc(x)}</span>`).join("")}</div>` +
+    (sv && any ? `<div class="saved">💾 Sidst gemt ${sv.toDateString() === new Date().toDateString() ? "i dag" : sv.toLocaleDateString("da-DK")} kl. ` +
+      `${String(sv.getHours()).padStart(2, "0")}:${String(sv.getMinutes()).padStart(2, "0")}</div>` : "");
+}
+async function saveSettings(body){
+  try { const j = await post("/api/settings", body); setData.settings = j.settings; setData.saved = Date.now() / 1000; buildSettings();
+        toast("Gemt"); if (state) { state.settings_pending = !!state.running; setStat(); } }
+  catch (e) { toast("Ikke gemt: " + e.message); }
+}
+function setChanges(){   // only the fields that differ from what this page loaded
+  const saved = setData.settings || {}, cur = setValues(), ch = {};
+  for (const k in cur) if (cur[k] !== String(saved[k] ?? "")) ch[k] = cur[k];
+  return ch;
+}
+$("#setsave").onclick = () => saveSettings({changes: setChanges()});
+$("#setundo").onclick = () => buildSettings();
+$("#setreset").onclick = () => { if (confirm("Sæt alle indstillinger tilbage til standard?")) saveSettings({reset: true}); };
+try {
+  const sp = sessionStorage.getItem("orchPane"); sessionStorage.removeItem("orchPane");
+  const nb = sp && document.querySelector(`nav button[data-p="${sp}"]`); if (nb && sp !== pane) nb.click();
+  if (sessionStorage.getItem("orchVer")) { sessionStorage.removeItem("orchVer"); setTimeout(() => toast("✨ Siden er opdateret"), 400); }
+} catch (e) {}
+poll();
+</script></body></html>"""
+
+
+# Changes whenever the page changes; an open page compares it with /api/state and reloads
+# itself, so a phone left open picks up a hot-reloaded webview.py on its own.
+PAGE_VER = __import__("hashlib").sha1(PAGE.encode("utf-8")).hexdigest()[:10]
+
+
+if __name__ == "__main__":
+    import sys
+    orch = Path(sys.argv[1]).resolve() / ".orch"
+    srv = serve(orch)
+    describe(DEFAULT_PORT)
+    srv.serve_forever()
