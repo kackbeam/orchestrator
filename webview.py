@@ -1811,8 +1811,8 @@ pre{margin:0;padding:10px 12px 40px;white-space:pre-wrap;word-break:break-word;
 .tsm{display:flex;flex-wrap:wrap;gap:5px;margin:5px 0 0 calc(4.9em + 1.7em + 6px)}
 .tsm span{font-size:11.5px;padding:1px 8px;border-radius:99px;background:#262a31;color:#b9c1cc}
 /* which model does the task: plain text after the chips, a little smaller than the title row's model status */
-.tsm span.wm{background:none;padding:1px 2px 1px 4px;font-size:12px;color:#9aa6b3;white-space:nowrap;align-self:center}
-.tsm span.wm b{color:#d5dde6;font-weight:600}
+.tsm span.wm{background:none;padding:1px 2px 1px 4px;margin-left:16px;font-size:12px;color:#9aa6b3;white-space:nowrap;align-self:center}
+.tsm span.wm b{color:#8fa3ff;font-weight:600}   /* blue-violet, chosen by the user */
 .tsec.ok>summary{border-left:3px solid #2f6b45} .tsec.fail>summary{border-left:3px solid #6a2c2c}
 .tsec.run>summary{border-left:3px solid var(--blue)} .tsec.run>summary .ic{animation:pulse 1.6s ease-in-out infinite}
 .tsec.ok .tsm .st{background:#1f3a29;color:var(--green)} .tsec.fail .tsm .st{background:#3a2222;color:var(--red)}
@@ -2894,7 +2894,9 @@ function logPlace(el, line){
         p.querySelector(".tsm .st").textContent = again ? "↻ sendt tilbage" : "⏹ afbrudt";
         if (again) p.querySelector("summary .ic").textContent = "↩️"; } }
     const wm = body.match(/\s(☁|🛠)\s*(\S.*)$/), wk = wm ? wm[2].match(/^(dsh|hermes)\s*·\s*/i) : null;
-    const wl = wm ? `<span class="wm" title="${esc(wm[2])}">${wm[1]} Worker <b>${esc(niceModel(wk ? wm[2].slice(wk[0].length) : wm[2]))}</b>` +
+    const wnm = niceModel(wk ? wm[2].slice(wk[0].length) : wm[2] || "");
+    const wnh = `<b>${esc(wnm)}</b>`;
+    const wl = wm ? `<span class="wm" title="${esc(wm[2])}">${wm[1]} Worker ${wnh}` +
       `${wk && wk[1].toLowerCase() !== "dsh" ? ` · ${esc(wk[1])}` : ""}</span>` : "";
     el.insertAdjacentHTML("beforeend", `<details class="tsec run" open><summary>${logRow(line)}` +
       `<div class="tsm"><span class="st">▶ i gang</span>${tr > 1 ? `<span class="tr">🔁 forsøg ${tr}</span>` : ""}<span class="tn">🔧 0</span>${wl}</div></summary><div class="sb"></div></details>`);
