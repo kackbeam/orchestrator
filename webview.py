@@ -2131,6 +2131,17 @@ footer #pause{white-space:nowrap;flex:none}
   #lrow{width:100%;max-width:1240px;margin:0 auto;box-sizing:border-box;border-left:1px solid var(--line);border-right:1px solid var(--line)}
   nav{justify-content:center} nav button{flex:0 1 210px}
 }
+/* computer (wide screen + mouse): Live gets three columns side by side –
+   💭 Overvejelser | 🛠 Handlinger | 📋 To-do – and uses more of the monitor. Phones keep the stacked layout. */
+@media (min-width:1200px) and (hover:hover) and (pointer:fine){
+  #lrow{max-width:2000px}
+  #lcol{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  #lb-think{grid-column:1;grid-row:1 / 3;height:auto!important;border-right:1px solid var(--line)}
+  #lsplit{grid-column:2;grid-row:1;cursor:default;touch-action:auto;border-top:0;border-bottom:1px solid var(--line);
+    background:var(--panel);font-size:15px;font-weight:700}
+  #lsplit .grip{display:none}
+  #lb-act{grid-column:2;grid-row:2}
+}
 .fc{font-size:12.5px;padding:3px 8px;border-radius:99px;background:#262a31;color:#c4ccd6;white-space:nowrap}
 .fc.hi{background:#3d3418;color:var(--amber)} .fc.max{background:#3a2222;color:var(--red)}
 .fc.ok{background:#1f3a29;color:var(--green)} .fc.sky{background:#1e3247;color:#a9d4ff}
@@ -3475,12 +3486,14 @@ function updJump(){
 // Drag the bar between the two live boxes to give one of them more room (remembered).
 (function(){
   const sp = $("#lsplit"), th = $("#lb-think"), box = $("#lcol");
+  const cols = matchMedia("(min-width:1200px) and (hover:hover) and (pointer:fine)");   // three columns: no up/down split
   const apply = r => { th.style.height = (r * 100).toFixed(1) + "%"; };
   const maxR = () => box.clientHeight ? 1 - sp.offsetHeight / box.clientHeight : 0.9;
   let saved = parseFloat(localStorage.getItem("orchSplit"));
   if (saved >= 0 && saved <= 1) apply(saved);
   let drag = null;
   sp.addEventListener("pointerdown", e => {
+    if (cols.matches) return;
     drag = {y: e.clientY, h: th.offsetHeight}; sp.setPointerCapture(e.pointerId);
     sp.classList.add("drag"); e.preventDefault(); });
   sp.addEventListener("pointermove", e => {
@@ -3490,7 +3503,7 @@ function updJump(){
   const end = () => { if (!drag) return; drag = null; sp.classList.remove("drag");
     if (saved >= 0) localStorage.setItem("orchSplit", saved.toFixed(3)); lscroll(); };
   sp.addEventListener("pointerup", end); sp.addEventListener("pointercancel", end);
-  sp.addEventListener("dblclick", () => { saved = 0.33; apply(saved); localStorage.setItem("orchSplit", "0.33"); lscroll(); });
+  sp.addEventListener("dblclick", () => { if (cols.matches) return; saved = 0.33; apply(saved); localStorage.setItem("orchSplit", "0.33"); lscroll(); });
 })();
 // Drag the bar between the live boxes and the 📋 to-do sideways (right half at most; tap = show/hide).
 (function(){
