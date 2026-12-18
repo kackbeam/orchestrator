@@ -404,6 +404,7 @@ The cost is shown after every call and logged in `.orch/logs/cloud-usage.jsonl`.
 | `kontekst.mjs` | Shows how much context the worker has used. |
 | `bench.py` / `bench_cases.py` | The model test and its fixed test tasks. |
 | `autostart.ps1` | Puts the shared web page in Windows' Startup folder. |
+| `docs_sync.py` | Keeps README and wiki in step with the code after every commit, via a post-commit hook and DeepSeek. |
 | `profiles/` | dsh profiles for the DeepSeek cloud worker. |
 | `examples/` | Example goal file (Danish). |
 | `docs/screenshots/` | The pictures in this README. |

@@ -400,6 +400,7 @@ Prisen vises efter hvert kald og logges i `.orch/logs/cloud-usage.jsonl`.
 | `kontekst.mjs` | Viser, hvor meget kontekst workeren har brugt. |
 | `bench.py` / `bench_cases.py` | Modeltesten og dens faste testopgaver. |
 | `autostart.ps1` | Lægger den fælles webside i Windows' Startup-mappe. |
+| `docs_sync.py` | Holder README og wiki i takt med koden efter hvert commit via en post-commit-hook og DeepSeek. |
 | `profiles/` | dsh-profiler til DeepSeek-cloud-workeren. |
 | `examples/` | Eksempel på en målfil. |
 | `docs/screenshots/` | Billederne i denne README. |
