@@ -1425,6 +1425,7 @@ def _ago(t):
 
 def projects_info(current):
     q = read_json(QUEUE_FILE) or {}
+    line = line_read()
     out = []
     for i, d in projects(current):
         orch = d / ".orch"
@@ -1450,9 +1451,12 @@ def projects_info(current):
                     "all_done": bool(ms) and all(m.get("status") == "done" for m in ms),
                     "last": _ago(last), "last_t": last,
                     "current": current is not None and Path(current).resolve() == orch.resolve(),
-                    "queued": q.get("id") == i})
+                    "queued": q.get("id") == i,
+                    "line": line["ids"].index(i) + 1 if i in line["ids"] else 0})
     out.sort(key=lambda x: (x["status"] == "stop", -(x["last_t"] or 0)))
-    return {"projects": out, "queue": q or None}
+    names = {x["id"]: x["name"] for x in out}
+    return {"projects": out, "queue": q or None,
+            "line": [{"id": i, "name": names.get(i, "?")} for i in line["ids"] if i in names]}
 
 
 def _python_console():
@@ -1472,7 +1476,14 @@ def launch_run(proj):
 
 def run_queue(finished=None):
     """Start the queued project if the one it waits for has stopped. `finished` is the
-    project dir of a run that just ended in this process. Returns the started name or None."""
+    project dir of a run that just ended in this process. Returns the started name or None.
+    Without such an entry, the project queue (run_line) is tried."""
+    with _PROJ_LOCK:
+        q = read_json(QUEUE_FILE)
+        if not q:
+            q = None
+    if q is None:
+        return run_line() if finished else None
     with _PROJ_LOCK:
         q = read_json(QUEUE_FILE)
         if not q:
@@ -1505,11 +1516,77 @@ def run_queue(finished=None):
         return target.name
 
 
+# The project queue (🧾 project picker → "➕ Kø"): project ids that start one at a time, each when
+# no project runs any more (the running one finished, was paused or stopped). A start is not
+# repeated within LINE_GRACE seconds: the new run needs a moment before it shows as running.
+LINE_FILE = HERE / "project-queue.json"     # {"ids": [...], "launched": time, "last": name}
+LINE_GRACE = 120
+
+
+def line_read():
+    d = read_json(LINE_FILE) or {}
+    ids = [str(x) for x in d.get("ids") or [] if isinstance(x, str)]
+    return {"ids": ids, "launched": float(d.get("launched") or 0), "last": d.get("last") or ""}
+
+
+def line_write(d):
+    tmp = LINE_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, LINE_FILE)
+
+
+def line_edit(pid, action):
+    with _PROJ_LOCK:
+        d = line_read()
+        ids = [x for x in d["ids"] if x != pid]
+        if action == "add":
+            ids.append(pid)
+        elif action == "up":
+            i = d["ids"].index(pid) if pid in d["ids"] else 0
+            ids.insert(max(0, i - 1), pid)
+        d["ids"] = ids
+        line_write(d)
+        return d
+
+
+def run_line():
+    """Start the first queued project when no project runs. Returns the started name or None."""
+    with _PROJ_LOCK:
+        d = line_read()
+        if not d["ids"] or time.time() - d["launched"] < LINE_GRACE or read_json(QUEUE_FILE):
+            return None
+        lst = projects()
+        if any(project_running(x) for _, x in lst):
+            return None
+        known = dict(lst)
+        while d["ids"] and d["ids"][0] not in known:   # a project that no longer exists
+            d["ids"].pop(0)
+        if not d["ids"]:
+            line_write(d)
+            return None
+        # claim by renaming (two web processes may watch the queue): only one start
+        claim = LINE_FILE.with_name(f"project-queue.{os.getpid()}.claim")
+        try:
+            os.replace(LINE_FILE, claim)
+        except OSError:
+            return None
+        pid = d["ids"].pop(0)
+        target = known[pid]
+        d.update(launched=time.time(), last=target.name)
+        line_write(d)
+        claim.unlink(missing_ok=True)
+    try:
+        launch_run(target)
+    except OSError:
+        return None
+    return target.name
+
+
 def _queue_loop():
     while True:
         time.sleep(4)
         try:
-            run_queue()
+            run_queue() or run_line()
         except Exception:
             pass
 
@@ -1687,7 +1764,7 @@ def _route_post(self):
             body = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
             return self._send(400, {"error": "ugyldig json"})
-        if u.path in ("/api/select", "/api/start", "/api/start-cancel", "/api/project-pause"):
+        if u.path in ("/api/select", "/api/start", "/api/start-cancel", "/api/project-pause", "/api/line"):
             return _route_projects(self, u.path, body if isinstance(body, dict) else {})
         orch = self.orch
         if orch is None:
@@ -1791,6 +1868,12 @@ def _route_projects(self, path, body):
     if pid not in lst:
         return self._send(404, {"error": "ukendt projekt"})
     target = lst[pid]
+    if path == "/api/line":
+        act = str(body.get("action") or "")
+        if act not in ("add", "remove", "up"):
+            return self._send(400, {"error": "ukendt valg"})
+        d = line_edit(pid, act)
+        return self._send(200, {"ok": True, "line": d["ids"]})
     if path == "/api/select":
         c = f"{PCOOKIE}={pid}; Max-Age=31536000; Path=/; HttpOnly; SameSite=Lax"
         return self._send(200, {"ok": True}, extra={"Set-Cookie": c})
@@ -3096,21 +3179,25 @@ let pjData = null;
 const PJS = {run: ["🟢", "kører", "run"], ask: ["❓", "venter på dig", "ask"], stop: ["⏹", "stoppet", "off"]};
 async function pjLoad(){
   try { pjData = await (await fetch("/api/projects")).json(); } catch (e) { return; }
-  const q = pjData.queue;
-  $("#pjq").textContent = q ? `⏳ ${q.name} starter efter ${q.after_name}` : "";
+  const q = pjData.queue, ln = pjData.line || [];
+  $("#pjq").textContent = q ? `⏳ ${q.name} starter efter ${q.after_name}` : ln.length ? `⏳ Kø: ${ln.map(x => x.name).join(" → ")}` : "";
   if (!$("#pj").classList.contains("show")) return;
   $("#pjl").innerHTML = pjData.projects.map(p => {
     const [ic, tx, cls] = PJS[p.status] || PJS.stop;
     const st = p.pause ? "⏸ pause efter opgaven" : tx;
     const btns = [];
     if (!p.current) btns.push(`<button data-a="select">👁 Vis</button>`);
-    if (p.status === "stop" && !p.queued) btns.push(`<button class="go" data-a="start">▶ Start</button>`);
+    const busy = pjData.projects.some(x => x.status !== "stop");
+    if (p.status === "stop" && !p.queued && !p.line) btns.push(`<button class="go" data-a="start">▶ Start</button>`);
+    if (p.status === "stop" && !p.queued && !p.line && busy) btns.push(`<button data-a="lineadd" title="Starter af sig selv, når det kørende projekt stopper">➕ Kø</button>`);
+    if (p.line > 1) btns.push(`<button data-a="lineup" title="Tidligere i køen">⬆</button>`);
+    if (p.line) btns.push(`<button data-a="linerm">✕ Ud af køen</button>`);
     if (p.queued) btns.push(`<button data-a="uncue">✕ Fortryd kø</button>`);
     if (p.status !== "stop") btns.push(p.pause ? `<button data-a="unpause">▶ Fortryd pause</button>`
                                                : `<button class="pz" data-a="pause">⏸ Pause</button>`);
     return `<div class="pjr${p.current ? " cur" : ""}" data-id="${p.id}" data-name="${esc(p.name)}">
       <div class="t"><span class="n">${esc(p.name)}</span><span class="pill ${cls}">${ic} ${st}</span></div>
-      <div class="m">${esc(p.ms)}${p.all_done && p.status === "stop" ? " · ✅ milepæl færdig" : ""}${p.queued ? " · ⏳ i kø" : ""}</div>
+      <div class="m">${esc(p.ms)}${p.all_done && p.status === "stop" ? " · ✅ milepæl færdig" : ""}${p.queued ? " · ⏳ i kø" : ""}${p.line ? ` · ⏳ nr. ${p.line} i køen` : ""}</div>
       <div class="s">${esc(p.title)}</div>
       <div class="s">Sidst aktiv: ${esc(p.last || "ukendt")}</div>
       <div class="b">${btns.join("")}</div></div>`;
@@ -3129,6 +3216,9 @@ $("#pjl").addEventListener("click", async ev => {
     if (a === "pause") { await post("/api/project-pause", {id}); toast(`${name} stopper, når opgaven er færdig`); }
     if (a === "unpause") { await post("/api/project-pause", {id, cancel: true}); toast("Pausen er fortrudt"); }
     if (a === "uncue") { await post("/api/start-cancel", {}); toast("Køen er fortrudt"); }
+    if (a === "lineadd") { await post("/api/line", {id, action: "add"}); toast(`⏳ ${name} starter af sig selv, når det kørende projekt stopper`); }
+    if (a === "linerm") { await post("/api/line", {id, action: "remove"}); toast(`${name} er taget ud af køen`); }
+    if (a === "lineup") { await post("/api/line", {id, action: "up"}); }
     if (a === "start") {
       let r;
       try { r = await post("/api/start", {id}); }

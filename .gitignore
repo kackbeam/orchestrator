@@ -16,3 +16,5 @@ report.json
 report-last.json
 report-sent-*.flag
 start-queue.*.claim
+project-queue.json
+project-queue.*.claim
