@@ -348,6 +348,7 @@ I hvert projekt:
     ├── plan.json        # milepæle, opgaver, status og forsøg
     ├── settings.json    # indstillinger fra websiden (ikke i git)
     ├── RUN.json         # kører den? (ikke i git)
+    ├── RUN.lock         # én run ad gangen pr. projekt (ikke i git)
     ├── QUESTION.json    # spørgsmål, der venter på svar (ikke i git)
     └── logs/            # prompts, svar, tests, reviews, priser (ikke i git)
 ```

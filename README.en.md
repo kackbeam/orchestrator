@@ -349,6 +349,7 @@ In each project:
     ├── plan.json        # milestones, tasks, status and attempts
     ├── settings.json    # settings from the web view (not in git)
     ├── RUN.json         # is it running? (not in git)
+    ├── RUN.lock         # one run at a time per project (not in git)
     ├── QUESTION.json    # question waiting for an answer (not in git)
     └── logs/            # prompts, replies, tests, reviews, costs (not in git)
 ```
