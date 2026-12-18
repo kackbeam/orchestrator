@@ -71,9 +71,10 @@ python orchestrator.py web <projekt>
 - `--planner deepseek` (standard) bruger DeepSeeks API med `DEEPSEEK_API_KEY`.
   Den vælger `deepseek-flash` (V4.1); vælg en anden med `ORCH_DEEPSEEK_MODEL`,
   fx `deepseek-v4-pro`. Et planlægningskald koster typisk under en cent.
-- `--planner claude` bruger `claude-opus-5-5` via `ANTHROPIC_API_KEY` og kræver
-  kredit på API-kontoen. Prisen vises efter hvert kald. `--planner local` bruger
-  din lokale qwen og er gratis, men er svagere til at dele svære opgaver op.
+- `--planner claude` bruger `claude-opus-5-5` via `ANTHROPIC_API_KEY`, kræver
+  kredit på API-kontoen og pakken `anthropic` (`pip install anthropic`). Prisen vises efter
+  hvert kald. `--planner local` bruger din lokale qwen og er gratis, men er svagere til at
+  dele svære opgaver op.
 
 ## Indstillinger (miljøvariabler)
 

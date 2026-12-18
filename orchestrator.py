@@ -295,7 +295,8 @@ def notify_target():
     return v.rstrip("/") if v.startswith("http") else "https://ntfy.sh/" + v
 
 
-PUSH_DEFAULTS = {"on": True, "events": {"question": True, "error": True, "done": True, "long": True, "loop": True},
+PUSH_DEFAULTS = {"on": True, "events": {"question": True, "error": True, "done": True, "long": True, "loop": True,
+                                        "budget": True},
                  "quiet": {"on": False, "from": "22:00", "to": "07:00", "allow": "urgent"}}
 
 
@@ -851,7 +852,8 @@ def changed_test_files(st, task, base):
         if len(parts) < 2 or parts[0][0] not in "AMR":
             continue
         p = norm_path(parts[-1])
-        if not p.startswith(".orch/") and (p in referenced or TEST_NAME_RE.search(p)):
+        if not p.startswith(".orch/") and (p in referenced or
+                                            (TEST_NAME_RE.search(p) and not REPORT_DIR_RE.search(p))):
             out.append(parts[-1])
     return out
 
@@ -1136,7 +1138,7 @@ def exclude_pause_file(st):
         return
     have = read(ex)
     add = [p for p in (".orch/PAUSE*", ".orch/SVAR*", ".orch/QUESTION*", ".orch/RUN.*", ".orch/settings*",
-                       ".orch/TIPS*", ".orch/STOP*") if p not in have]
+                       ".orch/TIPS*", ".orch/STOP*", ".orch/push*", ".orch/plan.tmp") if p not in have]
     if add:
         with open(ex, "a", encoding="utf-8") as f:
             f.write("\n" + "\n".join(add) + "\n")
@@ -1371,7 +1373,18 @@ class State:
         self.data = json.loads(self.file.read_text(encoding="utf-8")) if self.file.exists() else None
 
     def save(self):
-        self.file.write_text(json.dumps(self.data, indent=2, ensure_ascii=False), encoding="utf-8")
+        # Atomic write: a crash mid-write must never leave a broken plan.json (the only state).
+        # The last good version is kept in .orch/logs/ (not in git) for recovery.
+        text = json.dumps(self.data, indent=2, ensure_ascii=False)
+        tmp = self.dir / "plan.tmp"
+        tmp.write_text(text, encoding="utf-8")
+        try:
+            if self.file.exists():
+                self.logs.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(self.file, self.logs / "plan.bak.json")
+        except OSError:
+            pass
+        os.replace(tmp, self.file)
 
     def current(self):
         return next((m for m in self.data["milestones"] if m["status"] != "done"), None)
@@ -2965,7 +2978,11 @@ def main():
             say("Cloud-only kræver DeepSeek-workeren, men den kunne ikke startes (se linjen ovenfor). Stopper.")
             sys.exit(1)
         say(f"Cloud-only: alle opgaver kører på {CLOUD_MODEL}; den lokale model bruges ikke.")
-    planner = {"claude": ClaudePlanner, "deepseek": DeepSeekPlanner, "local": LocalPlanner}[a.planner]()
+    try:
+        planner = {"claude": ClaudePlanner, "deepseek": DeepSeekPlanner, "local": LocalPlanner}[a.planner]()
+    except ImportError as e:
+        sys.exit(f"Planlæggeren '{a.planner}' mangler en Python-pakke: {e}."
+                 + (" Installér den med: pip install anthropic" if a.planner == "claude" else ""))
     try:
         cmd_run(st, planner)
     except KeyboardInterrupt:

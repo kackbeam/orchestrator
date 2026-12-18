@@ -126,7 +126,8 @@ left off.
 
 - **Windows 10/11.** Developed and tested on Windows with PowerShell. Most of it is plain
   Python, but paths and helper scripts assume Windows.
-- **Python 3.12+.** Standard library only; no `pip install`.
+- **Python 3.12+.** Standard library only; no `pip install` for the orchestrator itself.
+  `--planner claude` and the Claude analysis need the `anthropic` package (`pip install anthropic`).
 - **Git** on PATH. The project must be a git repo, or becomes one on `init`.
 - **A worker:**
   - DeepSeek Harness (`dsh`) with a `headless` profile (default), or

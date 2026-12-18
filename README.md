@@ -126,7 +126,8 @@ hvor du slap.
 
 - **Windows 10/11.** Den er udviklet og testet på Windows med PowerShell. Det meste er
   ren Python, men stier og hjælpescripts går ud fra Windows.
-- **Python 3.12+.** Kun standardbiblioteket; der er ingen `pip install`.
+- **Python 3.12+.** Kun standardbiblioteket; der er ingen `pip install` til selve orchestratoren.
+  `--planner claude` og Claude-analysen kræver dog pakken `anthropic` (`pip install anthropic`).
 - **Git** i PATH. Projektet skal være et git-repo, eller blive det ved `init`.
 - **En worker:**
   - DeepSeek Harness (`dsh`) med en `headless`-profil (standard), eller

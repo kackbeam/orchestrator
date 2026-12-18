@@ -341,9 +341,14 @@ def parse_diff(out, limit=90000):
         m = re.match(r"a/(.*?) b/(.*)$", head)
         path = m.group(2) if m else head
         lines = body.split("\n")
-        add = sum(1 for l in lines if l.startswith("+") and not l.startswith("+++"))
-        rem = sum(1 for l in lines if l.startswith("-") and not l.startswith("---"))
-        hunk = "\n".join(l for l in lines if not l.startswith(("index ", "--- ", "+++ ")))
+        first = next((i for i, l in enumerate(lines) if l.startswith("@@")), len(lines))
+        # Only the file-header lines (before the first hunk) are dropped: a changed line inside
+        # a hunk may itself start with "---" or "+++" and must be kept.
+        head = [l for l in lines[:first] if not l.startswith(("index ", "--- ", "+++ "))]
+        rest = lines[first:]
+        add = sum(1 for l in rest if l.startswith("+"))
+        rem = sum(1 for l in rest if l.startswith("-"))
+        hunk = "\n".join(head + rest)
         if used + len(hunk) > limit:
             hunk, cut = hunk[:max(0, limit - used)] + "\n…", True
         used += len(hunk)
@@ -1764,6 +1769,14 @@ class Handler(BaseHTTPRequestHandler):
         return _route_post(self)
 
 
+def _int_query(q, name, default):
+    """A query value as int; bad input gives the default instead of a crashed request."""
+    try:
+        return int((q.get(name) or [str(default)])[0])
+    except (TypeError, ValueError):
+        return default
+
+
 def _route_get(self):
         self.orch = pick_orch(self)
         u = urlparse(self.path)
@@ -1808,13 +1821,13 @@ def _route_get(self):
         if u.path == "/api/state":
             st = project_state(self.orch)
             logs = self.orch / "logs"
-            lp = int((q.get("log_pos") or ["-1"])[0])
+            lp = _int_query(q, "log_pos", -1)
             txt, pos, reset = read_chunk(logs / "orchestrator.log", lp)
             st["log"] = {"text": txt, "pos": pos, "reset": reset}
             st["ver"] = PAGE_VER
             live = newest_live(logs)
             name = (q.get("live_name") or [""])[0]
-            vp = int((q.get("live_pos") or ["-1"])[0])
+            vp = _int_query(q, "live_pos", -1)
             if live:
                 if live.name != name:
                     vp = -1
@@ -1873,21 +1886,34 @@ def _route_get(self):
         return self._send(404, {"error": "ukendt"})
 
 
+_ACT_LOCK = threading.Lock()
+
+
 def act_answer(pid, code):
     """A tap on an answer button in the push: the one-time code answers the waiting question."""
     target = dict(projects()).get(pid)
     if not target or not code:
         return 404, "Ukendt projekt eller kode"
     orch = target / ".orch"
-    q = read_json(orch / "QUESTION.json") or {}
-    if not q or not pid_alive(q.get("pid")):
-        return 409, "Spørgsmålet er allerede besvaret"
-    ans = next((v for c, v in (q.get("codes") or {}).items() if hmac.compare_digest(str(c), code)), None)
-    if ans is None:
-        return 403, "Koden passer ikke (spørgsmålet er skiftet?)"
-    tmp = orch / "SVAR.tmp"
-    tmp.write_text(str(ans), encoding="utf-8")
-    os.replace(tmp, orch / "SVAR.txt")
+    with _ACT_LOCK:   # one tap wins: the code is consumed before the answer is written
+        q = read_json(orch / "QUESTION.json") or {}
+        if not q or not pid_alive(q.get("pid")):
+            return 409, "Spørgsmålet er allerede besvaret"
+        codes = q.get("codes") or {}
+        ans = next((v for c, v in codes.items() if hmac.compare_digest(str(c), code)), None)
+        if ans is None:
+            return 403, "Koden passer ikke (spørgsmålet er skiftet?)"
+        left = {c: v for c, v in codes.items() if not hmac.compare_digest(str(c), code)}
+        q["codes"] = left
+        try:
+            tmpq = orch / "QUESTION.tmp"
+            tmpq.write_text(json.dumps(q, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmpq, orch / "QUESTION.json")
+        except OSError:
+            pass
+        tmp = orch / "SVAR.tmp"
+        tmp.write_text(str(ans), encoding="utf-8")
+        os.replace(tmp, orch / "SVAR.txt")
     return 200, f"Svaret »{ans}« er sendt til {target.name}"
 
 
