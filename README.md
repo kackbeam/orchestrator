@@ -119,6 +119,8 @@ hvor du slap.
 | 🧾 **Opgavedetaljer og tidslinje** | Commit-diff, testoutput og review pr. opgave, og en tidslinje over forsøgene i Plan. |
 | ⏭️ **Projektkø** | Flere projekter i kø, der starter af sig selv, når det kørende stopper. |
 | 👆 **Svar fra push** | Spørgsmålets valg (fx Ja / Commit) er knapper i push-beskeden, med engangskoder. |
+| 🧪 **Modeltest** | Giv planlægger- og worker-modeller de samme testopgaver, få point og sammenlign dem på en resultattavle. |
+| 📟 **Modelstatus** | Øverst på siden: hvad workeren laver i almindeligt sprog, og en bjælke med ur, når den venter på et job. |
 
 ## Krav
 
@@ -196,6 +198,9 @@ python orchestrator.py svar   <projekt> <tekst>
 python orchestrator.py live   <projekt>
 python orchestrator.py web    [<projekt>] [--port N] [--wait] [--stop]
 python orchestrator.py notify
+
+python bench.py planner --kind deepseek|claude|local [--model M] [--cases quick|full]
+python bench.py worker  --kind cloud|local [--model M] [--cases quick|full]
 ```
 
 | Kommando | Gør |
@@ -208,37 +213,61 @@ python orchestrator.py notify
 | `live` | Viser modellens tekst og tænkning i terminalen, mens den skriver. |
 | `web` | Starter websiden. Uden projekt: den fælles side for alle projekter. |
 | `notify` | Opsætter og tester push-beskeder. |
+| `bench.py` | Modeltest af en planlægger- eller worker-model; resultaterne vises under ⚙ på websiden. |
 
 ## Websiden
 
 `run` starter selv en webside på port 8765. Der er også en fælles side, der kører altid og
 viser alle projekter.
 
-- **Top-kort:** hvad workeren laver lige nu, tid, kontekstforbrug og milepælens fremskridt.
+- **Modelstatus (top-kortet):** hvad workeren laver lige nu i almindeligt sprog ("Retter kode",
+  "Kører tests", "Venter på et baggrundsjob" …) med et lille sjovt ord ved siden af, tid,
+  kontekstforbrug og milepælens fremskridt. Venter workeren på et værktøj med en tidsgrænse,
+  fyldes en bjælke op med et ur, fx ⏳ 3:12 / 10:00.
+- **☀️ Skærm:** holder telefonens skærm tændt, mens siden er åben (kræver https via Tailscale).
 - **Log:** alt det, konsollen viser, med filtrene Alle, Vigtige og Fejl.
 - **Live:** modellens overvejelser og handlinger, mens den skriver.
 - **Plan:** milepælens opgaver med status.
-- **⚙ Indstillinger:** planlægger, worker, modeller, cloud, reviews og timeouts. Ændringer
-  slår igennem fra næste opgave.
+- **⚙ Indstillinger:** planlægger, worker, modeller, cloud, reviews, timeouts og dagsbudget.
+  Ændringer slår igennem fra næste opgave. Her ligger også **🧪 Modeltest** (se nedenfor).
 - **Spørgsmål:** knapper til godkendelse og et felt til rettelser.
 - **Projektvælger:** skift mellem projekter, og start eller sæt dem på pause. Der kører kun ét
   ad gangen; et nyt kan sættes i kø.
 
 Siden følger med, mens modellen arbejder, og opdaterer sig selv, når `webview.py` ændres.
-Den er bygget til telefonen først, men fungerer også på en stor skærm.
+Den er bygget til telefonen først, men fungerer også på en stor skærm. På en bred skærm står
+alle faner i én fælles kolonne på midten, og Live viser sine tre vinduer side om side.
 
 | Plan | Live | Indstillinger |
 |---|---|---|
 | ![Plan](docs/screenshots/phone-plan.png) | ![Live](docs/screenshots/phone-live.png) | ![Indstillinger](docs/screenshots/phone-settings.png) |
 
-**Live** viser modellens overvejelser øverst, dens handlinger (læs, ret, kør) nederst og en
-to-do-liste i højre side. Skillelinjerne kan trækkes.
+**Live** viser modellens overvejelser, dens handlinger (læs, ret, kør) og en to-do-liste. På
+telefonen står de over hinanden, og skillelinjerne kan trækkes. På computeren står de som tre
+lige store vinduer side om side.
 
 ![Live-visning på en computer](docs/screenshots/desktop-live.png)
 
 **Log** samler hver opgave i en sektion med status, forsøg, antal værktøjskald og tid.
 
 ![Log på en computer](docs/screenshots/desktop-log.png)
+
+### Modeltest
+
+Under ⚙ ligger kortet **🧪 Modeltest**. Vælg 🧠 Planlægger eller 🛠 Worker og en model, og tryk
+**Hurtig test** (én opgave) eller **Fuld test** (let, mellem og svær). Alle modeller får præcis
+de samme opgaver:
+
+- **Planlægger:** planlægger første milepæl for tre opdigtede projekter med orchestratorens egen
+  prompt. Point = 40 % automatiske tjek (felter, test, filer, størrelse, dækning) + 60 % en
+  DeepSeek-dommer, der bedømmer dækning, opgavestørrelse, selvstændighed, testbarhed og rækkefølge.
+- **Worker:** løser tre små kodeopgaver i et midlertidigt git-projekt, i sandkassen og med
+  test-broen. Point = synlig test (50 ved 1. forsøg, 30 ved 2.), en skjult test, som workeren
+  ikke kan se (op til 40), og en ren ændring for snyd-vagten (10).
+
+**🏆 Resultattavlen** sorterer modellerne efter point og viser tid, tokens/s og pris. Tryk på en
+model for dommerens begrundelse og selve planen. En lokal test venter, hvis et projekt bruger
+grafikkortet. Det samme kan køres fra kommandolinjen med `bench.py` (se Kommandoer).
 
 **Adgang** kræver en hemmelig nøgle. Første gang åbner du linket med `?k=…`, og derefter
 husker browseren den. Åbn aldrig porten i routeren; brug Tailscale (se nedenfor).
@@ -369,6 +398,7 @@ Prisen vises efter hvert kald og logges i `.orch/logs/cloud-usage.jsonl`.
 | `webview.py` | Websiden (ét Python-modul med HTML, CSS og JS indbygget). |
 | `liveproxy.py` | Proxy mellem worker og Ollama, så live-visningen kan se modellen skrive. |
 | `kontekst.mjs` | Viser, hvor meget kontekst workeren har brugt. |
+| `bench.py` / `bench_cases.py` | Modeltesten og dens faste testopgaver. |
 | `autostart.ps1` | Lægger den fælles webside i Windows' Startup-mappe. |
 | `profiles/` | dsh-profiler til DeepSeek-cloud-workeren. |
 | `examples/` | Eksempel på en målfil. |

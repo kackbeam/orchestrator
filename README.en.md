@@ -119,6 +119,8 @@ left off.
 | 🧾 **Task details and timeline** | Commit diff, test output and review per task, and a timeline of the attempts in Plan. |
 | ⏭️ **Project queue** | Several projects in a queue that start by themselves when the running one stops. |
 | 👆 **Answer from the push** | The question's choices (e.g. Yes / Commit) are buttons in the push, with one-time codes. |
+| 🧪 **Model test** | Give planner and worker models the same test tasks, score them and compare them on a leaderboard. |
+| 📟 **Model status** | At the top of the page: what the worker is doing in plain words, and a bar with a clock while it waits on a job. |
 
 ## Requirements
 
@@ -197,6 +199,9 @@ python orchestrator.py svar   <project> <text>
 python orchestrator.py live   <project>
 python orchestrator.py web    [<project>] [--port N] [--wait] [--stop]
 python orchestrator.py notify
+
+python bench.py planner --kind deepseek|claude|local [--model M] [--cases quick|full]
+python bench.py worker  --kind cloud|local [--model M] [--cases quick|full]
 ```
 
 | Command | Does |
@@ -209,37 +214,62 @@ python orchestrator.py notify
 | `live` | Shows the model's text and thinking in the terminal as it writes. |
 | `web` | Starts the web view. Without a project: the shared page for all projects. |
 | `notify` | Sets up and tests push notifications. |
+| `bench.py` | Model test of a planner or worker model; the results show under ⚙ in the web view. |
 
 ## The web view
 
 `run` starts a web page on port 8765 by itself. There is also a shared page that is always
 running and shows all projects. The interface is in Danish.
 
-- **Top card:** what the worker is doing right now, time, context use and milestone progress.
+- **Model status (top card):** what the worker is doing right now in plain words ("Retter kode" –
+  fixing code, "Kører tests" – running tests, "Venter på et baggrundsjob" – waiting on a
+  background job …) with a small playful word next to it, time, context use and milestone
+  progress. When the worker waits on a tool with a time limit, a bar fills up with a clock,
+  e.g. ⏳ 3:12 / 10:00.
+- **☀️ Skærm (screen):** keeps the phone's screen on while the page is open (needs https via Tailscale).
 - **Log:** everything the console shows, with the filters All, Important and Errors.
 - **Live:** the model's thoughts and actions as it writes.
 - **Plan:** the milestone's tasks with status.
-- **⚙ Settings:** planner, worker, models, cloud, reviews and timeouts. Changes take effect
-  from the next task.
+- **⚙ Settings:** planner, worker, models, cloud, reviews, timeouts and daily budget. Changes
+  take effect from the next task. The **🧪 Model test** lives here too (see below).
 - **Questions:** buttons for approval and a field for corrections.
 - **Project picker:** switch between projects, and start or pause them. Only one runs at a
   time; another can be queued.
 
 The page follows along while the model works, and reloads itself when `webview.py` changes.
-It is built phone-first but also works on a big screen.
+It is built phone-first but also works on a big screen. On a wide screen all tabs share one
+centred column, and Live shows its three panes side by side.
 
 | Plan | Live | Settings |
 |---|---|---|
 | ![Plan](docs/screenshots/phone-plan.png) | ![Live](docs/screenshots/phone-live.png) | ![Settings](docs/screenshots/phone-settings.png) |
 
-**Live** shows the model's thoughts at the top, its actions (read, edit, run) at the bottom
-and a to-do list on the right. The dividers can be dragged.
+**Live** shows the model's thoughts, its actions (read, edit, run) and a to-do list. On the
+phone they are stacked and the dividers can be dragged; on a computer they are three equal
+panes side by side.
 
 ![Live view on a computer](docs/screenshots/desktop-live.png)
 
 **Log** groups each task into a section with status, attempts, number of tool calls and time.
 
 ![Log on a computer](docs/screenshots/desktop-log.png)
+
+### Model test
+
+Under ⚙ there is a **🧪 Modeltest** card. Pick 🧠 Planner or 🛠 Worker and a model, and press
+**Hurtig test** (quick: one task) or **Fuld test** (full: easy, medium and hard). Every model
+gets exactly the same tasks:
+
+- **Planner:** plans the first milestone for three made-up projects with the orchestrator's own
+  prompt. Score = 40 % automatic checks (fields, test, files, size, coverage) + 60 % a DeepSeek
+  judge rating coverage, task size, self-containedness, testability and order.
+- **Worker:** solves three small coding tasks in a temporary git project, in the sandbox and
+  with the test bridge. Score = visible test (50 on the 1st attempt, 30 on the 2nd), a hidden
+  test the worker can't see (up to 40) and a clean change for the cheat guard (10).
+
+The **🏆 leaderboard** ranks the models by score and shows time, tokens/s and cost. Tap a model
+for the judge's reasoning and the plan itself. A local test waits while a project is using
+the GPU. The same runs from the command line with `bench.py` (see Commands).
 
 **Access** requires a secret key. The first time, you open the link with `?k=…`; after that
 the browser remembers it. Never open the port in your router; use Tailscale (see below).
@@ -372,6 +402,7 @@ The cost is shown after every call and logged in `.orch/logs/cloud-usage.jsonl`.
 | `webview.py` | The web view (one Python module with HTML, CSS and JS built in). |
 | `liveproxy.py` | Proxy between worker and Ollama, so the live view can watch the model write. |
 | `kontekst.mjs` | Shows how much context the worker has used. |
+| `bench.py` / `bench_cases.py` | The model test and its fixed test tasks. |
 | `autostart.ps1` | Puts the shared web page in Windows' Startup folder. |
 | `profiles/` | dsh profiles for the DeepSeek cloud worker. |
 | `examples/` | Example goal file (Danish). |
