@@ -1,3 +1,6 @@
+<a href="README.en.md"><img src="docs/flags/gb.svg" align="right" height="20" alt="English" title="English"></a>
+<a href="README.md"><img src="docs/flags/dk.svg" align="right" height="20" alt="Dansk" title="Dansk"></a>
+
 # Orchestrator
 
 **En "slavepisker" til AI-kodeagenter.** Du skriver et mål for et projekt. Orchestratoren
@@ -9,6 +12,15 @@ Den er lavet til at køre i mange timer uden opsyn, fx om natten, på en lokal m
 (Ollama), i skyen (DeepSeek) eller en blanding. Du følger med og svarer fra telefonen.
 
 > Brugerfladen og dokumentationen er på dansk. Den fulde manual står i [BRUG.md](BRUG.md).
+> *[Read this in English](README.en.md).*
+
+![Websiden på en computer: milepælens fremskridt, tid, pris og opgaver](docs/screenshots/desktop-plan.png)
+
+<p align="center">
+  <img src="docs/screenshots/phone-plan.png" width="32%" alt="Plan på telefonen">
+  <img src="docs/screenshots/phone-live.png" width="32%" alt="Live-visning med to-do på telefonen">
+  <img src="docs/screenshots/phone-plan-tasks.png" width="32%" alt="Opgaver i milepælen på telefonen">
+</p>
 
 ---
 
@@ -23,6 +35,7 @@ Den er lavet til at køre i mange timer uden opsyn, fx om natten, på en lokal m
 - [Målfilen](#målfilen)
 - [Kommandoer](#kommandoer)
 - [Websiden](#websiden)
+- [Adgang hjemmefra (Tailscale)](#adgang-hjemmefra-tailscale)
 - [Push-beskeder (ntfy)](#push-beskeder-ntfy)
 - [Sikkerhed og kontrol](#sikkerhed-og-kontrol)
 - [Hvor ligger tingene](#hvor-ligger-tingene)
@@ -121,7 +134,7 @@ hvor du slap.
 - **Valgfrit:**
   - [Ollama](https://ollama.com) til lokale worker-modeller og billedmodellen
   - [ntfy](https://ntfy.sh) til push-beskeder
-  - [Tailscale](https://tailscale.com) til at bruge websiden uden for huset
+  - [Tailscale](https://tailscale.com) til at bruge websiden uden for huset (se [Adgang hjemmefra](#adgang-hjemmefra-tailscale))
   - Node.js til `kontekst.mjs`
 
 ## Installation
@@ -209,9 +222,53 @@ viser alle projekter.
 - **Projektvælger:** skift mellem projekter, og start eller sæt dem på pause. Der kører kun ét
   ad gangen; et nyt kan sættes i kø.
 
+Siden følger med, mens modellen arbejder, og opdaterer sig selv, når `webview.py` ændres.
+Den er bygget til telefonen først, men fungerer også på en stor skærm.
+
+| Plan | Live | Indstillinger |
+|---|---|---|
+| ![Plan](docs/screenshots/phone-plan.png) | ![Live](docs/screenshots/phone-live.png) | ![Indstillinger](docs/screenshots/phone-settings.png) |
+
+**Live** viser modellens overvejelser øverst, dens handlinger (læs, ret, kør) nederst og en
+to-do-liste i højre side. Skillelinjerne kan trækkes.
+
+![Live-visning på en computer](docs/screenshots/desktop-live.png)
+
+**Log** samler hver opgave i en sektion med status, forsøg, antal værktøjskald og tid.
+
+![Log på en computer](docs/screenshots/desktop-log.png)
+
 **Adgang** kræver en hemmelig nøgle. Første gang åbner du linket med `?k=…`, og derefter
-husker browseren den. Brug **Tailscale** (`tailscale serve`) for at nå siden hjemmefra.
-Åbn aldrig porten i routeren.
+husker browseren den. Åbn aldrig porten i routeren; brug Tailscale (se nedenfor).
+
+## Adgang hjemmefra (Tailscale)
+
+Med [Tailscale](https://tailscale.com) kan du nå websiden fra telefonen overalt, uden at
+åbne noget i routeren. Installer Tailscale på PC'en og telefonen, log ind med samme konto,
+og kør på PC'en:
+
+```powershell
+tailscale serve --bg 8765
+```
+
+Siden ligger så på `https://<pc-navn>.<dit-tailnet>.ts.net`, med et rigtigt https-certifikat,
+og kan kun nås fra dine egne enheder. Orchestratoren finder selv adressen og bruger den i
+push-beskederne, så et tryk på en besked åbner siden.
+
+**Bruger telefonen en anden VPN (fx Mullvad)?** Android tillader kun én VPN ad gangen, så
+Tailscale og Mullvad kan ikke køre samtidig. Så kan du bruge **Tailscale Funnel** i stedet:
+
+```powershell
+tailscale funnel --bg 8765
+```
+
+Det gør samme adresse tilgængelig fra hele internettet, så telefonen kan nå den gennem
+Mullvad. Siden er stadig beskyttet af den hemmelige nøgle (uden den får man kun "Ingen
+adgang"), og ændringer som svar og pause kræver desuden cookien. Slå det fra igen med
+`tailscale funnel --https=443 off` og derefter `tailscale serve --bg 8765`.
+
+Hjemme på samme Wi-Fi kan du også slå *Lokal netværksdeling* til i Mullvad og bruge
+`http://<pc-ens-ip>:8765` direkte.
 
 ## Push-beskeder (ntfy)
 
@@ -313,4 +370,6 @@ Prisen vises efter hvert kald og logges i `.orch/logs/cloud-usage.jsonl`.
 | `autostart.ps1` | Lægger den fælles webside i Windows' Startup-mappe. |
 | `profiles/` | dsh-profiler til DeepSeek-cloud-workeren. |
 | `examples/` | Eksempel på en målfil. |
+| `docs/screenshots/` | Billederne i denne README. |
+| `README.md` / `README.en.md` | Denne oversigt på dansk / engelsk. |
 | `BRUG.md` | Den fulde manual. |
