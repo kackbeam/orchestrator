@@ -2131,16 +2131,26 @@ footer #pause{white-space:nowrap;flex:none}
   #lrow{width:100%;max-width:1240px;margin:0 auto;box-sizing:border-box;border-left:1px solid var(--line);border-right:1px solid var(--line)}
   nav{justify-content:center} nav button{flex:0 1 210px}
 }
-/* computer (wide screen + mouse): Live gets three columns side by side –
-   💭 Overvejelser | 🛠 Handlinger | 📋 To-do – and uses more of the monitor. Phones keep the stacked layout. */
+/* computer (wide screen + mouse): Live is three equal, fixed columns side by side –
+   💭 Overvejelser | 🛠 Handlinger | 📋 To-do. No drag bars: only the text scrolls.
+   Phones keep the stacked layout with its drag bars. */
 @media (min-width:1200px) and (hover:hover) and (pointer:fine){
-  #lrow{max-width:2000px}
-  #lcol{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
-  #lb-think{grid-column:1;grid-row:1 / 3;height:auto!important;border-right:1px solid var(--line)}
-  #lsplit{grid-column:2;grid-row:1;cursor:default;touch-action:auto;border-top:0;border-bottom:1px solid var(--line);
-    background:var(--panel);font-size:15px;font-weight:700}
+  #lrow{max-width:2000px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto minmax(0,1fr);
+    column-gap:12px;row-gap:0;padding:12px;
+    border:0!important;background:var(--bg)}
+  #lcol{display:contents}
+  #lvsplit{display:none!important}
+  #lb-think,#lb-act,#lb-todo{min-height:0}
+  #lb-think,#lb-act,#lb-todo{height:auto!important;width:auto!important;border:1px solid var(--line);border-radius:12px;
+    background:#16181d;box-shadow:0 2px 10px #0004}
+  #lb-think{grid-column:1;grid-row:1 / 3}
+  #lb-todo{grid-column:3;grid-row:1 / 3;display:block!important}
+  #lb-todo .lhead,#lb-think .lhead{background:var(--panel);border-radius:12px 12px 0 0}
+  /* Handlinger: its header sits on top of the box like the other two headers, not as a drag bar */
+  #lsplit{grid-column:2;grid-row:1;cursor:default;touch-action:auto;
+    border:1px solid var(--line);border-radius:12px 12px 0 0;background:var(--panel);font-size:15px;font-weight:700}
   #lsplit .grip{display:none}
-  #lb-act{grid-column:2;grid-row:2}
+  #lb-act{grid-column:2;grid-row:2;border-top:0!important;border-radius:0 0 12px 12px}
 }
 .fc{font-size:12.5px;padding:3px 8px;border-radius:99px;background:#262a31;color:#c4ccd6;white-space:nowrap}
 .fc.hi{background:#3d3418;color:var(--amber)} .fc.max{background:#3a2222;color:var(--red)}
