@@ -311,6 +311,7 @@ def project_state(orch):
         "question": q and {"text": q.get("text", ""), "asked": q.get("asked"), "push": q.get("push") or ""},
         "pause_pending": any(orch.glob("PAUSE*")),
         "stop": read_json(orch / "STOP.json") or None,
+        "stopped": read_json(orch / "STOPPED.json") or None,
         "tips": tips_state(orch),
         "milestone": cur and {"title": cur.get("title"), "status": cur.get("status"),
                               "rationale": cur.get("rationale", ""), "tasks": tasks,
@@ -2331,6 +2332,7 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #hnow.prompt{--hc:#a9d4ff;--hb:#1e3247} #hnow.think{--hc:#cdb8ff;--hb:#2c2440} #hnow.say{--hc:var(--green);--hb:#1f3a29}
 #hnow.tool,#hnow.wait{--hc:var(--amber);--hb:#3d3418} #hnow.test{--hc:#8fe0e8;--hb:#173439}
 #hnow.plan{--hc:#a9d4ff;--hb:#1e3247} #hnow.ask{--hc:var(--amber);--hb:#3d3418} #hnow.stop{--hc:var(--red);--hb:#3a2222}
+#hnow.stop.err .hact{color:#ffb3b3}
 #q{--qa:#f2c14e;--qb1:#33290f;--qb2:#1c1810;--qbd:#6b5720;--qi:#4a3a14;
   position:fixed;left:0;right:0;bottom:0;z-index:41;max-height:84vh;overflow:auto;overscroll-behavior:contain;
   padding:8px 14px calc(14px + env(safe-area-inset-bottom));border-radius:22px 22px 0 0;
@@ -3414,7 +3416,13 @@ function hnow(){
   const run = !!s.running, t = curTask(s), lg = run ? hlog() : null;
   let ph, label, act = "", tip = "", fun = true;
   if (s.question) { ph = "ask"; label = "❓ venter på dig"; act = $("#qtt") ? $("#qtt").textContent : ""; fun = false; }
-  else if (!run) { ph = "stop"; label = "⏹ stoppet"; act = "Orchestratoren kører ikke"; fun = false; }
+  else if (!run) {
+    ph = "stop"; label = "⏹ stoppet"; fun = false;
+    const st = s.stopped && typeof s.stopped === "object" ? s.stopped : null;
+    const d = st && st.at ? new Date(st.at * 1000) : null;
+    const clk = d && !isNaN(d) ? String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") : "";
+    act = st && st.reason ? (clk ? "kl. " + clk + " · " + st.reason : st.reason) : "Orchestratoren kører ikke";
+  }
   else if (lg && lphase === "idle") { [ph, label, tip] = lg; act = ph === "test" ? "Tester uden for sandkassen" : "Planlægger næste skridt"; }
   else {
     ph = lphase; label = LPH[lphase] || "⏳ venter";
@@ -3427,7 +3435,7 @@ function hnow(){
     else if (ph === "prompt") act = "Læser opgaven og samtalen indtil nu";
     else { act = "Mellem to skridt"; tip = lastBeat().replace(/^\[[\d:]+\]\s*/, ""); }
   }
-  card.className = ph;
+  card.className = ph + (!run && s.stopped && s.stopped.kind === "error" ? " err" : "");
   const e = $("#hph"); e.className = "hph" + (run && !["idle", "stop", "ask"].includes(ph) ? " run" : ""); e.textContent = hcap(label);
   const tn = run && lturn && lturn.isConnected ? lturn.parentElement : null;
   $("#hnt").innerHTML = tn && !lg ? `🤖 <b>#${tn.dataset.n}</b>` + (tn.dataset.tools > 0 ? ` · 🔧 ${tn.dataset.tools}` : "") : "";

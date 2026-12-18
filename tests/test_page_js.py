@@ -22,6 +22,7 @@ class PageTest(unittest.TestCase):
         self.assertIn('id="htest"', wv.PAGE)      # the "test runs outside the sandbox" clue
         self.assertNotIn('id="xpt"', wv.PAGE)      # ... is no longer drawn inside the XP bar
         self.assertIn("function updateTest", wv.PAGE)
+        self.assertIn("s.stopped", wv.PAGE)       # the stop reason is shown in the status card
 
     def test_javascript_syntax(self):
         node = shutil.which("node")

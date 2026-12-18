@@ -529,6 +529,20 @@ class TestAllowTest(unittest.TestCase):
             self.assertFalse((logs / "M1.T1-1.test.ps1").exists())
 
 
+class StopReasonTest(unittest.TestCase):
+    def test_record_stop_writes_file(self):
+        with tempfile.TemporaryDirectory(prefix="orch_stop_") as td:
+            proj = Path(td) / "p"
+            (proj / ".orch").mkdir(parents=True)
+            st = type("S", (), {"proj": proj, "dir": proj / ".orch"})()
+            o.record_stop(st, "Du satte pause efter opgaven.", "user")
+            d = json.loads((st.dir / "STOPPED.json").read_text(encoding="utf-8"))
+            self.assertEqual(d["reason"], "Du satte pause efter opgaven.")
+            self.assertEqual(d["kind"], "user")
+            self.assertEqual(d["pid"], os.getpid())
+            self.assertIn("at", d)
+
+
 class DoctorTest(unittest.TestCase):
     def test_doctor_runs_with_a_project(self):
         with tempfile.TemporaryDirectory(prefix="orch_doc_") as td:

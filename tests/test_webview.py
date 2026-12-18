@@ -97,6 +97,19 @@ class UserNoteTest(unittest.TestCase):
             self.assertEqual(st["user_note"], "brug kun stdlib")
 
 
+class StopReasonStateTest(unittest.TestCase):
+    def test_stopped_reason_in_project_state(self):
+        with tempfile.TemporaryDirectory(prefix="orch_stop_") as td:
+            orch = Path(td) / ".orch"
+            orch.mkdir()
+            self.assertIsNone(wv.project_state(orch)["stopped"])
+            (orch / "STOPPED.json").write_text(json.dumps(
+                {"reason": "Målet er nået", "kind": "auto", "at": 1.0}), encoding="utf-8")
+            st = wv.project_state(orch)
+            self.assertEqual(st["stopped"]["reason"], "Målet er nået")
+            self.assertEqual(st["stopped"]["kind"], "auto")
+
+
 class LineEditTest(unittest.TestCase):
     def test_up_moves_one_step_and_unknown_is_left_alone(self):
         with tempfile.TemporaryDirectory(prefix="orch_line_") as td:

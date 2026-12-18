@@ -1122,6 +1122,15 @@ def supervise(st):
             except KeyboardInterrupt:
                 continue   # the child got Ctrl+C too; let it finish and save
         if rc != RELOAD_EXIT:
+            try:
+                seen = json.loads(read(st.dir / "STOPPED.json")) if (st.dir / "STOPPED.json").exists() else {}
+            except ValueError:
+                seen = {}
+            if not isinstance(seen, dict) or seen.get("pid") != p.pid:
+                if rc == 0:
+                    record_stop(st, "Stoppet (årsagen blev ikke registreret – se loggen).", "auto")
+                else:
+                    record_stop(st, f"Orchestratoren stoppede uventet (exit-kode {rc}) – se loggen.", "error")
             after_run(st, hosting)
             sys.exit(rc)
         reloaded = True
@@ -1282,6 +1291,18 @@ def clear_stop(st):
         pass
 
 
+def record_stop(st, reason, kind="user"):
+    """Remember why the run stopped (.orch/STOPPED.json), so the web page can say so.
+    kind: "user" (you stopped/paused), "auto" (goal reached, budget, ...), "error"."""
+    try:
+        exclude_pause_file(st)   # .orch/STOP* is already in the exclude list: never in git
+        atomic_write(st.dir / "STOPPED.json", json.dumps(
+            {"reason": str(reason)[:300], "kind": kind, "at": time.time(), "pid": os.getpid()},
+            ensure_ascii=False))
+    except OSError:
+        pass
+
+
 def check_stop_time(st):
     """True (and stops) once the time the user chose has passed; checked between tasks."""
     s = stop_request(st)
@@ -1296,6 +1317,7 @@ def check_stop_time(st):
     clear_stop(st)
     st.save()
     say(f"⏸ Klokken er over {s.get('at', '?')}: stopper som ønsket. Kør 'run' igen for at fortsætte.")
+    record_stop(st, f"Planlagt pause kl. {s.get('at', '?')} – stoppet som ønsket.", "user")
     notify(f"Stoppet kl. {datetime.datetime.now():%H:%M} som ønsket (pause kl. {s.get('at', '?')}).", 3, "done")
     return True
 
@@ -1307,6 +1329,7 @@ def check_stop_milestone(st, m):
     clear_stop(st)
     st.save()
     say(f"⏸ Milepælen »{m['title']}« er færdig: stopper som ønsket. Kør 'run' igen for at planlægge næste.")
+    record_stop(st, f"Milepælen »{m['title'][:80]}« er færdig – du valgte at stoppe efter milepælen.", "user")
     notify(f"Milepælen »{m['title'][:60]}« er færdig. Stoppet som ønsket.", 3, "done")
     return True
 
@@ -1322,6 +1345,7 @@ def check_pause(st):
         p.unlink()
     st.save()
     say("⏸ Pause (PAUSE-filen fundet og fjernet). Kør 'run' igen for at fortsætte.")
+    record_stop(st, "Du satte pause efter opgaven (PAUSE-filen).", "user")
     notify("Pause: stoppet efter den aktuelle opgave, som ønsket.", 3, "done")
     return True
 
@@ -3026,6 +3050,7 @@ def execute_task(st, planner, m, task):
                     push=f"{task['id']}: testen bestod uden ændringer. Venter på dig.").lower()
             if a == "q":
                 st.save()
+                record_stop(st, "Stoppet af dig: testen bestod uden at workeren ændrede nogen filer.", "user")
                 sys.exit(0)
             if a != "d":
                 note = ("Forrige forsøg ændrede ingen filer, og testen bestod alligevel, fordi den "
@@ -3046,6 +3071,7 @@ def execute_task(st, planner, m, task):
                     st.save()
                     say("Stoppet. Ændringerne ligger ucommittet. Svar ikke 'c' ved næste start, "
                         "før du har set dem igennem (git diff).")
+                    record_stop(st, "Stoppet af dig: snyd-vagten slog til, og ændringerne ligger ucommittet.", "user")
                     sys.exit(0)
             important = review_test(st, task, base)
             if important and not task.get("test_review_retry"):
@@ -3121,6 +3147,7 @@ def execute_task(st, planner, m, task):
                 push=f"{task['id']} kan ikke løses automatisk. Venter på dig.")
         if a.lower() == "q":
             st.save()
+            record_stop(st, "Stoppet af dig: opgaven kunne ikke løses automatisk.", "user")
             sys.exit(0)
         if a.lower() == "s":
             task["status"], task["ended_at"] = "skipped", time.time()
@@ -3184,6 +3211,7 @@ def cmd_run(st, planner):
             m = plan_milestone(st, planner)
             if m is None:
                 say("Planneren vurderer, at målet er nået. Færdig.")
+                record_stop(st, "Målet er nået – planlæggeren foreslår ingen flere milepæle.", "auto")
                 notify("Planlæggeren vurderer, at målet er nået. Færdig.", 3, "done")
                 return
             st.data["milestones"].append(m)
@@ -3192,12 +3220,14 @@ def cmd_run(st, planner):
             show_milestone(m)
             a = ask("Godkend milepælen? [j] ja / [q] stop / eller skriv rettelser: ")
             if a.lower() in ("q", "n", "nej"):
+                record_stop(st, "Du valgte at stoppe ved milepælsgodkendelsen.", "user")
                 return
             if a.lower() not in ("j", "ja", "y", "yes", ""):
                 st.data["milestones"].remove(m)
                 st.save()
                 m = plan_milestone(st, planner, feedback=a)
                 if m is None:
+                    record_stop(st, "Målet er nået – planlæggeren foreslår ingen flere milepæle.", "auto")
                     return
                 st.data["milestones"].append(m)
                 st.save()
@@ -3208,6 +3238,7 @@ def cmd_run(st, planner):
             print("\n".join(dirty(st.proj)))
             a = ask("Der er ucommittede ændringer. [c] commit dem / [q] stop: ")
             if a.lower() != "c":
+                record_stop(st, "Du valgte at stoppe, fordi der var ucommittede ændringer.", "user")
                 return
             git(st.proj, "add", "-A")
             git(st.proj, "commit", "-m", "Manuelle ændringer før orchestrator-opgave")
@@ -3222,6 +3253,7 @@ def cmd_run(st, planner):
                     st.save()
                     say("⏸ Stoppet: dagsbudgettet er brugt, og kun sky er valgt. Kør 'run' igen i morgen, "
                         "eller hæv budgettet under ⚙.")
+                    record_stop(st, "Dagsbudgettet for DeepSeek er brugt, og kun sky er valgt.", "auto")
                     return
                 check_reload(st)
                 execute_task(st, planner, m, t)
@@ -3238,6 +3270,7 @@ def cmd_run(st, planner):
                 push="Milepælen er færdig" + (f" (review: {imp} vigtige fund)" if rv else "")
                      + ". Planlæg næste?")
         if a.lower() not in ("j", "ja", "y", "yes", ""):
+            record_stop(st, f"Milepælen »{m.get('title', '')[:80]}« er færdig, og du valgte at stoppe her.", "user")
             return
 
 
@@ -3487,6 +3520,10 @@ def main():
         a.no_cloud, a.cloud_only = SETTINGS["cloud"] == "off", SETTINGS["cloud"] == "only"
     exclude_pause_file(st)   # before start_log_copy writes RUN.json, so git never sees it
     start_log_copy(st, a)
+    try:
+        (st.dir / "STOPPED.json").unlink(missing_ok=True)   # a new run starts: drop the old stop reason
+    except OSError:
+        pass
     if SETTINGS:
         shown = {k: v for k, v in SETTINGS.items() if v not in (None, "")}
         say("⚙ Indstillinger fra websiden: " + ", ".join(f"{k}={v}" for k, v in shown.items()))
@@ -3516,26 +3553,35 @@ def main():
     if CLOUD_ONLY:
         if not CLOUD:
             say("Cloud-only kræver DeepSeek-workeren, men den kunne ikke startes (se linjen ovenfor). Stopper.")
+            record_stop(st, "Kun sky er valgt, men DeepSeek-workeren kunne ikke startes (se loggen).", "error")
             sys.exit(1)
         say(f"Cloud-only: alle opgaver kører på {CLOUD_MODEL}; den lokale model bruges ikke.")
     try:
         planner = {"claude": ClaudePlanner, "deepseek": DeepSeekPlanner, "local": LocalPlanner}[a.planner]()
     except ImportError as e:
+        record_stop(st, f"Planlæggeren '{a.planner}' kunne ikke startes: mangler pakken {e}.", "error")
         sys.exit(f"Planlæggeren '{a.planner}' mangler en Python-pakke: {e}."
                  + (" Installér den med: pip install anthropic" if a.planner == "claude" else ""))
+    except SystemExit as e:
+        if e.code not in (None, 0):
+            record_stop(st, f"Planlæggeren kunne ikke startes: {e.code}", "error")
+        raise
     try:
         cmd_run(st, planner)
     except KeyboardInterrupt:
         st.save()
         say("Afbrudt. Kør 'run' igen for at fortsætte, hvor du slap.")
+        record_stop(st, "Afbrudt af dig (Ctrl+C).", "user")
     except RuntimeError as e:
         st.save()
         say(f"STOP: {e}")
+        record_stop(st, f"Stoppet på grund af en fejl: {e}", "error")
         notify(f"STOP: {str(e)[:200]}", 4, "error")
     except SystemExit:
         raise
     except Exception as e:
         st.save()
+        record_stop(st, f"Orchestratoren gik ned: {type(e).__name__}: {e}", "error")
         notify(f"Orchestratoren er gået ned: {type(e).__name__}: {str(e)[:150]}", 4, "error")
         raise
 
