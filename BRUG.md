@@ -326,6 +326,32 @@ kassebog og en binær rammeparser. Point (0-100):
 - Resultater ligger i `bench\results.jsonl`, logs og testprojekter i `bench\runs\`. Mappen
   kommer ikke med på GitHub.
 
+## README og wiki opdateres af sig selv
+
+Efter hvert commit i orchestrator-mappen opdaterer `docs_sync.py` README'en (dansk og engelsk)
+og GitHub-wikien, så de passer til koden:
+
+- **Git-hooken** (`.git\hooks\post-commit`) starter scriptet i baggrunden, så committet ikke venter.
+- **Den venter 1 minut,** så flere commits lige efter hinanden bliver taget samlet.
+- **DeepSeek læser de nye commits** og den nuværende dokumentation og foreslår små, præcise
+  rettelser. Interne rettelser uden synlig forskel giver ingen ændringer. Det koster ca. 1-3 cent
+  pr. gang.
+- **README-rettelser** bliver et commit, der starter med "Docs:", og wiki-rettelser et commit i
+  wikien. Begge bliver pushet.
+- **Sikkerhed:** En rettelse bliver droppet, hvis den indeholder webnøglen, ntfy-emnet, en API-nøgle,
+  brugernavnet, en lokal sti, en IP-adresse, et rigtigt Tailscale-navn eller en e-mailadresse.
+- **Dine egne ændringer:** Har du selv ucommittede ændringer i README'en, springes den over den gang.
+
+Kommandoer:
+```powershell
+python docs_sync.py --install     # læg hooken ind (gjort)
+python docs_sync.py --uninstall   # fjern den igen
+python docs_sync.py --dry-run     # vis hvad der ville blive ændret, uden at skrive noget
+```
+
+Slå det fra for et enkelt commit med `$env:ORCH_DOCS_SYNC = "0"`, eller helt med en tom fil
+`.docs-sync-off` i orchestrator-mappen. Loggen ligger i `.git\docs-sync.log`.
+
 ## Billedværktøj: workeren kan få beskrevet billeder
 
 Worker-modellerne (qwen4, DeepSeek) kan ikke se billeder. Derfor kan workeren køre

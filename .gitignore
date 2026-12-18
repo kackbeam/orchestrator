@@ -20,3 +20,6 @@ project-queue.json
 project-queue.*.claim
 # modeltest: resultater, status og testprojekter (lokale data)
 bench/
+# docs_sync: wikiens lokale kopi og slå-fra-fil
+.wiki-cache/
+.docs-sync-off
