@@ -2251,6 +2251,15 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #hnow .hwhim{font-style:italic;font-size:14.5px;background:linear-gradient(90deg,var(--hc) 0%,#fff 45%,var(--hc) 90%);background-size:220% 100%;
   -webkit-background-clip:text;background-clip:text;color:transparent;animation:hshim 2.6s linear infinite}
 #hnow .hwhim.plain{animation:none;background:none;color:var(--dim)}
+#hnow .hwt{display:flex;align-items:center;gap:10px;margin-top:8px}
+#hnow .hwt:empty{display:none}
+#hnow .hwt .wb{flex:1;min-width:60px;max-width:520px;height:9px;border-radius:5px;background:#2a2e36;overflow:hidden;position:relative}
+#hnow .hwt .wb i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:linear-gradient(90deg,#b8862a,var(--amber));transition:width .9s linear}
+#hnow .hwt .wb i::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(-45deg,rgba(255,255,255,.16) 0 6px,transparent 6px 12px);
+  background-size:17px 17px;animation:xpmove 1.2s linear infinite}
+#hnow .hwt .wt{font:600 14px ui-monospace,Consolas,monospace;color:#e9dcb8;white-space:nowrap;font-variant-numeric:tabular-nums}
+#hnow .hwt .wt small{font:400 12.5px system-ui,sans-serif;color:var(--dim);margin-left:4px}
+#hnow .hwt.over .wb i{background:linear-gradient(90deg,#c0603a,#e08a5a)}
 @keyframes hshim{from{background-position:110% 0}to{background-position:-110% 0}}
 #hnow.prompt{--hc:#a9d4ff;--hb:#1e3247} #hnow.think{--hc:#cdb8ff;--hb:#2c2440} #hnow.say{--hc:var(--green);--hb:#1f3a29}
 #hnow.tool,#hnow.wait{--hc:var(--amber);--hb:#3d3418} #hnow.test{--hc:#8fe0e8;--hb:#173439}
@@ -3049,7 +3058,8 @@ footer #pause.set{background:#3d3418;border-color:#6b5720;color:var(--amber)}
   <div class="row"><h1 id="pjbtn" title="Skift projekt"><span>@@PROJECT@@</span></h1><span id="pill" class="pill">…</span><span id="pjq"></span><button id="wake" title="Hold skærmen tændt, mens siden er åben">☀️ Skærm</button></div>
   <div id="hnow"><div class="hn1"><span class="hph" id="hph">Henter status …</span><span class="hc" id="hnt"></span>
     <span class="hc" id="hel"></span><span class="hctx" id="hctx"></span></div>
-    <div class="hdo" id="hdo"><span class="hact" id="hact"></span><span class="hwhim" id="hwhim"></span></div></div>
+    <div class="hdo" id="hdo"><span class="hact" id="hact"></span><span class="hwhim" id="hwhim"></span></div>
+    <div class="hwt" id="hwt"></div></div>
   <div id="xp" class="none"><div id="xps"></div><span id="xpn"></span></div>
 </header>
 <div id="qback"></div>
@@ -3133,6 +3143,22 @@ function stripRoot(s){ s = String(s == null ? "" : s);
 function relp(s){ return stripRoot(s); }
 function nlines(s){ return String(s || "").split("\n").length; }
 function toolRow(line, id){
+  const r = toolRow0(line, id), m = line.match(/^\[[\w.-]+\]\s*(\{[\s\S]*)$/);
+  let a = null; try { a = m && JSON.parse(m[1]); } catch (e) {}
+  const w = waitSecs(a);
+  return r && w ? r.replace(/^<div/, `<div data-wait="${w}"`) : r;
+}
+function waitSecs(a){   // the longest the tool will wait, in seconds (job_output, sleep, pwsh with a timeout …)
+  if (!a || typeof a !== "object") return 0;
+  let v = 0;
+  if (+a.timeout_ms) v = +a.timeout_ms / 1000;
+  else if (+a.timeout_s || +a.timeout_seconds) v = +(a.timeout_s || a.timeout_seconds);
+  else if (+a.timeout) v = +a.timeout > 3600 ? +a.timeout / 1000 : +a.timeout;
+  else if (+a.seconds || +a.duration) v = +(a.seconds || a.duration);
+  else if (typeof a.command === "string") { const c = a.command.match(/Start-Sleep\s+(?:-s(?:econds)?\s+)?(\d+)/i); if (c) v = +c[1]; }
+  return v >= 20 ? Math.round(v) : 0;
+}
+function toolRow0(line, id){
   const m = line.match(/^\[([\w.-]+)\]\s*(\{[\s\S]*)$/);
   if (!m) return null;
   const name = m[1], ic = TOOLICON[name.toLowerCase()] || "🔧";
@@ -3195,7 +3221,7 @@ function lline(line, mode, id){   // one text line in the current section
   const ic = lsay && !id ? "💬" : ""; if (!id) lsay = false;
   return lrow("k-say", "", ic, esc(line), id);
 }
-let lturn = null, lthk = null, lphase = "idle", lt0 = "", lstat = {};   // current call's card / thinking group
+let lturn = null, lthk = null, lphase = "idle", lt0 = "", lstat = {}, lwait0 = null;   // lwait0: when the tool started   // current call's card / thinking group
 function lput(which, html){
   if (!html) return;
   const el = $(which === "think" ? "#lthink" : "#lact");
@@ -3337,6 +3363,22 @@ function hnow(){
   $("#hact").textContent = hcap(act);
   $("#hdo").title = (t ? t.id + " " + (t.title || "") : hsub) + (tip ? "\n" + tip : "");
   const wh = $("#hwhim"); wh.textContent = fun ? hwhim(ph) : ""; wh.className = "hwhim" + (ph === "idle" ? " plain" : "");
+  hwait(run && ph === "wait");
+}
+function mmss(s){ s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+function hwait(on){   // a bar that fills up while the worker waits on a tool with a known time limit
+  const e = $("#hwt"); if (!e) return;
+  const rows = on ? document.querySelectorAll("#lact .k-tool") : [], lt = rows.length ? rows[rows.length - 1] : null;
+  const tot = lt ? +lt.dataset.wait || 0 : 0;
+  if (!tot || lwait0 == null) { if (e.innerHTML) { e.innerHTML = ""; e.className = "hwt"; } return; }
+  const d = new Date(), now = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
+  const el = (now - lwait0 + 86400) % 86400, p = Math.min(100, el / tot * 100), over = el > tot;
+  if (!e.firstChild) e.innerHTML = `<span class="wb"><i></i></span><span class="wt"></span>`;
+  e.className = "hwt" + (over ? " over" : "");
+  e.querySelector("i").style.width = p.toFixed(1) + "%";
+  e.querySelector(".wt").innerHTML = over ? `⏳ ${mmss(el)}<small>(over ${mmss(tot)}, afslutter)</small>`
+    : `⏳ ${mmss(el)} / ${mmss(tot)}<small>venter højst ${tot >= 120 ? Math.round(tot / 60) + " min" : tot + " sek"}</small>`;
+  e.title = "Værktøjet venter højst så længe. Er jobbet færdigt før, går workeren videre med det samme.";
 }
 setInterval(hnow, 1000);
 // ---------------------------------------------------------------- project picker
@@ -3441,7 +3483,7 @@ function lscroll(){
   [["think","#lb-think"],["act","#lb-act"]].forEach(([w,id]) => { if (lfollow[w]) { const b=$(id); b.scrollTop=b.scrollHeight; } });
 }
 function liveFeed(text, reset){
-  if (reset) { $("#lthink").innerHTML = ""; $("#lact").innerHTML = ""; lmode = "act"; lcarry = ""; lsay = false; lturn = null; lthk = null; lphase = "idle"; lt0 = ""; }
+  if (reset) { $("#lthink").innerHTML = ""; $("#lact").innerHTML = ""; lmode = "act"; lcarry = ""; lsay = false; lturn = null; lthk = null; lphase = "idle"; lt0 = ""; lwait0 = null; }
   if (text) {
     rmTails();
     const lines = (lcarry + text.replace(/\r/g, "")).split("\n");
@@ -3466,12 +3508,14 @@ function liveFeed(text, reset){
         const box = $("#lact"); box.querySelectorAll(".turn.on").forEach(t => { t.classList.remove("on"); const e = t.querySelector(".el"); if (e) e.textContent = ""; });
         box.insertAdjacentHTML("beforeend", `<div class="turn on" data-n="${mm[1]}" data-tools="0"><div class="th"><span>🤖</span><b>modelkald #${mm[1]}</b>` +
           `<span class="t">${esc(mm[2])}</span><span class="el"></span><span class="sm">${esc((mm[3] || "").replace(/^prompt\s*/, "prompt "))}</span></div><div class="tb"></div></div>`);
-        lturn = box.lastElementChild.querySelector(".tb"); lt0 = mm[2]; lphase = "prompt";
+        lturn = box.lastElementChild.querySelector(".tb"); lt0 = mm[2]; lphase = "prompt"; lwait0 = null;
         while (box.childElementCount > 400) box.firstElementChild.remove();
         lmode = "act"; continue; }
       if ((mm = m.match(/^={5} slut:?\s*(.*?)\s*={5}$/))) {
         buf.act += `<div class="tf"><span>📊 ${esc(mm[1])}</span></div>`; flush();
         if (lturn) { const t = lturn.parentElement; t.classList.remove("on"); const e = t.querySelector(".el"); if (e) e.textContent = ""; }
+        { const t0 = hms(lt0), dm = (mm[1].match(/på ([\d.]+) min/) || [])[1];   // the tool starts when the call ends
+          lwait0 = t0 == null ? null : (t0 + Math.round(+(dm || 0) * 60)) % 86400; }
         lmode = "act"; lphase = "wait"; continue; }
       if (/^#{5}/.test(m)) { flush(); lgrpN(); lturn = null; lthk = null; lphase = "idle"; lt0 = "";
         continue; }   // the "Live:" line right after it names the task
