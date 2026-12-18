@@ -3675,7 +3675,7 @@ function secClose(except){   // fold finished task sections the user has not ope
 // "qwen4-35b-256k:latest" -> "Qwen4 35B · 256k", "deepseek-flash" -> "DeepSeek Flash"
 function niceModel(m){
   let ctx = "";
-  const parts = String(m || "").trim().replace(/:latest$/, "").split(/[-_:]/).filter(Boolean).map(w => {
+  const parts = String(m || "").trim().replace(/:latest$/, "").replace(/^[^/:]+\//, "").split(/[-_:]/).filter(Boolean).map(w => {
     if (/^\d+k$/i.test(w)) { ctx = w.toLowerCase(); return ""; }
     if (/^\d+(\.\d+)?b$/i.test(w)) return w.toUpperCase();
     if (/^deepseek$/i.test(w)) return "DeepSeek";
@@ -4605,7 +4605,11 @@ async function loadBench(){
 setInterval(() => { if (pane === "set" && !document.hidden) loadBench(); }, 4000);
 function benchOpts(){
   const ol = (setData && setData.options && setData.options.ollama || []).filter(m => !/vl:|vision/i.test(m));
-  const loc = ol.map(m => [`local:${m}`, `🛠 ${mDisp(m)} (lokal)`]);
+  const F = (setData && setData.options && setData.options.fit) || {};
+  const loc = ol.map(m => { const f = F[m] || F[m + ":latest"];   // 🟢 helt på GPU · 🟡 delvist · 🔴 mest i RAM
+    const g = f && f.gpu != null ? (f.gpu >= 98 ? "🟢 " : f.gpu >= 60 ? "🟡 " : "🔴 ") : "⚪ ";
+    const t = !f || f.gpu == null ? "" : f.gpu >= 98 ? " · helt på GPU" : ` · ${f.measured ? "" : "~"}${f.gpu} % på GPU`;
+    return [`local:${m}`, `${g}${mDisp(m)}${t}`]; });
   return benchType === "planner" ? [["deepseek:", "☁ DeepSeek (sky)"], ["claude:", "🟠 Claude (API)"], ...loc]
                                  : [["cloud:", "☁ DeepSeek (sky)"], ...loc];
 }
@@ -4667,13 +4671,14 @@ function renderBench(){
   const opts = benchOpts(), sel = localStorage["orchBench_" + benchType] || opts[0][0];
   const cur = opts.some(o => o[0] === sel) ? sel : opts[0][0];
   const local = cur.startsWith("local:"), name = cur.split(":").slice(1).join(":");
-  const fit = local && setData.options.fit ? setData.options.fit[name] : null;
+  const fit = local && setData.options.fit ? (setData.options.fit[name] || setData.options.fit[name + ":latest"]) : null;
   let hint = benchType === "planner"
     ? "Modellen planlægger første milepæl for et opdigtet projekt (let, mellem og svær). Point: 40 % automatiske tjek + 60 % en dommer (DeepSeek, ca. 5 øre pr. bedømmelse)."
     : "Workeren løser en lille kodeopgave i sandkassen, som i et rigtigt projekt. Point: synlig test (50 ved 1. forsøg, 30 ved 2.), skjult test den ikke ser (op til 40) og en ren ændring for vagten (10).";
   hint += local ? (benchType === "planner" ? " Lokalt tager det ca. 2-20 min pr. opgave alt efter model." : " Lokalt tager det ca. 5-30 min pr. opgave.")
                 : (benchType === "planner" ? " DeepSeek tager 1-3 min pr. opgave." : " DeepSeek tager ca. 2-10 min pr. opgave og koster nogle få øre.");
-  if (fit === "cpu" || fit === "partial") hint += " ⚠️ Modellen passer ikke helt i grafikkortet, så den bliver langsom.";
+  if (local) hint += " 🟢 helt på grafikkortet = hurtigst · 🟡 delvist · 🔴 mest i RAM = langsom · ~ = anslået ud fra størrelse og kontekst, uden ~ er målt.";
+  if (fit && fit.gpu != null && fit.gpu < 98) hint += ` ⚠️ Den valgte model ligger kun ${fit.gpu} % på grafikkortet (ca. ${fit.est} GB, grafikkortet har ${setData.options.vram} GB), så den bliver langsommere.`;
   let h = `<div class="syh"><span>🧪 Modeltest</span><small>${run ? "kører" : "klar"}</small></div>` +
     `<div class="sub">Giv en model faste testopgaver og se, hvordan den klarer sig mod de andre, du har testet. Alle modeller får præcis de samme opgaver.</div>` +
     `<div class="bseg"><button type="button" data-bt="planner" class="${benchType === "planner" ? "on" : ""}">🧠 Planlægger</button>` +
