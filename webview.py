@@ -4594,7 +4594,9 @@ function renderStats(){
     }).join("");
 }
 // ---------------------------------------------------------------- model test (bench.py)
-let benchDelArm = {};
+function benchFree(){ if (!benchHold) return; benchHold = false; if (benchHeld) { benchHeld = false; setTimeout(renderBench, 50); } }
+["pointerup", "pointercancel", "touchend", "touchcancel"].forEach(t => window.addEventListener(t, benchFree, {passive: true}));
+let benchDelArm = {}, benchLog = {top: 0, bottom: true}, benchLastH = "", benchHold = false, benchHeld = false;
 let benchData = null, benchType = localStorage.orchBenchType || "planner", benchOpen = {}, benchPlans = {}, benchArm = 0;
 const BCASES = {planner: ["P1", "P2", "P3"], worker: ["W1", "W2", "W3"]};
 async function loadBench(){
@@ -4703,7 +4705,19 @@ function renderBench(){
         `<span class="sc ${scCls(m.avg)}">${Math.round(m.avg)}<small>${m.n}/3 opgaver</small></span></summary>` +
         `<div class="bd">${BCASES[benchType].filter(c => m.last[c]).map(c => benchCase(m.last[c])).join("")}</div></details>`;
     }).join("") : `<div class="sub">Ingen resultater endnu. Vælg en model og tryk på en testknap.</div>`) + `</div>`;
+  if (benchHold) { benchHeld = true; return; }   // the user is scrolling the log: redraw when they let go
+  if (h === benchLastH) return;                  // nothing changed: keep the page as it is
+  const op = e.querySelector(".brun pre");       // keep the log's scroll position across redraws
+  if (op) benchLog = {top: op.scrollTop, bottom: op.scrollHeight - op.scrollTop - op.clientHeight < 8};
+  benchLastH = h;
   e.innerHTML = h;
+  const np = e.querySelector(".brun pre");
+  if (np) {
+    np.scrollTop = benchLog.bottom ? np.scrollHeight : benchLog.top;   // newest line, unless you scrolled up
+    np.addEventListener("scroll", () => { benchLog = {top: np.scrollTop, bottom: np.scrollHeight - np.scrollTop - np.clientHeight < 8}; }, {passive: true});
+    const hold = () => { benchHold = true; };
+    np.addEventListener("pointerdown", hold); np.addEventListener("touchstart", hold, {passive: true});
+  }
   e.querySelectorAll("[data-bt]").forEach(b => b.onclick = () => { benchType = b.dataset.bt; localStorage.orchBenchType = benchType; renderBench(); });
   $("#bsel").onchange = ev => { localStorage["orchBench_" + benchType] = ev.target.value; renderBench(); };
   e.querySelectorAll("[data-bc]").forEach(b => b.onclick = async () => {
@@ -4729,7 +4743,7 @@ function renderBench(){
       const id = b.dataset.bdel;
       if (benchDelArm.id !== id || Date.now() - benchDelArm.t > 3500) {   // first tap arms, second deletes
         benchDelArm = {id, t: Date.now()}; b.classList.add("arm"); b.textContent = "🗑 Slet?";
-        setTimeout(() => { if (benchDelArm.id === id) { benchDelArm = {}; renderBench(); } }, 3600); return; }
+        setTimeout(() => { if (benchDelArm.id === id) { benchDelArm = {}; benchLastH = ""; renderBench(); } }, 3600); return; }
       benchDelArm = {};
       try { await post("/api/bench-delete", {id}); delete benchPlans[id]; toast("🗑 Testresultatet er slettet"); }
       catch (err) { toast("Fejl: " + err.message); }
