@@ -452,6 +452,29 @@ class RedTestCheckTest(unittest.TestCase):
             self.assertIsNone(o.red_test_check(st, task, base))
 
 
+class WorkerResultTest(unittest.TestCase):
+    def test_fenced_json(self):
+        text = ('RESULTAT:\n```json\n{"summary": "lavede X", "files": ["a.py"], "test": "ok", '
+                '"problems": ""}\n```\n')
+        d = o.parse_worker_result(text)
+        self.assertEqual(d["summary"], "lavede X")
+        info = o.worker_result_info(d)
+        self.assertEqual(info["files"], ["a.py"])
+        self.assertNotIn("problems", info)   # an empty problems field is dropped
+        t = o.result_text({"result_info": info})
+        self.assertIn("Sammenfatning: lavede X", t)
+        self.assertIn("Filer: a.py", t)
+
+    def test_inline_json_and_fallback(self):
+        self.assertEqual(o.parse_worker_result('alt ok {"summary": "færdig"} slut')["summary"], "færdig")
+        self.assertIsNone(o.parse_worker_result("ingen json her"))
+        self.assertEqual(o.result_text({"result": "raw text"}), "raw text")
+        self.assertEqual(o.worker_result_info({"files": [True, "b.py"]})["files"], ["b.py"])
+
+    def test_unknown_json_is_ignored(self):
+        self.assertIsNone(o.parse_worker_result('{"foo": 1}'))
+
+
 class SnapshotTest(unittest.TestCase):
     def test_snapshot_captures_worktree_without_moving_head(self):
         with tempfile.TemporaryDirectory(prefix="orch_snap_") as td:

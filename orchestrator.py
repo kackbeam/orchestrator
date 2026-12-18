@@ -1956,8 +1956,75 @@ WORKER_RULES = """REGLER:
   script, der måler pixels og printer resultatet som tekst.
 - Lav IKKE git commit og slet ikke data; orchestratoren committer.
 - Rør kun de filer, opgaven nævner (plus findings\\*.txt).
-- Afslut med en linje "RESULTAT:" efterfulgt af højst 15 linjer: hvad du lavede,
-  hvad testen viste, og eventuelle problemer."""
+- Afslut med en linje "RESULTAT:" og derefter ét JSON-objekt i et ```json-hegn med:
+  {"summary": "hvad du lavede, i få sætninger", "files": ["filer du ændrede"],
+   "test": "hvad testen viste", "problems": "eventuelle problemer, eller tom streng"}.
+  Hvis du ikke kan lave JSON, så skriv i stedet op til 15 linjer fritekst efter RESULTAT:."""
+
+
+RESULT_KEYS = ("summary", "files", "test", "problems")
+
+
+def parse_worker_result(text):
+    """The worker's machine-readable summary at the end of its answer (a JSON object), or None.
+    Prefers the last fenced ```json block; otherwise the last JSON object with a known key."""
+    if not isinstance(text, str) or not text:
+        return None
+    dec = json.JSONDecoder()
+    for m in reversed(list(re.finditer(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.S))):
+        try:
+            d = json.loads(m.group(1))
+        except ValueError:
+            continue
+        if isinstance(d, dict) and any(k in d for k in RESULT_KEYS):
+            return d
+    for m in reversed(list(re.finditer(r"\{", text))):
+        try:
+            d, _end = dec.raw_decode(text[m.start():])
+        except ValueError:
+            continue
+        if isinstance(d, dict) and any(k in d for k in RESULT_KEYS):
+            return d
+    return None
+
+
+def worker_result_info(d):
+    """A bounded, sanitised copy of the worker's JSON summary, or None."""
+    if not isinstance(d, dict):
+        return None
+    out = {}
+    for k in ("summary", "test", "problems"):
+        v = d.get(k)
+        if isinstance(v, (str, int, float)) and not isinstance(v, bool) and str(v).strip():
+            out[k] = str(v).strip()[:1000]
+    files = d.get("files")
+    if isinstance(files, str):
+        files = [files]
+    if isinstance(files, list):
+        fs = [str(f).strip()[:200] for f in files
+              if isinstance(f, (str, int, float)) and not isinstance(f, bool) and str(f).strip()]
+        if fs:
+            out["files"] = fs[:40]
+    return out or None
+
+
+def result_text(task, raw=""):
+    """The worker's answer for prompts and documentation: the structured summary if the worker
+    gave one (task["result_info"]), else the tail of its raw answer."""
+    info = task.get("result_info")
+    if isinstance(info, dict):
+        lines = []
+        if info.get("summary"):
+            lines.append("Sammenfatning: " + str(info["summary"]))
+        if info.get("files"):
+            lines.append("Filer: " + ", ".join(str(x) for x in info["files"]))
+        if info.get("test"):
+            lines.append("Test: " + str(info["test"]))
+        if info.get("problems"):
+            lines.append("Problemer: " + str(info["problems"]))
+        if lines:
+            return "\n".join(lines)
+    return tail(raw or task.get("result", ""), 40, 4000)
 
 
 def project_context(st, limit=60000):
@@ -2831,7 +2898,7 @@ def review_failure(st, planner, m, task, result, test_out):
 {json.dumps({k: task.get(k, "") for k in ('id', 'title', 'prompt', 'files', 'test', 'done_when')}, ensure_ascii=False, indent=1)}
 
 # LAST WORKER ANSWER
-{tail(result, 40, 4000)}
+{result_text(task, result)}
 
 # LAST TEST OUTPUT
 {test_out}
@@ -2916,6 +2983,11 @@ def execute_task(st, planner, m, task):
         snapshot_working_tree(st, task)
         result = run_worker(st, task, note)
         task["result"] = tail(result, 20, 2500)
+        info = worker_result_info(parse_worker_result(result))
+        if info:
+            task["result_info"] = info
+        else:
+            task.pop("result_info", None)
         if INFRA_RE.search(result or "") and not has_changes(st, base) \
                 and task.get("_infra", 0) < INFRA_MAX:
             task["_infra"] = task.get("_infra", 0) + 1
@@ -3061,7 +3133,7 @@ def summarize_milestone(st, planner, m):
     say("Dokumenterer milepælen ...")
     tasks = "\n\n".join(f"## {t.get('id', '?')} [{t.get('status', '')}] {t.get('title', '')}\n"
                         f"Færdig når: {t.get('done_when', '')}\nTest: {t.get('test', '')}\n"
-                        f"Resultat:\n{t.get('result', '')}" for t in m["tasks"])
+                        f"Resultat:\n{result_text(t)}" for t in m["tasks"])
     rv = m.get("review")
     review = ("\n# CODE REVIEW OF THE MILESTONE (mention important findings as open issues)\n"
               + rv.get("summary", "") + "\n" + "\n".join(
