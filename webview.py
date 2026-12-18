@@ -1810,6 +1810,9 @@ pre{margin:0;padding:10px 12px 40px;white-space:pre-wrap;word-break:break-word;
 .tsec .sb{padding:4px 8px 6px}
 .tsm{display:flex;flex-wrap:wrap;gap:5px;margin:5px 0 0 calc(4.9em + 1.7em + 6px)}
 .tsm span{font-size:11.5px;padding:1px 8px;border-radius:99px;background:#262a31;color:#b9c1cc}
+/* which model does the task: plain text after the chips, a little smaller than the title row's model status */
+.tsm span.wm{background:none;padding:1px 2px 1px 4px;font-size:12px;color:#9aa6b3;white-space:nowrap;align-self:center}
+.tsm span.wm b{color:#d5dde6;font-weight:600}
 .tsec.ok>summary{border-left:3px solid #2f6b45} .tsec.fail>summary{border-left:3px solid #6a2c2c}
 .tsec.run>summary{border-left:3px solid var(--blue)} .tsec.run>summary .ic{animation:pulse 1.6s ease-in-out infinite}
 .tsec.ok .tsm .st{background:#1f3a29;color:var(--green)} .tsec.fail .tsm .st{background:#3a2222;color:var(--red)}
@@ -2852,7 +2855,7 @@ function logRow(line){
   if (k.c.startsWith("k-task")) {
     const tm2 = txt.match(/^(M\d+\.T\d+)\s+(.*?)(\s*\((forsøg \d+)\))?(?:\s*(☁|🛠)\s*(.+))?$/);
     if (tm2) html = `<span class="tid">${esc(tm2[1])}</span>${esc(tm2[2])}${tm2[4] ? `<span class="try">${esc(tm2[4])}</span>` : ""}` +
-      (tm2[6] ? `<span class="try">· ${tm2[5]} ${esc(tm2[6].replace(/^dsh · /, ""))}</span>` : "");
+      "";   // the model is shown on the chip row (.tsm .wm)
   }
   if (tm && ind <= 1 && /^k-(ok|err|warn)/.test(k.c)) extra = " bn";
   return `<div class="lr ${k.c}${extra}${tm ? "" : " cont"}"><span class="tm">${tm}</span><span class="ic">${k.i}</span>` +
@@ -2863,6 +2866,18 @@ const taskFin = {};   // task id -> "HH:MM:SS" of its ✔ line in the log
 let logGrp = null, curSec = null, logCnt = {w: 0, e: 0};
 function secClose(except){   // fold finished task sections the user has not opened themselves
   document.querySelectorAll("#log .tsec[open]").forEach(d => { if (d !== except && !d.dataset.user && $("#log").className !== "f-err") d.open = false; });
+}
+// "qwen4-35b-256k:latest" -> "Qwen4 35B · 256k", "deepseek-flash" -> "DeepSeek Flash"
+function niceModel(m){
+  let ctx = "";
+  const parts = String(m || "").trim().replace(/:latest$/, "").split(/[-_:]/).filter(Boolean).map(w => {
+    if (/^\d+k$/i.test(w)) { ctx = w.toLowerCase(); return ""; }
+    if (/^\d+(\.\d+)?b$/i.test(w)) return w.toUpperCase();
+    if (/^deepseek$/i.test(w)) return "DeepSeek";
+    if (/^v\d/i.test(w)) return w.toUpperCase();
+    return w.charAt(0).toUpperCase() + w.slice(1);
+  }).filter(Boolean);
+  return parts.join(" ") + (ctx ? " · " + ctx : "");
 }
 function tsecs(t){ const m = t.match(/^(\d\d):(\d\d):(\d\d)$/); return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : null; }
 const CFG_RE = /^(Worker:|Push-beskeder|Live-visning|Cloud-review|Cloud-worker|DeepSeek-planner bruger|Claude-planner|Lokal planlægger bruger|dsh-worker bruger|⚙|↻|python .*orchestrator\.py live)/i;
@@ -2878,8 +2893,11 @@ function logPlace(el, line){
       if (!p.matches(".ok,.fail")) { const again = curSec.id === id; p.classList.add(again ? "retry" : "stop");
         p.querySelector(".tsm .st").textContent = again ? "↻ sendt tilbage" : "⏹ afbrudt";
         if (again) p.querySelector("summary .ic").textContent = "↩️"; } }
+    const wm = body.match(/\s(☁|🛠)\s*(\S.*)$/), wk = wm ? wm[2].match(/^(dsh|hermes)\s*·\s*/i) : null;
+    const wl = wm ? `<span class="wm" title="${esc(wm[2])}">${wm[1]} Worker <b>${esc(niceModel(wk ? wm[2].slice(wk[0].length) : wm[2]))}</b>` +
+      `${wk && wk[1].toLowerCase() !== "dsh" ? ` · ${esc(wk[1])}` : ""}</span>` : "";
     el.insertAdjacentHTML("beforeend", `<details class="tsec run" open><summary>${logRow(line)}` +
-      `<div class="tsm"><span class="st">▶ i gang</span>${tr > 1 ? `<span class="tr">🔁 forsøg ${tr}</span>` : ""}<span class="tn">🔧 0</span></div></summary><div class="sb"></div></details>`);
+      `<div class="tsm"><span class="st">▶ i gang</span>${tr > 1 ? `<span class="tr">🔁 forsøg ${tr}</span>` : ""}<span class="tn">🔧 0</span>${wl}</div></summary><div class="sb"></div></details>`);
     const d = el.lastElementChild;
     curSec = {el: d, body: d.querySelector(".sb"), t0: tsecs(tm), tools: 0, id};
     secClose(d); return;
@@ -2919,8 +2937,9 @@ function logPlace(el, line){
       s.classList.remove("run"); s.classList.add(ok ? "ok" : "fail");
       s.querySelector("summary .ic").textContent = ok ? "✅" : "❌";
       s.querySelector(".tsm .st").textContent = ok ? "✓ bestået" : "✕ fejlet";
-      if (curSec.t0 != null && t1 != null) s.querySelector(".tsm").insertAdjacentHTML("beforeend",
-        `<span>⏱ ${dur(((t1 - curSec.t0) + 86400) % 86400)}</span>`);
+      if (curSec.t0 != null && t1 != null) { const wmEl = s.querySelector(".tsm .wm");   // keep the model name last
+        (wmEl || s.querySelector(".tsm")).insertAdjacentHTML(wmEl ? "beforebegin" : "beforeend",
+          `<span>⏱ ${dur(((t1 - curSec.t0) + 86400) % 86400)}</span>`); }
     }
   }
   if (tm && /k-err/.test(html.slice(0, 40))) logCnt.e++;
