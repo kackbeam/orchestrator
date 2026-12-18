@@ -5,8 +5,9 @@ dsh headless only reports a step when the model has finished it, which can take
 streaming API, so the orchestrator puts this small HTTP proxy between them:
 everything is passed through unchanged, and the streamed text (thinking, answer,
 tool-call arguments) is also appended to a live file that `orchestrator.py live`
-follows. The proxy never alters requests or responses; if parsing fails it just
-passes the bytes on.
+follows. The proxy does not alter responses. Requests are passed on unchanged, except
+that a message from the user (the web page's 📝 tip, via `inject`) is added to the end of
+a chat request; if anything about that fails, the original request goes through.
 """
 import http.client, json, queue, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -37,6 +38,7 @@ class LiveProxy:
         self.lock = threading.Lock()
         self.log_path = None
         self.events = []          # short notices for the orchestrator (aborted calls etc.)
+        self.inject = None        # callable -> text to add to the next chat request, or None
         self.reset()
         proxy = self
 
@@ -180,6 +182,17 @@ class LiveProxy:
         body = h.rfile.read(length) if length else None
         headers = {k: v for k, v in h.headers.items() if k.lower() not in HOP}
         is_chat = h.command == "POST" and "chat/completions" in h.path
+        note = None
+        if is_chat and body and self.inject:
+            try:
+                note = self.inject()
+            except Exception:
+                note = None
+            new = add_note(body, note) if note else None
+            if new:
+                body = new
+            else:
+                note = None
         if is_chat:
             with self.lock:
                 self.calls += 1
@@ -194,6 +207,8 @@ class LiveProxy:
                 n = self.calls
             self._write(f"\n\n===== modelkald #{n} kl. {time.strftime('%H:%M:%S')} "
                         f"(prompt {len(body or b'')//1024} KB) =====\n")
+            if note:
+                self._write(f"📝 [besked fra brugeren sendt med til modellen]\n")
         # Ask for an uncompressed body: the proxy reads the stream to show the text
         # (Ollama never compresses; DeepSeek's API does when the client allows it).
         headers = {k: v for k, v in headers.items() if k.lower() not in ("host", "accept-encoding")}
@@ -312,6 +327,31 @@ class LiveProxy:
                                            f"{dur/60:.1f} min ({toks} tokens)")
                 self._write(f"\n===== {'AFBRUDT af dsh' if aborted else 'slut'}: {toks} tokens "
                             f"på {dur/60:.1f} min =====\n")
+
+
+def add_note(body, note):
+    """The chat request with `note` added to its last message (a tool result or the user's
+    message), else as a new user message at the end. Appending at the end keeps the model
+    server's prompt cache for everything before it. Returns the new body, or None."""
+    try:
+        d = json.loads(body)
+        msgs = d.get("messages")
+        if not isinstance(msgs, list) or not msgs:
+            return None
+        last = msgs[-1]
+        if isinstance(last, dict) and last.get("role") in ("tool", "user"):
+            c = last.get("content")
+            if isinstance(c, str):
+                last["content"] = c + note
+            elif isinstance(c, list):
+                c.append({"type": "text", "text": note})
+            else:
+                msgs.append({"role": "user", "content": note.strip()})
+        else:
+            msgs.append({"role": "user", "content": note.strip()})
+        return json.dumps(d, ensure_ascii=False).encode("utf-8")
+    except (ValueError, TypeError, AttributeError):
+        return None
 
 
 def make_patch(user_patch_text, proxy_url, timeout_min=None):

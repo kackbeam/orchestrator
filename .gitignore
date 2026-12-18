@@ -12,3 +12,7 @@ web-service.pid
 *.tmp
 # dine egne målfiler (kun eksemplet i examples/ deles)
 goals/
+report.json
+report-last.json
+report-sent-*.flag
+start-queue.*.claim

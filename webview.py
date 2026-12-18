@@ -286,8 +286,9 @@ def project_state(orch):
                           "files": [str(f) for f in (t.get("files") or [])][:20],
                           "result": str(t.get("result") or "")[:1500],
                           "started": t.get("started_at") if t.get("in_progress") else None,
-                          "began": t.get("started_at"), "finished": t.get("finished_at"),
-                          "usd": t.get("usd"),
+                          "began": t.get("started_at"), "finished": t.get("finished_at") or t.get("ended_at"),
+                          "usd": t.get("usd"), "fails": t.get("fails") or 0,
+                          "runs": [{k: r.get(k) for k in ("t0", "t1", "cloud", "ok")} for r in (t.get("runs") or [])][-12:],
                           "notes": [{"sev": n.get("severity", ""), "file": n.get("file", ""),
                                      "problem": str(n.get("problem") or n.get("issue") or "")[:600],
                                      "fix": str(n.get("fix") or n.get("suggestion") or "")[:400]}
@@ -300,6 +301,8 @@ def project_state(orch):
         "run": {k: run.get(k) for k in ("started", "worker", "planner", "cloud_only", "no_cloud")} if running else None,
         "question": q and {"text": q.get("text", ""), "asked": q.get("asked"), "push": q.get("push") or ""},
         "pause_pending": any(orch.glob("PAUSE*")),
+        "stop": read_json(orch / "STOP.json") or None,
+        "tips": tips_state(orch),
         "milestone": cur and {"title": cur.get("title"), "status": cur.get("status"),
                               "rationale": cur.get("rationale", ""), "tasks": tasks,
                               "number": ms.index(cur) + 1 + int(plan.get("offset") or 0),
@@ -326,6 +329,12 @@ def git_diff(proj, staged, limit=90000):
                            timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else ""
     out = g("diff", "--no-color", "--no-ext-diff", "-U2", *(["--cached"] if staged else ["HEAD"]))
+    d = parse_diff(out, limit)
+    d["untracked"] = [] if staged else [l for l in g("ls-files", "--others", "--exclude-standard").splitlines() if l][:50]
+    return d
+
+
+def parse_diff(out, limit=90000):
     files, used, cut = [], 0, False
     for part in re.split(r"(?m)^diff --git ", out)[1:]:
         head, _, body = part.partition("\n")
@@ -340,8 +349,317 @@ def git_diff(proj, staged, limit=90000):
         used += len(hunk)
         files.append({"path": path, "add": add, "del": rem, "text": hunk,
                       "binary": "Binary files" in body[:400]})
-    untracked = [] if staged else [l for l in g("ls-files", "--others", "--exclude-standard").splitlines() if l][:50]
-    return {"files": files[:60], "untracked": untracked, "truncated": cut or len(files) > 60}
+    return {"files": files[:60], "untracked": [], "truncated": cut or len(files) > 60}
+
+
+def _git(proj, *a, timeout=15):
+    r = subprocess.run(["git", "-C", str(proj), "-c", "core.quotepath=off", *a], capture_output=True,
+                       timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else ""
+
+
+TASK_ID_RE = re.compile(r"^M\d+\.T\d+[a-z0-9]{0,3}\Z", re.I)
+
+
+def find_task(plan, tid):
+    """(milestone number, milestone, task) of the newest task with this id, or (None, None, None)."""
+    ms = plan.get("milestones") or []
+    for i in range(len(ms) - 1, -1, -1):
+        for t in ms[i].get("tasks") or []:
+            if t.get("id") == tid:
+                return i + 1 + int(plan.get("offset") or 0), ms[i], t
+    return None, None, None
+
+
+def task_detail(orch, tid):
+    """Everything about one task for the detail view: plan data, its commit's diff, the last test output."""
+    plan = read_json(orch / "plan.json") or {}
+    num, m, t = find_task(plan, tid)
+    if t is None:
+        return None
+    proj = orch.parent
+    # the task's commit: "M5.T8: title" (the automatic commit after a passed test)
+    line = _git(proj, "log", "-1", "--format=%H%x09%ct%x09%s", "-E", "--grep", "^" + re.escape(tid) + ":")
+    commit = None
+    if line.strip():
+        h, ct, subj = (line.strip().split("\t") + ["", ""])[:3]
+        commit = {"hash": h[:10], "time": int(ct or 0), "subject": subj}
+        d = parse_diff(_git(proj, "show", "--format=", "--no-color", "--no-ext-diff", "-U2", h), 120000)
+        commit.update(d)
+    # newest final test run: <id>-<n>.test.txt (n = attempt)
+    test = None
+    best = -1
+    for f in (orch / "logs").glob(f"{tid}-*.test.txt"):
+        mm = re.match(re.escape(tid) + r"-(\d+)\.test\.txt$", f.name)
+        if mm and int(mm.group(1)) > best:
+            best = int(mm.group(1))
+            try:
+                txt = f.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            test = {"attempt": best, "text": txt[-8000:], "cut": len(txt) > 8000, "time": f.stat().st_mtime}
+    notes = [{"sev": n.get("severity", ""), "file": n.get("file", ""),
+              "problem": str(n.get("problem") or "")[:600], "fix": str(n.get("fix") or "")[:400]}
+             for n in (t.get("review_notes") or []) if isinstance(n, dict)][:12]
+    return {"id": tid, "title": t.get("title", ""), "status": t.get("status", ""), "milestone": num,
+            "milestone_title": m.get("title", ""), "attempts": t.get("attempts") or 0, "fails": t.get("fails") or 0,
+            "cloud": t.get("worker") == "cloud", "escalated": bool(t.get("escalated")),
+            "began": t.get("started_at"), "finished": t.get("finished_at") or t.get("ended_at"),
+            "usd": t.get("usd"), "runs": t.get("runs") or [], "done_when": t.get("done_when", ""),
+            "test_cmd": t.get("test", ""), "files_planned": [str(f) for f in (t.get("files") or [])][:20],
+            "result": str(t.get("result") or "")[-2500:], "notes": notes, "commit": commit, "test": test}
+
+
+# ------------------------------------------------------------ morning report
+REPORT_FILE = HERE / "report.json"          # {"on": true, "at": "07:00"}
+REPORT_LAST = HERE / "report-last.json"     # {"t": time of the last morning push}
+
+
+def report_prefs():
+    d = read_json(REPORT_FILE) or {}
+    at = str(d.get("at") or "07:00")
+    return {"on": bool(d.get("on", True)), "at": at if TIME_RE.match(at) else "07:00"}
+
+
+def _usage_since(orch, since):
+    usd = 0.0
+    try:
+        with open(orch / "logs" / "cloud-usage.jsonl", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                try:
+                    d = json.loads(line)
+                    if time.mktime(time.strptime(d["time"][:19], "%Y-%m-%dT%H:%M:%S")) >= since:
+                        usd += float(d.get("usd") or 0)
+                except (ValueError, KeyError, TypeError):
+                    continue
+    except OSError:
+        pass
+    return usd
+
+
+def night_report(since):
+    """What happened in every project since `since`: tasks passed / failed, milestones, spend,
+    errors, and whether a project waits for an answer."""
+    out, tot = [], {"passed": 0, "failed": 0, "skipped": 0, "attempts": 0, "usd": 0.0, "milestones": 0,
+                    "waiting": 0, "errors": 0}
+    for pid, proj in projects():
+        orch = proj / ".orch"
+        plan = read_json(orch / "plan.json") or {}
+        ms = plan.get("milestones") or []
+        passed, failed, mdone, attempts = [], [], [], 0
+        for i, m in enumerate(ms):
+            num = i + 1 + int(plan.get("offset") or 0)
+            if (m.get("finished_at") or 0) >= since:
+                mdone.append({"number": num, "title": m.get("title", "")})
+            for t in m.get("tasks") or []:
+                attempts += sum(1 for r in t.get("runs") or [] if (r.get("t0") or 0) >= since)
+                end = t.get("finished_at") or t.get("ended_at") or 0
+                if end < since:
+                    continue
+                e = {"id": t.get("id"), "title": t.get("title", ""), "attempts": t.get("attempts") or 0,
+                     "fails": t.get("fails") or 0, "usd": t.get("usd"), "cloud": t.get("worker") == "cloud",
+                     "min": round((end - (t.get("started_at") or end)) / 60)}
+                if t.get("status") == "done":
+                    passed.append(e)
+                else:
+                    e["status"] = t.get("status")
+                    e["why"] = str(t.get("result") or "")[-300:]
+                    failed.append(e)
+        errors = []
+        try:
+            with open(orch / "logs" / "push-log.jsonl", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    try:
+                        d = json.loads(line)
+                    except ValueError:
+                        continue
+                    if d.get("cat") in ("error", "budget", "loop") and \
+                            time.mktime(time.strptime(d["time"][:19], "%Y-%m-%dT%H:%M:%S")) >= since:
+                        errors.append(str(d.get("msg") or "")[:200])
+        except (OSError, KeyError, ValueError):
+            pass
+        st = project_state(orch)
+        usd = _usage_since(orch, since)
+        q = st.get("question")
+        if not (passed or failed or mdone or attempts or usd or q or errors):
+            continue
+        cur = st.get("milestone") or {}
+        out.append({"id": pid, "name": proj.name, "running": st["running"], "passed": passed, "failed": failed,
+                    "milestones": mdone, "attempts": attempts, "usd": round(usd, 4), "errors": errors[-5:],
+                    "question": (q or {}).get("push") or ((q or {}).get("text") or "")[:200] if q else None,
+                    "now": cur and f"M{cur.get('number')} · " + (cur.get("title") or "")})
+        tot["passed"] += len(passed)
+        tot["failed"] += sum(1 for f in failed if f.get("status") == "failed")
+        tot["skipped"] += sum(1 for f in failed if f.get("status") == "skipped")
+        tot["attempts"] += attempts
+        tot["usd"] += usd
+        tot["milestones"] += len(mdone)
+        tot["waiting"] += 1 if q else 0
+        tot["errors"] += len(errors)
+    tot["usd"] = round(tot["usd"], 4)
+    return {"since": since, "until": time.time(), "projects": out, "total": tot}
+
+
+def report_text(r):
+    t = r["total"]
+    bits = []
+    if t["passed"]:
+        bits.append(f"✅ {t['passed']} bestået")
+    if t["failed"] or t["skipped"]:
+        bits.append(f"❌ {t['failed'] + t['skipped']} fejlet/sprunget over")
+    if t["milestones"]:
+        bits.append(f"🏁 {t['milestones']} milepæl{'e' if t['milestones'] > 1 else ''} færdig")
+    if t["usd"]:
+        bits.append(f"💰 ${t['usd']:.2f}")
+    wait = [p["name"] for p in r["projects"] if p.get("question")]
+    if wait:
+        bits.append("❓ " + ", ".join(wait) + " venter på dit svar")
+    elif not any(p["running"] for p in r["projects"]):
+        bits.append("⏹ intet kører nu")
+    since = time.strftime("%H:%M", time.localtime(r["since"]))
+    return f"🌅 Siden kl. {since}: " + (" · ".join(bits) if bits else "intet nyt")
+
+
+def _send_ntfy(title, msg, priority=3, actions=None):
+    import urllib.request
+    url = _ntfy_target()
+    if not url:
+        return False
+    server, _, topic = url.rpartition("/")
+    data = {"topic": topic, "title": title, "message": msg[:400], "priority": priority, "tags": ["sunrise"]}
+    web = os.environ.get("ORCH_WEB_URL") or phone_url(DEFAULT_PORT)
+    if web:
+        data["click"] = web
+    if actions:
+        data["actions"] = actions
+    try:
+        urllib.request.urlopen(urllib.request.Request(server + "/", data=json.dumps(data).encode(),
+                                                      headers={"Content-Type": "application/json"}), timeout=10).read()
+        return True
+    except Exception:
+        return False
+
+
+def morning_check():
+    """Once a day at the chosen time (within 3 hours of it): push the night's report, if anything happened.
+    A marker file made with O_EXCL makes sure only one process sends it."""
+    pr = report_prefs()
+    if not pr["on"]:
+        return
+    now = time.localtime()
+    h, mi = (int(x) for x in pr["at"].split(":"))
+    mins = now.tm_hour * 60 + now.tm_min - (h * 60 + mi)
+    if not 0 <= mins < 180:
+        return
+    mark = HERE / f"report-sent-{time.strftime('%Y-%m-%d')}.flag"
+    try:
+        fd = os.open(str(mark), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        os.close(fd)
+    except OSError:
+        return
+    for old in HERE.glob("report-sent-*.flag"):
+        if old != mark:
+            old.unlink(missing_ok=True)
+    last = float((read_json(REPORT_LAST) or {}).get("t") or 0)
+    since = max(last, time.time() - 16 * 3600)
+    r = night_report(since)
+    try:
+        REPORT_LAST.write_text(json.dumps({"t": time.time()}), encoding="utf-8")
+    except OSError:
+        pass
+    if r["projects"]:
+        _send_ntfy("Orchestrator: morgenrapport", report_text(r), 3)
+
+
+def _report_loop():
+    while True:
+        time.sleep(60)
+        try:
+            morning_check()
+        except Exception:
+            pass
+
+
+_REPORT_THREAD = globals().get("_REPORT_THREAD")   # survives the page's hot reload
+
+
+def start_report_thread():
+    global _REPORT_THREAD
+    if _REPORT_THREAD is None or not _REPORT_THREAD.is_alive():
+        _REPORT_THREAD = threading.Thread(target=lambda: _report_loop(), daemon=True, name="morningreport")
+        _REPORT_THREAD.start()
+
+
+# ------------------------------------------------------------ tips and the stop menu (control files in .orch)
+def _exclude(proj, *patterns):
+    """Keep the web page's control files out of the project's commits (.git/info/exclude)."""
+    ex = Path(proj) / ".git" / "info" / "exclude"
+    if not ex.parent.exists():
+        return
+    try:
+        have = ex.read_text(encoding="utf-8") if ex.exists() else ""
+        add = [x for x in patterns if x not in have]
+        if add:
+            with open(ex, "a", encoding="utf-8") as f:
+                f.write("\n" + "\n".join(add) + "\n")
+    except OSError:
+        pass
+
+
+def tips_state(orch):
+    lst = read_json(orch / "TIPS.json")
+    lst = lst if isinstance(lst, list) else []
+    plan = read_json(orch / "plan.json") or {}
+    out = []
+    for t in lst[-8:]:
+        _, _, task = find_task(plan, t.get("task") or "")
+        out.append({"id": t.get("id"), "text": str(t.get("text") or "")[:1500], "at": t.get("at"),
+                    "task": t.get("task"), "seen": t.get("seen"),
+                    "task_done": bool(task) and task.get("status") in ("done", "failed", "skipped")})
+    return out
+
+
+def tip_add(orch, text, remove=None):
+    lst = read_json(orch / "TIPS.json")
+    lst = lst if isinstance(lst, list) else []
+    if remove:
+        lst = [t for t in lst if not (t.get("id") == remove and not t.get("seen"))]
+    else:
+        plan = read_json(orch / "plan.json") or {}
+        running = None
+        if project_running(orch.parent):
+            for m in plan.get("milestones") or []:
+                for t in m.get("tasks") or []:
+                    if t.get("in_progress"):
+                        running = t.get("id")
+        lst.append({"id": secrets.token_hex(4), "text": text, "at": time.time(), "task": running, "seen": None})
+    _exclude(orch.parent, ".orch/TIPS*", ".orch/STOP*")
+    tmp = orch / "TIPS.tmp"
+    tmp.write_text(json.dumps(lst[-50:], ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, orch / "TIPS.json")
+
+
+def stop_set(orch, mode, at=""):
+    """mode: task (the old pause file), milestone, time (at = "HH:MM", next time that comes), cancel."""
+    for pth in list(orch.glob("PAUSE*")) + [orch / "STOP.json"]:
+        if mode in ("cancel", "milestone", "time") or pth.name == "STOP.json":
+            pth.unlink(missing_ok=True)
+    if mode == "task":
+        (orch / "PAUSE").write_text("", encoding="utf-8")
+    elif mode in ("milestone", "time"):
+        d = {"mode": mode, "set": time.time()}
+        if mode == "time":
+            if not TIME_RE.match(at):
+                return "Tid skal skrives som TT:MM"
+            h, mi = (int(x) for x in at.split(":"))
+            lt = time.localtime()
+            until = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, h, mi, 0, 0, 0, -1))
+            if until <= time.time():
+                until += 86400
+            d.update(at=at, until=until)
+        _exclude(orch.parent, ".orch/TIPS*", ".orch/STOP*")
+        (orch / "STOP.json").write_text(json.dumps(d), encoding="utf-8")
+    return None
 
 
 def newest_live(logs):
@@ -366,6 +684,7 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "cloud_max": ("int", (0, 50)),
     "review_milestone": ("choice", ["", "1", "0"]), "review_tests": ("choice", ["", "1", "0"]),
     "worker_timeout_min": ("int", (5, 600)), "notify_hours": ("num", (0, 48)),
+    "budget_day": ("num", (0, 1000)),
 }
 _DS_CACHE = {"t": 0, "ids": []}
 
@@ -794,7 +1113,8 @@ def spend_history(orch):
     }
 
 
-PUSH_DEFAULTS = {"on": True, "events": {"question": True, "error": True, "done": True, "long": True, "loop": True},
+PUSH_DEFAULTS = {"on": True, "events": {"question": True, "error": True, "done": True, "long": True, "loop": True,
+                                       "budget": True},
                  "quiet": {"on": False, "from": "22:00", "to": "07:00", "allow": "urgent"}}
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d\Z")
 
@@ -1199,6 +1519,7 @@ _QUEUE_THREAD = None
 
 def start_queue_thread():
     global _QUEUE_THREAD
+    start_report_thread()
     if _QUEUE_THREAD is None:
         _QUEUE_THREAD = threading.Thread(target=lambda: _queue_loop(), daemon=True, name="startqueue")
         _QUEUE_THREAD.start()
@@ -1329,7 +1650,28 @@ def _route_get(self):
         if u.path == "/api/spend":
             return self._send(200, spend_history(self.orch))
         if u.path == "/api/push":
-            return self._send(200, push_info(self.orch))
+            d = push_info(self.orch)
+            d["report"] = report_prefs()
+            return self._send(200, d)
+        if u.path == "/api/task":
+            tid = (q.get("id") or [""])[0]
+            if not TASK_ID_RE.match(tid):
+                return self._send(400, {"error": "ugyldigt opgave-id"})
+            try:
+                d = task_detail(self.orch, tid)
+            except (OSError, subprocess.SubprocessError) as e:
+                return self._send(500, {"error": str(e)})
+            return self._send(200, d) if d else self._send(404, {"error": "ukendt opgave"})
+        if u.path == "/api/report":
+            try:
+                since = float((q.get("since") or ["0"])[0])
+            except ValueError:
+                since = 0
+            since = since or time.time() - 14 * 3600
+            r = night_report(max(since, time.time() - 7 * 86400))
+            r["text"] = report_text(r)
+            r["prefs"] = report_prefs()
+            return self._send(200, r)
         return self._send(404, {"error": "ukendt"})
 
 
@@ -1361,6 +1703,29 @@ def _route_post(self):
             tmp.write_text(text, encoding="utf-8")
             os.replace(tmp, orch / "SVAR.txt")
             return self._send(200, {"ok": True})
+        if u.path == "/api/tip":
+            text = " ".join(str(body.get("text", "")).split())[:1500]
+            rm = str(body.get("remove") or "")[:16]
+            if not text and not rm:
+                return self._send(400, {"error": "tom besked"})
+            tip_add(orch, text, remove=rm or None)
+            return self._send(200, {"ok": True, "tips": tips_state(orch)})
+        if u.path == "/api/stop":
+            mode = str(body.get("mode") or "")
+            if mode not in ("task", "milestone", "time", "cancel"):
+                return self._send(400, {"error": "ukendt valg"})
+            if mode != "cancel" and not project_running(orch.parent):
+                return self._send(409, {"error": "Orchestratoren kører ikke"})
+            err = stop_set(orch, mode, str(body.get("at") or ""))
+            return self._send(400, {"error": err}) if err else self._send(200, {"ok": True})
+        if u.path == "/api/report-prefs":
+            at = str(body.get("at") or "07:00")
+            if not TIME_RE.match(at):
+                return self._send(400, {"error": "Tid skal skrives som TT:MM"})
+            tmp = REPORT_FILE.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"on": bool(body.get("on", True)), "at": at}), encoding="utf-8")
+            os.replace(tmp, REPORT_FILE)
+            return self._send(200, {"ok": True, "prefs": report_prefs()})
         if u.path == "/api/pause":
             if body.get("cancel"):
                 for p in orch.glob("PAUSE*"):
@@ -2152,6 +2517,92 @@ footer #pause{white-space:nowrap;flex:none}
   #lsplit .grip{display:none}
   #lb-act{grid-column:2;grid-row:2;border-top:0!important;border-radius:0 0 12px 12px}
 }
+/* generic bottom sheet (stop menu, tips, task detail on the phone) */
+#gsheet{position:fixed;left:0;right:0;bottom:0;z-index:51;max-height:86vh;display:flex;flex-direction:column;
+  padding:8px 0 env(safe-area-inset-bottom);border-radius:22px 22px 0 0;background:#1b1e24;border:1px solid var(--line);border-bottom:0;
+  transform:translateY(105%);visibility:hidden;transition:transform .3s cubic-bezier(.2,.9,.3,1),visibility 0s .3s}
+#gsheet.show{transform:none;visibility:visible;transition:transform .3s cubic-bezier(.2,.9,.3,1)}
+#gsheet .qgrab{background:#3a3f48}
+#gsheet .mh{display:flex;align-items:center;padding:0 14px 8px} #gsheet .mh b{font-size:16px}
+#gsheet .mh button{margin-left:auto;width:36px;height:36px;padding:0;border-radius:11px}
+#gbody{overflow:auto;padding:0 14px 14px}
+@media (min-width:700px){ #gsheet{left:50%;right:auto;width:640px;transform:translate(-50%,105%)} #gsheet.show{transform:translate(-50%,0)} }
+.gopt{display:flex;gap:12px;align-items:flex-start;width:100%;padding:12px;margin:0 0 8px;border-radius:13px;text-align:left;
+  background:var(--bg);border:1px solid var(--line);color:var(--text)}
+.gopt .gi{font-size:20px;line-height:1.2;flex:none}
+.gopt b{display:block;font-size:15px} .gopt small{display:block;color:var(--dim);font-size:12.5px;margin-top:2px}
+.gopt.on{border-color:var(--blue);background:#1c2430}
+.gopt .gt{display:flex;gap:8px;align-items:center;margin-top:8px}
+.gopt input[type=time]{font:inherit;font-size:15px;padding:6px 9px;border-radius:9px;border:1px solid var(--line);background:#14161a;color:var(--text);color-scheme:dark}
+.gnote{font-size:12.5px;color:var(--dim);margin:6px 2px 10px}
+#tipt{width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);
+  background:var(--bg);color:var(--text);resize:vertical;min-height:78px}
+.gbtn{width:100%;padding:11px;border-radius:12px;font-size:15px;font-weight:600}
+#tipl h4,.gsec{margin:14px 2px 6px;font-size:13px;color:var(--dim);font-weight:600}
+.tipr{display:flex;gap:9px;align-items:flex-start;padding:9px 10px;margin:0 0 6px;border-radius:11px;background:#16181d;border:1px solid var(--line)}
+.tipr .tx3{flex:1;min-width:0;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.tipr .ts{display:block;font-size:12px;color:var(--dim);margin-top:3px}
+.tipr .ts.seen{color:var(--green)} .tipr .ts.wait{color:var(--amber)}
+.tipr button{flex:none;padding:3px 9px;border-radius:8px;font-size:12px}
+footer #tipb{flex:none;white-space:nowrap;position:relative}
+footer #tipb .bd{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;border-radius:9px;background:var(--amber);color:#1b1e24;
+  font-size:11px;font-weight:700;line-height:17px;text-align:center;padding:0 3px;box-sizing:border-box}
+footer #pause.set{background:#3d3418;border-color:#6b5720;color:var(--amber)}
+/* morning card */
+#rep{display:none;margin:8px 10px 0;padding:11px 13px 12px;border-radius:14px;border:1px solid #4a3f2a;
+  background:linear-gradient(135deg,#2a2418,#1d2026 60%);box-shadow:0 2px 12px #0005}
+#rep.show{display:block}
+#rep .rh{display:flex;align-items:center;gap:8px} #rep .rh b{font-size:15.5px}
+#rep .rh button{margin-left:auto;width:32px;height:32px;padding:0;border-radius:10px;flex:none}
+#rep .rc{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}
+#rep .rc span{font-size:12.5px;padding:2px 9px;border-radius:99px;background:#262a31;color:#d0d7e0}
+#rep .rc .ok{background:#1f3a29;color:var(--green)} #rep .rc .bad{background:#3a2222;color:#ffb3b3}
+#rep .rc .ask{background:#3d3418;color:var(--amber)}
+#rep .rp{margin-top:8px;font-size:13.5px} #rep .rp>b{display:block;margin-bottom:2px}
+#rep .rp div{color:#c9d1db;padding-left:2px} #rep .rp .why{color:var(--dim);font-size:12.5px;padding-left:18px}
+@media (min-width:1000px){ #rep{max-width:1216px;margin-left:auto;margin-right:auto} }
+/* task detail (desktop: right column of Log; phone: bottom sheet) */
+.tsm span.tdl{cursor:pointer;background:#1e3247;color:#a9d4ff}
+.tsm span.tdl:hover{background:#26405c}
+#tdpane{display:none}
+.tdh{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.tdh .tid2{font:700 12.5px ui-monospace,Consolas,monospace;padding:1px 7px;border-radius:6px;background:#26364a;color:var(--blue)}
+.tdh b{font-size:15.5px}
+.tdc{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0 4px}
+.tdc span{font-size:12px;padding:1px 8px;border-radius:99px;background:#262a31;color:#b9c1cc}
+.tdc .ok{background:#1f3a29;color:var(--green)} .tdc .bad{background:#3a2222;color:#ffb3b3} .tdc .run{background:#1e3247;color:#a9d4ff}
+.tdd{margin:8px 0;border:1px solid var(--line);border-radius:11px;background:#16181d;overflow:hidden}
+.tdd>summary{padding:8px 11px;font-size:13.5px;font-weight:600;cursor:pointer;margin:0}
+.tdd>summary .st{font-weight:400;color:var(--dim)}
+.tdd>.in{padding:0 10px 10px}
+.tdd pre.tout{margin:0;max-height:46vh;overflow:auto;font:11.5px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:#cfd6df}
+.tdd .note{margin:6px 0}
+.tdruns{display:flex;gap:3px;height:12px;margin:8px 0 2px}
+.tdruns i{flex:1;border-radius:3px;background:#2f6b45} .tdruns i.cl{background:#3a5f8f} .tdruns i.bad{background:#7a3434} .tdruns i.now{background:repeating-linear-gradient(45deg,#3a5f8f,#3a5f8f 4px,#2a4466 4px,#2a4466 8px)}
+.tdempty{color:var(--dim);font-size:13.5px;padding:18px 6px;text-align:center}
+/* plan: timeline */
+.gantt{margin:10px 0 4px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:#181a1f}
+.gantt>summary{font-weight:700;font-size:14.5px;margin:0;cursor:pointer}
+.gantt>summary small{font-weight:400;color:var(--dim);margin-left:6px}
+.gax{position:relative;height:16px;margin:8px 0 2px 46px;font-size:11px;color:var(--dim)}
+.gax span{position:absolute;transform:translateX(-50%);white-space:nowrap} .gax span:first-child{transform:none} .gax span:last-child{transform:translateX(-100%)}
+.grow{display:flex;align-items:center;gap:6px;height:20px}
+.grow .gl{width:40px;flex:none;font:600 11.5px ui-monospace,Consolas,monospace;color:var(--dim);text-align:right}
+.grow .gt2{position:relative;flex:1;height:12px;border-radius:4px;background:#22252c}
+.grow .gb{position:absolute;top:0;bottom:0;min-width:3px;border-radius:3px;background:#2f8a55}
+.grow .gb.cl{background:#4a7fc0} .grow .gb.bad{background:#a84444} .grow .gb.skip{background:#555c66}
+.grow .gb.now{background:repeating-linear-gradient(45deg,#4a7fc0,#4a7fc0 4px,#35618f 4px,#35618f 8px);animation:pulse 1.6s ease-in-out infinite}
+.grow .gb.now.lo{background:repeating-linear-gradient(45deg,#2f8a55,#2f8a55 4px,#22663f 4px,#22663f 8px)}
+.glg{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 0 46px;font-size:11.5px;color:var(--dim)}
+.glg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+@media (min-width:1200px) and (hover:hover) and (pointer:fine){
+  #p-log.on{display:grid;grid-template-columns:minmax(0,1fr) minmax(400px,40%);grid-template-rows:auto 1fr;column-gap:14px;padding:0 12px}
+  #p-log #logbar{grid-column:1;grid-row:1;max-width:none;margin:0}
+  #p-log #log{grid-column:1;grid-row:2;max-width:none;margin:0}
+  #tdpane{display:block;grid-column:2;grid-row:1 / 3;position:sticky;top:10px;align-self:start;margin-top:10px;
+    overflow:auto;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#16181d;box-shadow:0 2px 10px #0004}
+  #rep{max-width:none;margin-left:12px;margin-right:12px}
+}
 .fc{font-size:12.5px;padding:3px 8px;border-radius:99px;background:#262a31;color:#c4ccd6;white-space:nowrap}
 .fc.hi{background:#3d3418;color:var(--amber)} .fc.max{background:#3a2222;color:var(--red)}
 .fc.ok{background:#1f3a29;color:var(--green)} .fc.sky{background:#1e3247;color:#a9d4ff}
@@ -2376,11 +2827,12 @@ footer #pause{white-space:nowrap;flex:none}
   <div id="qinx"></div>
   <div id="qsent"><span class="spin"></span><span id="qsentt">Sendt</span></div></div>
 </div>
+<div id="rep"></div>
 <nav><button data-p="log" class="on">Log</button><button data-p="live">Live</button><button data-p="plan">Plan</button><button data-p="set">⚙</button></nav>
 <main>
   <div class="pane on" id="p-log"><div id="logbar"><button data-f="all">Alle</button><button data-f="imp">Vigtige</button>
     <button data-f="err">Fejl</button><input id="lq" placeholder="Søg i loggen …" autocomplete="off" enterkeyhint="search">
-    <span class="n" id="logn"></span><button id="lsb" title="Søg">🔍</button></div><div id="log"></div></div>
+    <span class="n" id="logn"></span><button id="lsb" title="Søg">🔍</button></div><div id="log"></div><div id="tdpane"></div></div>
   <div class="pane" id="p-live">
     <div id="lnow"><span class="ph" id="lph">–</span><span class="c" id="lnt"></span><span class="c" id="lel"></span><span class="ctx" id="lctx"></span></div>
     <div id="lrow"><div id="lcol">
@@ -2397,9 +2849,10 @@ footer #pause{white-space:nowrap;flex:none}
       <button class="pri" id="setsave" disabled>Gem</button></div></div></div>
   <button id="jump">↓ nyeste</button>
 </main>
-<footer><div id="foot">–</div><span class="sp"></span><button class="warn" id="pause">⏸ Pause</button></footer>
+<footer><div id="foot">–</div><span class="sp"></span><button id="tipb" title="Send en besked til workeren">📝 Tip</button><button class="warn" id="pause">⏸ Pause</button></footer>
 <div id="toast"></div>
 <div id="mback"></div>
+<div id="gsheet"><span class="qgrab"></span><div class="mh"><b id="gtitle"></b><button id="gclose">✕</button></div><div id="gbody"></div></div>
 <div id="msheet"><span class="qgrab"></span><div class="mh"><b id="mtitle">Vælg model</b><button id="mclose">✕</button></div>
   <input id="msearch" placeholder="Søg model …" autocomplete="off"><div id="mlist"></div></div>
 <script>
@@ -2827,7 +3280,7 @@ function verBusy(){   // don't reload under the user's fingers
   if (a && /^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName) && a.value) return true;
   if ($("#qin") && $("#qin").value.trim()) return true;
   if ($("#setsave") && !$("#setsave").disabled) return true;
-  return $("#msheet").classList.contains("show");
+  return $("#msheet").classList.contains("show") || $("#gsheet").classList.contains("show");
 }
 function verReload(){
   if (verBusy()) { if (!verAsked) { verAsked = true; toast("✨ Ny version af siden – genindlæses når du er færdig"); } return; }
@@ -2923,7 +3376,7 @@ function logPlace(el, line){
     const wl = wm ? `<span class="wm" title="${esc(wm[2])}">${wm[1]} Worker ${wnh}` +
       `${wk && wk[1].toLowerCase() !== "dsh" ? ` · ${esc(wk[1])}` : ""}</span>` : "";
     el.insertAdjacentHTML("beforeend", `<details class="tsec run" open><summary>${logRow(line)}` +
-      `<div class="tsm"><span class="st">▶ i gang</span>${tr > 1 ? `<span class="tr">🔁 forsøg ${tr}</span>` : ""}<span class="tn">🔧 0</span>${wl}</div></summary><div class="sb"></div></details>`);
+      `<div class="tsm"><span class="st">▶ i gang</span>${tr > 1 ? `<span class="tr">🔁 forsøg ${tr}</span>` : ""}<span class="tn">🔧 0</span><span class="tdl" data-t="${esc(id)}" title="Ændringer, testoutput og review">🧾 detaljer</span>${wl}</div></summary><div class="sb"></div></details>`);
     const d = el.lastElementChild;
     curSec = {el: d, body: d.querySelector(".sb"), t0: tsecs(tm), tools: 0, id};
     secClose(d); return;
@@ -3075,9 +3528,16 @@ function render(s){
   // footer
   renderXP(s); renderFoot(s);
   setStat();
-  const pb = $("#pause");
-  pb.textContent = s.pause_pending ? "Fortryd pause" : "⏸ Pause";
-  pb.disabled = !s.running;
+  const pb = $("#pause"), sp = s.stop || {};
+  pb.textContent = s.pause_pending ? "⏸ efter opgaven" : sp.mode === "milestone" ? "⏸ efter milepælen"
+    : sp.mode === "time" ? "⏸ kl. " + (sp.at || "?") : "⏸ Pause";
+  pb.classList.toggle("set", !!(s.pause_pending || sp.mode));
+  pb.disabled = !s.running && !s.pause_pending && !sp.mode;
+  const wt = (s.tips || []).filter(t => !t.seen).length;
+  $("#tipb").innerHTML = "📝 Tip" + (wt ? `<span class="bd">${wt}</span>` : "");
+  if (gKind === "tip") tipList(s);
+  if (gKind === "stop") stopMenu(s, true);
+  tdAuto(s);
 }
 
 let planKey = "", lastDone = null;
@@ -3200,7 +3660,7 @@ function renderPlan(s){
     `</div>` + (avg ? `<div class="seglg"><span>bredde = tid pr. opgave</span><span>gns. ${dur(avg)}</span></div>` : "") +
     (st.length ? `<div class="mstats">${st.join("")}</div>` : "") +
     (m.rationale ? `<details data-id="why"${op("why")}><summary>Hvorfor denne milepæl</summary><div class="why">${esc(m.rationale)}</div></details>` : "") +
-    `</div><div class="sect">Opgaver <small>${done} af ${n} færdige</small></div><div class="tl">`;
+    `</div>` + gantt(m, s, op) + `<div class="sect">Opgaver <small>${done} af ${n} færdige</small></div><div class="tl">`;
   // task timeline
   const nxt = m.tasks.find(t => t.status === "pending" && t !== cur0);
   for (const t of m.tasks) {
@@ -3469,12 +3929,7 @@ async function loadDiff(staged, asked){
     dv.style.display = "";
   } catch (e) {}
 }
-$("#pause").onclick = async () => {
-  const cancel = state && state.pause_pending;
-  if (!cancel && !confirm("Stop pænt, når den opgave der kører nu er færdig?")) return;
-  try { await post("/api/pause", {cancel}); toast(cancel ? "Pause fortrudt" : "Pause bestilt"); }
-  catch (e) { toast("Fejl: " + e.message); }
-};
+$("#pause").onclick = () => state && stopMenu(state);
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   pane = b.dataset.p;
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
@@ -3621,6 +4076,7 @@ const SET = [
   ["cloud_model", "☁️", "Cloud-worker-model", "deepseek", null, "Standard: flash."],
   ["cloud_effort", "💭", "Cloud-tænkning", "seg", [["off","Fra"],["low","Lav"],["high","Høj"],["max","Maks"]], "Standard: Høj."],
   ["cloud_max", "🔢", "Højst ☁-opgaver pr. milepæl", "int", [0, 50, 1], "Standard: 4."],
+  ["budget_day", "💰", "Dagsbudget for DeepSeek ($)", "num", [0, 1000, 0.5], "Når det er brugt, kører resten af døgnet lokalt: ingen ☁-opgaver, ingen eskalering og ingen reviews (med »Kun sky« stopper kørslen). Tæller alle projekter. Tom = intet loft."],
   ["🛡️", "Kontrol"],
   ["review_milestone", "🔎", "Review af milepæl", "seg", [["1","Til"],["0","Fra"]], "Cloud-review af hele milepælens ændringer. Standard: Til."],
   ["review_tests", "🧪", "Review af tests", "seg", [["1","Til"],["0","Fra"]], "Tjekker, at testene faktisk tester noget. Standard: Til."],
@@ -3641,7 +4097,8 @@ const PEV = [["question", "❓", "Spørgsmål", "Når orchestratoren venter på 
   ["error", "🛑", "Fejl og stop", "Går ned, stopper, eller Ollama svarer ikke"],
   ["done", "🏁", "Færdig og pause", "Målet er nået, eller den holdt pause som ønsket"],
   ["long", "⏳", "Lang opgave", ""],
-  ["loop", "🔁", "Kører i ring", "Workeren gentager sig selv"]];
+  ["loop", "🔁", "Kører i ring", "Workeren gentager sig selv"],
+  ["budget", "💰", "Dagsbudget brugt", "DeepSeek-budgettet for i dag er nået"]];
 const PST = {sent: ["✓", "sendt"], held: ["🌙", "holdt tilbage"], off: ["🔕", "slået fra"], failed: ["⚠️", "fejlede"]};
 async function loadPush(){
   try { const r = await fetch("/api/push", {cache: "no-store"}); if (r.ok) { pushData = await r.json(); renderPush(); } } catch (e) {}
@@ -3661,7 +4118,7 @@ function pushSave(){
 }
 function renderPush(){
   const d = pushData, e = $("#push"); if (!d) return;
-  const p = d.prefs, q = p.quiet, act = document.activeElement;
+  const p = d.prefs, q = p.quiet, act = document.activeElement, rp = d.report || {on: true, at: "07:00"};
   if (act && act.closest && act.closest("#push") && act.tagName === "INPUT") return;   // do not redraw under a time picker
   const sw = (on, attr) => `<button class="sw${on ? " on" : ""}" ${attr} role="switch" aria-checked="${on}"></button>`;
   const hrs = d.hours != null && d.hours !== "" ? +d.hours : 3;
@@ -3686,12 +4143,18 @@ function renderPush(){
       `<button data-allow="none" class="${q.allow === "none" ? "on" : ""}">🔕 Intet<br>kommer igennem</button></div>` +
       `<div class="pnote">Det, der holdes tilbage, samles i én besked, når de stille timer slutter.` +
       (d.held ? ` <b>${d.held} venter</b> lige nu.` : "") + `</div>` : "") + `</div>` +
+    `<h4>Morgenrapport</h4><div class="pbox"><div class="prow" style="padding:0"><span class="pi">🌅</span>` +
+    `<span class="pt">Rapport om natten hver morgen<small>${rp.on ? `Kl. ${rp.at}: bestået, fejlet, pris, og om noget venter på dig` : "Slået fra"}</small></span>` +
+    `${sw(rp.on, 'data-k="rep"')}</div>` + (rp.on ? `<div class="ptimes"><span>Kl.</span><input type="time" id="prat" value="${esc(rp.at)}"></div>` : "") +
+    `<div class="pnote">Kun når der er sket noget siden sidst. Gælder alle projekter.</div></div>` +
     `<div class="ptest"><button id="ptest"${d.target ? "" : " disabled"}>📨 Send testbesked</button><span id="ptres"></span></div>` + log;
   e.querySelectorAll(".sw").forEach(b => b.onclick = () => {
+    if (b.dataset.k === "rep") { rp.on = !rp.on; d.report = rp; renderPush(); repSave(rp); return; }
     if (b.dataset.ev) p.events[b.dataset.ev] = !p.events[b.dataset.ev];
     else if (b.dataset.k === "on") p.on = !p.on; else q.on = !q.on;
     renderPush(); pushSave(); });
   e.querySelectorAll(".pseg button").forEach(b => b.onclick = () => { q.allow = b.dataset.allow; renderPush(); pushSave(); });
+  const ra = $("#prat"); if (ra) ra.onchange = () => { if (!/^\d\d:\d\d$/.test(ra.value)) return; rp.at = ra.value; d.report = rp; ra.blur(); renderPush(); repSave(rp); };
   ["pqf", "pqt"].forEach(id => { const i = $("#" + id); if (i) i.onchange = () => {
     if (!/^\d\d:\d\d$/.test(i.value)) return; q[id === "pqf" ? "from" : "to"] = i.value; i.blur(); renderPush(); pushSave(); }; });
   $("#ptest").onclick = async () => {
@@ -3914,7 +4377,7 @@ function openPick(btn){
   $("#mback").classList.add("show"); $("#msheet").classList.add("show");
 }
 function closePick(){ $("#mback").classList.remove("show"); $("#msheet").classList.remove("show"); pickKey = null; }
-$("#mclose").onclick = closePick; $("#mback").onclick = closePick;
+$("#mclose").onclick = closePick; $("#mback").onclick = () => { closePick(); closeG(); };
 $("#msearch").addEventListener("input", e => { const t = e.target.value.toLowerCase().trim();
   $("#mlist").querySelectorAll(".mopt").forEach(el => el.style.display = !t || !el.dataset.v || el.dataset.s.includes(t) ? "" : "none"); });
 function buildPresets(){
@@ -4032,6 +4495,185 @@ try {
   const nb = sp && document.querySelector(`nav button[data-p="${sp}"]`); if (nb && sp !== pane) nb.click();
   if (sessionStorage.getItem("orchVer")) { sessionStorage.removeItem("orchVer"); setTimeout(() => toast("✨ Siden er opdateret"), 400); }
 } catch (e) {}
+// ---------------------------------------------------------------- generic sheet
+let gKind = null;
+function openG(kind, title, html){ gKind = kind; $("#gtitle").textContent = title; $("#gbody").innerHTML = html;
+  $("#mback").classList.add("show"); $("#gsheet").classList.add("show"); }
+function closeG(){ $("#gsheet").classList.remove("show"); if (!$("#msheet").classList.contains("show")) $("#mback").classList.remove("show"); gKind = null; }
+$("#gclose").onclick = closeG;
+// ---------------------------------------------------------------- ⏸ stop menu
+function stopMenu(s, refresh){
+  const sp = s.stop || {}, cur = s.pause_pending ? "task" : sp.mode || "";
+  const at = sp.at || localStorage.getItem("orchStopAt") || "07:00";
+  if (refresh) { const t = document.activeElement; if (t && t.id === "stat") return; }
+  const o = (k, ic, b, sub, extra) => `<button class="gopt${cur === k ? " on" : ""}" data-m="${k}"><span class="gi">${ic}</span><span style="flex:1;min-width:0"><b>${b}</b><small>${sub}</small>${extra || ""}</span></button>`;
+  const h = (s.running ? o("task", "⏹", "Efter denne opgave", "Stopper pænt, når den opgave der kører nu er færdig") +
+      o("milestone", "🏁", "Efter denne milepæl", "Gør milepælen færdig (opgaver, review og dokumentation) og stopper så, i stedet for at spørge om den næste") +
+      o("time", "🕖", cur === "time" ? `Kl. ${esc(sp.at || "")}` : "På et bestemt tidspunkt",
+        "Starter ingen ny opgave efter tidspunktet. Den opgave, der kører, gøres færdig",
+        `<span class="gt"><input type="time" id="stat" value="${esc(at)}"><span class="gnote" style="margin:0">tryk for at sætte</span></span>`) : "") +
+    (cur ? o("cancel", "↩️", "Fortryd stop", "Kører videre som normalt") : "") +
+    (!s.running ? `<div class="gnote">Orchestratoren kører ikke.</div>` : "");
+  if (refresh && $("#gbody").innerHTML.length && gKind === "stop") { /* keep the open menu, only reflect the state */
+    $("#gbody").querySelectorAll(".gopt").forEach(b => b.classList.toggle("on", b.dataset.m === cur)); return; }
+  openG("stop", "⏸ Hvornår skal den stoppe?", h);
+  $("#gbody").querySelectorAll(".gopt").forEach(b => b.onclick = async e => {
+    if (e.target.tagName === "INPUT") return;
+    const m = b.dataset.m, body = {mode: m};
+    if (m === "time") { const v = $("#stat").value; if (!/^\d\d:\d\d$/.test(v)) return toast("Vælg et tidspunkt"); body.at = v; localStorage.setItem("orchStopAt", v); }
+    try { await post("/api/stop", body);
+      toast({task: "⏸ Stopper efter denne opgave", milestone: "⏸ Stopper efter milepælen", time: `⏸ Starter ingen ny opgave efter kl. ${body.at}`, cancel: "↩️ Stop fortrudt"}[m]);
+      closeG(); setTimeout(poll, 300); }
+    catch (err) { toast("Fejl: " + err.message); }
+  });
+  const ti = $("#stat"); if (ti) ti.onchange = () => { if (/^\d\d:\d\d$/.test(ti.value)) ti.closest(".gopt").click(); };
+}
+// ---------------------------------------------------------------- 📝 tips to the worker
+$("#tipb").onclick = () => { if (!state) return;
+  openG("tip", "📝 Besked til workeren", `<textarea id="tipt" maxlength="1500" placeholder="Fx: Brug den eksisterende Gem-Log i stedet for at skrive en ny"></textarea>` +
+    `<div class="gnote">Workeren får beskeden i sit næste modelkald (mens den arbejder) og i alle senere forsøg på opgaven. ` +
+    `Kører der ingen opgave, får den næste opgave beskeden.</div><button class="pri gbtn" id="tips">Send til workeren</button><div id="tipl"></div>`);
+  tipList(state);
+  $("#tips").onclick = async () => {
+    const t = $("#tipt").value.trim(); if (!t) return $("#tipt").focus();
+    $("#tips").disabled = true;
+    try { const r = await post("/api/tip", {text: t}); $("#tipt").value = ""; if (state) { state.tips = r.tips; tipList(state); } toast("📝 Sendt – workeren får den i næste modelkald"); }
+    catch (e) { toast("Fejl: " + e.message); }
+    $("#tips").disabled = false;
+  };
+};
+function tipList(s){
+  const e = $("#tipl"); if (!e) return;
+  const lst = (s.tips || []).slice().reverse();
+  e.innerHTML = lst.length ? `<h4>Sendte beskeder</h4>` + lst.map(t => {
+    const st = t.task_done ? [`✓ ${esc(t.task || "")} er færdig`, ""] : t.seen ? [`👁 givet til modellen${t.task ? " · " + esc(t.task) : ""} kl. ${hhmm(t.seen)}`, "seen"]
+      : [`⏳ venter${t.task ? " · " + esc(t.task) : " på næste opgave"}`, "wait"];
+    return `<div class="tipr"><span class="tx3">${esc(t.text)}<span class="ts ${st[1]}">${st[0]} · skrevet kl. ${hhmm(t.at)}</span></span>` +
+      (!t.seen ? `<button data-rm="${esc(t.id)}">Fortryd</button>` : "") + `</div>`; }).join("") : "";
+  e.querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => {
+    try { const r = await post("/api/tip", {remove: b.dataset.rm}); state.tips = r.tips; tipList(state); } catch (err) { toast("Fejl: " + err.message); } });
+}
+// ---------------------------------------------------------------- 🌅 morning card
+async function loadReport(){
+  const seen = +localStorage.getItem("orchRepSeen") || 0, now = Date.now() / 1000;
+  if (now - seen < 6 * 3600) return;
+  let r; try { r = await (await fetch(`/api/report?since=${seen || now - 14 * 3600}`, {cache: "no-store"})).json(); } catch (e) { return; }
+  if (!r || !r.projects || !r.projects.length) return;
+  const t = r.total, c = [];
+  if (t.passed) c.push(`<span class="ok">✅ ${t.passed} bestået</span>`);
+  if (t.failed + t.skipped) c.push(`<span class="bad">❌ ${t.failed + t.skipped} fejlet/sprunget over</span>`);
+  if (t.milestones) c.push(`<span class="ok">🏁 ${t.milestones} milepæl${t.milestones > 1 ? "e" : ""}</span>`);
+  if (t.attempts) c.push(`<span>🔁 ${t.attempts} forsøg</span>`);
+  if (t.usd) c.push(`<span>💰 $${t.usd.toFixed(2)}</span>`);
+  if (t.waiting) c.push(`<span class="ask">❓ venter på dig</span>`);
+  const ps = r.projects.map(p => `<div class="rp"><b>${esc(p.name)}${p.running ? " · kører" : ""}${p.now ? ` <span style="font-weight:400;color:var(--dim)">${esc(p.now)}</span>` : ""}</b>` +
+    p.milestones.map(m => `<div>🏁 M${m.number} ${esc(m.title)}</div>`).join("") +
+    (p.passed.length ? `<div>✅ ${p.passed.map(x => esc(String(x.id).replace(/^M\d+\./, ""))).join(", ")}</div>` : "") +
+    p.failed.map(x => `<div>${x.status === "skipped" ? "⏭" : "❌"} ${esc(x.id)} ${esc(x.title)}</div>` + (x.why ? `<div class="why">${esc(x.why.trim().split("\n").pop().slice(0, 160))}</div>` : "")).join("") +
+    p.errors.slice(-2).map(x => `<div>⚠️ ${esc(x)}</div>`).join("") +
+    (p.question ? `<div>❓ ${esc(p.question)}</div>` : "") + `</div>`).join("");
+  const e = $("#rep");
+  e.innerHTML = `<div class="rh"><span>🌅</span><b>Siden kl. ${hhmm(r.since)}</b><button id="repx" title="Luk">✕</button></div><div class="rc">${c.join("")}</div>${ps}`;
+  e.classList.add("show");
+  $("#repx").onclick = () => { localStorage.setItem("orchRepSeen", String(Date.now() / 1000)); e.classList.remove("show"); };
+}
+async function repSave(rp){
+  try { await post("/api/report-prefs", rp); pushMsg = "✓ Gemt"; } catch (e) { pushMsg = "Fejl: " + e.message; }
+  renderPush();
+}
+// ---------------------------------------------------------------- 🧾 task detail
+const TD_WIDE = matchMedia("(min-width:1200px) and (hover:hover) and (pointer:fine)");
+let tdSel = null, tdUser = false, tdT = 0, tdKey = "";
+function diffFiles(d){
+  const line = l => `<span class="${l[0] === "+" ? "da" : l[0] === "-" ? "dd" : l.startsWith("@@") ? "dh" : ""}">${esc(l) || " "}</span>`;
+  return d.files.map(f => `<details class="df"><summary><span class="p">${esc(f.path)}</span>` +
+    `<span class="n"><span class="da">+${f.add}</span> <span class="dd">−${f.del}</span></span></summary>` +
+    (f.binary ? `<pre><span>(binær fil)</span></pre>` : `<pre>${f.text.split("\n").filter(l => !/^(new|deleted) file mode|^similarity|^rename /.test(l)).map(line).join("")}</pre>`) +
+    `</details>`).join("") + (d.truncated ? `<div class="gnote">… resten er skåret fra</div>` : "");
+}
+function tdHtml(d, wide){
+  const ST = {done: ["✓ bestået", "ok"], failed: ["✕ fejlet", "bad"], skipped: ["⏭ sprunget over", "bad"], pending: ["venter", ""]};
+  const run = !ST[d.status] || (state && state.running && curTask(state) && curTask(state).id === d.id);
+  const st = run ? ["▶ i gang", "run"] : ST[d.status] || [d.status, ""];
+  const c = [`<span class="${st[1]}">${st[0]}</span>`];
+  if (d.attempts) c.push(`<span>🔁 ${d.attempts} forsøg${d.fails ? ` · ${d.fails} fejlede tests` : ""}</span>`);
+  if (+d.began && +d.finished) c.push(`<span>⏱ ${dur(d.finished - d.began)}</span>`);
+  else if (+d.began && run && state) c.push(`<span>⏱ ${dur(state.now - d.began)}</span>`);
+  c.push(d.cloud ? `<span>☁ sky${d.escalated ? " (eskaleret)" : ""}</span>` : `<span>🛠 lokal</span>`);
+  if (+d.usd) c.push(`<span>💰 $${(+d.usd).toFixed(3)}</span>`);
+  if (d.commit) c.push(`<span title="${esc(d.commit.subject)}">🔖 ${esc(d.commit.hash.slice(0, 7))}</span>`);
+  const runs = (d.runs || []).length ? `<div class="tdruns" title="forsøg: grøn = lokal, blå = sky, rød = testen fejlede">` +
+    d.runs.map(r => `<i class="${r.t1 == null ? "now" : r.ok === false ? "bad" : r.cloud ? "cl" : ""}"></i>`).join("") + `</div>` : "";
+  const sec = (key, title, sub, body, open) => `<details class="tdd" data-k="${key}"${open ? " open" : ""}><summary>${title}${sub ? ` <span class="st">${sub}</span>` : ""}</summary><div class="in">${body}</div></details>`;
+  let h = `<div class="tdh"><span class="tid2">${esc(d.id)}</span><b>${esc(d.title)}</b></div>` +
+    `<div class="gnote" style="margin:3px 0 0">M${esc(String(d.milestone))} · ${esc(d.milestone_title || "")}</div><div class="tdc">${c.join("")}</div>` + runs;
+  if (d.commit && d.commit.files.length) {
+    const a = d.commit.files.reduce((x, f) => x + f.add, 0), r = d.commit.files.reduce((x, f) => x + f.del, 0);
+    h += sec("diff", "🧾 Ændringer", `${d.commit.files.length} fil${d.commit.files.length === 1 ? "" : "er"} · <span class="da">+${a}</span> <span class="dd">−${r}</span>`, diffFiles(d.commit), wide);
+  } else h += `<div class="gnote">🧾 ${run ? "Ingen commit endnu: opgaven er i gang." : "Ingen commit for denne opgave."}</div>`;
+  if (d.test) h += sec("test", "🧪 Sidste testkørsel", `forsøg ${d.test.attempt} · kl. ${hhmm(d.test.time)}`,
+    `<pre class="tout">${d.test.cut ? "…\n" : ""}${esc(d.test.text.trim() || "(intet output)")}</pre>`, wide && !(d.commit && d.commit.files.length));
+  if (d.notes.length) h += sec("notes", "🔎 Review-fund", String(d.notes.length), d.notes.map(x => `<div class="note ${esc(x.sev)}"><b>${esc(SEV[x.sev] || x.sev || "fund")}${x.file ? " · " + esc(x.file) : ""}</b>` +
+    `${esc(x.problem)}${x.fix ? `<i>→ ${esc(x.fix)}</i>` : ""}</div>`).join(""), false);
+  if (d.result) h += sec("res", "🏁 Workerens svar", "", `<pre class="tout">${esc(d.result.trim())}</pre>`, false);
+  h += sec("goal", "🎯 Færdig når", "", `<div style="font-size:13.5px">${esc(d.done_when || "")}</div>` +
+    (d.test_cmd ? `<div class="gnote">Test: <code>${esc(d.test_cmd)}</code></div>` : "") +
+    (d.files_planned.length ? `<div class="gnote">📁 ${d.files_planned.map(esc).join(" · ")}</div>` : ""), false);
+  return h;
+}
+async function openTask(id, user){
+  tdSel = id; if (user) tdUser = true;
+  const wide = TD_WIDE.matches, box = wide ? $("#tdpane") : null;
+  let d; try { const r = await fetch(`/api/task?id=${encodeURIComponent(id)}`, {cache: "no-store"}); if (!r.ok) throw new Error(r.status); d = await r.json(); }
+  catch (e) { if (!wide) toast("Kunne ikke hente opgaven: " + e.message); return; }
+  tdT = Date.now();
+  if (wide) {
+    const open = new Set([...box.querySelectorAll("details[open]")].map(x => x.dataset.k || ""));
+    const keep = box.dataset.id === id, top = box.scrollTop;
+    box.innerHTML = tdHtml(d, true); box.dataset.id = id;
+    if (keep) { box.querySelectorAll("details").forEach(x => { if (x.dataset.k) x.open = open.has(x.dataset.k); }); box.scrollTop = top; }
+    tdFit();
+  } else openG("task", `🧾 ${d.id}`, tdHtml(d, false));
+}
+function tdFit(){ const b = $("#tdpane"), p = $("#p-log"); if (b && p && TD_WIDE.matches) b.style.maxHeight = (p.clientHeight - 22) + "px"; }
+addEventListener("resize", tdFit);
+function tdAuto(s){   // desktop: show the running task (or the last one) until the user picks another
+  if (!TD_WIDE.matches) return;
+  const cur = curTask(s), m = s.milestone;
+  const want = tdUser && tdSel ? tdSel : cur ? cur.id : m && m.tasks.length ? [...m.tasks].reverse().find(t => t.status !== "pending")?.id || m.tasks[0].id : null;
+  if (!want) { if (!$("#tdpane").innerHTML) $("#tdpane").innerHTML = `<div class="tdempty">Vælg 🧾 detaljer ved en opgave i loggen</div>`; return; }
+  const key = want + "|" + (cur && cur.id === want ? Math.floor(Date.now() / 20000) : JSON.stringify(m && m.tasks.find(t => t.id === want) || {}));
+  if (key !== tdKey) { tdKey = key; openTask(want); }
+}
+TD_WIDE.addEventListener && TD_WIDE.addEventListener("change", () => { tdKey = ""; if (state) tdAuto(state); });
+$("#log").addEventListener("click", e => {
+  const b = e.target.closest(".tdl"); if (!b) return;
+  e.preventDefault(); e.stopPropagation(); openTask(b.dataset.t, true);
+}, true);
+// ---------------------------------------------------------------- 🕒 plan timeline
+function gantt(m, s, op){
+  const ts = m.tasks.filter(t => +t.began || (t.runs || []).length);
+  if (!ts.length) return "";
+  const now = s.now || Date.now() / 1000, cur = s.running ? curTask(s) : null;
+  const spans = t => {
+    if ((t.runs || []).length) return t.runs.map((r, i) => ({a: +r.t0, b: r.t1 != null ? +r.t1 : (t === cur && i === t.runs.length - 1 ? now : +r.t0 + 60),
+      cls: (r.t1 == null && t === cur ? "now" + (r.cloud ? "" : " lo") : r.ok === false ? "bad" : r.cloud ? "cl" : ""), tip: `forsøg ${i + 1}${r.cloud ? " ☁" : ""}${r.ok === false ? " · testen fejlede" : r.ok ? " · bestået" : ""}`}));
+    const a = +t.began, b = +t.finished || (t === cur ? now : a + 60);
+    return [{a, b, cls: t === cur ? "now" + (t.cloud ? "" : " lo") : t.status === "done" ? (t.cloud ? "cl" : "") : t.status === "skipped" ? "skip" : t.status === "failed" ? "bad" : "", tip: ""}];
+  };
+  const all = ts.flatMap(spans), t0 = Math.min(...all.map(x => x.a)), t1 = Math.max(now - (s.running ? 0 : 0), ...all.map(x => x.b));
+  const W = Math.max(60, t1 - t0), pc = x => ((x - t0) / W * 100).toFixed(2);
+  const rows = m.tasks.map(t => {
+    const sp = ts.includes(t) ? spans(t) : [];
+    return `<div class="grow" title="${esc(t.id + " " + (t.title || ""))}"><span class="gl">${esc(String(t.id).replace(/^M\d+\./, ""))}</span><span class="gt2">` +
+      sp.map(x => `<i class="gb ${x.cls}" style="left:${pc(x.a)}%;width:${Math.max(0.4, (x.b - x.a) / W * 100).toFixed(2)}%"${x.tip ? ` title="${esc(t.id + " " + x.tip)}"` : ""}></i>`).join("") + `</span></div>`;
+  }).join("");
+  const ax = [t0, t0 + W / 2, t1].map(x => `<span style="left:${pc(x)}%">${hhmm(x)}</span>`).join("");
+  return `<details class="gantt" data-id="gantt"${op("gantt") || !document.querySelector(".gantt") ? " open" : ""}><summary>🕒 Tidslinje <small>${dur(t1 - t0)} i alt</small></summary>` +
+    `<div class="gax">${ax}</div>${rows}<div class="glg"><span><i style="background:#2f8a55"></i>lokal</span><span><i style="background:#4a7fc0"></i>sky</span>` +
+    `<span><i style="background:#a84444"></i>testen fejlede</span><span><i style="background:#555c66"></i>sprunget over</span></div></details>`;
+}
+loadReport();
 poll();
 </script></body></html>"""
 

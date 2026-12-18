@@ -447,6 +447,55 @@ def spend(usd, task=None):
             pass
 
 
+# Daily budget for DeepSeek (web page ⚙ → "Dagsbudget", settings.json budget_day, USD; empty = none).
+# Counted across all projects' cloud-usage.jsonl for today. When it is used up, the rest of the day
+# runs locally: no ☁ tasks, no escalation, no reviews. In cloud-only mode the run stops instead.
+# The planner itself is not limited (it is needed to go on; a planning call costs under a cent).
+_BUDGET = {"t": 0.0, "over": False}
+
+
+def budget_day():
+    """Today's limit in USD, read live from settings.json (0 = no limit)."""
+    f = settings_file()
+    try:
+        v = float((json.loads(f.read_text(encoding="utf-8")) or {}).get("budget_day") or 0) if f else 0
+    except (OSError, ValueError, TypeError, AttributeError):
+        v = 0
+    return v if v > 0 else 0
+
+
+def spent_today():
+    if not SPENT_FILE:
+        return 0.0
+    try:
+        return float(_webview().spend_history(SPENT_FILE.parent.parent)["total"]["today"])
+    except Exception:
+        return 0.0
+
+
+def over_budget():
+    """True when today's DeepSeek spend has reached the budget (checked at most every 30 s).
+    Says so and pushes once per day."""
+    if time.time() - _BUDGET["t"] < 30:
+        return _BUDGET["over"]
+    _BUDGET["t"] = time.time()
+    b = budget_day()
+    s = spent_today() if b else 0.0
+    _BUDGET["over"] = over = bool(b) and s >= b
+    if over and SPENT_FILE:
+        mark, day = SPENT_FILE.parent / "budget-hit.txt", datetime.date.today().isoformat()
+        if read(mark).strip() != day:
+            try:
+                mark.write_text(day, encoding="utf-8")
+            except OSError:
+                pass
+            what = "stopper kørslen (kun sky er valgt)" if CLOUD_ONLY else \
+                "resten af døgnet kører alt på den lokale model, og reviews springes over"
+            say(f"💰 Dagsbudgettet på ${b:.2f} er brugt (${s:.2f} i dag): {what}")
+            notify(f"💰 Dagsbudgettet på ${b:.2f} er brugt (${s:.2f}): {what}.", 4, "budget")
+    return over
+
+
 def ledger(entry):
     """Append one DeepSeek call to .orch/logs/cloud-usage.jsonl (the web page's spend history)."""
     if not SPENT_FILE:
@@ -492,6 +541,7 @@ def start_cloud(st, enabled):
         base = "https://api.deepseek.com"
         if not os.environ.get("ORCH_NO_LIVE"):
             LIVE_CLOUD = liveproxy.LiveProxy(base)
+            LIVE_CLOUD.inject = live_tip
             base = LIVE_CLOUD.url
         tmo = float(os.environ.get("ORCH_DSH_MODEL_TIMEOUT_MIN", "60"))
         text = liveproxy.make_cloud_patch(user_patch, base, CLOUD_MODEL, tmo, CLOUD_CONTEXT, CLOUD_EFFORT)
@@ -1083,14 +1133,62 @@ def exclude_pause_file(st):
     if not ex.parent.exists():
         return
     have = read(ex)
-    add = [p for p in (".orch/PAUSE*", ".orch/SVAR*", ".orch/QUESTION*", ".orch/RUN.*", ".orch/settings*") if p not in have]
+    add = [p for p in (".orch/PAUSE*", ".orch/SVAR*", ".orch/QUESTION*", ".orch/RUN.*", ".orch/settings*",
+                       ".orch/TIPS*", ".orch/STOP*") if p not in have]
     if add:
         with open(ex, "a", encoding="utf-8") as f:
             f.write("\n" + "\n".join(add) + "\n")
 
 
+def stop_request(st):
+    """.orch/STOP.json from the web page: {"mode": "milestone"} or {"mode": "time", "until": epoch, "at": "07:00"}."""
+    try:
+        d = json.loads((st.dir / "STOP.json").read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def clear_stop(st):
+    try:
+        (st.dir / "STOP.json").unlink()
+    except OSError:
+        pass
+
+
+def check_stop_time(st):
+    """True (and stops) once the time the user chose has passed; checked between tasks."""
+    s = stop_request(st)
+    if s.get("mode") != "time":
+        return False
+    try:
+        until = float(s.get("until") or 0)
+    except (TypeError, ValueError):
+        until = 0
+    if not until or time.time() < until:
+        return False
+    clear_stop(st)
+    st.save()
+    say(f"⏸ Klokken er over {s.get('at', '?')}: stopper som ønsket. Kør 'run' igen for at fortsætte.")
+    notify(f"Stoppet kl. {datetime.datetime.now():%H:%M} som ønsket (pause kl. {s.get('at', '?')}).", 3, "done")
+    return True
+
+
+def check_stop_milestone(st, m):
+    """After a finished milestone: stop instead of asking for the next one, if the user asked."""
+    if stop_request(st).get("mode") != "milestone":
+        return False
+    clear_stop(st)
+    st.save()
+    say(f"⏸ Milepælen »{m['title']}« er færdig: stopper som ønsket. Kør 'run' igen for at planlægge næste.")
+    notify(f"Milepælen »{m['title'][:60]}« er færdig. Stoppet som ønsket.", 3, "done")
+    return True
+
+
 def check_pause(st):
     """True if the user asked for a pause; the file is used up so the next run continues."""
+    if check_stop_time(st):
+        return True
     files = pause_files(st)
     if not files:
         return False
@@ -1451,6 +1549,9 @@ class CloudReviewer(DeepSeekPlanner):
         self.last_usage = {}
 
     def review(self, st, what, system, user, schema):
+        if over_budget():
+            say(f"  review ({what}) sprunget over: dagsbudgettet er brugt")
+            return None
         say(f"  ☁ review ({what}) med {self.model} ...")
         try:
             data = pcall(self, f"review ({what})", system, user, schema)
@@ -1624,12 +1725,82 @@ def last_review(st):
 
 
 # ---------------------------------------------------------------- worker + test
+# Tips from the user (web page 📝): .orch/TIPS.json, a list of {id, text, at, task, seen}.
+# A tip sent while a task runs belongs to that task (else to the next task that starts). It goes
+# into the prompt of every later attempt of that task, and while an attempt runs the live proxy
+# adds it to each model call (dsh only), so the worker sees it from its next step on.
+TIPS_FILE = None     # set in main
+ATTEMPT_TIPS = set() # tip ids already in the running attempt's prompt
+
+
+def tips_load():
+    try:
+        d = json.loads(TIPS_FILE.read_text(encoding="utf-8")) if TIPS_FILE else []
+        return d if isinstance(d, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def tips_save(lst):
+    if not TIPS_FILE:
+        return
+    try:
+        tmp = TIPS_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(lst[-50:], ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, TIPS_FILE)
+    except OSError:
+        pass
+
+
+def tips_for(task_id, claim=False):
+    """Tips for this task; claim=True also gives it the tips no task has taken yet."""
+    lst, changed = tips_load(), False
+    for t in lst:
+        if claim and not t.get("task"):
+            t["task"], changed = task_id, True
+    if changed:
+        tips_save(lst)
+    return [t for t in lst if t.get("task") == task_id and str(t.get("text") or "").strip()]
+
+
+def tips_mark_seen(ids):
+    if not ids:
+        return
+    lst = tips_load()
+    for t in lst:
+        if t.get("id") in ids and not t.get("seen"):
+            t["seen"] = time.time()
+    tips_save(lst)
+
+
+def live_tip():
+    """Called by the live proxy before each model call: text to add, or None."""
+    t = CURRENT_TASK
+    if not t:
+        return None
+    new = [x for x in tips_for(t["id"]) if x.get("id") not in ATTEMPT_TIPS]
+    if not new:
+        return None
+    tips_mark_seen({x.get("id") for x in new})
+    return ("\n\n[BESKED FRA BRUGEREN, skrevet mens du arbejder (gentages i hvert kald, så længe opgaven kører). "
+            "Følg den, så længe den ikke strider mod opgaven eller reglerne:\n"
+            + "\n".join("- " + " ".join(str(x["text"]).split())[:1500] for x in new) + "]")
+
+
 def run_worker(st, task, note=""):
     st.logs.mkdir(parents=True, exist_ok=True)
     n = task.get("attempts", 0)
     def log(ext):
         return st.logs / f"{task['id']}-{n}{ext}"
     retry = f"\nTIDLIGERE FORSØG FEJLEDE. Bemærkning fra orchestratoren:\n{note}\n" if note else ""
+    tips = tips_for(task["id"], claim=True)
+    ATTEMPT_TIPS.clear()
+    ATTEMPT_TIPS.update(x.get("id") for x in tips)
+    tips_mark_seen(set(ATTEMPT_TIPS))
+    if tips:
+        say(f"    📝 {len(tips)} besked(er) fra brugeren med i prompten")
+        retry += ("\nBESKEDER FRA BRUGEREN (følg dem, så længe de ikke strider mod opgaven eller reglerne):\n"
+                  + "\n".join("- " + " ".join(str(x["text"]).split())[:1500] for x in tips) + "\n")
     bridge = TestBridge(st, task)
     helper = bridge.helper.relative_to(st.proj)
     bridge_txt = f"""KØR TESTEN UDEN SANDKASSE: `python {helper}`
@@ -1789,6 +1960,7 @@ def start_live(st):
             say(f"Live-visning slået fra: fandt ikke llm-pi-ai/Ollama-URL i {user_patch}")
             return
         LIVE = liveproxy.LiveProxy()
+        LIVE.inject = live_tip
         st.logs.mkdir(parents=True, exist_ok=True)
         LIVE_PATCH = st.logs / "dsh-live.patch.yml"
         tmo = float(os.environ.get("ORCH_DSH_MODEL_TIMEOUT_MIN", "60"))
@@ -1861,8 +2033,8 @@ def _args_summary(args):
 
 
 def is_cloud(task):
-    """Does this task run on the cloud model?"""
-    return bool(CLOUD) and (CLOUD_ONLY or task.get("worker") == "cloud")
+    """Does this task run on the cloud model? (Not when today's budget is used up.)"""
+    return bool(CLOUD) and (CLOUD_ONLY or (task.get("worker") == "cloud" and not over_budget()))
 
 
 def model_context_size():
@@ -2334,6 +2506,9 @@ def execute_task(st, planner, m, task):
         task["in_progress"] = True
         st.save()
         on_cloud = is_cloud(task)
+        runs = task.setdefault("runs", [])
+        runs.append({"t0": round(time.time()), "cloud": on_cloud})
+        del runs[:-20]
         say(f"▶ {task['id']} {task['title']} (forsøg {task['attempts']})"
             + (f" ☁ {CLOUD_MODEL}" if on_cloud else f" 🛠 {WORKER} · {worker_model_name().removesuffix(':latest')}"))
         result = run_worker(st, task, note)
@@ -2365,6 +2540,9 @@ def execute_task(st, planner, m, task):
         task["in_progress"] = False
         if not ok:
             task["had_fail"] = True
+            task["fails"] = task.get("fails", 0) + 1
+        if task.get("runs"):
+            task["runs"][-1].update(t1=round(time.time()), ok=bool(ok))
         st.save()
         if ok and not has_changes(st, base):
             say("  ⚠ testen bestod, men workeren har ikke ændret nogen filer")
@@ -2419,7 +2597,8 @@ def execute_task(st, planner, m, task):
         if task["attempts"] < MAX_ATTEMPTS and not note:
             note = f"Testen fejlede med:\n{test_out}" + review_test_failure(st, task, test_out, "slut-test")
             continue
-        if CLOUD and not CLOUD_ONLY and task.get("worker") != "cloud" and not task.get("escalated"):
+        if CLOUD and not CLOUD_ONLY and task.get("worker") != "cloud" and not task.get("escalated") \
+                and not over_budget():
             task["worker"], task["escalated"] = "cloud", True
             st.save()
             say(f"  ☁ den lokale model har fejlet {task['attempts']} gange: {task['id']} flyttes til {CLOUD_MODEL}")
@@ -2439,13 +2618,13 @@ def execute_task(st, planner, m, task):
             i = m["tasks"].index(task)
             for t in rv["new_tasks"]:
                 t.update(status="pending", attempts=0)
-            task["status"] = "failed"
+            task["status"], task["ended_at"] = "failed", time.time()
             m["tasks"][i + 1:i + 1] = rv["new_tasks"]
             st.save()
             say(f"  opgaven er delt op i {len(rv['new_tasks'])} mindre opgaver")
             return
         if rv["action"] == "skip":
-            task["status"] = "skipped"
+            task["status"], task["ended_at"] = "skipped", time.time()
             st.save()
             return
         # ask_user, or retries exhausted
@@ -2456,7 +2635,7 @@ def execute_task(st, planner, m, task):
             st.save()
             sys.exit(0)
         if a.lower() == "s":
-            task["status"] = "skipped"
+            task["status"], task["ended_at"] = "skipped", time.time()
             st.save()
             return
         note, task["attempts"] = a, 0
@@ -2542,11 +2721,18 @@ def cmd_run(st, planner):
             if t["status"] == "pending":
                 if check_pause(st):
                     return
+                if CLOUD_ONLY and CLOUD and over_budget():
+                    st.save()
+                    say("⏸ Stoppet: dagsbudgettet er brugt, og kun sky er valgt. Kør 'run' igen i morgen, "
+                        "eller hæv budgettet under ⚙.")
+                    return
                 check_reload(st)
                 execute_task(st, planner, m, t)
         rv = m.get("review") or review_milestone(st, m)
         summarize_milestone(st, planner, m)
         show_milestone(m)
+        if check_stop_milestone(st, m):
+            return
         imp = len([f for f in (rv or {}).get("findings", []) if f["severity"] == "important"])
         if rv:
             print(f"Review: {imp} vigtige og {len(rv['findings']) - imp} mindre fund "
@@ -2717,8 +2903,9 @@ def main():
         for f in pause_files(st):
             f.unlink()
         say("En gammel PAUSE-fil er fjernet ved start.")
-    global PLANNER_LIVE_DIR, SPENT_FILE
+    global PLANNER_LIVE_DIR, SPENT_FILE, TIPS_FILE
     PLANNER_LIVE_DIR = st.logs
+    TIPS_FILE = st.dir / "TIPS.json"
     SPENT_FILE = st.logs / "cloud-spent.json"
     spend(0)   # the page shows this run's total from the start
     global CLOUD_ONLY
