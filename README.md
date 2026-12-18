@@ -109,11 +109,16 @@ hvor du slap.
 | 🔍 **Review** | En cloud-model gennemgår nye tests og hver færdig milepæl. |
 | 📱 **Webside til telefonen** | Log, live-visning af modellen, plan, svar på spørgsmål, pause og indstillinger. |
 | 🔔 **Push-beskeder** | Besked via ntfy, når den stopper, spørger om noget eller sidder fast. |
-| 🗂️ **Flere projekter** | Én fælles webside til alle projekter. Start, pause og kø fra telefonen. |
+| 🗂️ **Flere projekter** | Én fælles webside til alle projekter. Start og pause fra telefonen. |
 | 🌉 **Test-bro** | Workeren kører i en sandkasse, men kan få opgavens egen test kørt uden for den, fx til browsertests. |
 | 👁️ **Billedværktøj** | Workeren kan få et screenshot beskrevet af en lille billedmodel. |
-| ⏸️ **Pause og genoptag** | Stopper pænt efter den aktuelle opgave. `run` fortsætter, hvor den slap. |
-| 💰 **Prisoverblik** | Tokens og anslået pris efter hvert cloud-kald. |
+| ⏸️ **Pause og genoptag** | Stop efter opgaven, efter milepælen eller på et klokkeslæt. `run` fortsætter, hvor den slap. |
+| 💰 **Prisoverblik og budgetloft** | Tokens og pris efter hvert cloud-kald. Med et dagsbudget kører resten af døgnet lokalt, når det er brugt. |
+| 📝 **Tip til workeren** | Send en besked fra websiden; den kommer med i workerens næste modelkald og senere forsøg. |
+| 🌅 **Morgenrapport** | Push og kort på websiden med nattens resultat: bestået, fejlet, pris og om noget venter. |
+| 🧾 **Opgavedetaljer og tidslinje** | Commit-diff, testoutput og review pr. opgave, og en tidslinje over forsøgene i Plan. |
+| ⏭️ **Projektkø** | Flere projekter i kø, der starter af sig selv, når det kørende stopper. |
+| 👆 **Svar fra push** | Spørgsmålets valg (fx Ja / Commit) er knapper i push-beskeden, med engangskoder. |
 
 ## Krav
 

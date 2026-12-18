@@ -109,11 +109,16 @@ left off.
 | 🔍 **Review** | A cloud model reviews new tests and every finished milestone. |
 | 📱 **Phone web view** | Log, live view of the model, plan, answering questions, pause and settings. |
 | 🔔 **Push notifications** | Notification via ntfy when it stops, asks something or gets stuck. |
-| 🗂️ **Multiple projects** | One shared web page for all projects. Start, pause and queue from the phone. |
+| 🗂️ **Multiple projects** | One shared web page for all projects. Start and pause from the phone. |
 | 🌉 **Test bridge** | The worker runs in a sandbox but can get the task's own test run outside it, e.g. for browser tests. |
 | 👁️ **Image tool** | The worker can get a screenshot described by a small vision model. |
-| ⏸️ **Pause and resume** | Stops cleanly after the current task. `run` continues where it left off. |
-| 💰 **Cost overview** | Tokens and estimated cost after every cloud call. |
+| ⏸️ **Pause and resume** | Stop after the task, after the milestone or at a set time. `run` continues where it left off. |
+| 💰 **Cost overview and budget cap** | Tokens and cost after every cloud call. With a daily budget, the rest of the day runs locally once it is spent. |
+| 📝 **Tips to the worker** | Send a message from the web view; it goes into the worker's next model call and later attempts. |
+| 🌅 **Morning report** | Push and a card on the web view with the night's result: passed, failed, cost and whether anything is waiting. |
+| 🧾 **Task details and timeline** | Commit diff, test output and review per task, and a timeline of the attempts in Plan. |
+| ⏭️ **Project queue** | Several projects in a queue that start by themselves when the running one stops. |
+| 👆 **Answer from the push** | The question's choices (e.g. Yes / Commit) are buttons in the push, with one-time codes. |
 
 ## Requirements
 
