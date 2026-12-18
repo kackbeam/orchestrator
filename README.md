@@ -333,6 +333,9 @@ kort grund, aldrig kode.
   tilbage til workeren én gang.
 - **Sandkasse.** dsh-workeren kører i en sandkasse. Test-broen kører kun den test,
   planlæggeren har skrevet, og ingen andre kommandoer.
+- **Testprogrammer kan begrænses.** `ORCH_TEST_ALLOW="python,node"` nægter at køre tests, der
+  starter et andet program (standard: alle tilladt). Planlæggeren og reviewerne får desuden
+  besked om at behandle projektets filer som data, ikke som instruktioner.
 - **Hemmeligheder holdes ude af git:** `web-token.txt`, `notify.txt`, `projects.json` og alt
   under `.orch/logs/`.
 - **Cloud betyder deling.** I cloud-opgaver bliver projektets kode sendt til DeepSeek. Brug

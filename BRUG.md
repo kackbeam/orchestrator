@@ -96,6 +96,8 @@ python orchestrator.py doctor [<projekt>]
 | `ORCH_TEST_TIMEOUT_MIN` | 30 | Maks. minutter pr. testkørsel (sluttest og test-broen) |
 | `ORCH_POWERSHELL` | `powershell` | PowerShell-programmet, der kører testen (fx `pwsh`) |
 | `ORCH_RED_TEST` | (tom) | `1`: kør opgavens test på udgangspunktet, når testfiler er ændret; består den der, sendes opgaven tilbage én gang |
+| `ORCH_SNAPSHOT` | 1 | Gem et git-snapshot af arbejdstræet pr. forsøg under `refs/orch/<opgave>/<forsøg>` (`0` slår fra) |
+| `ORCH_TEST_ALLOW` | (tom) | Kommasepareret liste over tilladte testprogrammer (fx `python,node`); tom = alle |
 | `DSH_CMD` | dsh.cmd i DeepSeek Harness | Sti til dsh |
 
 ## Bemærk
@@ -119,6 +121,12 @@ python orchestrator.py doctor [<projekt>]
 - Tests: `python -m unittest discover -s tests` (kun standardbiblioteket; node bruges til at
   tjekke websidens JavaScript, hvis det er installeret). CI kører dem på Windows ved hvert push
   (`.github/workflows/tests.yml`).
+- Hvert worker-forsøg gemmer et snapshot af arbejdstræet som `refs/orch/<opgave>/<forsøg>`
+  (se `git for-each-ref refs/orch/`). De pushet ikke og kan slås fra med `ORCH_SNAPSHOT=0`.
+  Gendan fx med `git restore --source=refs/orch/M1.T1/1 --staged --worktree .`; filer, der er
+  oprettet senere, skal slettes manuelt.
+- `ORCH_TEST_ALLOW="python,node"` nægter at køre en test, der starter et andet program. Den
+  gælder både sluttesten og test-broen. Tom = alle programmer tilladt (standard).
 
 ## Snyd-vagt før commit
 

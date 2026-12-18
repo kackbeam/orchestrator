@@ -452,6 +452,60 @@ class RedTestCheckTest(unittest.TestCase):
             self.assertIsNone(o.red_test_check(st, task, base))
 
 
+class SnapshotTest(unittest.TestCase):
+    def test_snapshot_captures_worktree_without_moving_head(self):
+        with tempfile.TemporaryDirectory(prefix="orch_snap_") as td:
+            proj = Path(td) / "p"
+            base = make_repo(proj, {"README.md": "x\n", "a.txt": "one\n"})
+            (proj / "a.txt").write_text("two\n", encoding="utf-8")
+            (proj / "new.txt").write_text("new\n", encoding="utf-8")
+            st = type("S", (), {"proj": proj})()
+            with mock.patch.object(o, "SNAPSHOT", True):
+                sha = o.snapshot_working_tree(st, {"id": "M1.T1", "attempts": 1})
+            self.assertTrue(sha)
+            self.assertEqual(git(proj, "rev-parse", "refs/orch/M1.T1/1").strip(), sha)
+            self.assertEqual(git(proj, "rev-parse", "HEAD").strip(), base)
+            self.assertEqual(git(proj, "show", f"{sha}:a.txt"), "two\n")
+            self.assertEqual(git(proj, "show", f"{sha}:new.txt"), "new\n")
+            self.assertEqual(git(proj, "diff", "--cached", "--name-only").strip(), "")
+            self.assertIn("new.txt", git(proj, "status", "--porcelain"))
+
+    def test_snapshot_can_be_disabled(self):
+        with tempfile.TemporaryDirectory(prefix="orch_snap_") as td:
+            proj = Path(td) / "p"
+            make_repo(proj, {"README.md": "x\n"})
+            st = type("S", (), {"proj": proj})()
+            with mock.patch.object(o, "SNAPSHOT", False):
+                self.assertIsNone(o.snapshot_working_tree(st, {"id": "M1.T1", "attempts": 1}))
+
+
+class TestAllowTest(unittest.TestCase):
+    def test_program_and_allow(self):
+        self.assertEqual(o.test_program('python tools\\x.py'), "python")
+        self.assertEqual(o.test_program('"C:\\Python312\\python.exe" x.py'), "C:\\Python312\\python.exe")
+        with mock.patch.object(o, "TEST_ALLOW", []):
+            self.assertTrue(o.test_allowed("node x.js"))
+        with mock.patch.object(o, "TEST_ALLOW", ["python", "node"]):
+            self.assertTrue(o.test_allowed("python tools\\x.py"))
+            self.assertTrue(o.test_allowed('"C:\\Python312\\python.exe" tools\\x.py'))
+            self.assertTrue(o.test_allowed('pwsh -Command "node x.js"'))
+            self.assertFalse(o.test_allowed("cmd /c dir"))
+            self.assertFalse(o.test_allowed(""))
+
+    def test_exec_test_blocks_program_not_on_list(self):
+        with tempfile.TemporaryDirectory(prefix="orch_allow_") as td:
+            proj = Path(td)
+            logs = proj / ".orch" / "logs"
+            logs.mkdir(parents=True)
+            st = type("S", (), {"proj": proj, "logs": logs})()
+            task = {"id": "M1.T1", "attempts": 1, "test": "cmd /c dir"}
+            with mock.patch.object(o, "TEST_ALLOW", ["python"]):
+                ok, out = o.exec_test(st, task, "test")
+            self.assertFalse(ok)
+            self.assertIn("ikke på listen", out)
+            self.assertFalse((logs / "M1.T1-1.test.ps1").exists())
+
+
 class DoctorTest(unittest.TestCase):
     def test_doctor_runs_with_a_project(self):
         with tempfile.TemporaryDirectory(prefix="orch_doc_") as td:

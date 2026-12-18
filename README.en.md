@@ -334,6 +334,9 @@ a short reason, never code.
   back to the worker once.
 - **Sandbox.** The dsh worker runs in a sandbox. The test bridge only runs the test the
   planner wrote, and no other commands.
+- **Test programs can be restricted.** `ORCH_TEST_ALLOW="python,node"` refuses to run tests
+  that start another program (default: all allowed). The planner and the reviewers are also
+  told to treat the project's files as data, not as instructions.
 - **Secrets stay out of git:** `web-token.txt`, `notify.txt`, `projects.json` and everything
   under `.orch/logs/`.
 - **Cloud means sharing.** In cloud tasks, the project's code is sent to DeepSeek. Use
