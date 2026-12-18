@@ -162,9 +162,14 @@ def ask_model(user):
 
 
 # ---------------------------------------------------------------- one sync round
-def wiki_ready():
+def wiki_ready(pull=True):
+    """Wiki pages for the docs model. In dry-run (pull=False) nothing is written: an existing
+    cache is read as it is, and without a cache there are simply no wiki pages."""
     if (WIKI / ".git").exists():
-        git("pull", "-q", "--rebase", cwd=WIKI, check=False)
+        if pull:
+            git("pull", "-q", "--rebase", cwd=WIKI, check=False)
+    elif not pull:
+        return {f"wiki/{p.name}": p for p in sorted(WIKI.glob("*.md"))}
     else:
         r = subprocess.run(["git", "clone", "-q", WIKI_URL, str(WIKI)], capture_output=True, text=True, creationflags=NOWIN)
         if r.returncode:
@@ -201,7 +206,7 @@ def sync_round(base, dry):
         size += len(block)
         if size >= DIFF_MAX:
             break
-    pages = wiki_ready()
+    pages = wiki_ready(pull=not dry)
     files = {f: (ROOT / f) for f in READMES} | pages
     docs = "".join(f"\n===== FILE: {n} =====\n{p.read_text(encoding='utf-8')}" for n, p in files.items())
     user = f"# NEW COMMITS\n{''.join(parts)}\n\n# CURRENT DOCS\n{docs}"
@@ -276,6 +281,15 @@ def main():
     a = ap.parse_args()
     hook = GITDIR / "hooks" / "post-commit"
     if a.install:
+        if hook.exists():
+            try:
+                old = hook.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                old = ""
+            if old and "docs_sync" not in old:   # keep a user's own hook as a backup
+                bak = hook.with_name(hook.name + ".before-docs-sync.bak")
+                bak.write_text(old, encoding="utf-8", newline="\n")
+                print(f"Den gamle hook er gemt som {bak}")
         hook.write_text(HOOK, encoding="utf-8", newline="\n")
         if not LAST.exists():
             LAST.write_text(git("rev-parse", "HEAD"), encoding="utf-8")

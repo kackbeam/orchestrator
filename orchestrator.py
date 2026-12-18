@@ -13,7 +13,7 @@ Usage:
   python orchestrator.py notify            # opsæt/test push-beskeder til telefonen (ntfy)
   python orchestrator.py web    <project>   # webside til telefonen (starter også selv med 'run')
 """
-import base64, argparse, datetime, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, urllib.error, urllib.request
+import base64, argparse, datetime, http.client, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, urllib.error, urllib.request
 from pathlib import Path
 
 # ---------------------------------------------------------------- settings from the web page
@@ -103,6 +103,8 @@ LOCAL_MODEL = os.environ.get("ORCH_LOCAL_MODEL", "qwen4-35b-64k:latest")
 OLLAMA = "http://127.0.0.1:11434/api/chat"
 # Plans carry full specs in every task prompt, and reasoning counts as output too.
 DEEPSEEK_MAX_TOKENS = int(os.environ.get("ORCH_DEEPSEEK_MAX_TOKENS", "131072"))
+# Retries for transient DeepSeek API errors (429/5xx/network), with exponential backoff.
+DEEPSEEK_RETRIES = max(1, int(os.environ.get("ORCH_DEEPSEEK_RETRIES", "4")))
 TEST_TIMEOUT_MIN = 30
 # Test bridge: the sandboxed worker may ask the orchestrator to run the task's own
 # test outside the sandbox (browsers/emulators cannot start inside it). Only the
@@ -255,6 +257,40 @@ def load_user_env(*names):
                     os.environ[n] = winreg.QueryValueEx(k, n)[0]
                 except OSError:
                     pass
+
+
+def _http_retry(call, label="DeepSeek"):
+    """Run call(); retry transient HTTP/network errors with exponential backoff.
+    Permanent errors (bad key, bad request) are raised at once."""
+    n = DEEPSEEK_RETRIES
+    last = None
+    for i in range(n):
+        try:
+            return call()
+        except urllib.error.HTTPError as e:
+            try:
+                body = e.read().decode("utf-8", "replace")[:300]
+            except Exception:
+                body = ""
+            last = RuntimeError(f"{label} API {e.code}: {body}")
+            if e.code not in (408, 409, 429, 500, 502, 503, 504) or i == n - 1:
+                raise last from e
+            wait = None
+            try:
+                wait = float((e.headers or {}).get("Retry-After"))
+            except (TypeError, ValueError):
+                pass
+            wait = min(max(wait if wait is not None else 2.0 * (2 ** i), 1.0), 120.0)
+            say(f"  {label} API {e.code}: venter {wait:.0f} s og prøver igen ({i + 2}/{n})")
+            time.sleep(wait)
+        except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
+            last = RuntimeError(f"{label} API: {e}")
+            if i == n - 1:
+                raise last from e
+            wait = min(2.0 * (2 ** i), 120.0)
+            say(f"  {label} API: {e}; venter {wait:.0f} s og prøver igen ({i + 2}/{n})")
+            time.sleep(wait)
+    raise last or RuntimeError(f"{label} API: ukendt fejl")
 
 
 def tail(text, lines=40, chars=4000):
@@ -532,10 +568,12 @@ def start_cloud(st, enabled):
         return
     try:
         if not CLOUD_MODEL:
-            req = urllib.request.Request("https://api.deepseek.com/models",
-                                         headers={"Authorization": f"Bearer {key}"})
-            with urllib.request.urlopen(req, timeout=30) as r:
-                ids = [m["id"] for m in json.loads(r.read()).get("data", [])]
+            def _models():
+                req = urllib.request.Request("https://api.deepseek.com/models",
+                                             headers={"Authorization": f"Bearer {key}"})
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    return json.loads(r.read())
+            ids = [m["id"] for m in _http_retry(_models, "DeepSeek").get("data", [])]
             CLOUD_MODEL = next((i for i in ids if "flash" in i), ids[0])
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import liveproxy
@@ -1144,6 +1182,66 @@ def exclude_pause_file(st):
             f.write("\n" + "\n".join(add) + "\n")
 
 
+def _pid_alive(pid):
+    """True if the process runs (no Ctrl+C side effect like os.kill(pid, 0) on Windows)."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+    import ctypes
+    k = ctypes.windll.kernel32
+    h = k.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return False
+    code = ctypes.c_ulong()
+    ok = k.GetExitCodeProcess(h, ctypes.byref(code))
+    k.CloseHandle(h)
+    return bool(ok) and code.value == 259   # STILL_ACTIVE
+
+
+def acquire_run_lock(st, attempts=3):
+    """One `run` per project. The lock file holds the supervisor's pid; stale locks are replaced."""
+    f = st.dir / "RUN.lock"
+    for _ in range(attempts):
+        try:
+            fd = os.open(str(f), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(str(os.getpid()))
+            return True
+        except FileExistsError:
+            try:
+                old = int(read(f).strip() or 0)
+            except ValueError:
+                old = 0
+            if old and old != os.getpid() and _pid_alive(old):
+                say(f"⚠ Projektet køres allerede (pid {old}). Stop den først, eller brug websiden.")
+                return False
+            try:
+                f.unlink()   # stale lock
+            except OSError:
+                return False
+        except OSError:
+            return False
+    return False
+
+
+def release_run_lock(st):
+    f = st.dir / "RUN.lock"
+    try:
+        if read(f).strip() == str(os.getpid()):
+            f.unlink()
+    except OSError:
+        pass
+
+
 def stop_request(st):
     """.orch/STOP.json from the web page: {"mode": "milestone"} or {"mode": "time", "until": epoch, "at": "07:00"}."""
     try:
@@ -1437,6 +1535,91 @@ SUMMARY_SCHEMA = {
     "additionalProperties": False,
 }
 
+TASK_ID_RE = re.compile(r"^M\d+\.T\d+[a-z0-9]{0,3}\Z", re.I)
+
+
+def _clean_text(v):
+    return str(v).strip() if isinstance(v, (str, int, float)) else ""
+
+
+def normalize_task(t, where="opgave"):
+    """Validate and normalise one task from a planner or a review. Raises ValueError."""
+    if not isinstance(t, dict):
+        raise ValueError(f"{where} er ikke et objekt")
+    tid = _clean_text(t.get("id"))
+    if not TASK_ID_RE.match(tid):
+        raise ValueError(f"{where} har et ugyldigt id: {tid!r}")
+    task = dict(t)
+    task["id"] = tid
+    for k in ("title", "prompt", "test", "done_when"):
+        v = _clean_text(t.get(k))
+        if not v:
+            raise ValueError(f"{tid}: feltet '{k}' mangler eller er tomt")
+        task[k] = v
+    files = t.get("files")
+    if files is None:
+        files = []
+    if isinstance(files, str):
+        files = [files]
+    if not isinstance(files, list) or not all(isinstance(f, str) for f in files):
+        raise ValueError(f"{tid}: 'files' skal være en liste af tekststrenge")
+    task["files"] = [f.strip() for f in files if f.strip()]
+    task["worker"] = "cloud" if _clean_text(t.get("worker")).lower() == "cloud" else "local"
+    return task
+
+
+def validate_plan(plan):
+    """Check a milestone answer from the planner. Returns (goal_complete, title, rationale, tasks);
+    raises ValueError with a short reason the planner can act on."""
+    if not isinstance(plan, dict):
+        raise ValueError("svaret er ikke et JSON-objekt")
+    if not isinstance(plan.get("goal_complete"), bool):
+        raise ValueError("'goal_complete' skal være true eller false")
+    if plan["goal_complete"]:
+        return True, "", "", []
+    title, rationale = _clean_text(plan.get("title")), _clean_text(plan.get("rationale"))
+    if not title:
+        raise ValueError("milepælen mangler 'title'")
+    tasks = plan.get("tasks")
+    if not isinstance(tasks, list) or not tasks:
+        raise ValueError("milepælen har ingen opgaver")
+    out, seen = [], set()
+    for i, t in enumerate(tasks, 1):
+        task = normalize_task(t, f"opgave {i}")
+        if task["id"].lower() in seen:
+            raise ValueError(f"to opgaver har samme id: {task['id']}")
+        seen.add(task["id"].lower())
+        out.append(task)
+    return False, title, rationale, out
+
+
+def validate_review(rv, m, task):
+    """Check a review of a failed task; normalises split tasks. Raises ValueError."""
+    if not isinstance(rv, dict):
+        raise ValueError("svaret er ikke et JSON-objekt")
+    act = _clean_text(rv.get("action"))
+    if act not in ("retry", "split", "skip", "ask_user"):
+        raise ValueError(f"ukendt action: {act!r}")
+    out = dict(rv)
+    out["action"] = act
+    out["reason"] = _clean_text(rv.get("reason"))
+    out["note_to_worker"] = str(rv.get("note_to_worker") or "")
+    if act == "split":
+        raw = rv.get("new_tasks")
+        if not isinstance(raw, list) or not raw:
+            raise ValueError("split kræver 'new_tasks' med mindst én opgave")
+        others = {str(t.get("id", "")).lower() for t in m.get("tasks", []) if t is not task}
+        tasks = []
+        for i, t in enumerate(raw, 1):
+            nt = normalize_task(t, f"ny opgave {i}")
+            if nt["id"].lower() in others or nt["id"].lower() in {x["id"].lower() for x in tasks}:
+                raise ValueError(f"opgave-id'et {nt['id']} findes allerede i milepælen")
+            tasks.append(nt)
+        out["new_tasks"] = tasks
+    else:
+        out["new_tasks"] = []
+    return out
+
 
 class ClaudePlanner:
     name = "claude"
@@ -1489,14 +1672,14 @@ class DeepSeekPlanner:
         say(f"DeepSeek-planner bruger modellen {self.model}")
 
     def _req(self, path, body=None):
-        req = urllib.request.Request(self.URL + path, json.dumps(body).encode() if body else None,
-                                     {"Authorization": f"Bearer {self.key}",
-                                      "Content-Type": "application/json"})
-        try:
+        data = json.dumps(body).encode() if body else None
+        headers = {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"}
+
+        def once():
+            req = urllib.request.Request(self.URL + path, data, headers)
             with urllib.request.urlopen(req, timeout=1800) as r:
                 return json.loads(r.read())
-        except urllib.error.HTTPError as e:
-            raise RuntimeError(f"DeepSeek API {e.code}: {e.read().decode(errors='replace')[:300]}") from e
+        return _http_retry(once, "DeepSeek")
 
     def _chat(self, body):
         """Chat completion; streamed into a live file when the live view is on."""
@@ -1506,13 +1689,14 @@ class DeepSeekPlanner:
         label = PLANNER_LABEL
         PLANNER_LIVE_DIR.mkdir(parents=True, exist_ok=True)
         path = PLANNER_LIVE_DIR / f"planner-{datetime.datetime.now():%Y%m%d-%H%M%S}.live.txt"
-        req = urllib.request.Request(self.URL + "/chat/completions", json.dumps(body).encode(),
-                                     {"Authorization": f"Bearer {self.key}",
-                                      "Content-Type": "application/json",
-                                      "Accept-Encoding": "identity"})
-        content, usage, finish, phase, n = [], {}, None, None, 0
-        t0 = last = time.time()
-        try:
+        data = json.dumps(body).encode()
+        headers = {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json",
+                   "Accept-Encoding": "identity"}
+
+        def once():
+            req = urllib.request.Request(self.URL + "/chat/completions", data, headers)
+            content, usage, finish, phase, n = [], {}, None, None, 0
+            t0 = last = time.time()
             with urllib.request.urlopen(req, timeout=1800) as r, \
                  open(path, "w", encoding="utf-8") as f:
                 f.write(f"Live: {label} ({self.model}) kl. {now()}\n")
@@ -1520,11 +1704,11 @@ class DeepSeekPlanner:
                     line = raw.decode("utf-8", errors="replace").strip()
                     if not line.startswith("data:"):
                         continue
-                    data = line[5:].strip()
-                    if data == "[DONE]":
+                    data_line = line[5:].strip()
+                    if data_line == "[DONE]":
                         break
                     try:
-                        ev = json.loads(data)
+                        ev = json.loads(data_line)
                     except ValueError:
                         continue
                     if ev.get("usage"):
@@ -1548,10 +1732,9 @@ class DeepSeekPlanner:
                             f"{n:,} tokens".replace(",", "."))
                         last = time.time()
                 f.write(f"\n\n===== slut: {n} tokens på {(time.time() - t0) / 60:.1f} min =====\n")
-        except urllib.error.HTTPError as e:
-            raise RuntimeError(f"DeepSeek API {e.code}: {e.read().decode(errors='replace')[:300]}") from e
-        return {"choices": [{"message": {"content": "".join(content)}, "finish_reason": finish}],
-                "usage": usage}
+            return {"choices": [{"message": {"content": "".join(content)}, "finish_reason": finish}],
+                    "usage": usage}
+        return _http_retry(once, "DeepSeek")
 
     def pick_model(self):
         ids = [m["id"] for m in self._req("/models").get("data", [])]
@@ -1638,6 +1821,23 @@ class LocalPlanner:
     name = "local"
 
     def call(self, system, user, schema, effort=None):
+        last = None
+        for _ in range(2):
+            try:
+                out = self._once(system, user, schema)
+                data = json.loads(out["message"]["content"])
+                if not isinstance(data, dict):
+                    raise ValueError("svaret er ikke et JSON-objekt")
+                missing = [k for k in schema.get("required", []) if k not in data]
+                if missing:
+                    raise ValueError(f"mangler felter: {missing}")
+                return data
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                last = e
+                say(f"  ugyldigt svar fra den lokale planlægger ({e}), prøver igen")
+        raise RuntimeError(f"den lokale planlægger gav ikke gyldig JSON: {last}")
+
+    def _once(self, system, user, schema):
         body = json.dumps({
             "model": LOCAL_MODEL, "stream": False, "format": schema,
             "options": {"num_ctx": 65536},
@@ -1648,7 +1848,7 @@ class LocalPlanner:
         with urllib.request.urlopen(req, timeout=3600) as resp:
             out = json.loads(resp.read())
         say(f"  lokal planner: {out.get('prompt_eval_count')} ind / {out.get('eval_count')} ud tokens")
-        return json.loads(out["message"]["content"])
+        return out
 
 
 # ---------------------------------------------------------------- prompts
@@ -2468,11 +2668,21 @@ debugging across many files or layers, subtle binary/format/protocol reasoning, 
 design that the later tasks build on. Everything else gets "worker": "local". The cloud
 worker has the same tools, sandbox and task-size limits. Tasks the local model fails
 twice are moved to the cloud automatically, so do not mark tasks "cloud" just in case."""
-    plan = pcall(planner, "planlægning af næste milepæl", system, user, PLAN_SCHEMA, effort="high")
-    if plan["goal_complete"]:
+    for attempt in range(3):
+        plan = pcall(planner, "planlægning af næste milepæl", system, user, PLAN_SCHEMA, effort="high")
+        try:
+            complete, title, rationale, tasks = validate_plan(plan)
+            break
+        except ValueError as e:
+            say(f"  ⚠ planen kunne ikke bruges: {e}")
+            if attempt == 2:
+                raise RuntimeError(f"Planlæggeren gav tre ubrugelige planer (sidste fejl: {e})") from None
+            user += (f"\n\n# FEJL I FORRIGE SVAR\nDin sidste plan kunne ikke bruges: {e}\n"
+                     "Svar igen med en gyldig plan, der følger skemaet og reglerne.")
+    if complete:
         return None
     clouds = 0
-    for t in plan["tasks"]:
+    for t in tasks:
         t.update(status="pending", attempts=0)
         if CLOUD and CLOUD_ONLY:
             t["worker"] = "cloud"
@@ -2480,27 +2690,26 @@ twice are moved to the cloud automatically, so do not mark tasks "cloud" just in
         if t.get("worker") == "cloud" and (not CLOUD or clouds >= CLOUD_MAX):
             t["worker"] = "local"
         clouds += t.get("worker") == "cloud"
-    return {"title": plan["title"], "rationale": plan["rationale"],
-            "tasks": plan["tasks"], "status": "proposed"}
+    return {"title": title, "rationale": rationale, "tasks": tasks, "status": "proposed"}
 
 
 def show_milestone(m):
-    print(f"\n=== {m['title']} ===\n{m['rationale']}\n")
+    print(f"\n=== {m.get('title', '')} ===\n{m.get('rationale', '')}\n")
     for t in m["tasks"]:
         mark = {"done": "✔", "failed": "✘", "skipped": "-"}.get(t.get("status"), " ")
         cl = " ☁" if is_cloud(t) or t.get("worker") == "cloud" else ""
-        print(f" [{mark}] {t['id']}  {t['title']}{cl}")
-        print(f"        færdig når: {t['done_when']}")
+        print(f" [{mark}] {t.get('id', '?')}  {t.get('title', '')}{cl}")
+        print(f"        færdig når: {t.get('done_when', '')}")
     if not CLOUD_ONLY and any(t.get("worker") == "cloud" for t in m["tasks"]):
         print(" ☁ = køres af DeepSeek i skyen (koster credits). Skriv fx \"M5.T2 lokalt\" for at ændre.")
     print()
 
 
 def review_failure(st, planner, m, task, result, test_out):
-    user = f"""{project_context(st, 30000)}
+    base_user = f"""{project_context(st, 30000)}
 
-# FAILED TASK (after {task['attempts']} attempts)
-{json.dumps({k: task[k] for k in ('id', 'title', 'prompt', 'files', 'test', 'done_when')}, ensure_ascii=False, indent=1)}
+# FAILED TASK (after {task.get('attempts', 0)} attempts)
+{json.dumps({k: task.get(k, "") for k in ('id', 'title', 'prompt', 'files', 'test', 'done_when')}, ensure_ascii=False, indent=1)}
 
 # LAST WORKER ANSWER
 {tail(result, 40, 4000)}
@@ -2510,8 +2719,18 @@ def review_failure(st, planner, m, task, result, test_out):
 
 # UNCOMMITTED CHANGES
 {git(st.proj, 'status', '--short', check=False)[:2000]}"""
-    return pcall(planner, f"vurdering af fejlet {task['id']}", with_ctx(REVIEW_SYSTEM), user,
-                 REVIEW_SCHEMA, effort="high")
+    last_err = ""
+    for attempt in range(2):
+        user = base_user + (f"\n\n# FEJL I FORRIGE SVAR\n{last_err}\nSvar igen med gyldigt JSON."
+                            if attempt else "")
+        rv = pcall(planner, f"vurdering af fejlet {task.get('id', '?')}", with_ctx(REVIEW_SYSTEM), user,
+                   REVIEW_SCHEMA, effort="high")
+        try:
+            return validate_review(rv, m, task)
+        except ValueError as e:
+            last_err = str(e)
+            say(f"  ⚠ vurderingen kunne ikke bruges: {e}")
+    raise RuntimeError(f"Planlæggeren kunne ikke vurdere fejlen: {last_err}")
 
 
 # A worker run that died on infrastructure (model server down, proxy 502, no answer) is
@@ -2555,6 +2774,9 @@ def wait_for_model(task):
 def execute_task(st, planner, m, task):
     global CURRENT_TASK
     note = ""
+    for k, d in (("title", ""), ("prompt", ""), ("files", []), ("done_when", ""), ("test", "")):
+        if k not in task:   # old/hand-edited plans may lack a field; keep going instead of KeyError
+            task[k] = d
     base = task_base(st, task)
     CURRENT_TASK = task
     if task.pop("in_progress", False) and task.get("attempts", 0) > 0:
@@ -2704,8 +2926,9 @@ def execute_task(st, planner, m, task):
 
 def summarize_milestone(st, planner, m):
     say("Dokumenterer milepælen ...")
-    tasks = "\n\n".join(f"## {t['id']} [{t['status']}] {t['title']}\nFærdig når: {t['done_when']}\n"
-                        f"Test: {t['test']}\nResultat:\n{t.get('result', '')}" for t in m["tasks"])
+    tasks = "\n\n".join(f"## {t.get('id', '?')} [{t.get('status', '')}] {t.get('title', '')}\n"
+                        f"Færdig når: {t.get('done_when', '')}\nTest: {t.get('test', '')}\n"
+                        f"Resultat:\n{t.get('result', '')}" for t in m["tasks"])
     rv = m.get("review")
     review = ("\n# CODE REVIEW OF THE MILESTONE (mention important findings as open issues)\n"
               + rv.get("summary", "") + "\n" + "\n".join(
@@ -2934,7 +3157,12 @@ def main():
             show_milestone(m)
         return
     if not os.environ.get("ORCH_CHILD"):
-        supervise(st)
+        if not acquire_run_lock(st):
+            sys.exit(1)
+        try:
+            supervise(st)
+        finally:
+            release_run_lock(st)
         return
     global WORKER, CODE_SIG, ANSWER_DIR
     CODE_SIG = code_sig()

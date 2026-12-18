@@ -90,6 +90,7 @@ python orchestrator.py web <projekt>
 | `ORCH_LOCAL_MODEL` | `qwen4-35b-64k:latest` | Model til `--planner local` |
 | `ORCH_CONTEXT_MAX` | fra Ollama | Kontekstvinduets størrelse i live-visningen |
 | `ORCH_HERMES_MODEL` | Hermes' standardmodel | Model til `--worker hermes` (fx `qwen4-35b-64k`) |
+| `ORCH_DEEPSEEK_RETRIES` | 4 | Forsøg pr. DeepSeek-kald ved midlertidige netværks-/429-/5xx-fejl |
 | `DSH_CMD` | dsh.cmd i DeepSeek Harness | Sti til dsh |
 
 ## Bemærk
@@ -102,6 +103,8 @@ python orchestrator.py web <projekt>
   hele budgettet, og kompakteringen fejlede med "no text summary content".
 - Har du rettet i `orchestrator.py`, skal en kørende orchestrator genstartes: Python
   læser scriptet ved start. Alt ligger i `.orch\plan.json`, så den fortsætter, hvor den slap.
+- Der kan kun køre ét `run` ad gangen på et projekt. Er et `run` allerede i gang, nægter et nyt
+  at starte (låsefilen `.orch\RUN.lock`). En forældet lås efter en dræbt proces ryddes automatisk.
 - Hermes-workeren bruger Hermes' egen konfiguration (`~\AppData\Local\hermes\config.yaml`,
   model `qwen4-35b-64k` via Ollama). I `-z`-tilstand godkender Hermes selv alle
   kommandoer. Tokenforbrug pr. opgave skrives til `.orch\logs\*.usage.json`.

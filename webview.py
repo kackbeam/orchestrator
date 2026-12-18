@@ -1156,7 +1156,11 @@ def spend_history(orch):
     """DeepSeek spend over time from every project's cloud-usage.jsonl: per day, month, milestone and task."""
     import datetime as dt
     files = {orch / "logs" / "cloud-usage.jsonl"}
-    try:
+    try:   # every registered project: the daily budget counts all of them
+        files |= {d / ".orch" / "logs" / "cloud-usage.jsonl" for _, d in projects(orch)}
+    except Exception:
+        pass
+    try:   # and sibling projects even if they are not registered
         files |= set(orch.parent.parent.glob("*/.orch/logs/cloud-usage.jsonl"))
     except OSError:
         pass
@@ -1188,7 +1192,7 @@ def spend_history(orch):
     today, month = now.date(), (now.year, now.month)
     kind = lambda task: "review" if task.startswith("review:") else "plan" if task == "plan" else "worker"
     days = {(today - dt.timedelta(days=i)).isoformat(): {"worker": 0.0, "review": 0.0, "plan": 0.0} for i in range(30)}
-    months, ms, tasks, projects = {}, {}, {}, {}
+    months, ms, tasks, by_proj = {}, {}, {}, {}
     tot = {"all": 0.0, "today": 0.0, "month": 0.0, "week": 0.0, "calls": len(rows)}
     first = min((r[0] for r in rows), default=None)
     for t, task, usd, proj in rows:
@@ -1205,7 +1209,7 @@ def spend_history(orch):
             d[k] += usd
         mk = f"{t.year}-{t.month:02d}"
         months[mk] = months.get(mk, 0.0) + usd
-        projects[proj] = projects.get(proj, 0.0) + usd
+        by_proj[proj] = by_proj.get(proj, 0.0) + usd
         m = re.search(r"\bM(\d+)", task)
         if m:
             e = ms.setdefault((proj, "M" + m.group(1)), {"project": proj, "ms": "M" + m.group(1), "usd": 0.0,
@@ -1230,7 +1234,7 @@ def spend_history(orch):
         "milestones": sorted(({**e, "usd": r4(e["usd"]), "worker": r4(e["worker"]), "review": r4(e["review"])}
                               for e in ms.values()), key=lambda e: -e["last"])[:12],
         "tasks": sorted(({**e, "usd": r4(e["usd"])} for e in tasks.values()), key=lambda e: -e["usd"])[:5],
-        "projects": [{"project": k, "usd": r4(v)} for k, v in sorted(projects.items(), key=lambda x: -x[1])],
+        "projects": [{"project": k, "usd": r4(v)} for k, v in sorted(by_proj.items(), key=lambda x: -x[1])],
     }
 
 
