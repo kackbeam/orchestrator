@@ -1812,7 +1812,10 @@ pre{margin:0;padding:10px 12px 40px;white-space:pre-wrap;word-break:break-word;
 .tsm span{font-size:11.5px;padding:1px 8px;border-radius:99px;background:#262a31;color:#b9c1cc}
 /* which model does the task: plain text after the chips, a little smaller than the title row's model status */
 .tsm span.wm{background:none;padding:1px 2px 1px 4px;margin-left:16px;font-size:12px;color:#9aa6b3;white-space:nowrap;align-self:center}
-.tsm span.wm b{color:#8fa3ff;font-weight:600}   /* blue-violet, chosen by the user */
+.tsm span.wm b{font-weight:600}
+/* model names everywhere share one colour (blue-violet, chosen by the user) */
+.mdl,.tsm span.wm b,.mpick .nm,.mopt .nm{color:#8fa3ff}
+b.mdl{font-weight:600}
 .tsec.ok>summary{border-left:3px solid #2f6b45} .tsec.fail>summary{border-left:3px solid #6a2c2c}
 .tsec.run>summary{border-left:3px solid var(--blue)} .tsec.run>summary .ic{animation:pulse 1.6s ease-in-out infinite}
 .tsec.ok .tsm .st{background:#1f3a29;color:var(--green)} .tsec.fail .tsm .st{background:#3a2222;color:var(--red)}
@@ -3091,7 +3094,7 @@ function renderXP(s){   // a slim XP bar: one segment per task, the running one 
 function renderFoot(s){
   const c = [], t = curTask(s), lines = sinceTask();
   const chip = (txt, cls, tip) => c.push(`<span class="fc ${cls || ""}"${tip ? ` title="${esc(tip)}"` : ""}>${txt}</span>`);
-  if (s.run) chip(`🧠 ${esc(s.run.planner || "")} → ${s.run.cloud_only || (t && t.cloud) ? "☁ sky" : "🛠 " + esc(s.run.worker || "")}`,
+  if (s.run) chip(`🧠 <b class="mdl">${esc(s.run.planner || "")}</b> → ${s.run.cloud_only || (t && t.cloud) ? `☁ <b class="mdl">sky</b>` : `🛠 <b class="mdl">${esc(s.run.worker || "")}</b>`}`,
                   t && t.cloud ? "sky" : "", "planlægger → worker");
   if (s.running && t && t.started) chip(`⏱ ${dur(s.now - t.started)}`, "", "tid på opgaven");
   if (s.running && t && +t.attempts) chip(`🔁 forsøg ${t.attempts}`, +t.attempts > 1 ? "hi" : "", "forsøg på opgaven");
@@ -3744,7 +3747,7 @@ function renderStats(){
       if (s.steps) ch.push(`<span>👣 ${s.steps} trin</span>`);
       if (s.usd_task) ch.push(`<span>💰 $${s.usd_task.toFixed(3)} pr. opgave</span>`);
       const last = s.last ? new Date(s.last * 1000) : null;
-      return `<div class="mst${s === best ? " best" : ""}"><div class="mn">${s.cloud ? "☁" : "🛠"} ${esc(s.model)}` +
+      return `<div class="mst${s === best ? " best" : ""}"><div class="mn">${s.cloud ? "☁" : "🛠"} <b class="mdl">${esc(s.model)}</b>` +
         `${s === best ? ` <span class="crown">bedst lokalt</span>` : ""}` +
         `<small>${last ? "sidst " + last.toLocaleDateString("da-DK", {day: "numeric", month: "short"}) : ""}</small></div>` +
         `<div class="ch">${ch.join("")}</div>` +
@@ -3786,7 +3789,7 @@ function renderSys(){
   else if (d.ollama && !d.ollama.length) h += `<div class="sym"><div class="mn">🦙 Ingen model i hukommelsen<span>indlæses ved næste modelkald</span></div></div>`;
   else for (const m of d.ollama || []) {
     const gp = m.gb ? Math.min(100, m.vram / m.gb * 100) : 0, cpu = Math.max(0, m.gb - m.vram);
-    h += `<div class="sym"><div class="mn">🦙 ${esc(mName(m.name))}<span>${m.ctx ? Math.round(m.ctx / 1024) + "k kontekst · " : ""}` +
+    h += `<div class="sym"><div class="mn">🦙 <b class="mdl">${esc(mName(m.name))}</b><span>${m.ctx ? Math.round(m.ctx / 1024) + "k kontekst · " : ""}` +
       `${m.exp != null ? (m.exp < 90 ? "frigives om " + m.exp + " s" : "frigives om " + Math.round(m.exp / 60) + " min") : ""}</span></div>` +
       `<div class="sybar"><div class="l"><span>🎮 ${gb(m.vram)} GB på GPU · 🧮 ${gb(cpu)} GB i RAM</span><span><b>${Math.round(gp)} %</b> GPU</span></div>` +
       `<div class="t"><i style="width:${gp.toFixed(1)}%"></i><i class="cpu" style="width:${(100 - gp).toFixed(1)}%"></i></div></div>` +
@@ -3808,8 +3811,8 @@ function updWarm(){   // the "🔥 forvarm" line under each local model picker
     const v = (inp && inp.value) || mDefault(k); if (!v) { el.innerHTML = ""; return; }
     const ws = warmState(v);
     let h;
-    if (ws.startsWith("loading:warm")) h = `<span class="ld">⏳ Indlæser ${esc(mName(v))} …</span>`;
-    else if (isLoaded(v)) h = `<span class="on">● ${esc(mName(v))} er i hukommelsen</span>`;
+    if (ws.startsWith("loading:warm")) h = `<span class="ld">⏳ Indlæser <b class="mdl">${esc(mName(v))}</b> …</span>`;
+    else if (isLoaded(v)) h = `<span class="on">● <b class="mdl">${esc(mName(v))}</b> er i hukommelsen</span>`;
     else if (ws.startsWith("error")) h = `<span>⚠️ Kunne ikke indlæse</span><button type="button" data-m="${esc(v)}" data-a="warm">Prøv igen</button>`;
     else h = `<button type="button" data-m="${esc(v)}" data-a="warm">🔥 Forvarm nu</button><span>så den er klar til næste opgave</span>`;
     if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; el.querySelectorAll("button").forEach(x => x.onclick = () => warmClick(x)); }
@@ -3866,7 +3869,7 @@ function mDefault(k){
 function pickHTML(k, kind, v){
   const d = mDefault(k);
   return v ? `<div style="min-width:0;flex:1"><div class="nm">${esc(mName(v))}</div><div class="mmeta">${mMeta(kind, v)}</div></div><span class="ar">›</span>`
-           : `<div style="min-width:0;flex:1"><div class="nm">Standard${d ? " · " + esc(mName(d)) : ""}</div>` +
+           : `<div style="min-width:0;flex:1"><div class="nm"><span style="color:#d0d7e0">Standard</span>${d ? " · " + esc(mName(d)) : ""}</div>` +
              `<div class="mmeta"><span class="std">som orchestratoren blev startet</span>${d ? mMeta(kind, d) : ""}</div></div><span class="ar">›</span>`;
 }
 let pickKey = null;
@@ -3979,11 +3982,12 @@ function setStat(){
   const plm = pl === "deepseek" ? (v.deepseek_model || "deepseek-flash") : pl === "local" ? (v.local_model || "qwen4-35b-64k") : "";
   const wm = wk === "hermes" ? (v.hermes_model || "") : (v.dsh_model || o.dsh_default || "");
   const cl = v.cloud || (run.cloud_only ? "only" : run.no_cloud ? "off" : "auto");
-  const sx = [`🧠 ${PLN[pl] || pl}${plm ? " · " + mName(plm) : ""}`, `🛠 ${wk}${wm ? " · " + mName(wm) : ""}`,
-    `☁ ${{auto: "til", off: "fra", only: "kun sky"}[cl] || cl}${cl !== "off" ? " · maks " + (v.cloud_max || 4) : ""}`];
+  const mb = x => ` · <b class="mdl">${esc(mName(x))}</b>`;
+  const sx = [`🧠 ${esc(PLN[pl] || pl)}${plm ? mb(plm) : ""}`, `🛠 ${esc(wk)}${wm ? mb(wm) : ""}`,
+    esc(`☁ ${{auto: "til", off: "fra", only: "kun sky"}[cl] || cl}${cl !== "off" ? " · maks " + (v.cloud_max || 4) : ""}`)];
   const sv = setData.saved ? new Date(setData.saved * 1000) : null;
   e.className = cls; e.innerHTML = `<div class="sr"><span class="si">${ic}</span><span>${esc(txt)}</span></div>` +
-    `<div class="sx">${sx.map(x => `<span>${esc(x)}</span>`).join("")}</div>` +
+    `<div class="sx">${sx.map(x => `<span>${x}</span>`).join("")}</div>` +
     (sv && any ? `<div class="saved">💾 Sidst gemt ${sv.toDateString() === new Date().toDateString() ? "i dag" : sv.toLocaleDateString("da-DK")} kl. ` +
       `${String(sv.getHours()).padStart(2, "0")}:${String(sv.getMinutes()).padStart(2, "0")}</div>` : "");
 }
