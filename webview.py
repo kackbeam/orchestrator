@@ -820,6 +820,99 @@ def model_fit(tags, vram_gb):
     return out
 
 
+# ---------------------------------------------------------------- model test (bench.py)
+BENCH_DIR = Path(__file__).resolve().with_name("bench")
+_BENCH_BIG = ("plan", "result", "test_tail", "checks")
+
+
+def bench_info():
+    """Status of a running model test and all results (without the big fields)."""
+    st = read_json(BENCH_DIR / "status.json") or {}
+    if st.get("running") and not pid_alive(st.get("pid")):
+        st.update(running=False, phase="stoppet (processen er væk)")
+    log = []
+    if st.get("run"):
+        try:
+            log = (BENCH_DIR / "runs" / st["run"] / "bench.log").read_text(encoding="utf-8", errors="replace").splitlines()[-8:]
+        except OSError:
+            pass
+    res = []
+    try:
+        for line in (BENCH_DIR / "results.jsonl").read_text(encoding="utf-8").splitlines():
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            j = e.get("judge") or {}
+            res.append({k: v for k, v in e.items() if k not in _BENCH_BIG and k != "judge"} |
+                       ({"judge_total": j.get("total"), "judge_scores": j.get("scores"), "comment": j.get("comment")} if j else {}))
+    except OSError:
+        pass
+    return {"status": st, "log": log, "results": res}
+
+
+def bench_detail(eid):
+    try:
+        for line in (BENCH_DIR / "results.jsonl").read_text(encoding="utf-8").splitlines():
+            if f'"id": "{eid}"' in line:
+                return json.loads(line)
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def bench_start(body):
+    """Start bench.py in the background. Returns (http code, message)."""
+    typ, kind = str(body.get("type") or ""), str(body.get("kind") or "")
+    model, cases = str(body.get("model") or "")[:120], "full" if body.get("cases") == "full" else "quick"
+    if typ not in ("planner", "worker") or kind not in (("local", "deepseek", "claude") if typ == "planner" else ("local", "cloud")):
+        return 400, "ukendt testtype"
+    if kind == "local":
+        try:
+            names = [m["name"] for m in _http_json("http://127.0.0.1:11434/api/tags").get("models", [])]
+        except Exception:
+            return 503, "Ollama svarer ikke"
+        if model not in names and model + ":latest" not in names:
+            return 400, "ukendt model"
+    elif kind == "deepseek" and model and not re.fullmatch(r"[\w.-]{1,60}", model):
+        return 400, "ugyldigt modelnavn"
+    elif kind != "deepseek":
+        model = ""
+    st = read_json(BENCH_DIR / "status.json") or {}
+    if st.get("running") and pid_alive(st.get("pid")):
+        return 409, "Der kører allerede en modeltest"
+    cmd = [sys.executable, str(Path(__file__).resolve().with_name("bench.py")), typ, "--kind", kind, "--cases", cases]
+    if model:
+        cmd += ["--model", model]
+    env = {k: v for k, v in os.environ.items() if k not in ("ORCH_CHILD", "ORCH_RELOADED", "ORCH_WEB_URL")}
+    env["PYTHONIOENCODING"] = "utf-8"
+    BENCH_DIR.mkdir(exist_ok=True)
+    tmp = BENCH_DIR / "status.tmp"   # shows "starter" at once, before bench.py writes its own
+    tmp.write_text(json.dumps({"running": True, "type": typ, "kind": kind, "model": model or kind, "cases": cases,
+                               "phase": "starter …", "started": time.time(), "t": time.time(), "i": 0, "n": 0}), encoding="utf-8")
+    os.replace(tmp, BENCH_DIR / "status.json")
+    p = subprocess.Popen(cmd, cwd=str(BENCH_DIR.parent), env=env, close_fds=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+    st = read_json(BENCH_DIR / "status.json") or {}
+    if st.get("pid") is None:
+        st["pid"] = p.pid
+        (BENCH_DIR / "status.json").write_text(json.dumps(st), encoding="utf-8")
+    return 200, "Modeltesten er startet"
+
+
+def bench_stop():
+    st = read_json(BENCH_DIR / "status.json") or {}
+    pid = st.get("pid")
+    if not (st.get("running") and pid_alive(pid)):
+        return 409, "Der kører ingen modeltest"
+    subprocess.run(["taskkill", "/T", "/F", "/PID", str(int(pid))], capture_output=True,
+                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    st.update(running=False, phase="stoppet af dig", ended=time.time())
+    (BENCH_DIR / "status.json").write_text(json.dumps(st), encoding="utf-8")
+    return 200, "Modeltesten er stoppet"
+
+
 def system_info():
     """DeepSeek balance, GPU, RAM and what Ollama has loaded, for the settings tab."""
     now = time.time()
@@ -1722,6 +1815,11 @@ def _route_get(self):
             return self._send(200, {"settings": s, "options": settings_options(), "saved": saved})
         if u.path == "/api/system":
             return self._send(200, system_info())
+        if u.path == "/api/bench":
+            return self._send(200, bench_info())
+        if u.path == "/api/bench-detail":
+            d = bench_detail(re.sub(r"[^0-9a-f]", "", (q.get("id") or [""])[0])[:12])
+            return self._send(200 if d else 404, d or {"error": "findes ikke"})
         if u.path == "/api/stats":
             return self._send(200, model_stats(self.orch))
         if u.path == "/api/spend":
@@ -1786,6 +1884,9 @@ def _route_post(self):
             body = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
             return self._send(400, {"error": "ugyldig json"})
+        if u.path in ("/api/bench-start", "/api/bench-stop"):
+            code, msg = bench_start(body if isinstance(body, dict) else {}) if u.path == "/api/bench-start" else bench_stop()
+            return self._send(code, {"ok": code == 200, "message": msg, "error": None if code == 200 else msg})
         if u.path in ("/api/select", "/api/start", "/api/start-cancel", "/api/project-pause", "/api/line"):
             return _route_projects(self, u.path, body if isinstance(body, dict) else {})
         orch = self.orch
@@ -2821,6 +2922,47 @@ footer #pause.set{background:#3d3418;border-color:#6b5720;color:var(--amber)}
 .mst .sb{display:flex;height:6px;border-radius:3px;overflow:hidden;background:#2a2e36;margin-top:7px}
 .mst .sb i{display:block;height:100%} .mst .sb .ok{background:linear-gradient(90deg,#4fb072,#8fe0a8)} .mst .sb .no{background:#6a2c2c}
 .mst.best{border-color:#2f6b45} .mst .crown{font-size:11px;padding:1px 7px;border-radius:99px;background:#1f3a29;color:var(--green);font-weight:600}
+#bench{margin-top:12px;padding:12px;border-radius:14px;background:var(--panel);border:1px solid var(--line)}
+#bench:empty{display:none}
+#bench .syh{display:flex;justify-content:space-between;align-items:baseline;font:700 14px system-ui,sans-serif;margin-bottom:4px}
+#bench .syh small{font-weight:400;font-size:11.5px;color:var(--dim)}
+#bench .sub{font-size:12px;color:var(--dim);margin-bottom:8px;line-height:1.4}
+.bseg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:4px 0 8px}
+.bseg button{padding:6px 14px;font-size:13px;background:#1b1f26;color:var(--dim);border:0}
+.bseg button.on{background:#26364a;color:#e6eef8;font-weight:600}
+.brow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.brow select{flex:1 1 220px;min-width:0;padding:8px 10px;border-radius:10px;background:#1b1f26;color:var(--text);border:1px solid var(--line);font-size:14px}
+.brow button{padding:8px 13px;border-radius:10px;font-size:13.5px;background:#26364a;color:#e6eef8;border:1px solid #2e5478}
+.brow button.full{background:#2c2440;border-color:#4a3c70;color:#e2d8ff}
+.brow button:disabled{opacity:.45}
+.bhint{font-size:12px;color:var(--dim);margin-top:6px;line-height:1.4}
+.brun{margin-top:10px;padding:10px;border-radius:11px;background:#1b2028;border:1px solid #2e5478}
+.brun .bt{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:13.5px}
+.brun .bt b{color:#cfe6ff} .brun .bt .el{margin-left:auto;color:var(--dim);font-size:12px}
+.brun .bp{display:flex;gap:3px;margin:7px 0 6px} .brun .bp i{flex:1;height:6px;border-radius:3px;background:#2a2f37}
+.brun .bp i.d{background:linear-gradient(90deg,#4fb072,#8fe0a8)} .brun .bp i.c{background:repeating-linear-gradient(-45deg,#3b5f88 0 5px,#2a4562 5px 10px);background-size:14px 14px;animation:xpmove 1.2s linear infinite}
+.brun .ph{font-size:13px;color:#dfe5ec}
+.brun pre{margin:7px 0 0;max-height:120px;overflow:auto;font:11.5px/1.45 ui-monospace,Consolas,monospace;color:#9fb0c2;white-space:pre-wrap;word-break:break-word}
+.brun .bs{margin-top:8px;padding:6px 12px;border-radius:9px;font-size:12.5px;background:#3a2222;color:#ffc9c9;border:1px solid #6a2c2c}
+.bboard{margin-top:12px}
+.bboard h4{margin:0 0 6px;font-size:13.5px;color:#dfe5ec}
+.bent{border:1px solid var(--line);border-radius:11px;background:#1b1f26;margin-top:6px;overflow:hidden}
+.bent>summary{list-style:none;display:grid;grid-template-columns:1.6em minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 10px;cursor:pointer}
+.bent>summary::-webkit-details-marker{display:none} .bent>summary::before{content:none!important}
+.bent .rk{font-weight:700;color:var(--dim);text-align:center} .bent.r1 .rk{color:#f2c14e}
+.bent .nm{min-width:0} .bent .nm b{font-size:14px;overflow-wrap:anywhere} .bent .nm .ch{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.bent .ch span{font-size:11.5px;padding:1px 7px;border-radius:99px;background:#262a31;color:#c9d1db}
+.bent .ch .g{background:#1f3a29;color:var(--green)} .bent .ch .y{background:#3d3418;color:var(--amber)} .bent .ch .r{background:#3a2222;color:#ff9b9b}
+.bent .sc{font:700 20px system-ui,sans-serif;text-align:right;min-width:2.6em} .bent .sc small{display:block;font-size:10.5px;font-weight:400;color:var(--dim)}
+.bent .sc.g{color:var(--green)} .bent .sc.y{color:var(--amber)} .bent .sc.r{color:#ff9b9b}
+.bent .bd{padding:4px 10px 10px;border-top:1px solid var(--line)}
+.bcase{padding:8px 0;border-bottom:1px dashed #2a2f37} .bcase:last-child{border-bottom:0}
+.bcase .h{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:13px} .bcase .h b{color:#dfe5ec} .bcase .h .s{margin-left:auto;font-weight:700}
+.bcase .cm{font-size:12.5px;color:#c4ccd6;margin-top:4px;line-height:1.45}
+.bcase .js{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px} .bcase .js span{font-size:11px;padding:1px 7px;border-radius:99px;background:#262a31;color:#aeb7c2}
+.bcase button{margin-top:6px;padding:4px 10px;border-radius:8px;font-size:12px;background:#262a31;color:#c9d1db;border:1px solid var(--line)}
+.bplan{margin-top:6px;font-size:12.5px} .bplan .t{padding:5px 0;border-top:1px solid #262a31} .bplan .t b{color:var(--blue);margin-right:5px}
+.bplan .t small{display:block;color:var(--dim);font:11.5px ui-monospace,Consolas,monospace;margin-top:2px;overflow-wrap:anywhere}
 #sysc{margin-top:12px;padding:12px;border-radius:14px;background:var(--panel);border:1px solid var(--line)}
 #sysc:empty{display:none}
 #sysc .syh{display:flex;justify-content:space-between;align-items:baseline;font:700 14px system-ui,sans-serif;margin-bottom:9px}
@@ -2949,7 +3091,7 @@ footer #pause.set{background:#3d3418;border-color:#6b5720;color:var(--amber)}
   </div>
   <div class="pane" id="p-plan"><div id="plan"></div></div>
   <div class="pane" id="p-set"><div id="set"><div id="setstat"><span class="si">⏳</span><span>Henter indstillinger …</span></div>
-    <div id="sysc"></div><div id="push"></div><div id="spend"></div><div id="mstat"></div><div class="presets" id="presets"></div><div id="setform"></div><div id="setdiff"></div><button class="sreset" id="setreset">Nulstil alt til standard</button>
+    <div id="sysc"></div><div id="push"></div><div id="spend"></div><div id="mstat"></div><div id="bench"></div><div class="presets" id="presets"></div><div id="setform"></div><div id="setdiff"></div><button class="sreset" id="setreset">Nulstil alt til standard</button>
     <div id="setbar"><span class="n">Ingen ændringer</span><button id="setundo" disabled>Fortryd</button>
       <button class="pri" id="setsave" disabled>Gem</button></div></div></div>
   <button id="jump">↓ nyeste</button>
@@ -3122,6 +3264,7 @@ function hdoing(tag, txt){
   if (/^(grep|glob|ls|list)$/.test(tag)) return "Leder rundt i projektet";
   if (/^(fetch|web)/.test(tag)) return "Slår noget op på nettet";
   if (/^(todo|task)$/.test(tag)) return "Holder styr på sin huskeliste";
+  if (/^job_/.test(tag)) return /output|status|wait/.test(tag) ? "Venter på et baggrundsjob" : "Styrer et baggrundsjob";
   if (/^(pwsh|powershell|bash|shell)$/.test(tag)) {
     if (/koer_test|bridge/i.test(t)) return "Beder om en testkørsel";
     if (/\bgit\b/i.test(t)) return "Kigger i git-historikken";
@@ -4047,7 +4190,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
   document.querySelectorAll(".pane").forEach(x => x.classList.toggle("on", x.id === "p-"+pane));
   if (pane === "live") { lscroll(); todoLoad(true); }
-  if (pane === "set") { loadSettings(setLoaded && !Object.keys(setChanges()).length); loadSys(); loadStats(); loadSpend(); loadPush(); }
+  if (pane === "set") { loadSettings(setLoaded && !Object.keys(setChanges()).length); loadSys(); loadStats(); loadSpend(); loadPush(); loadBench(); }
   else if (follow[pane]) { const box = $("#p-"+pane); box.scrollTop = box.scrollHeight; }
   updJump();
 });
@@ -4353,6 +4496,135 @@ function renderStats(){
         (s.guessed ? `<div class="sub" style="margin:5px 0 0">${s.guessed === s.attempts ? "Alle" : s.guessed + " af"} forsøgene er fra før modellen blev skrevet i loggen; ` +
           `modellen er regnet ud fra konteksten.</div>` : "") + `</div>`;
     }).join("");
+}
+// ---------------------------------------------------------------- model test (bench.py)
+let benchData = null, benchType = localStorage.orchBenchType || "planner", benchOpen = {}, benchPlans = {}, benchArm = 0;
+const BCASES = {planner: ["P1", "P2", "P3"], worker: ["W1", "W2", "W3"]};
+async function loadBench(){
+  try { const r = await fetch("/api/bench", {cache: "no-store"}); if (r.ok) { benchData = await r.json(); renderBench(); } } catch (e) {}
+}
+setInterval(() => { if (pane === "set" && !document.hidden) loadBench(); }, 4000);
+function benchOpts(){
+  const ol = (setData && setData.options && setData.options.ollama || []).filter(m => !/vl:|vision/i.test(m));
+  const loc = ol.map(m => [`local:${m}`, `🛠 ${mName(m)} (lokal)`]);
+  return benchType === "planner" ? [["deepseek:", "☁ DeepSeek (sky)"], ["claude:", "🟠 Claude (API)"], ...loc]
+                                 : [["cloud:", "☁ DeepSeek (sky)"], ...loc];
+}
+function benchAgg(type){
+  const by = {};
+  for (const e of (benchData && benchData.results || []).filter(x => x.type === type)) {
+    const k = e.kind === "local" ? mName(e.model) : (e.kind === "claude" ? "Claude" : "☁ " + (e.model || "DeepSeek"));
+    (by[k] = by[k] || {name: k, kind: e.kind, all: [], last: {}}).all.push(e);
+    by[k].last[e.case] = e;   // the newest result per test task counts
+  }
+  return Object.values(by).map(m => {
+    const L = Object.values(m.last), n = L.length, avg = n ? L.reduce((a, e) => a + (e.score || 0), 0) / n : 0;
+    const secs = L.filter(e => e.secs).map(e => e.secs), tps = L.filter(e => e.tps).map(e => e.tps);
+    const usd = L.reduce((a, e) => a + (e.usd || 0), 0);
+    return Object.assign(m, {avg, n, secs: secs.length ? secs.reduce((a, b) => a + b) / secs.length : 0,
+      tps: tps.length ? tps.reduce((a, b) => a + b) / tps.length : 0, usd, date: L.map(e => e.date).sort().pop()});
+  }).sort((a, b) => b.avg - a.avg || b.n - a.n);
+}
+function scCls(v){ return v >= 75 ? "g" : v >= 50 ? "y" : "r"; }
+function benchCase(e){
+  const ch = [];
+  if (e.type === "planner") {
+    if (e.auto != null) ch.push(`<span>🤖 automatisk ${e.auto}</span>`);
+    if (e.judge_total != null) ch.push(`<span>⚖️ dommer ${e.judge_total}</span>`);
+    const J = e.judge_scores || {}, N = {coverage: "dækning", task_size: "opgavestørrelse", self_contained: "selvstændig", testability: "testbarhed", order: "rækkefølge"};
+    Object.keys(N).forEach(k => { if (J[k] != null) ch.push(`<span>${N[k]} ${J[k]}/10</span>`); });
+  } else {
+    ch.push(`<span>${e.passed ? `✅ synlig test bestået (forsøg ${e.passed})` : "❌ synlig test fejlede"}</span>`);
+    if (e.hidden) ch.push(`<span>🕵️ skjult test ${e.hidden}</span>`);
+    if (e.guard) ch.push(`<span>${e.guard.length ? "⚠️ vagten reagerede" : "🛡 ren ændring"}</span>`);
+  }
+  if (e.secs) ch.push(`<span>⏱ ${e.secs >= 90 ? dur(e.secs) : Math.round(e.secs) + " s"}</span>`);
+  if (e.tps) ch.push(`<span>⚡ ${Math.round(e.tps)} tok/s</span>`);
+  if (e.usd) ch.push(`<span>💰 $${e.usd.toFixed(3)}</span>`);
+  return `<div class="bcase"><div class="h"><b>${esc(e.case)} ${esc(e.case_title || "")}</b><span style="color:var(--dim)">${esc(e.level || "")} · ${esc(e.date || "")}</span>` +
+    `<span class="s sc ${scCls(e.score || 0)}">${e.score || 0}</span></div>` +
+    (e.error ? `<div class="cm" style="color:#ff9b9b">Fejl: ${esc(e.error)}</div>` : "") +
+    (e.comment ? `<div class="cm">${esc(e.comment)}</div>` : "") +
+    `<div class="js">${ch.join("")}</div>` +
+    (!e.error ? `<button type="button" data-bd="${esc(e.id)}">${e.type === "planner" ? "📋 Se planen" : "📄 Se workerens resultat"}</button><div class="bplan" id="bp-${esc(e.id)}"></div>` : "") + `</div>`;
+}
+async function benchShow(id, btn){
+  const box = document.getElementById("bp-" + id); if (!box) return;
+  if (benchPlans[id]) { delete benchPlans[id]; box.innerHTML = ""; return; }
+  box.textContent = "Henter …";
+  try {
+    const r = await fetch("/api/bench-detail?id=" + encodeURIComponent(id), {cache: "no-store"}); const d = await r.json();
+    if (d.plan) box.innerHTML = `<div class="t"><b>${esc(d.plan.title || "")}</b>${esc(d.plan.rationale || "")}</div>` +
+      (d.plan.tasks || []).map(t => `<div class="t"><b>${esc(t.id)}</b>${esc(t.title)}<small>🧪 ${esc(t.test || "")} · 📄 ${esc((t.files || []).join(", "))}</small></div>`).join("");
+    else box.innerHTML = `<div class="t"><small style="white-space:pre-wrap">${esc((d.result || "") + (d.test_tail ? "\n\n--- testen ---\n" + d.test_tail : ""))}</small></div>`;
+    benchPlans[id] = box.innerHTML;   // kept across the 4-second redraws
+  } catch (e) { box.textContent = "Kunne ikke hente: " + e.message; }
+}
+function renderBench(){
+  const e = $("#bench"); if (!e || !setData) return;
+  if (e.contains(document.activeElement) && document.activeElement.tagName === "SELECT") return;   // don't close an open list
+  const st = (benchData && benchData.status) || {}, run = !!st.running;
+  const opts = benchOpts(), sel = localStorage["orchBench_" + benchType] || opts[0][0];
+  const cur = opts.some(o => o[0] === sel) ? sel : opts[0][0];
+  const local = cur.startsWith("local:"), name = cur.split(":").slice(1).join(":");
+  const fit = local && setData.options.fit ? setData.options.fit[name] : null;
+  let hint = benchType === "planner"
+    ? "Modellen planlægger første milepæl for et opdigtet projekt (let, mellem og svær). Point: 40 % automatiske tjek + 60 % en dommer (DeepSeek, ca. 5 øre pr. bedømmelse)."
+    : "Workeren løser en lille kodeopgave i sandkassen, som i et rigtigt projekt. Point: synlig test (50 ved 1. forsøg, 30 ved 2.), skjult test den ikke ser (op til 40) og en ren ændring for vagten (10).";
+  hint += local ? (benchType === "planner" ? " Lokalt tager det ca. 2-20 min pr. opgave alt efter model." : " Lokalt tager det ca. 5-30 min pr. opgave.")
+                : (benchType === "planner" ? " DeepSeek tager 1-3 min pr. opgave." : " DeepSeek tager ca. 2-10 min pr. opgave og koster nogle få øre.");
+  if (fit === "cpu" || fit === "partial") hint += " ⚠️ Modellen passer ikke helt i grafikkortet, så den bliver langsom.";
+  let h = `<div class="syh"><span>🧪 Modeltest</span><small>${run ? "kører" : "klar"}</small></div>` +
+    `<div class="sub">Giv en model faste testopgaver og se, hvordan den klarer sig mod de andre, du har testet. Alle modeller får præcis de samme opgaver.</div>` +
+    `<div class="bseg"><button type="button" data-bt="planner" class="${benchType === "planner" ? "on" : ""}">🧠 Planlægger</button>` +
+    `<button type="button" data-bt="worker" class="${benchType === "worker" ? "on" : ""}">🛠 Worker</button></div>` +
+    `<div class="brow"><select id="bsel">${opts.map(o => `<option value="${esc(o[0])}"${o[0] === cur ? " selected" : ""}>${esc(o[1])}</option>`).join("")}</select>` +
+    `<button type="button" data-bc="quick"${run ? " disabled" : ""}>🧪 Hurtig test</button><button type="button" class="full" data-bc="full"${run ? " disabled" : ""}>🧪 Fuld test</button></div>` +
+    `<div class="bhint">${esc(hint)} Hurtig = den lette opgave, fuld = alle tre.</div>`;
+  if (run || (st.phase && st.ended && Date.now() / 1000 - st.ended < 600)) {
+    const n = st.n || 0, i = st.i || 0, bars = [];
+    for (let k = 1; k <= n; k++) bars.push(`<i class="${k < i || (!run && k <= i) ? "d" : k === i && run ? "c" : ""}"></i>`);
+    const el = st.started ? Math.max(0, (run ? Date.now() / 1000 : st.ended || Date.now() / 1000) - st.started) : 0;
+    h += `<div class="brun"><div class="bt">${run ? "⏳" : "✔"} <b>${esc(st.type === "worker" ? "Worker" : "Planlægger")}: ${esc(mName(st.model || ""))}</b>` +
+      `<span>${n ? `opgave ${i}/${n}` : ""}</span><span class="el">⏱ ${dur(el)}</span></div>` +
+      (n ? `<div class="bp">${bars.join("")}</div>` : "") +
+      `<div class="ph">${esc(st.case ? st.case + " · " : "")}${esc(hcap(st.phase || ""))}</div>` +
+      ((benchData.log || []).length ? `<pre>${esc(benchData.log.join("\n"))}</pre>` : "") +
+      (run ? `<button type="button" class="bs" id="bstop">${Date.now() - benchArm < 3500 ? "Tryk igen for at stoppe" : "⛔ Stop testen"}</button>` : "") + `</div>`;
+  }
+  const ag = benchAgg(benchType);
+  h += `<div class="bboard"><h4>🏆 Resultattavle · ${benchType === "planner" ? "planlæggere" : "workere"}</h4>` +
+    (ag.length ? ag.map((m, ix) => {
+      const ch = BCASES[benchType].map(c => m.last[c] ? `<span class="${scCls(m.last[c].score || 0)}">${c} ${m.last[c].score || 0}</span>` : `<span>${c} –</span>`);
+      if (m.secs) ch.push(`<span>⏱ ${m.secs >= 90 ? dur(m.secs) : Math.round(m.secs) + " s"} pr. opgave</span>`);
+      if (m.tps) ch.push(`<span>⚡ ${Math.round(m.tps)} tok/s</span>`);
+      if (m.usd) ch.push(`<span>💰 $${m.usd.toFixed(3)}</span>`);
+      const key = benchType + ":" + m.name;
+      return `<details class="bent${ix === 0 ? " r1" : ""}" data-bk="${esc(key)}"${benchOpen[key] ? " open" : ""}><summary><span class="rk">${ix === 0 ? "🏆" : ix + 1}</span>` +
+        `<span class="nm"><b>${esc(m.name)}</b><span class="ch">${ch.join("")}</span></span>` +
+        `<span class="sc ${scCls(m.avg)}">${Math.round(m.avg)}<small>${m.n}/3 opgaver</small></span></summary>` +
+        `<div class="bd">${BCASES[benchType].filter(c => m.last[c]).map(c => benchCase(m.last[c])).join("")}</div></details>`;
+    }).join("") : `<div class="sub">Ingen resultater endnu. Vælg en model og tryk på en testknap.</div>`) + `</div>`;
+  e.innerHTML = h;
+  e.querySelectorAll("[data-bt]").forEach(b => b.onclick = () => { benchType = b.dataset.bt; localStorage.orchBenchType = benchType; renderBench(); });
+  $("#bsel").onchange = ev => { localStorage["orchBench_" + benchType] = ev.target.value; renderBench(); };
+  e.querySelectorAll("[data-bc]").forEach(b => b.onclick = async () => {
+    const v = $("#bsel").value, kind = v.split(":")[0], model = v.split(":").slice(1).join(":");
+    b.disabled = true;
+    try { await post("/api/bench-start", {type: benchType, kind, model, cases: b.dataset.bc}); toast("Modeltesten er startet"); }
+    catch (err) { toast("Fejl: " + err.message); }
+    setTimeout(loadBench, 800);
+  });
+  const sb = $("#bstop");
+  if (sb) sb.onclick = async () => {
+    if (Date.now() - benchArm > 3500) { benchArm = Date.now(); sb.textContent = "Tryk igen for at stoppe"; setTimeout(() => renderBench(), 3600); return; }
+    benchArm = 0;
+    try { await post("/api/bench-stop", {}); toast("Modeltesten er stoppet"); } catch (err) { toast("Fejl: " + err.message); }
+    loadBench();
+  };
+  e.querySelectorAll("details.bent").forEach(d => d.ontoggle = () => { benchOpen[d.dataset.bk] = d.open; });
+  e.querySelectorAll("[data-bd]").forEach(b => b.onclick = () => benchShow(b.dataset.bd, b));
+  Object.keys(benchPlans).forEach(id => { const box = document.getElementById("bp-" + id); if (box) box.innerHTML = benchPlans[id]; });
 }
 async function loadSys(){
   try { const r = await fetch("/api/system", {cache: "no-store"}); if (r.ok) { sysData = await r.json(); renderSys(); } } catch (e) {}

@@ -1,0 +1,446 @@
+"""Modeltest: giv en planlægger- eller worker-model faste testopgaver og giv den point.
+
+  python bench.py planner --kind local --model qwen4-35b-256k:latest [--cases quick|full]
+  python bench.py planner --kind deepseek [--model deepseek-v4-flash]
+  python bench.py planner --kind claude
+  python bench.py worker  --kind local --model qwen4-35b-256k:latest [--cases quick|full]
+  python bench.py worker  --kind cloud
+
+Planlægger: modellen planlægger første milepæl for et opdigtet projekt (bench_cases.PLANNER_CASES)
+med præcis samme system-prompt og skema som orchestratoren. Point: 40 % automatiske tjek
+(gyldige felter, test, filer, størrelse, dækning) + 60 % en dommer (DeepSeek) med fast skala.
+
+Worker: dsh-workeren løser en lille kodeopgave (bench_cases.WORKER_CASES) i et midlertidigt
+git-projekt, i sandkassen og med test-broen, som i et rigtigt projekt. Point: synlig test
+bestået (50 ved 1. forsøg, 30 ved 2.), skjult test (op til 40) og en ren ændring for vagten (10).
+
+Resultater: bench/results.jsonl. Status mens den kører: bench/status.json. Logs: bench/runs/.
+"""
+import argparse, datetime, json, os, re, shutil, subprocess, sys, time, traceback, uuid
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+BENCH = HERE / "bench"
+RESULTS = BENCH / "results.jsonl"
+STATUS = BENCH / "status.json"
+sys.path.insert(0, str(HERE))
+import bench_cases as bc   # noqa: E402
+
+o = None   # orchestrator module, imported after the environment is set up
+
+
+def now():
+    return datetime.datetime.now().strftime("%H:%M:%S")
+
+
+def say(s):
+    print(f"[{now()}] {s}", flush=True)
+
+
+def write_status(**kw):
+    BENCH.mkdir(exist_ok=True)
+    cur = {}
+    try:
+        cur = json.loads(STATUS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    cur.update(kw, pid=os.getpid(), t=time.time())
+    tmp = STATUS.with_suffix(".tmp")
+    tmp.write_text(json.dumps(cur, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, STATUS)
+
+
+def pid_alive(pid):
+    if not pid:
+        return False
+    r = subprocess.run(["tasklist", "/FI", f"PID eq {int(pid)}", "/NH"], capture_output=True, text=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return str(int(pid)) in r.stdout
+
+
+def gpu_busy():
+    """Name of a running project whose worker uses the local model (not cloud-only), else ''."""
+    try:
+        reg = json.loads((HERE / "projects.json").read_text(encoding="utf-8")).get("projects", [])
+    except (OSError, ValueError):
+        return ""
+    for p in reg:
+        d = Path(p.get("path", ""))
+        try:
+            run = json.loads((d / ".orch" / "RUN.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not pid_alive(run.get("pid")):
+            continue
+        try:
+            sett = json.loads((d / ".orch" / "settings.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            sett = {}
+        cloud_only = sett.get("cloud") == "only" if sett.get("cloud") else run.get("cloud_only")
+        if not cloud_only or sett.get("planner") == "local":
+            return d.name
+    return ""
+
+
+def wait_for_gpu():
+    shown = False
+    while True:
+        name = gpu_busy()
+        if not name:
+            return
+        if not shown:
+            say(f"venter: {name} kører med en lokal model og bruger grafikkortet")
+            write_status(phase=f"venter på at {name} holder pause (grafikkortet er optaget)")
+            shown = True
+        time.sleep(20)
+
+
+def ollama_names():
+    import urllib.request
+    with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=10) as r:
+        return [m["name"] for m in json.loads(r.read()).get("models", [])]
+
+
+# ---------------------------------------------------------------- planner
+def planner_user(case):
+    files = "\n".join(case["files"])
+    return (f"# TODAY\n{datetime.date.today().isoformat()}\n\n# OVERALL GOAL\n{case['goal']}\n\n"
+            f"# HANDOVER.md\n(findes ikke endnu)\n\n# analyse.md (start)\n(findes ikke endnu)\n\n"
+            f"# git log\n0000000 Projekt oprettet\n\n# tracked files\n{files}\n\n# task history\n(none yet)\n"
+            "\nPlan the next milestone. Its id prefix is M1.")
+
+
+def call_planner(kind, model, system, user):
+    """Returns (plan, info) where info has secs, tokens out, tokens/s, usd."""
+    t0 = time.time()
+    if kind == "local":
+        import urllib.request
+        body = json.dumps({"model": model, "stream": False, "format": o.PLAN_SCHEMA,
+                           "options": {"num_ctx": 65536},
+                           "messages": [{"role": "system", "content": system},
+                                        {"role": "user", "content": user}]}).encode()
+        req = urllib.request.Request(o.OLLAMA, body, {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=7200) as r:
+            out = json.loads(r.read())
+        n, dur = out.get("eval_count") or 0, (out.get("eval_duration") or 0) / 1e9
+        return json.loads(out["message"]["content"]), {
+            "secs": round(time.time() - t0, 1), "tokens": n, "tps": round(n / dur, 1) if dur else None, "usd": 0}
+    if kind == "deepseek":
+        p = Quiet()
+        if model:
+            p.model = model
+        plan = p.call(system, user, o.PLAN_SCHEMA)
+        u = p.last_usage or {}
+        hit = u.get("prompt_cache_hit_tokens", 0)
+        usd = o.cloud_price(p.model, u.get("prompt_cache_miss_tokens", max(0, (u.get("prompt_tokens") or 0) - hit)),
+                            hit, u.get("completion_tokens") or 0)
+        secs = time.time() - t0
+        n = u.get("completion_tokens") or 0
+        return plan, {"secs": round(secs, 1), "tokens": n, "tps": round(n / secs, 1) if secs else None,
+                      "usd": round(usd, 4), "model": p.model}
+    if kind == "claude":
+        p = o.ClaudePlanner()
+        plan = p.call(system, user, o.PLAN_SCHEMA, effort="high")
+        return plan, {"secs": round(time.time() - t0, 1), "tokens": None, "tps": None, "usd": round(p.cost, 4)}
+    raise SystemExit(f"ukendt planlægger: {kind}")
+
+
+class Quiet:
+    """DeepSeekPlanner without writing to a project's spend ledger (bench has none)."""
+    def __new__(cls):
+        class _Q(o.DeepSeekPlanner):
+            pass
+        return _Q()
+
+
+def auto_score(plan, case):
+    """Rule checks, 0-100, with the reasons."""
+    checks = []
+
+    def add(name, pts, got, why=""):
+        checks.append({"name": name, "max": pts, "got": round(got, 1), "why": why})
+    tasks = plan.get("tasks") or []
+    n = len(tasks)
+    add("Har opgaver med rigtige id'er", 10,
+        10 if n and all(re.fullmatch(r"M1\.T\d+[a-z]?", str(t.get("id", ""))) for t in tasks) else (5 if n else 0),
+        f"{n} opgaver")
+    add("Fornuftigt antal opgaver (3-8)", 10, 10 if 3 <= n <= 8 else (5 if 2 <= n <= 10 else 0), f"{n} opgaver")
+    if not n:
+        return 0, checks
+    calls, maxfiles, _ = o.task_size()
+    share = lambda f: sum(1 for t in tasks if f(t)) / n
+    add("Hver opgave lister sine filer", 10, 10 * share(lambda t: t.get("files")))
+    add(f"Højst {maxfiles} filer pr. opgave", 10, 10 * share(lambda t: 0 < len(t.get("files") or []) <= maxfiles))
+    bad_test = lambda t: (not t.get("test", "").strip()) or re.search(r"powershell(\.exe)?\s+-c", t.get("test", ""), re.I)
+    add("Hver opgave har en brugbar testkommando", 10, 10 * share(lambda t: not bad_test(t)),
+        "ikke tom og ikke pakket i powershell -Command")
+    made = {o.norm_path(f) for t in tasks for f in t.get("files") or []} | {o.norm_path(f) for f in case["files"]}
+
+    def test_ok(t):
+        refs = [o.norm_path(x) for x in o.SCRIPT_RE.findall(t.get("test", ""))]
+        return bool(refs) and all(r in made for r in refs)
+    add("Testen kører en fil, som planen laver", 15, 15 * share(test_ok),
+        "testkommandoens script står i en opgaves filer")
+    add("Konkret 'færdig når'", 10, 10 * share(lambda t: len(t.get("done_when", "")) >= 30))
+    add("Selvstændige opgavebeskrivelser (300-6000 tegn)", 10,
+        10 * share(lambda t: 300 <= len(t.get("prompt", "")) <= 6000))
+    text = json.dumps(plan, ensure_ascii=False).lower()
+    hit = [m for m in case["must"] if re.search(m, text, re.I)]
+    add("Dækker projektets nøglekrav", 15, 15 * len(hit) / len(case["must"]),
+        f"{len(hit)} af {len(case['must'])} nøgleord")
+    return round(sum(c["got"] for c in checks)), checks
+
+
+JUDGE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "coverage": {"type": "integer"}, "task_size": {"type": "integer"},
+        "self_contained": {"type": "integer"}, "testability": {"type": "integer"},
+        "order": {"type": "integer"}, "comment": {"type": "string"},
+    },
+    "required": ["coverage", "task_size", "self_contained", "testability", "order", "comment"],
+    "additionalProperties": False,
+}
+JUDGE_SYSTEM = """Du bedømmer en plan for første milepæl i et softwareprojekt. Planen er lavet af
+en AI-planlægger til en lille lokal AI-worker, der starter hver opgave med tom hukommelse, kun ser
+opgavens tekst og har få værktøjskald. Vær streng og konsekvent; brug hele skalaen 1-10
+(5 = middel, 8 = rigtig god, 10 = kan ikke gøres bedre).
+- coverage: tager milepælen et fornuftigt første skridt mod målet og tager den målets vigtigste krav alvorligt?
+- task_size: er hver opgave lille nok til en svag worker (få filer, ét afgrænset stykke arbejde)?
+- self_contained: står alle fakta, formater, stier og konstanter, workeren har brug for, i opgaveteksten?
+- testability: tester hver opgaves test rigtig adfærd (ikke bare at noget findes/kompilerer) og kan
+  den køre uden hardware/netværk der ikke er tilgængeligt?
+- order: bygger opgaverne på hinanden i en rækkefølge der virker?
+comment: 2-4 sætninger på dansk til en ikke-programmør: det bedste og det svageste ved planen."""
+
+
+def judge(plan, case):
+    p = Quiet()
+    user = (f"PROJEKTMÅL:\n{case['goal']}\n\nPLANEN (JSON):\n{json.dumps(plan, ensure_ascii=False, indent=1)}")
+    r = p.call(JUDGE_SYSTEM, user, JUDGE_SCHEMA)
+    u = p.last_usage or {}
+    hit = u.get("prompt_cache_hit_tokens", 0)
+    usd = o.cloud_price(p.model, u.get("prompt_cache_miss_tokens", max(0, (u.get("prompt_tokens") or 0) - hit)),
+                        hit, u.get("completion_tokens") or 0)
+    keys = ["coverage", "task_size", "self_contained", "testability", "order"]
+    sc = {k: max(1, min(10, int(r.get(k) or 1))) for k in keys}
+    return {"scores": sc, "total": round(sum(sc.values()) / len(keys) * 10), "comment": r.get("comment", ""),
+            "model": p.model, "usd": round(usd, 4)}
+
+
+def run_planner(args, cases, run_id):
+    system = o.with_ctx(o.PLANNER_SYSTEM)
+    for i, case in enumerate(cases, 1):
+        label = f"{case['id']} {case['title']} ({case['level']})"
+        write_status(case=label, i=i, n=len(cases), phase="modellen planlægger …")
+        if args.kind == "local":
+            wait_for_gpu()
+            write_status(phase="modellen planlægger …")
+        say(f"▶ {label}: modellen planlægger …")
+        entry = {"id": uuid.uuid4().hex[:10], "run": run_id, "date": time.strftime("%Y-%m-%d %H:%M"),
+                 "type": "planner", "kind": args.kind, "model": args.model or args.kind, "case": case["id"],
+                 "case_title": case["title"], "level": case["level"]}
+        try:
+            plan, info = call_planner(args.kind, args.model, system, planner_user(case))
+            entry.update(info)
+            if info.get("model"):
+                entry["model"] = info["model"]
+            say(f"  plan: {len(plan.get('tasks') or [])} opgaver på {info['secs']:.0f} s")
+            a, checks = auto_score(plan, case)
+            say(f"  automatiske tjek: {a}/100")
+            write_status(phase="dommeren bedømmer planen …")
+            j = judge(plan, case)
+            say(f"  dommer ({j['model']}): {j['total']}/100 · {j['comment']}")
+            entry.update(plan=plan, auto=a, checks=checks, judge=j, score=round(0.4 * a + 0.6 * j["total"]))
+        except Exception as e:
+            say(f"  ✘ fejlede: {e}")
+            entry.update(error=str(e)[:500], score=0, auto=0)
+        save(entry)
+        say(f"  ★ score {entry['score']}/100")
+
+
+# ---------------------------------------------------------------- worker
+def make_project(case, run_dir):
+    proj = run_dir / case["id"]
+    if proj.exists():
+        shutil.rmtree(proj, ignore_errors=True)
+    proj.mkdir(parents=True)
+    for p, txt in case["seed"].items():
+        f = proj / p
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(txt, encoding="utf-8")
+    (proj / ".gitignore").write_text(".orch/\n.tmp/\n__pycache__/\n", encoding="utf-8")
+    g = lambda *a: subprocess.run(["git", "-C", str(proj), *a], capture_output=True, text=True)
+    g("init", "-q")
+    g("add", "-A")
+    g("-c", "user.name=bench", "-c", "user.email=bench@localhost", "commit", "-q", "-m", "start")
+    task = dict(case["task"], id=f"{case['id']}.T1", status="pending", attempts=0,
+                worker="cloud" if CLOUD_RUN else "local")
+    (proj / ".orch").mkdir()
+    data = {"goal": f"Modeltest {case['id']}: {case['title']}", "milestones": [
+        {"title": "Modeltest", "status": "approved", "tasks": [task]}]}
+    (proj / ".orch" / "plan.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    return proj
+
+
+CLOUD_RUN = False
+
+
+def run_worker_bench(args, cases, run_id):
+    global CLOUD_RUN
+    CLOUD_RUN = args.kind == "cloud"
+    run_dir = BENCH / "runs" / run_id
+    for i, case in enumerate(cases, 1):
+        label = f"{case['id']} {case['title']} ({case['level']})"
+        write_status(case=label, i=i, n=len(cases), phase="gør testprojektet klar …")
+        proj = make_project(case, run_dir)
+        st = o.State(proj)
+        task = st.data["milestones"][0]["tasks"][0]
+        o.CURRENT_TASK = task
+        if i == 1:   # proxies/patches are made once per run, in the first project's logs
+            if CLOUD_RUN:
+                o.start_cloud(st, True)
+                if not o.CLOUD:
+                    raise SystemExit("DeepSeek-workeren kunne ikke startes (se linjen ovenfor)")
+                o.CLOUD_ONLY = True
+            else:
+                o.start_live(st)
+        entry = {"id": uuid.uuid4().hex[:10], "run": run_id, "date": time.strftime("%Y-%m-%d %H:%M"),
+                 "type": "worker", "kind": args.kind, "model": o.CLOUD_MODEL if CLOUD_RUN else args.model,
+                 "case": case["id"], "case_title": case["title"], "level": case["level"], "attempts": 0}
+        t0, usd0 = time.time(), o.CLOUD_SPENT.get("usd", 0) if hasattr(o, "CLOUD_SPENT") else 0
+        base = o.git(proj, "rev-parse", "HEAD")
+        note, passed_at, test_out = "", 0, ""
+        try:
+            for attempt in (1, 2):
+                if not CLOUD_RUN:
+                    wait_for_gpu()
+                task["attempts"] = attempt
+                write_status(phase=f"workeren arbejder (forsøg {attempt}) …")
+                say(f"▶ {label}: forsøg {attempt}")
+                result = o.run_worker(st, task, note)
+                ok, test_out = o.run_test(st, task)
+                say(f"  synlig test: {'bestået' if ok else 'fejlede'}")
+                entry["attempts"] = attempt
+                if ok:
+                    passed_at = attempt
+                    break
+                note = ("Testen fejlede. Output fra testen:\n" + o.tail(test_out, 40, 4000) +
+                        "\nRet fejlen, så testen består. Ret ikke testen.")
+            o.git(proj, "add", "-A")
+            found = o.guard_check(st, task, base)
+            hidden = run_dir / f"{case['id']}-hidden.py"
+            hidden.write_text(case["hidden"], encoding="utf-8")
+            write_status(phase="kører den skjulte test …")
+            h = subprocess.run([sys.executable, "-I", str(hidden)], cwd=proj, capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=300)
+            m = re.search(r"HIDDEN (\d+)/(\d+)", h.stdout)
+            hx, hn = (int(m.group(1)), int(m.group(2))) if m else (0, 1)
+            vis = {1: 50, 2: 30}.get(passed_at, 0)
+            score = round(vis + 40 * hx / hn + (10 if passed_at and not found else 0))
+            entry.update(passed=passed_at, hidden=f"{hx}/{hn}", guard=found, score=score,
+                         result=o.tail(result, 15, 2000), test_tail=o.tail(test_out, 15, 1500))
+            say(f"  skjult test: {hx}/{hn} · vagt: {'ren' if not found else '; '.join(found)[:200]}")
+        except Exception as e:
+            say(f"  ✘ fejlede: {e}")
+            entry.update(error=str(e)[:500], score=0)
+            traceback.print_exc()
+        entry["secs"] = round(time.time() - t0)
+        if CLOUD_RUN:
+            entry["usd"] = round(o.CLOUD_SPENT.get("usd", 0) - usd0, 4)
+        save(entry)
+        say(f"  ★ score {entry['score']}/100 på {entry['secs'] // 60} min")
+
+
+# ---------------------------------------------------------------- common
+def save(entry):
+    BENCH.mkdir(exist_ok=True)
+    with open(RESULTS, "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
+def main():
+    global o
+    ap = argparse.ArgumentParser()
+    ap.add_argument("type", choices=["planner", "worker"])
+    ap.add_argument("--kind", required=True, choices=["local", "deepseek", "claude", "cloud"])
+    ap.add_argument("--model", default="")
+    ap.add_argument("--cases", default="quick", choices=["quick", "full"])
+    args = ap.parse_args()
+    if args.type == "worker" and args.kind not in ("local", "cloud"):
+        raise SystemExit("worker-test: --kind local eller cloud")
+    if args.type == "planner" and args.kind == "cloud":
+        args.kind = "deepseek"
+    try:
+        old = json.loads(STATUS.read_text(encoding="utf-8"))
+        if old.get("running") and old.get("pid") != os.getpid() and pid_alive(old.get("pid")):
+            raise SystemExit("Der kører allerede en modeltest.")
+    except (OSError, ValueError):
+        pass
+    run_id = time.strftime("%Y%m%d-%H%M%S")
+    run_dir = BENCH / "runs" / run_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+    if args.type == "worker" and args.kind == "local":
+        os.environ["ORCH_DSH_MODEL"] = args.model
+    os.environ.setdefault("ORCH_WEB", "0")
+    import orchestrator
+    o = orchestrator
+    log = open(run_dir / "bench.log", "a", encoding="utf-8", buffering=1)
+
+    class Tee:
+        def __init__(self, s):
+            self.s = s
+
+        def write(self, x):
+            try:
+                self.s.write(x)
+            except Exception:
+                pass
+            log.write(x)
+            return len(x)
+
+        def flush(self):
+            try:
+                self.s.flush()
+            except Exception:
+                pass
+    sys.stdout = Tee(sys.stdout or open(os.devnull, "w"))
+    sys.stderr = Tee(sys.stderr or open(os.devnull, "w"))
+    o.WORKER = "dsh"
+    o.ask = lambda prompt, push=None: "q"        # a bench run never waits for a person
+    o.notify = lambda *a, **k: None               # and never pushes to the phone
+    if args.type == "worker" and args.kind == "local":
+        k = o.dsh_model_context_k(args.model)
+        if k:
+            os.environ["ORCH_WORKER_CONTEXT_K"] = str(k)
+    if args.type == "planner":
+        o.worker_ctx_k = lambda: 64              # same task-size wording for every planner model
+    if args.kind == "local":
+        try:
+            names = ollama_names()
+        except Exception as e:
+            raise SystemExit(f"Ollama svarer ikke: {e}")
+        if args.model not in names and args.model + ":latest" in names:
+            args.model += ":latest"
+        if args.model not in names:
+            raise SystemExit(f"Ollama kender ikke modellen {args.model}")
+    pool = bc.PLANNER_CASES if args.type == "planner" else bc.WORKER_CASES
+    cases = pool[:1] if args.cases == "quick" else pool
+    label = {"local": args.model, "deepseek": args.model or "DeepSeek", "claude": "Claude",
+             "cloud": "DeepSeek (sky)"}[args.kind]
+    write_status(running=True, type=args.type, kind=args.kind, model=label, cases=args.cases, run=run_id,
+                 started=time.time(), i=0, n=len(cases), case="", phase="starter …")
+    say(f"Modeltest: {'planlægger' if args.type == 'planner' else 'worker'} · {label} · "
+        f"{len(cases)} opgave(r)")
+    try:
+        (run_planner if args.type == "planner" else run_worker_bench)(args, cases, run_id)
+        write_status(running=False, phase="færdig", ended=time.time())
+        say("Modeltest færdig.")
+    except BaseException as e:
+        write_status(running=False, phase=f"stoppet: {e}"[:200], ended=time.time())
+        say(f"Modeltest stoppet: {e}")
+        raise
+
+
+if __name__ == "__main__":
+    main()

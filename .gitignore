@@ -18,3 +18,5 @@ report-sent-*.flag
 start-queue.*.claim
 project-queue.json
 project-queue.*.claim
+# modeltest: resultater, status og testprojekter (lokale data)
+bench/
