@@ -277,37 +277,6 @@ def user_note(orch):
         return ""
 
 
-def stop_reason(orch, running, run):
-    """Why the run stopped, for the status card. The orchestrator writes STOPPED.json on a
-    normal stop; a run that died before that file existed (or was killed hard) gets its
-    reason derived from the end of the log, so the card never just says "kører ikke"."""
-    d = read_json(orch / "STOPPED.json")
-    if isinstance(d, dict) and d.get("reason"):
-        return d
-    if running or not run:
-        return None
-    log = orch / "logs" / "orchestrator.log"
-    try:
-        st = log.stat()
-        with open(log, "rb") as f:
-            f.seek(max(0, st.st_size - 24000))
-            text = f.read().decode("utf-8", "replace")
-    except OSError:
-        return None
-    tb = text.rfind("Traceback (most recent call last):")
-    if tb >= 0:
-        for line in text[tb:].splitlines():
-            s = line.strip()
-            if s and not line[:1].isspace() and re.match(r"^[A-Za-z_][\w.]*(?:Error|Exception|Interrupt|Exit)\b", s):
-                return {"reason": f"Orchestratoren gik ned: {s[:240]}", "kind": "error",
-                        "at": st.st_mtime, "derived": True}
-    if "⏸ Pause" in text or "Pause (PAUSE-filen" in text:
-        return {"reason": "Du satte pause (PAUSE-filen). Kør 'run' igen for at fortsætte.",
-                "kind": "user", "at": st.st_mtime, "derived": True}
-    return {"reason": "Årsagen blev ikke registreret (kørslen sluttede før stop-årsager blev "
-                      "tilføjet). Se loggen.", "kind": "auto", "at": st.st_mtime, "derived": True}
-
-
 def project_state(orch):
     plan = read_json(orch / "plan.json") or {}
     run = read_json(orch / "RUN.json") or {}
@@ -342,7 +311,7 @@ def project_state(orch):
         "question": q and {"text": q.get("text", ""), "asked": q.get("asked"), "push": q.get("push") or ""},
         "pause_pending": any(orch.glob("PAUSE*")),
         "stop": read_json(orch / "STOP.json") or None,
-        "stopped": stop_reason(orch, running, run),
+        "stopped": read_json(orch / "STOPPED.json") or None,
         "tips": tips_state(orch),
         "milestone": cur and {"title": cur.get("title"), "status": cur.get("status"),
                               "rationale": cur.get("rationale", ""), "tasks": tasks,

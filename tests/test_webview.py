@@ -109,43 +109,6 @@ class StopReasonStateTest(unittest.TestCase):
             self.assertEqual(st["stopped"]["reason"], "Målet er nået")
             self.assertEqual(st["stopped"]["kind"], "auto")
 
-    def _dead_run(self, orch, log_text, pid=999999):
-        (orch / "logs").mkdir(parents=True, exist_ok=True)
-        (orch / "RUN.json").write_text(json.dumps({"pid": pid, "started": 1.0}), encoding="utf-8")
-        (orch / "logs" / "orchestrator.log").write_text(log_text, encoding="utf-8")
-
-    def test_crash_reason_from_log_when_stopped_json_is_missing(self):
-        with tempfile.TemporaryDirectory(prefix="orch_stop_") as td:
-            orch = Path(td) / ".orch"
-            orch.mkdir()
-            self._dead_run(orch, "[23:25:48] ✔ M20.T7 bestået og committet\n"
-                                 "Traceback (most recent call last):\n"
-                                 "  File \"orchestrator.py\", line 1, in <module>\n"
-                                 "    main()\n"
-                                 "PermissionError: [WinError 5] Access is denied: 'plan.tmp' -> 'plan.json'\n")
-            d = wv.project_state(orch)["stopped"]
-            self.assertEqual(d["kind"], "error")
-            self.assertIn("PermissionError", d["reason"])
-            self.assertTrue(d.get("derived"))
-
-    def test_pause_reason_from_log(self):
-        with tempfile.TemporaryDirectory(prefix="orch_stop_") as td:
-            orch = Path(td) / ".orch"
-            orch.mkdir()
-            self._dead_run(orch, "[22:14:03] ⏸ Pause (PAUSE-filen fundet og fjernet). "
-                                 "Kør 'run' igen for at fortsætte.\n")
-            d = wv.project_state(orch)["stopped"]
-            self.assertEqual(d["kind"], "user")
-            self.assertIn("pause", d["reason"].lower())
-
-    def test_running_or_never_started_has_no_derived_reason(self):
-        with tempfile.TemporaryDirectory(prefix="orch_stop_") as td:
-            orch = Path(td) / ".orch"
-            orch.mkdir()
-            self.assertIsNone(wv.project_state(orch)["stopped"])
-            self._dead_run(orch, "", pid=wv.os.getpid())
-            self.assertIsNone(wv.project_state(orch)["stopped"])
-
 
 class LineEditTest(unittest.TestCase):
     def test_up_moves_one_step_and_unknown_is_left_alone(self):

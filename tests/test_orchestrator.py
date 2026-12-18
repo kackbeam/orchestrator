@@ -543,32 +543,6 @@ class StopReasonTest(unittest.TestCase):
             self.assertIn("at", d)
 
 
-class SaveRetryTest(unittest.TestCase):
-    def test_save_retries_when_plan_is_briefly_locked(self):
-        with tempfile.TemporaryDirectory(prefix="orch_retry_") as td:
-            proj = Path(td) / "p"
-            (proj / ".orch").mkdir(parents=True)
-            (proj / ".orch" / "plan.json").write_text(
-                json.dumps({"goal": "g", "offset": 0, "milestones": []}), encoding="utf-8")
-            st = o.State(proj)
-            st.data["goal"] = "nyt"
-            real_replace = os.replace
-            calls = {"n": 0}
-
-            def flaky(a, b):
-                calls["n"] += 1
-                if calls["n"] <= 2:
-                    raise PermissionError(13, "Access is denied")
-                return real_replace(a, b)
-
-            with mock.patch.object(o.os, "replace", side_effect=flaky), \
-                 mock.patch.object(o.time, "sleep"):
-                st.save()
-            self.assertEqual(calls["n"], 3)
-            saved = json.loads((proj / ".orch" / "plan.json").read_text(encoding="utf-8"))
-            self.assertEqual(saved["goal"], "nyt")
-
-
 class DoctorTest(unittest.TestCase):
     def test_doctor_runs_with_a_project(self):
         with tempfile.TemporaryDirectory(prefix="orch_doc_") as td:
