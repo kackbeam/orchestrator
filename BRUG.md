@@ -92,6 +92,8 @@ python orchestrator.py doctor [<projekt>]
 | `ORCH_CONTEXT_MAX` | fra Ollama | Kontekstvinduets størrelse i live-visningen |
 | `ORCH_HERMES_MODEL` | Hermes' standardmodel | Model til `--worker hermes` (fx `qwen4-35b-64k`) |
 | `ORCH_DEEPSEEK_RETRIES` | 4 | Forsøg pr. DeepSeek-kald ved midlertidige netværks-/429-/5xx-fejl |
+| `ORCH_TEST_TIMEOUT_MIN` | 30 | Maks. minutter pr. testkørsel (sluttest og test-broen) |
+| `ORCH_POWERSHELL` | `powershell` | PowerShell-programmet, der kører testen (fx `pwsh`) |
 | `DSH_CMD` | dsh.cmd i DeepSeek Harness | Sti til dsh |
 
 ## Bemærk

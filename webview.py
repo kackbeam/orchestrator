@@ -833,6 +833,23 @@ _BENCH_BIG = ("plan", "result", "test_tail", "checks")
 _BENCH_LOCK = threading.Lock()
 
 
+def _bench_entries():
+    """Every result entry in bench/results.jsonl as a dict (bad lines skipped)."""
+    out = []
+    try:
+        lines = (BENCH_DIR / "results.jsonl").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(e, dict):
+            out.append(e)
+    return out
+
+
 def bench_info():
     """Status of a running model test and all results (without the big fields)."""
     st = read_json(BENCH_DIR / "status.json") or {}
@@ -845,27 +862,17 @@ def bench_info():
         except OSError:
             pass
     res = []
-    try:
-        for line in (BENCH_DIR / "results.jsonl").read_text(encoding="utf-8").splitlines():
-            try:
-                e = json.loads(line)
-            except ValueError:
-                continue
-            j = e.get("judge") or {}
-            res.append({k: v for k, v in e.items() if k not in _BENCH_BIG and k != "judge"} |
-                       ({"judge_total": j.get("total"), "judge_scores": j.get("scores"), "comment": j.get("comment")} if j else {}))
-    except OSError:
-        pass
+    for e in _bench_entries():
+        j = e.get("judge") or {}
+        res.append({k: v for k, v in e.items() if k not in _BENCH_BIG and k != "judge"} |
+                   ({"judge_total": j.get("total"), "judge_scores": j.get("scores"), "comment": j.get("comment")} if j else {}))
     return {"status": st, "log": log, "results": res}
 
 
 def bench_detail(eid):
-    try:
-        for line in (BENCH_DIR / "results.jsonl").read_text(encoding="utf-8").splitlines():
-            if f'"id": "{eid}"' in line:
-                return json.loads(line)
-    except (OSError, ValueError):
-        pass
+    for e in _bench_entries():
+        if str(e.get("id")) == str(eid):
+            return e
     return None
 
 
@@ -920,7 +927,15 @@ def bench_delete(eid):
             lines = f.read_text(encoding="utf-8").splitlines()
         except OSError:
             return 404, "ingen resultater"
-        keep = [l for l in lines if f'"id": "{eid}"' not in l]
+        keep = []
+        for l in lines:
+            try:
+                e = json.loads(l)
+            except ValueError:
+                e = None
+            if isinstance(e, dict) and str(e.get("id")) == eid:
+                continue
+            keep.append(l)
         if len(keep) == len(lines):
             return 404, "resultatet findes ikke (måske allerede slettet)"
         tmp = f.with_suffix(".tmp")
@@ -1666,9 +1681,8 @@ def line_edit(pid, action):
         ids = [x for x in d["ids"] if x != pid]
         if action == "add":
             ids.append(pid)
-        elif action == "up":
-            i = d["ids"].index(pid) if pid in d["ids"] else 0
-            ids.insert(max(0, i - 1), pid)
+        elif action == "up" and pid in d["ids"]:
+            ids.insert(max(0, d["ids"].index(pid) - 1), pid)
         d["ids"] = ids
         line_write(d)
         return d

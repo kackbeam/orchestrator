@@ -1,8 +1,10 @@
 """Tests for the Python helpers in webview.py (no server, no network)."""
+import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -81,6 +83,36 @@ class LiveTodoTest(unittest.TestCase):
             self.assertIsNotNone(d["plan"])
             texts = [x["t"] for x in d["plan"]["items"]]
             self.assertEqual(texts, ["Ret koden i main.py", "Kør testen"])
+
+
+class LineEditTest(unittest.TestCase):
+    def test_up_moves_one_step_and_unknown_is_left_alone(self):
+        with tempfile.TemporaryDirectory(prefix="orch_line_") as td:
+            f = Path(td) / "project-queue.json"
+            with mock.patch.object(wv, "LINE_FILE", f):
+                wv.line_write({"ids": ["a", "b", "c"], "launched": 0, "last": ""})
+                self.assertEqual(wv.line_edit("c", "up")["ids"], ["a", "c", "b"])
+                self.assertEqual(wv.line_edit("a", "up")["ids"], ["a", "c", "b"])
+                self.assertEqual(wv.line_edit("x", "up")["ids"], ["a", "c", "b"])
+                self.assertEqual(wv.line_edit("x", "add")["ids"], ["a", "c", "b", "x"])
+                self.assertEqual(wv.line_edit("b", "remove")["ids"], ["a", "c", "x"])
+
+
+class BenchResultsTest(unittest.TestCase):
+    def test_detail_and_delete_parse_json(self):
+        with tempfile.TemporaryDirectory(prefix="orch_bench_") as td:
+            d = Path(td)
+            f = d / "results.jsonl"
+            f.write_text('{"id":"abcdef1234","score":50}\n'
+                         '{"id": "deadbeef00", "score": 10}\n', encoding="utf-8")
+            with mock.patch.object(wv, "BENCH_DIR", d):
+                self.assertEqual(wv.bench_detail("abcdef1234")["score"], 50)   # compact json: no space after ":"
+                code, _ = wv.bench_delete("abcdef1234")
+                self.assertEqual(code, 200)
+                self.assertIsNone(wv.bench_detail("abcdef1234"))
+                self.assertEqual(wv.bench_detail("deadbeef00")["score"], 10)
+                code, _ = wv.bench_delete("abcdef1234")
+                self.assertEqual(code, 404)
 
 
 if __name__ == "__main__":

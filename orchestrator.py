@@ -105,7 +105,8 @@ OLLAMA = "http://127.0.0.1:11434/api/chat"
 DEEPSEEK_MAX_TOKENS = int(os.environ.get("ORCH_DEEPSEEK_MAX_TOKENS", "131072"))
 # Retries for transient DeepSeek API errors (429/5xx/network), with exponential backoff.
 DEEPSEEK_RETRIES = max(1, int(os.environ.get("ORCH_DEEPSEEK_RETRIES", "4")))
-TEST_TIMEOUT_MIN = 30
+TEST_TIMEOUT_MIN = int(os.environ.get("ORCH_TEST_TIMEOUT_MIN", "30"))
+POWERSHELL = os.environ.get("ORCH_POWERSHELL", "powershell")
 # Test bridge: the sandboxed worker may ask the orchestrator to run the task's own
 # test outside the sandbox (browsers/emulators cannot start inside it). Only the
 # planner's test command is ever run; the request carries no command.
@@ -2413,7 +2414,7 @@ def exec_test(st, task, tag):
     ps1 = st.logs / f"{base}.ps1"
     ps1.write_text(test_script(task["test"]), encoding="utf-8-sig")
     try:
-        r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+        r = subprocess.run([POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass",
                             "-File", str(ps1)],
                            cwd=st.proj, capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=TEST_TIMEOUT_MIN * 60,
@@ -3093,6 +3094,11 @@ def cmd_doctor(project=None):
         ok(f"git: {g}")
     else:
         warn("git blev ikke fundet i PATH")
+    ps = shutil.which(POWERSHELL)
+    if ps:
+        ok(f"PowerShell: {ps}")
+    else:
+        warn(f"PowerShell '{POWERSHELL}' blev ikke fundet (sæt ORCH_POWERSHELL)")
     dsh = Path(DSH)
     if dsh.is_file():
         ok(f"dsh: {dsh}")
