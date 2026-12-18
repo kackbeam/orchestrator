@@ -18,6 +18,11 @@ class PageTest(unittest.TestCase):
         for token in ("@@PROJECT@@", "@@ROOT@@", "@@VER@@", "@@PID@@"):
             self.assertIn(token, wv.PAGE)
 
+    def test_test_status_lives_in_the_header_card(self):
+        self.assertIn('id="htest"', wv.PAGE)      # the "test runs outside the sandbox" clue
+        self.assertNotIn('id="xpt"', wv.PAGE)      # ... is no longer drawn inside the XP bar
+        self.assertIn("function updateTest", wv.PAGE)
+
     def test_javascript_syntax(self):
         node = shutil.which("node")
         if not node:

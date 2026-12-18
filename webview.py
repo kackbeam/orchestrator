@@ -2322,6 +2322,11 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #hnow .hwt .wt{font:600 14px ui-monospace,Consolas,monospace;color:#e9dcb8;white-space:nowrap;font-variant-numeric:tabular-nums}
 #hnow .hwt .wt small{font:400 12.5px system-ui,sans-serif;color:var(--dim);margin-left:4px}
 #hnow .hwt.over .wb i{background:linear-gradient(90deg,#c0603a,#e08a5a)}
+#hnow .htest{display:none}
+#hnow .htest.on{display:inline-flex;align-items:baseline;gap:7px;margin-left:auto;padding:3px 10px;border-radius:10px;
+  background:#3d3418;border:1px solid #6b5720;color:#fff3c4;font:700 12.5px system-ui,sans-serif;line-height:1.3;
+  max-width:100%;white-space:normal}
+#hnow .htest small{font:600 11.5px ui-monospace,Consolas,monospace;color:#ffd977;white-space:nowrap}
 @keyframes hshim{from{background-position:110% 0}to{background-position:-110% 0}}
 #hnow.prompt{--hc:#a9d4ff;--hb:#1e3247} #hnow.think{--hc:#cdb8ff;--hb:#2c2440} #hnow.say{--hc:var(--green);--hb:#1f3a29}
 #hnow.tool,#hnow.wait{--hc:var(--amber);--hb:#3d3418} #hnow.test{--hc:#8fe0e8;--hb:#173439}
@@ -2907,12 +2912,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 #xp{position:static;display:flex;align-items:center;gap:9px;margin-top:7px;pointer-events:none}
 #xpw{flex:1;position:relative;min-width:0}
 #xps{display:flex;gap:3px;height:7px;min-width:0;transition:height .3s ease}
-#xpt{display:none}
-#xp.tst #xps{height:20px}
 #xp.tst #xps i{opacity:.55}
-#xp.tst #xpt{display:flex;align-items:center;justify-content:center;gap:7px;position:absolute;inset:0;
-  font:700 12px system-ui,sans-serif;color:#fff3c4;text-shadow:0 1px 2px #000,0 0 6px #000;white-space:nowrap;overflow:hidden;letter-spacing:.2px}
-#xp.tst #xpt small{font:600 11.5px ui-monospace,Consolas,monospace;color:#ffd977}
 #xp.tst #xps i.c b{background:repeating-linear-gradient(-45deg,#e0b23c 0 5px,#b88a22 5px 10px);background-size:14px 14px}
 #xps i{flex:1;border-radius:4px;background:#2a2f37;position:relative;overflow:hidden}
 #xps i.d{background:linear-gradient(90deg,#4fb072,#8fe0a8);box-shadow:0 0 6px #6fd08c55}
@@ -3132,9 +3132,9 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
   <div class="row"><h1 id="pjbtn" title="Skift projekt"><span>@@PROJECT@@</span></h1><span id="pill" class="pill">…</span><span id="pjq"></span><button id="wake" title="Hold skærmen tændt, mens siden er åben">☀️ Skærm</button></div>
   <div id="hnow"><div class="hn1"><span class="hph" id="hph">Henter status …</span><span class="hc" id="hnt"></span>
     <span class="hc" id="hel"></span><span class="hctx" id="hctx"></span></div>
-    <div class="hdo" id="hdo"><span class="hact" id="hact"></span><span class="hwhim" id="hwhim"></span></div>
+    <div class="hdo" id="hdo"><span class="hact" id="hact"></span><span class="hwhim" id="hwhim"></span><span class="htest" id="htest"></span></div>
     <div class="hwt" id="hwt"></div></div>
-  <div id="xp" class="none"><div id="xpw"><div id="xps"></div><span id="xpt"></span></div><span id="xpn"></span></div>
+  <div id="xp" class="none"><div id="xpw"><div id="xps"></div></div><span id="xpn"></span></div>
 </header>
 <div id="qback"></div>
 <div id="pjback"></div>
@@ -3927,8 +3927,20 @@ function sinceTask(){   // log lines of the current attempt (after the last "▶
   return logLines.slice(Math.max(0, i));
 }
 let xpKey = "";
+// A test running outside the sandbox is shown in the header status card (not on the XP bar).
+function updateTest(s){
+  const ts = s && s.running ? xpTest() : null;
+  const xp = $("#xp"); if (xp) xp.classList.toggle("tst", !!ts);
+  const e = $("#htest"); if (!e) return;
+  if (!ts) { e.textContent = ""; e.classList.remove("on"); return; }
+  const d = new Date(), now = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
+  let el = ts.t0 == null ? null : now - ts.t0; if (el != null && el < 0) el += 86400;
+  e.innerHTML = `🧪 ${esc(ts.label)}` + (el != null ? ` <small>⏱ ${Math.floor(el / 60)}:${String(el % 60).padStart(2, "0")}</small>` : "");
+  e.classList.add("on");
+}
 function renderXP(s){   // a slim XP bar: one segment per task, the running one fills with time
   const m = s.milestone, n = m ? m.tasks.length : 0, xp = $("#xp");
+  updateTest(s);
   if (!n) { xp.classList.add("none"); return; }
   xp.classList.remove("none");
   const done = m.tasks.filter(t => ["done","skipped"].includes(t.status)).length, t = curTask(s);
@@ -3951,13 +3963,6 @@ function renderXP(s){   // a slim XP bar: one segment per task, the running one 
     if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
   }
   lastDone = done;
-  const ts = s.running ? xpTest() : null;
-  $("#xp").classList.toggle("tst", !!ts);
-  if (ts) {
-    const d = new Date(), now = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
-    let el = ts.t0 == null ? null : now - ts.t0; if (el != null && el < 0) el += 86400;
-    $("#xpt").innerHTML = `🧪 ${ts.label}` + (el != null ? ` <small>⏱ ${Math.floor(el / 60)}:${String(el % 60).padStart(2, "0")}</small>` : "");
-  }
 }
 // Is a test running right now? The worker's request through the test bridge (until "⇄ testen …"), or the
 // orchestrator's own test after the worker is done (the "test:" line until the next line that is not a heartbeat).
@@ -3973,7 +3978,7 @@ function xpTest(){
   }
   return null;
 }
-setInterval(() => { if (state && $("#xp").classList.contains("tst")) renderXP(state); }, 1000);
+setInterval(() => { if (state) updateTest(state); }, 1000);
 function renderFoot(s){
   const c = [], t = curTask(s), lines = sinceTask();
   const chip = (txt, cls, tip) => c.push(`<span class="fc ${cls || ""}"${tip ? ` title="${esc(tip)}"` : ""}>${txt}</span>`);
