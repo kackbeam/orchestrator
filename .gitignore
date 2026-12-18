@@ -9,6 +9,7 @@ __pycache__/
 projects.json
 start-queue.json
 web-service.pid
+web-service.log
 *.tmp
 # dine egne målfiler (kun eksemplet i examples/ deles)
 goals/

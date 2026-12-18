@@ -1097,10 +1097,13 @@ def start_web_service():
     if not w.exists():
         w, flags = exe, getattr(subprocess, "CREATE_NO_WINDOW", 0)
     env = {k: v for k, v in os.environ.items() if k not in ("ORCH_CHILD", "ORCH_RELOADED")}
+    log = Path(__file__).resolve().with_name("web-service.log")
     try:
-        subprocess.Popen([str(w), str(Path(__file__).resolve()), "web", "--wait"], env=env,
-                         creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with open(log, "a", encoding="utf-8") as lf:
+            lf.write(f"\n=== {datetime.datetime.now():%Y-%m-%d %H:%M:%S} starter den fælles webside ===\n")
+            subprocess.Popen([str(w), str(Path(__file__).resolve()), "web", "--wait"], env=env,
+                             creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL,
+                             stdout=lf, stderr=lf)
         return True
     except OSError:
         return False
@@ -3277,6 +3280,15 @@ def cmd_run(st, planner):
 def cmd_web(orch, a):
     """`web [project]`: the web page on its own. Without a project it serves all registered
     projects (the always-on service)."""
+    if orch is None:
+        # The shared page runs in the background without a console window, so keep a log
+        # to diagnose why it stopped (see web-service.log).
+        try:
+            sys.stdout = open(Path(__file__).resolve().with_name("web-service.log"),
+                              "a", encoding="utf-8", buffering=1)
+            sys.stderr = sys.stdout
+        except OSError:
+            pass
     webview = _webview()
     port = a.port or webview.DEFAULT_PORT
     pidf = Path(__file__).resolve().with_name("web-service.pid")
@@ -3302,6 +3314,7 @@ def cmd_web(orch, a):
             say(f"Den fælles webside kører allerede (pid {old}).")
             return
         pidf.write_text(str(os.getpid()), encoding="utf-8")
+        say(f"Fælles webside starter (pid {os.getpid()}, port {port}) ...")
     while True:
         try:
             srv = webview.serve(orch, port)
@@ -3317,6 +3330,7 @@ def cmd_web(orch, a):
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    say("Websiden stopper.")
 
 
 def cmd_doctor(project=None):
