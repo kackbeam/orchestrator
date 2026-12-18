@@ -79,6 +79,17 @@ def gpu_busy():
         cloud_only = sett.get("cloud") == "only" if sett.get("cloud") else run.get("cloud_only")
         if not cloud_only or sett.get("planner") == "local":
             return d.name
+        # settings change between tasks, so the task running now may still be on the local model
+        try:
+            with open(d / ".orch" / "logs" / "orchestrator.log", "rb") as f:
+                f.seek(0, 2)
+                f.seek(max(0, f.tell() - 200_000))
+                tail = f.read().decode("utf-8", "replace")
+            starts = [l for l in tail.splitlines() if "▶ " in l]
+            if starts and "🛠" in starts[-1]:
+                return d.name
+        except OSError:
+            pass
     return ""
 
 
