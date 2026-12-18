@@ -2395,8 +2395,15 @@ function lrow(c, tm, ic, html, id){
   return `<div${id ? ` id="${id}"` : ""} class="lr ${c}"><span class="tm">${tm}</span><span class="ic">${ic}</span><span class="tx">${html}</span></div>`;
 }
 function escPath(s){ return esc(s).replace(/([\\\/])/g, "$1<wbr>"); }
-function relp(s){ s = String(s == null ? "" : s);
-  return ROOT ? s.split(ROOT).join("").split(ROOT.replace(/\\/g, "/")).join("") : s; }
+// Strip the project folder from paths: "C:\…\Proj\a\b.py" -> "a\b.py", and the folder itself
+// ("grep … C:\…\Proj") -> "." — case-insensitive, both slash styles. Keeps user names off screen.
+let ROOT_RE = null;
+function stripRoot(s){ s = String(s == null ? "" : s);
+  if (!ROOT) return s;
+  if (!ROOT_RE) { const b = ROOT.replace(/[\\\/]+$/, ""), q = x => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    ROOT_RE = new RegExp(`(?:${q(b)}|${q(b.replace(/\\/g, "/"))})(?:[\\\\/]+|(?=$|[\\s"'\`),;:\\]]))`, "gi"); }
+  return s.replace(ROOT_RE, m => /[\\\/]$/.test(m) ? "" : "."); }
+function relp(s){ return stripRoot(s); }
 function nlines(s){ return String(s || "").split("\n").length; }
 function toolRow(line, id){
   const m = line.match(/^\[([\w.-]+)\]\s*(\{[\s\S]*)$/);
@@ -2836,7 +2843,7 @@ function logRow(line){
   if (cm) { txt = txt.slice(0, cm.index); const p = +cm[3];
     ctx = `<span class="ctx${p >= 85 ? " max" : p >= 70 ? " hi" : ""}" title="kontekst ${cm[1]}/${cm[2]}">${p}%</span>`; }
   const pad = !tm && ind > 3 ? ` style="padding-left:${Math.min(ind - 3, 6) * 0.3}em"` : "";
-  if (ROOT) txt = txt.split(ROOT).join("").split(ROOT.replace(/\\/g, "/")).join("");
+  txt = stripRoot(txt);
   let html = esc(txt), extra = "";
   if (k.tag && /^(read|edit|write|grep|glob|ls|list)$/i.test(k.tag)) {
     const pm = txt.match(/^[\\\/]?((?:[^\s\\\/]+[\\\/])*)([^\s\\\/]+)$/);
@@ -3369,7 +3376,7 @@ function buildQuestion(q, s){
   for (let i = logLines.length - 1; i >= 0 && ctx.length < 25; i--) {
     const l = logLines[i];
     if (/▸ |worker arbejder|\[kontekst /.test(l)) break;
-    if (l.trim()) ctx.unshift(l.replace(/^\[\d\d:\d\d:\d\d\]\s?/, "").replace(ROOT ? ROOT : "\u0000", ""));
+    if (l.trim()) ctx.unshift(stripRoot(l.replace(/^\[\d\d:\d\d:\d\d\]\s?/, "")));
   }
   const d = $("#qctx"); d.querySelector(".rows").innerHTML = ctx.map(logRow).join("");
   d.style.display = ctx.length ? "" : "none";
