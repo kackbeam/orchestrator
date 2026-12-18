@@ -3146,7 +3146,7 @@ function toolRow(line, id){
   const r = toolRow0(line, id), m = line.match(/^\[[\w.-]+\]\s*(\{[\s\S]*)$/);
   let a = null; try { a = m && JSON.parse(m[1]); } catch (e) {}
   const w = waitSecs(a);
-  return r && w ? r.replace(/^<div/, `<div data-wait="${w}"`) : r;
+  return r && w ? r.replace(/<div(?=[^>]*class="lr k-tool)/, `<div data-wait="${w}"`) : r;   // the row may sit inside <details>
 }
 function waitSecs(a){   // the longest the tool will wait, in seconds (job_output, sleep, pwsh with a timeout …)
   if (!a || typeof a !== "object") return 0;
