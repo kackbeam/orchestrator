@@ -216,7 +216,7 @@ python bench.py worker  --kind cloud|local [--model M] [--cases quick|full]
 | `live` | Shows the model's text and thinking in the terminal as it writes. |
 | `web` | Starts the web view. Without a project: the shared page for all projects. |
 | `notify` | Sets up and tests push notifications. |
-| `doctor` | Checks the setup without starting a run: git, dsh, Ollama, keys, port, web token and an optional project. |
+| `doctor` | Checks the setup without starting a run: git, dsh, PowerShell, Ollama, keys, port, web token and an optional project. |
 | `bench.py` | Model test of a planner or worker model; the results show under ⚙ in the web view. |
 
 ## The web view

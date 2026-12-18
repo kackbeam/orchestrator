@@ -215,7 +215,7 @@ python bench.py worker  --kind cloud|local [--model M] [--cases quick|full]
 | `live` | Viser modellens tekst og tænkning i terminalen, mens den skriver. |
 | `web` | Starter websiden. Uden projekt: den fælles side for alle projekter. |
 | `notify` | Opsætter og tester push-beskeder. |
-| `doctor` | Tjekker opsætningen uden at starte en kørsel: git, dsh, Ollama, nøgler, port, web-token og evt. et projekt. |
+| `doctor` | Tjekker opsætningen uden at starte en kørsel: git, dsh, PowerShell, Ollama, nøgler, port, web-token og evt. et projekt. |
 | `bench.py` | Modeltest af en planlægger- eller worker-model; resultaterne vises under ⚙ på websiden. |
 
 ## Websiden
