@@ -199,6 +199,7 @@ python orchestrator.py svar   <projekt> <tekst>
 python orchestrator.py live   <projekt>
 python orchestrator.py web    [<projekt>] [--port N] [--wait] [--stop]
 python orchestrator.py notify
+python orchestrator.py doctor [<projekt>]
 
 python bench.py planner --kind deepseek|claude|local [--model M] [--cases quick|full]
 python bench.py worker  --kind cloud|local [--model M] [--cases quick|full]
@@ -214,6 +215,7 @@ python bench.py worker  --kind cloud|local [--model M] [--cases quick|full]
 | `live` | Viser modellens tekst og tænkning i terminalen, mens den skriver. |
 | `web` | Starter websiden. Uden projekt: den fælles side for alle projekter. |
 | `notify` | Opsætter og tester push-beskeder. |
+| `doctor` | Tjekker opsætningen uden at starte en kørsel: git, dsh, Ollama, nøgler, port, web-token og evt. et projekt. |
 | `bench.py` | Modeltest af en planlægger- eller worker-model; resultaterne vises under ⚙ på websiden. |
 
 ## Websiden
@@ -406,6 +408,7 @@ Prisen vises efter hvert kald og logges i `.orch/logs/cloud-usage.jsonl`.
 | `bench.py` / `bench_cases.py` | Modeltesten og dens faste testopgaver. |
 | `autostart.ps1` | Lægger den fælles webside i Windows' Startup-mappe. |
 | `docs_sync.py` | Holder README og wiki i takt med koden efter hvert commit via en post-commit-hook og DeepSeek. |
+| `tests/` | Test af orchestratoren, websidens hjælpere og sidens JavaScript. Kør med `python -m unittest discover -s tests`. Køres også i CI (`.github/workflows/tests.yml`). |
 | `profiles/` | dsh-profiler til DeepSeek-cloud-workeren. |
 | `examples/` | Eksempel på en målfil. |
 | `docs/screenshots/` | Billederne i denne README. |

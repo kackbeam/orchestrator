@@ -3068,6 +3068,95 @@ def cmd_web(orch, a):
         pass
 
 
+def cmd_doctor(project=None):
+    """Check the setup without starting a run. Prints ✔ for each item that works."""
+    say("Tjekker opsætningen ...")
+    bad = 0
+
+    def ok(msg):
+        say(f"  ✔ {msg}")
+
+    def warn(msg):
+        nonlocal bad
+        bad += 1
+        say(f"  ⚠ {msg}")
+
+    py = sys.version_info
+    if py >= (3, 12):
+        ok(f"Python {sys.version.split()[0]}")
+    elif py >= (3, 9):
+        warn(f"Python {sys.version.split()[0]} (anbefalet 3.12+)")
+    else:
+        warn(f"Python {sys.version.split()[0]} er for gammel (kræver mindst 3.9)")
+    g = shutil.which("git")
+    if g:
+        ok(f"git: {g}")
+    else:
+        warn("git blev ikke fundet i PATH")
+    dsh = Path(DSH)
+    if dsh.is_file():
+        ok(f"dsh: {dsh}")
+    else:
+        warn(f"dsh blev ikke fundet: {dsh} (sæt DSH_CMD)")
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:11434/api/version", timeout=3) as r:
+            ver = json.loads(r.read()).get("version", "?")
+        ok(f"Ollama svarer (version {ver})")
+    except Exception:
+        warn("Ollama svarer ikke på 127.0.0.1:11434 — start Ollama")
+    load_user_env("DEEPSEEK_API_KEY", "ANTHROPIC_API_KEY")
+    key = os.environ.get("DEEPSEEK_API_KEY", "")
+    if key.startswith("sk-"):
+        ok("DEEPSEEK_API_KEY er sat")
+    else:
+        warn("DEEPSEEK_API_KEY mangler (planlægger/cloud)")
+    if os.environ.get("ANTHROPIC_API_KEY") or shutil.which("claude"):
+        ok("Claude er tilgængelig (API-nøgle eller Claude Code)")
+    else:
+        say("  · Claude er ikke sat op (kun nødvendig for --planner claude og Claude-analyse)")
+    home = Path(os.environ.get("DSH_HOME") or Path.home() / ".dsh")
+    prof = home / "profiles" / "headless" / "cordis.patch.yml"
+    if prof.exists():
+        ok(f"headless-profil: {prof}")
+    else:
+        warn(f"dsh-profilen findes ikke: {prof}")
+    try:
+        web = _webview()
+        port = web.DEFAULT_PORT
+        if web.port_in_use(port):
+            ok(f"port {port} er i brug (websiden eller en anden proces)")
+        else:
+            ok(f"port {port} er fri")
+        if web.TOKEN_FILE.exists():
+            ok("web-token.txt findes")
+        else:
+            say("  · web-token.txt oprettes første gang, websiden startes")
+        projs = web.projects()
+        if projs:
+            ok(f"{len(projs)} projekt(er) registreret")
+        else:
+            say("  · ingen projekter registreret endnu (kør 'init')")
+    except Exception as e:
+        warn(f"websiden kunne ikke tjekkes: {e}")
+    if project:
+        st = State(project)
+        if st.data is None:
+            warn(f"{st.dir / 'plan.json'} findes ikke (kør 'init' eller tjek stien)")
+        else:
+            ms = st.data.get("milestones") or []
+            cur = next((m for m in ms if m.get("status") != "done"), None)
+            done = sum(1 for m in ms if m.get("status") == "done")
+            ok(f"projekt: {st.proj} — {len(ms)} milepæl(e), {done} færdige")
+            if cur:
+                left = sum(1 for t in cur.get("tasks") or [] if t.get("status") == "pending")
+                num = ms.index(cur) + 1 + int(st.data.get("offset") or 0)
+                say(f"     næste: M{num} {cur.get('title', '?')} · {left} opgave(r) tilbage")
+            lock = st.dir / "RUN.lock"
+            if lock.exists() and _pid_alive(read(lock).strip()):
+                say(f"     run kører (pid {read(lock).strip()})")
+    say("Alt ser fint ud." if not bad else f"{bad} advarsel(er) ovenfor.")
+
+
 def main():
     ap = argparse.ArgumentParser(description="Orchestrator til dsh-workers")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -3099,9 +3188,14 @@ def main():
     wb.add_argument("--wait", action="store_true", help="vent på, at porten bliver fri (fx når en run slutter)")
     wb.add_argument("--stop", action="store_true", help="stop den fælles webside, der kører i baggrunden")
     sub.add_parser("notify", help="opsæt og test push-beskeder (ntfy)")
+    dr = sub.add_parser("doctor", help="tjek opsætningen: git, dsh, Ollama, nøgler, port, evt. et projekt")
+    dr.add_argument("project", nargs="?")
     a = ap.parse_args()
     if a.cmd == "notify":
         cmd_notify()
+        return
+    if a.cmd == "doctor":
+        cmd_doctor(a.project)
         return
     if a.cmd == "web" and not a.project:
         cmd_web(None, a)

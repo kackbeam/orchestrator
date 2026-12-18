@@ -1,0 +1,87 @@
+"""Tests for the Python helpers in webview.py (no server, no network)."""
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import webview as wv  # noqa: E402
+
+
+class ReadChunkTest(unittest.TestCase):
+    def test_multibyte_char_is_not_cut_in_half(self):
+        with tempfile.TemporaryDirectory(prefix="orch_wv_") as td:
+            p = Path(td) / "f.txt"
+            p.write_bytes(b"a" * 199999 + "æ".encode("utf-8") + b"b" * 10)
+            text, pos, reset = wv.read_chunk(p, 0)
+            self.assertFalse(reset)
+            self.assertNotIn("\ufffd", text)
+            self.assertEqual(pos, 199999)
+            text2, pos2, reset2 = wv.read_chunk(p, pos)
+            self.assertEqual(text2, "æ" + "b" * 10)
+            self.assertFalse(reset2)
+            self.assertEqual(pos2, p.stat().st_size)
+
+    def test_missing_file(self):
+        text, pos, reset = wv.read_chunk(Path(tempfile.gettempdir()) / "orch_no_such_file_xyz", 0)
+        self.assertEqual((text, pos, reset), ("", 0, True))
+
+
+class ParseDiffTest(unittest.TestCase):
+    DIFF = ("diff --git a/x.py b/x.py\n"
+            "index 111..222 100644\n"
+            "--- a/x.py\n"
+            "+++ b/x.py\n"
+            "@@ -1,3 +1,3 @@\n"
+            "--- old comment\n"
+            "+++ new comment\n"
+            " context\n"
+            "diff --git a/b.bin b/b.bin\n"
+            "index 1..2 100644\n"
+            "Binary files a/b.bin and b/b.bin differ\n")
+
+    def test_headers_dropped_content_kept(self):
+        d = wv.parse_diff(self.DIFF)
+        self.assertEqual(len(d["files"]), 2)
+        f = d["files"][0]
+        self.assertIn("--- old comment", f["text"])
+        self.assertIn("+++ new comment", f["text"])
+        self.assertNotIn("--- a/x.py", f["text"])
+        self.assertNotIn("+++ b/x.py", f["text"])
+        self.assertNotIn("index ", f["text"])
+        self.assertEqual((f["add"], f["del"]), (1, 1))
+        self.assertTrue(d["files"][1]["binary"])
+
+    def test_truncation_sets_flag(self):
+        d = wv.parse_diff(self.DIFF, limit=10)
+        self.assertTrue(d["truncated"])
+
+
+class QueryTest(unittest.TestCase):
+    def test_int_query(self):
+        q = {"log_pos": ["abc"], "live_pos": ["12"]}
+        self.assertEqual(wv._int_query(q, "log_pos", -1), -1)
+        self.assertEqual(wv._int_query(q, "live_pos", -1), 12)
+        self.assertEqual(wv._int_query({}, "log_pos", -1), -1)
+
+
+class LiveTodoTest(unittest.TestCase):
+    def test_numbered_plan_parsed(self):
+        with tempfile.TemporaryDirectory(prefix="orch_todo_") as td:
+            p = Path(td) / "M1.T1-1.live.txt"
+            p.write_text("Live: M1.T1 forsøg 1\n"
+                         "===== modelkald #1 kl. 10:00:00 (prompt 1 KB) =====\n"
+                         "--- tænker ---\n"
+                         "1. Ret koden i main.py\n"
+                         "2. Kør testen\n"
+                         "--- skriver ---\n", encoding="utf-8")
+            d = wv.live_todo(p)
+            self.assertEqual(d["calls"], 1)
+            self.assertIsNotNone(d["plan"])
+            texts = [x["t"] for x in d["plan"]["items"]]
+            self.assertEqual(texts, ["Ret koden i main.py", "Kør testen"])
+
+
+if __name__ == "__main__":
+    unittest.main()

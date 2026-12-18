@@ -1,0 +1,38 @@
+"""Checks the JavaScript embedded in webview.py (syntax only; node is optional)."""
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import webview as wv  # noqa: E402
+
+
+class PageTest(unittest.TestCase):
+    def test_page_has_placeholders(self):
+        for token in ("@@PROJECT@@", "@@ROOT@@", "@@VER@@", "@@PID@@"):
+            self.assertIn(token, wv.PAGE)
+
+    def test_javascript_syntax(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node er ikke installeret")
+        m = re.search(r"<script>\n(.*?)\n</script></body></html>", wv.PAGE, re.S)
+        self.assertIsNotNone(m)
+        js = (m.group(1).replace("@@ROOT@@", json.dumps("C:\\x"))
+              .replace("@@VER@@", "abc").replace("@@PID@@", "0123456789"))
+        with tempfile.TemporaryDirectory(prefix="orch_js_") as td:
+            p = Path(td) / "page.js"
+            p.write_text(js, encoding="utf-8")
+            r = subprocess.run([node, "--check", str(p)], capture_output=True, text=True,
+                               encoding="utf-8", errors="replace")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -200,6 +200,7 @@ python orchestrator.py svar   <project> <text>
 python orchestrator.py live   <project>
 python orchestrator.py web    [<project>] [--port N] [--wait] [--stop]
 python orchestrator.py notify
+python orchestrator.py doctor [<project>]
 
 python bench.py planner --kind deepseek|claude|local [--model M] [--cases quick|full]
 python bench.py worker  --kind cloud|local [--model M] [--cases quick|full]
@@ -215,6 +216,7 @@ python bench.py worker  --kind cloud|local [--model M] [--cases quick|full]
 | `live` | Shows the model's text and thinking in the terminal as it writes. |
 | `web` | Starts the web view. Without a project: the shared page for all projects. |
 | `notify` | Sets up and tests push notifications. |
+| `doctor` | Checks the setup without starting a run: git, dsh, Ollama, keys, port, web token and an optional project. |
 | `bench.py` | Model test of a planner or worker model; the results show under ⚙ in the web view. |
 
 ## The web view
@@ -410,6 +412,7 @@ The cost is shown after every call and logged in `.orch/logs/cloud-usage.jsonl`.
 | `bench.py` / `bench_cases.py` | The model test and its fixed test tasks. |
 | `autostart.ps1` | Puts the shared web page in Windows' Startup folder. |
 | `docs_sync.py` | Keeps README and wiki in step with the code after every commit, via a post-commit hook and DeepSeek. |
+| `tests/` | Tests of the orchestrator, the web view helpers and the page's JavaScript. Run with `python -m unittest discover -s tests`. Also run in CI (`.github/workflows/tests.yml`). |
 | `profiles/` | dsh profiles for the DeepSeek cloud worker. |
 | `examples/` | Example goal file (Danish). |
 | `docs/screenshots/` | The pictures in this README. |

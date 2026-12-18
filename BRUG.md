@@ -64,6 +64,7 @@ python orchestrator.py status <projekt>
 python orchestrator.py pause <projekt>
 python orchestrator.py live <projekt>
 python orchestrator.py web <projekt>
+python orchestrator.py doctor [<projekt>]
 ```
 
 - `--offset N`: antallet af milepæle, der allerede er lavet uden orchestratoren,
@@ -111,6 +112,9 @@ python orchestrator.py web <projekt>
 - DeepSeek-kontoen (login) virker ikke i headless. Det er en begrænsning i dsh.
 - Kør ikke en dsh-chat på den samme lokale model samtidig. Ollama sætter
   kaldene i kø, og så venter de på hinanden.
+- Tests: `python -m unittest discover -s tests` (kun standardbiblioteket; node bruges til at
+  tjekke websidens JavaScript, hvis det er installeret). CI kører dem på Windows ved hvert push
+  (`.github/workflows/tests.yml`).
 
 ## Snyd-vagt før commit
 
