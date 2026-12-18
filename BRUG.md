@@ -162,6 +162,9 @@ telefonen: **Log** (alt det, konsollen viser), **Live** (modellens tekst, mens d
 og **Plan** (milepælens opgaver med ✔/✘/▶). Når orchestratoren spørger om noget, kommer
 spørgsmålet frem øverst med knapper ([j] ja, [q] stop ...) og et felt til rettelser.
 Svaret går samme vej som `svar`-kommandoen. **⏸ Pause** gør det samme som `pause`.
+Når orchestratoren er stoppet, bliver knappen til en grøn **▶ Start**, som starter projektet
+igen i et nyt vindue på pc'en med projektets gemte indstillinger. Kører et andet projekt,
+spørger den først, om det skal holde pause. Når den kører, bliver knappen til ⏸ Pause igen.
 
 - **Live** er delt i to: øverst (ca. 1/3) **💭 Overvejelser**, modellens tænkning; nederst
   (ca. 2/3) **🛠 Gør**: det, den skriver, værktøjskald (filer den læser/skriver, kommandoer)
@@ -295,7 +298,8 @@ modeller får præcis de samme opgaver, så pointene kan sammenlignes.
 3. Tryk **🧪 Hurtig test** (den lette opgave) eller **🧪 Fuld test** (let, mellem og svær).
 4. Følg med i fremdriften. **⛔ Stop testen** (tryk to gange) afbryder den.
 5. Se **🏆 Resultattavlen**. Tryk på en model for at se point pr. opgave, dommerens begrundelse
-   og selve planen eller workerens resultat.
+   og selve planen eller workerens resultat. **🗑** ved et resultat sletter det (tryk to gange).
+   Har modellen et ældre resultat på samme opgave, tæller det så i stedet.
 
 **Planlægger-testen:** Modellen planlægger første milepæl for et opdigtet projekt
 (kassebog fra bank-CSV, hundevægt-webapp og en akvarie-sensor med ESP32) med præcis samme

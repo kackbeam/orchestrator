@@ -825,6 +825,9 @@ BENCH_DIR = Path(__file__).resolve().with_name("bench")
 _BENCH_BIG = ("plan", "result", "test_tail", "checks")
 
 
+_BENCH_LOCK = threading.Lock()
+
+
 def bench_info():
     """Status of a running model test and all results (without the big fields)."""
     st = read_json(BENCH_DIR / "status.json") or {}
@@ -899,6 +902,26 @@ def bench_start(body):
         st["pid"] = p.pid
         (BENCH_DIR / "status.json").write_text(json.dumps(st), encoding="utf-8")
     return 200, "Modeltesten er startet"
+
+
+def bench_delete(eid):
+    """Remove one result from results.jsonl. Returns (http code, message)."""
+    eid = str(eid or "")
+    if not re.fullmatch(r"[0-9a-f]{6,20}", eid):
+        return 400, "ugyldigt resultat-id"
+    f = BENCH_DIR / "results.jsonl"
+    with _BENCH_LOCK:
+        try:
+            lines = f.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return 404, "ingen resultater"
+        keep = [l for l in lines if f'"id": "{eid}"' not in l]
+        if len(keep) == len(lines):
+            return 404, "resultatet findes ikke (måske allerede slettet)"
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text("".join(l + "\n" for l in keep), encoding="utf-8")
+        os.replace(tmp, f)
+    return 200, "Resultatet er slettet"
 
 
 def bench_stop():
@@ -1884,8 +1907,10 @@ def _route_post(self):
             body = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
             return self._send(400, {"error": "ugyldig json"})
-        if u.path in ("/api/bench-start", "/api/bench-stop"):
-            code, msg = bench_start(body if isinstance(body, dict) else {}) if u.path == "/api/bench-start" else bench_stop()
+        if u.path in ("/api/bench-start", "/api/bench-stop", "/api/bench-delete"):
+            b = body if isinstance(body, dict) else {}
+            code, msg = (bench_start(b) if u.path == "/api/bench-start" else
+                         bench_delete(b.get("id")) if u.path == "/api/bench-delete" else bench_stop())
             return self._send(code, {"ok": code == 200, "message": msg, "error": None if code == 200 else msg})
         if u.path in ("/api/select", "/api/start", "/api/start-cancel", "/api/project-pause", "/api/line"):
             return _route_projects(self, u.path, body if isinstance(body, dict) else {})
@@ -2763,6 +2788,10 @@ footer #tipb{flex:none;white-space:nowrap;position:relative}
 footer #tipb .bd{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;border-radius:9px;background:var(--amber);color:#1b1e24;
   font-size:11px;font-weight:700;line-height:17px;text-align:center;padding:0 3px;box-sizing:border-box}
 footer #pause.set{background:#3d3418;border-color:#6b5720;color:var(--amber)}
+footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
+.bcase .h .bdel{margin-left:6px;padding:2px 7px;font-size:13px;line-height:1.3;background:transparent;border:1px solid transparent;border-radius:7px;color:var(--dim);cursor:pointer;flex:none}
+.bcase .h .bdel:hover{border-color:#5a2a2a;color:#ff9b9b}
+.bcase .h .bdel.arm{background:#4a1d1d;border-color:#8a3333;color:#ffb3b3}
 /* morning card */
 #rep{display:none;margin:8px 10px 0;padding:11px 13px 12px;border-radius:14px;border:1px solid #4a3f2a;
   background:linear-gradient(135deg,#2a2418,#1d2026 60%);box-shadow:0 2px 12px #0005}
@@ -3828,10 +3857,15 @@ function render(s){
   renderXP(s); renderFoot(s);
   setStat();
   const pb = $("#pause"), sp = s.stop || {};
-  pb.textContent = s.pause_pending ? "⏸ efter opgaven" : sp.mode === "milestone" ? "⏸ efter milepælen"
+  const canStart = !s.running && !!s.pid;
+  if (s.running) startClicked = 0;
+  const starting = canStart && Date.now() - startClicked < 45000;
+  pb.textContent = starting ? "⏳ Starter …" : canStart ? "▶ Start" : s.pause_pending ? "⏸ efter opgaven" : sp.mode === "milestone" ? "⏸ efter milepælen"
     : sp.mode === "time" ? "⏸ kl. " + (sp.at || "?") : "⏸ Pause";
-  pb.classList.toggle("set", !!(s.pause_pending || sp.mode));
-  pb.disabled = !s.running && !s.pause_pending && !sp.mode;
+  pb.classList.toggle("set", !canStart && !!(s.pause_pending || sp.mode));
+  pb.classList.toggle("go", canStart);
+  pb.dataset.start = canStart ? "1" : "";
+  pb.disabled = starting || (!s.running && !canStart && !s.pause_pending && !sp.mode);
   const wt = (s.tips || []).filter(t => !t.seen).length;
   $("#tipb").innerHTML = "📝 Tip" + (wt ? `<span class="bd">${wt}</span>` : "");
   if (gKind === "tip") tipList(s);
@@ -3874,7 +3908,7 @@ function renderXP(s){   // a slim XP bar: one segment per task, the running one 
 function renderFoot(s){
   const c = [], t = curTask(s), lines = sinceTask();
   const chip = (txt, cls, tip) => c.push(`<span class="fc ${cls || ""}"${tip ? ` title="${esc(tip)}"` : ""}>${txt}</span>`);
-  if (s.run) chip(`🧠 <b class="mdl">${esc(s.run.planner || "")}</b> → ${s.run.cloud_only || (t && t.cloud) ? `☁ <b class="mdl">sky</b>` : `🛠 <b class="mdl">${esc(s.run.worker || "")}</b>`}`,
+  if (s.run) chip(`🧠 <b class="mdl">${esc(PLN[s.run.planner] || hcap(s.run.planner || ""))}</b> → ${s.run.cloud_only || (t && t.cloud) ? `☁ <b class="mdl">Sky</b>` : `🛠 <b class="mdl">${esc(s.run.worker || "")}</b>`}`,
                   t && t.cloud ? "sky" : "", "planlægger → worker");
   if (s.running && t && t.started) chip(`⏱ ${dur(s.now - t.started)}`, "", "tid på opgaven");
   if (s.running && t && +t.attempts) chip(`🔁 forsøg ${t.attempts}`, +t.attempts > 1 ? "hi" : "", "forsøg på opgaven");
@@ -4228,7 +4262,25 @@ async function loadDiff(staged, asked){
     dv.style.display = "";
   } catch (e) {}
 }
-$("#pause").onclick = () => state && stopMenu(state);
+let startClicked = 0;
+$("#pause").onclick = async () => {
+  if (!state) return;
+  if (!$("#pause").dataset.start) return stopMenu(state);
+  const id = state.pid, name = state.project || "projektet", pb = $("#pause");
+  pb.disabled = true;
+  try {
+    let r;
+    try { r = await post("/api/start", {id}); }
+    catch (e) {
+      const busy = ((typeof pjData !== "undefined" && pjData && pjData.projects) || []).find(p => p.status !== "stop" && p.id !== id);
+      if (!busy || !confirm(`${busy.name} kører. Sæt ${busy.name} på pause og start ${name}, når opgaven, der kører nu, er committet?`)) throw e;
+      r = await post("/api/start", {id, after_pause: true});
+    }
+    if (r.queued) toast(`⏳ ${name} starter, når ${r.after} har holdt pause`);
+    else { startClicked = Date.now(); toast(`▶ ${name} startes i et nyt vindue på pc'en`); }
+  } catch (e) { toast("Fejl: " + e.message); }
+  pb.disabled = false; setTimeout(poll, 1500);
+};
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   pane = b.dataset.p;
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
@@ -4370,9 +4422,9 @@ const SET = [
   ["🤖", "Modeller"],
   ["dsh_model", "💻", "Lokal model til dsh", "dsh", null, "Kun modeller, som dsh-profilen kender. Konteksten følger modellen."],
   ["hermes_model", "🪶", "Lokal model til Hermes", "ollama", null, ""],
-  ["deepseek_model", "🧠", "Planlægger-model (DeepSeek)", "deepseek", null, "Standard: flash."],
-  ["local_model", "🏠", "Planlægger-model (lokal)", "ollama", null, "Kun med planlægger = Lokal. Standard: qwen4-35b-64k."],
-  ["cloud_model", "☁️", "Cloud-worker-model", "deepseek", null, "Standard: flash."],
+  ["deepseek_model", "🧠", "Planlægger-model (DeepSeek)", "deepseek", null, "Standard: DeepSeek Flash."],
+  ["local_model", "🏠", "Planlægger-model (lokal)", "ollama", null, "Kun med planlægger = Lokal. Standard: Qwen4 35B · 64k."],
+  ["cloud_model", "☁️", "Cloud-worker-model", "deepseek", null, "Standard: DeepSeek Flash."],
   ["cloud_effort", "💭", "Cloud-tænkning", "seg", [["off","Fra"],["low","Lav"],["high","Høj"],["max","Maks"]], "Standard: Høj."],
   ["cloud_max", "🔢", "Højst ☁-opgaver pr. milepæl", "int", [0, 50, 1], "Standard: 4."],
   ["budget_day", "💰", "Dagsbudget for DeepSeek ($)", "num", [0, 1000, 0.5], "Når det er brugt, kører resten af døgnet lokalt: ingen ☁-opgaver, ingen eskalering og ingen reviews (med »Kun sky« stopper kørslen). Tæller alle projekter. Tom = intet loft."],
@@ -4532,7 +4584,7 @@ function renderStats(){
       if (s.steps) ch.push(`<span>👣 ${s.steps} trin</span>`);
       if (s.usd_task) ch.push(`<span>💰 $${s.usd_task.toFixed(3)} pr. opgave</span>`);
       const last = s.last ? new Date(s.last * 1000) : null;
-      return `<div class="mst${s === best ? " best" : ""}"><div class="mn">${s.cloud ? "☁" : "🛠"} <b class="mdl">${esc(s.model)}</b>` +
+      return `<div class="mst${s === best ? " best" : ""}"><div class="mn">${s.cloud ? "☁" : "🛠"} <b class="mdl" title="${esc(s.model)}">${esc(mDisp(s.model))}</b>` +
         `${s === best ? ` <span class="crown">bedst lokalt</span>` : ""}` +
         `<small>${last ? "sidst " + last.toLocaleDateString("da-DK", {day: "numeric", month: "short"}) : ""}</small></div>` +
         `<div class="ch">${ch.join("")}</div>` +
@@ -4542,6 +4594,7 @@ function renderStats(){
     }).join("");
 }
 // ---------------------------------------------------------------- model test (bench.py)
+let benchDelArm = {};
 let benchData = null, benchType = localStorage.orchBenchType || "planner", benchOpen = {}, benchPlans = {}, benchArm = 0;
 const BCASES = {planner: ["P1", "P2", "P3"], worker: ["W1", "W2", "W3"]};
 async function loadBench(){
@@ -4550,14 +4603,14 @@ async function loadBench(){
 setInterval(() => { if (pane === "set" && !document.hidden) loadBench(); }, 4000);
 function benchOpts(){
   const ol = (setData && setData.options && setData.options.ollama || []).filter(m => !/vl:|vision/i.test(m));
-  const loc = ol.map(m => [`local:${m}`, `🛠 ${mName(m)} (lokal)`]);
+  const loc = ol.map(m => [`local:${m}`, `🛠 ${mDisp(m)} (lokal)`]);
   return benchType === "planner" ? [["deepseek:", "☁ DeepSeek (sky)"], ["claude:", "🟠 Claude (API)"], ...loc]
                                  : [["cloud:", "☁ DeepSeek (sky)"], ...loc];
 }
 function benchAgg(type){
   const by = {};
   for (const e of (benchData && benchData.results || []).filter(x => x.type === type)) {
-    const k = e.kind === "local" ? mName(e.model) : (e.kind === "claude" ? "Claude" : "☁ " + (e.model || "DeepSeek"));
+    const k = e.kind === "local" ? mDisp(e.model) : (e.kind === "claude" ? "Claude" : "☁ " + (e.model ? mDisp(e.model) : "DeepSeek"));
     (by[k] = by[k] || {name: k, kind: e.kind, all: [], last: {}}).all.push(e);
     by[k].last[e.case] = e;   // the newest result per test task counts
   }
@@ -4586,7 +4639,8 @@ function benchCase(e){
   if (e.tps) ch.push(`<span>⚡ ${Math.round(e.tps)} tok/s</span>`);
   if (e.usd) ch.push(`<span>💰 $${e.usd.toFixed(3)}</span>`);
   return `<div class="bcase"><div class="h"><b>${esc(e.case)} ${esc(e.case_title || "")}</b><span style="color:var(--dim)">${esc(e.level || "")} · ${esc(e.date || "")}</span>` +
-    `<span class="s sc ${scCls(e.score || 0)}">${e.score || 0}</span></div>` +
+    `<span class="s sc ${scCls(e.score || 0)}">${e.score || 0}</span>` +
+    `<button type="button" class="bdel" data-bdel="${esc(e.id)}" title="Slet dette testresultat">🗑</button></div>` +
     (e.error ? `<div class="cm" style="color:#ff9b9b">Fejl: ${esc(e.error)}</div>` : "") +
     (e.comment ? `<div class="cm">${esc(e.comment)}</div>` : "") +
     `<div class="js">${ch.join("")}</div>` +
@@ -4629,7 +4683,7 @@ function renderBench(){
     const n = st.n || 0, i = st.i || 0, bars = [];
     for (let k = 1; k <= n; k++) bars.push(`<i class="${k < i || (!run && k <= i) ? "d" : k === i && run ? "c" : ""}"></i>`);
     const el = st.started ? Math.max(0, (run ? Date.now() / 1000 : st.ended || Date.now() / 1000) - st.started) : 0;
-    h += `<div class="brun"><div class="bt">${run ? "⏳" : "✔"} <b>${esc(st.type === "worker" ? "Worker" : "Planlægger")}: ${esc(mName(st.model || ""))}</b>` +
+    h += `<div class="brun"><div class="bt">${run ? "⏳" : "✔"} <b>${esc(st.type === "worker" ? "Worker" : "Planlægger")}: ${esc(/^(deepseek|cloud|claude)$/.test(st.model || "") ? hcap(st.model).replace(/^Deepseek/, "DeepSeek") : mDisp(st.model || ""))}</b>` +
       `<span>${n ? `opgave ${i}/${n}` : ""}</span><span class="el">⏱ ${dur(el)}</span></div>` +
       (n ? `<div class="bp">${bars.join("")}</div>` : "") +
       `<div class="ph">${esc(st.case ? st.case + " · " : "")}${esc(hcap(st.phase || ""))}</div>` +
@@ -4668,6 +4722,20 @@ function renderBench(){
   };
   e.querySelectorAll("details.bent").forEach(d => d.ontoggle = () => { benchOpen[d.dataset.bk] = d.open; });
   e.querySelectorAll("[data-bd]").forEach(b => b.onclick = () => benchShow(b.dataset.bd, b));
+  e.querySelectorAll("[data-bdel]").forEach(b => {
+    if (benchDelArm.id === b.dataset.bdel && Date.now() - benchDelArm.t < 3500) { b.classList.add("arm"); b.textContent = "🗑 Slet?"; }
+    b.onclick = async ev => {
+      ev.preventDefault(); ev.stopPropagation();
+      const id = b.dataset.bdel;
+      if (benchDelArm.id !== id || Date.now() - benchDelArm.t > 3500) {   // first tap arms, second deletes
+        benchDelArm = {id, t: Date.now()}; b.classList.add("arm"); b.textContent = "🗑 Slet?";
+        setTimeout(() => { if (benchDelArm.id === id) { benchDelArm = {}; renderBench(); } }, 3600); return; }
+      benchDelArm = {};
+      try { await post("/api/bench-delete", {id}); delete benchPlans[id]; toast("🗑 Testresultatet er slettet"); }
+      catch (err) { toast("Fejl: " + err.message); }
+      loadBench();
+    };
+  });
   Object.keys(benchPlans).forEach(id => { const box = document.getElementById("bp-" + id); if (box) box.innerHTML = benchPlans[id]; });
 }
 async function loadSys(){
@@ -4703,7 +4771,7 @@ function renderSys(){
   else if (d.ollama && !d.ollama.length) h += `<div class="sym"><div class="mn">🦙 Ingen model i hukommelsen<span>indlæses ved næste modelkald</span></div></div>`;
   else for (const m of d.ollama || []) {
     const gp = m.gb ? Math.min(100, m.vram / m.gb * 100) : 0, cpu = Math.max(0, m.gb - m.vram);
-    h += `<div class="sym"><div class="mn">🦙 <b class="mdl">${esc(mName(m.name))}</b><span>${m.ctx ? Math.round(m.ctx / 1024) + "k kontekst · " : ""}` +
+    h += `<div class="sym"><div class="mn">🦙 <b class="mdl" title="${esc(mName(m.name))}">${esc(mDisp(m.name))}</b><span>${m.ctx ? Math.round(m.ctx / 1024) + "k kontekst · " : ""}` +
       `${m.exp != null ? (m.exp < 90 ? "frigives om " + m.exp + " s" : "frigives om " + Math.round(m.exp / 60) + " min") : ""}</span></div>` +
       `<div class="sybar"><div class="l"><span>🎮 ${gb(m.vram)} GB på GPU · 🧮 ${gb(cpu)} GB i RAM</span><span><b>${Math.round(gp)} %</b> GPU</span></div>` +
       `<div class="t"><i style="width:${gp.toFixed(1)}%"></i><i class="cpu" style="width:${(100 - gp).toFixed(1)}%"></i></div></div>` +
@@ -4725,8 +4793,8 @@ function updWarm(){   // the "🔥 forvarm" line under each local model picker
     const v = (inp && inp.value) || mDefault(k); if (!v) { el.innerHTML = ""; return; }
     const ws = warmState(v);
     let h;
-    if (ws.startsWith("loading:warm")) h = `<span class="ld">⏳ Indlæser <b class="mdl">${esc(mName(v))}</b> …</span>`;
-    else if (isLoaded(v)) h = `<span class="on">● <b class="mdl">${esc(mName(v))}</b> er i hukommelsen</span>`;
+    if (ws.startsWith("loading:warm")) h = `<span class="ld">⏳ Indlæser <b class="mdl">${esc(mDisp(v))}</b> …</span>`;
+    else if (isLoaded(v)) h = `<span class="on">● <b class="mdl">${esc(mDisp(v))}</b> er i hukommelsen</span>`;
     else if (ws.startsWith("error")) h = `<span>⚠️ Kunne ikke indlæse</span><button type="button" data-m="${esc(v)}" data-a="warm">Prøv igen</button>`;
     else h = `<button type="button" data-m="${esc(v)}" data-a="warm">🔥 Forvarm nu</button><span>så den er klar til næste opgave</span>`;
     if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; el.querySelectorAll("button").forEach(x => x.onclick = () => warmClick(x)); }
@@ -4740,7 +4808,7 @@ async function warmClick(btn){
     btn.textContent = a === "free" ? "Tryk igen – orchestratoren kører" : "Tryk igen – kan smide den aktive model ud";
     setTimeout(() => { btn.classList.remove("armed"); btn.textContent = old; }, 3500); return;
   }
-  try { await post("/api/warm", {model: m, action: a}); toast(a === "free" ? "Frigiver " + mName(m) : "Indlæser " + mName(m) + " …");
+  try { await post("/api/warm", {model: m, action: a}); toast(a === "free" ? "Frigiver " + mDisp(m) : "Indlæser " + mDisp(m) + " …");
         setTimeout(loadSys, 600); }
   catch (e) { toast("Fejl: " + e.message); }
 }
@@ -4753,7 +4821,9 @@ const PRESETS = [
     review_milestone: "1", review_tests: "1"}],
 ];
 const MDESC = {"deepseek-flash": "hurtig og billig", "deepseek-v4-pro": "stærkest · dyrere"};
+const PLN = {deepseek: "DeepSeek", claude: "Claude", local: "Lokal"};
 function mName(v){ return String(v || "").replace(/:latest$/, ""); }
+function mDisp(v){ return v ? niceModel(v) : ""; }   // shown to the user: "qwen4-35b-64k" -> "Qwen4 35B · 64k"
 function mMeta(kind, v){
   const o = setData.options || {}, inf = (o.info || {})[v] || (o.info || {})[v + ":latest"] || {}, t = [];
   const ck = (String(v).match(/-(\d+)k\b/) || [])[1];
@@ -4782,8 +4852,8 @@ function mDefault(k){
 }
 function pickHTML(k, kind, v){
   const d = mDefault(k);
-  return v ? `<div style="min-width:0;flex:1"><div class="nm">${esc(mName(v))}</div><div class="mmeta">${mMeta(kind, v)}</div></div><span class="ar">›</span>`
-           : `<div style="min-width:0;flex:1"><div class="nm"><span style="color:#d0d7e0">Standard</span>${d ? " · " + esc(mName(d)) : ""}</div>` +
+  return v ? `<div style="min-width:0;flex:1"><div class="nm" title="${esc(mName(v))}">${esc(mDisp(v))}</div><div class="mmeta">${mMeta(kind, v)}</div></div><span class="ar">›</span>`
+           : `<div style="min-width:0;flex:1"><div class="nm"><span style="color:#d0d7e0">Standard</span>${d ? " · " + esc(mDisp(d)) : ""}</div>` +
              `<div class="mmeta"><span class="std">som orchestratoren blev startet</span>${d ? mMeta(kind, d) : ""}</div></div><span class="ar">›</span>`;
 }
 let pickKey = null;
@@ -4798,7 +4868,7 @@ function openPick(btn){
   const leg = (kind === "dsh" || kind === "ollama") && o.vram ? `<div class="mleg">🎮 Grafikkort: ${o.vram} GB. ` +
     `🟢 passer helt = hurtigst · 🟡 delvist · 🔴 mest i RAM = langsom. ~ = anslået ud fra størrelse og kontekst; ` +
     `uden ~ er målt, da modellen sidst var indlæst. MoE-modeller tåler RAM bedst.</div>` : "";
-  $("#mlist").innerHTML = leg + [""].concat(list).map(v => `<button type="button" class="mopt${v === cur ? " on" : ""}" data-v="${esc(v)}" data-s="${esc(v.toLowerCase())}">` +
+  $("#mlist").innerHTML = leg + [""].concat(list).map(v => `<button type="button" class="mopt${v === cur ? " on" : ""}" data-v="${esc(v)}" data-s="${esc((v + " " + mDisp(v)).toLowerCase())}">` +
     `<span class="rd"></span><span style="min-width:0">${pickHTML(k, kind, v).replace(/<span class="ar">›<\/span>$/, "")}</span></button>`).join("");
   $("#mlist").querySelectorAll(".mopt").forEach(el => el.onclick = () => {
     inp.value = el.dataset.v; btn.innerHTML = pickHTML(k, kind, el.dataset.v); markSet(); closePick(); });
@@ -4868,7 +4938,7 @@ function markSet(){
     if (v === "" || v == null) return "standard";
     const row = SET.find(r => r[0] === k);
     if (row && row[3] === "seg") { const o = row[4].find(x => x[0] === v); return o ? o[1] : v; }
-    if (row && /^(dsh|ollama|deepseek)$/.test(row[3])) return mName(v);
+    if (row && /^(dsh|ollama|deepseek)$/.test(row[3])) return mDisp(v);
     return v;
   };
   const ch = Object.keys(cur).filter(k => cur[k] !== String(saved[k] ?? ""));
@@ -4896,7 +4966,7 @@ function setStat(){
   const plm = pl === "deepseek" ? (v.deepseek_model || "deepseek-flash") : pl === "local" ? (v.local_model || "qwen4-35b-64k") : "";
   const wm = wk === "hermes" ? (v.hermes_model || "") : (v.dsh_model || o.dsh_default || "");
   const cl = v.cloud || (run.cloud_only ? "only" : run.no_cloud ? "off" : "auto");
-  const mb = x => ` · <b class="mdl">${esc(mName(x))}</b>`;
+  const mb = x => ` · <b class="mdl">${esc(mDisp(x))}</b>`;
   const sx = [`🧠 ${esc(PLN[pl] || pl)}${plm ? mb(plm) : ""}`, `🛠 ${esc(wk)}${wm ? mb(wm) : ""}`,
     esc(`☁ ${{auto: "til", off: "fra", only: "kun sky"}[cl] || cl}${cl !== "off" ? " · maks " + (v.cloud_max || 4) : ""}`)];
   const sv = setData.saved ? new Date(setData.saved * 1000) : null;
