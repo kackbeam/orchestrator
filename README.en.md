@@ -235,6 +235,7 @@ running and shows all projects. The interface is in Danish.
 - **Questions:** buttons for approval and a field for corrections.
 - **Project picker:** switch between projects, and start or pause them. Only one runs at a
   time; another can be queued.
+- **▶ Start:** when the project shown is stopped, **⏸ Pause** at the bottom becomes **▶ Start**.
 
 The page follows along while the model works, and reloads itself when `webview.py` changes.
 It is built phone-first but also works on a big screen. On a wide screen all tabs share one
@@ -268,8 +269,9 @@ gets exactly the same tasks:
   test the worker can't see (up to 40) and a clean change for the cheat guard (10).
 
 The **🏆 leaderboard** ranks the models by score and shows time, tokens/s and cost. Tap a model
-for the judge's reasoning and the plan itself. A local test waits while a project is using
-the GPU. The same runs from the command line with `bench.py` (see Commands).
+for the judge's reasoning and the plan itself. Tap 🗑 twice on a single test result to delete
+it. A local test waits while a project is using the GPU. The same runs from the command line
+with `bench.py` (see Commands).
 
 **Access** requires a secret key. The first time, you open the link with `?k=…`; after that
 the browser remembers it. Never open the port in your router; use Tailscale (see below).

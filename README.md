@@ -233,6 +233,7 @@ viser alle projekter.
 - **Spørgsmål:** knapper til godkendelse og et felt til rettelser.
 - **Projektvælger:** skift mellem projekter, og start eller sæt dem på pause. Der kører kun ét
   ad gangen; et nyt kan sættes i kø.
+- **▶ Start:** når det viste projekt er stoppet, bliver **⏸ Pause** nederst på siden til **▶ Start**.
 
 Siden følger med, mens modellen arbejder, og opdaterer sig selv, når `webview.py` ændres.
 Den er bygget til telefonen først, men fungerer også på en stor skærm. På en bred skærm står
@@ -266,8 +267,9 @@ de samme opgaver:
   ikke kan se (op til 40), og en ren ændring for snyd-vagten (10).
 
 **🏆 Resultattavlen** sorterer modellerne efter point og viser tid, tokens/s og pris. Tryk på en
-model for dommerens begrundelse og selve planen. En lokal test venter, hvis et projekt bruger
-grafikkortet. Det samme kan køres fra kommandolinjen med `bench.py` (se Kommandoer).
+model for dommerens begrundelse og selve planen. Tryk 🗑 to gange på et enkelt testresultat for
+at slette det. En lokal test venter, hvis et projekt bruger grafikkortet. Det samme kan køres fra
+kommandolinjen med `bench.py` (se Kommandoer).
 
 **Adgang** kræver en hemmelig nøgle. Første gang åbner du linket med `?k=…`, og derefter
 husker browseren den. Åbn aldrig porten i routeren; brug Tailscale (se nedenfor).
