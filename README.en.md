@@ -1,7 +1,4 @@
-<a href="README.en.md"><img src="docs/flags/gb.svg" align="right" height="20" alt="English" title="English"></a>
-<a href="README.md"><img src="docs/flags/dk.svg" align="right" height="20" alt="Dansk" title="Dansk"></a>
-
-# Orchestrator
+# Orchestrator <a href="README.en.md"><img src="docs/flags/gb.svg" align="right" height="22" alt="English" title="English"></a> <a href="README.md"><img src="docs/flags/dk.svg" align="right" height="22" alt="Dansk" title="Dansk"></a>
 
 **A "taskmaster" for AI coding agents.** You write a goal for a project. The orchestrator
 splits the goal into milestones and small tasks, and hands each task to a coding agent with

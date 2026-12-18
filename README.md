@@ -1,7 +1,4 @@
-<a href="README.en.md"><img src="docs/flags/gb.svg" align="right" height="20" alt="English" title="English"></a>
-<a href="README.md"><img src="docs/flags/dk.svg" align="right" height="20" alt="Dansk" title="Dansk"></a>
-
-# Orchestrator
+# Orchestrator <a href="README.en.md"><img src="docs/flags/gb.svg" align="right" height="22" alt="English" title="English"></a> <a href="README.md"><img src="docs/flags/dk.svg" align="right" height="22" alt="Dansk" title="Dansk"></a>
 
 **En "slavepisker" til AI-kodeagenter.** Du skriver et mål for et projekt. Orchestratoren
 deler målet op i milepæle og små opgaver og giver hver opgave til en kodeagent med en
