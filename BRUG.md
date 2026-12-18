@@ -284,6 +284,48 @@ at Windows Firewall tillader port 8765. `serve`-adressen er nemmest og bruger ht
 - **Forkert side eller gammel udgave:** `tailscale serve status` skal pege på port 8765.
   Kør `netstat -ano | findstr :8765` for at se, hvilken proces der lytter.
 
+## Modeltest: hvilken model er bedst?
+
+Under ⚙ Indstillinger på websiden ligger kortet **🧪 Modeltest**. Her kan du give en model
+faste testopgaver og se, hvordan den klarer sig mod de andre modeller, du har testet. Alle
+modeller får præcis de samme opgaver, så pointene kan sammenlignes.
+
+1. Vælg **🧠 Planlægger** eller **🛠 Worker**.
+2. Vælg modellen i listen: DeepSeek, Claude (kun planlægger) eller en af dine lokale modeller.
+3. Tryk **🧪 Hurtig test** (den lette opgave) eller **🧪 Fuld test** (let, mellem og svær).
+4. Følg med i fremdriften. **⛔ Stop testen** (tryk to gange) afbryder den.
+5. Se **🏆 Resultattavlen**. Tryk på en model for at se point pr. opgave, dommerens begrundelse
+   og selve planen eller workerens resultat.
+
+**Planlægger-testen:** Modellen planlægger første milepæl for et opdigtet projekt
+(kassebog fra bank-CSV, hundevægt-webapp og en akvarie-sensor med ESP32) med præcis samme
+prompt og skema som orchestratoren. Point (0-100):
+- **40 % automatiske tjek:** rigtige id'er, 3-8 opgaver, filer og testkommando på hver opgave,
+  at testen kører en fil, som planen laver, konkret "færdig når", selvstændige beskrivelser og
+  at projektets nøglekrav er med.
+- **60 % dommer:** DeepSeek giver 1-10 for dækning, opgavestørrelse, selvstændighed,
+  testbarhed og rækkefølge. Koster ca. 5 øre pr. bedømmelse.
+
+**Worker-testen:** Workeren (dsh) løser en lille kodeopgave i et midlertidigt git-projekt,
+i sandkassen og med test-broen, præcis som i et rigtigt projekt: romertal, rette fejl i en
+kassebog og en binær rammeparser. Point (0-100):
+- **Synlig test bestået:** 50 ved 1. forsøg, 30 ved 2. forsøg.
+- **Skjult test** (som workeren ikke kan se): op til 40. Den fanger løsninger, der kun er
+  skrevet til at få den synlige test til at bestå.
+- **Ren ændring for snyd-vagten:** 10.
+
+**Godt at vide:**
+- **Tid:** DeepSeek tager 1-3 min pr. planlægger-opgave og 2-10 min pr. worker-opgave.
+  Lokale modeller tager længere, fra få minutter (qwen4) til 20+ minutter (qwen3.8-27b).
+- **Grafikkortet:** Kører et projekt med en lokal model, venter en lokal modeltest, til det
+  holder pause, så de ikke slås om grafikkortet. Cloud-only-projekter tæller ikke.
+- **Kun én test ad gangen.** Resultattavlen bruger det nyeste resultat for hver opgave.
+- **Kommandolinjen:** `python bench.py planner --kind local --model qwen4-35b-64k --cases full`
+  (eller `--kind deepseek` / `claude`) og `python bench.py worker --kind cloud` (eller
+  `--kind local --model ...`).
+- Resultater ligger i `bench\results.jsonl`, logs og testprojekter i `bench\runs\`. Mappen
+  kommer ikke med på GitHub.
+
 ## Billedværktøj: workeren kan få beskrevet billeder
 
 Worker-modellerne (qwen4, DeepSeek) kan ikke se billeder. Derfor kan workeren køre
