@@ -335,13 +335,27 @@ def read(p, limit=None):
     return t if limit is None or len(t) <= limit else t[:limit] + "\n...[afkortet]"
 
 
+def replace_retry(tmp, dst, tries=40, delay=0.05):
+    """os.replace, but retry briefly on Windows: while the web page reads the file (or a
+    virus scanner does), the destination is held open for a moment and the replace fails
+    with 'Access is denied'. Waiting a little lets the read finish instead of crashing the run."""
+    for i in range(tries):
+        try:
+            os.replace(tmp, dst)
+            return
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(delay)
+
+
 def atomic_write(path, text):
     """Write text to path via a temp file and replace, so a crash never leaves a half file."""
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, p)
+    replace_retry(tmp, p)
 
 
 def git(proj, *args, check=True):
@@ -1504,7 +1518,7 @@ def start_log_copy(st, args):
                 "no_cloud": bool(args.no_cloud), "settings": SETTINGS_SIG}
         tmp = st.dir / "RUN.tmp"
         tmp.write_text(json.dumps(info), encoding="utf-8")
-        os.replace(tmp, st.dir / "RUN.json")
+        replace_retry(tmp, st.dir / "RUN.json")
     except OSError as e:
         say(f"(log-kopi til websiden virker ikke: {e})")
 
@@ -1530,7 +1544,7 @@ class State:
                 shutil.copyfile(self.file, self.logs / "plan.bak.json")
         except OSError:
             pass
-        os.replace(tmp, self.file)
+        replace_retry(tmp, self.file)
 
     def current(self):
         return next((m for m in self.data["milestones"] if m["status"] != "done"), None)
