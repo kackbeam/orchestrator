@@ -9,7 +9,8 @@ It is built to run for many hours unattended, e.g. overnight, on a local model (
 the cloud (DeepSeek) or a mix. You follow along and answer from your phone.
 
 > The user interface and the full manual ([BRUG.md](BRUG.md)) are in Danish. This page is
-> the English overview. *[Læs på dansk](README.md).*
+> the English overview; the full English documentation is in the
+> 📖 **[wiki](https://github.com/kackbeam/orchestrator/wiki)**. *[Læs på dansk](README.md).*
 
 ![The web view on a computer: milestone progress, time, cost and tasks](docs/screenshots/desktop-plan.png)
 

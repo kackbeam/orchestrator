@@ -9,7 +9,7 @@ Den er lavet til at køre i mange timer uden opsyn, fx om natten, på en lokal m
 (Ollama), i skyen (DeepSeek) eller en blanding. Du følger med og svarer fra telefonen.
 
 > Brugerfladen og dokumentationen er på dansk. Den fulde manual står i [BRUG.md](BRUG.md).
-> *[Read this in English](README.en.md).*
+> *[Read this in English](README.en.md).* · 📖 [Wiki (engelsk)](https://github.com/kackbeam/orchestrator/wiki)
 
 ![Websiden på en computer: milepælens fremskridt, tid, pris og opgaver](docs/screenshots/desktop-plan.png)
 

@@ -265,7 +265,7 @@ Hvis `tailscale` ikke findes i PowerShell, brug fuld sti: `& "C:\Program Files\T
 | `tailscale up` | Logger pc'en på igen, hvis den er "stopped" |
 | `tailscale down` | Kobler pc'en fra Tailscale |
 
-Uden `serve` kan websiden også nås direkte på `http://100.96.1.24:8765`, men det kræver,
+Uden `serve` kan websiden også nås direkte på `http://<pc'ens-tailscale-ip>:8765`, men det kræver,
 at Windows Firewall tillader port 8765. `serve`-adressen er nemmest og bruger https.
 
 #### Når det ikke virker
