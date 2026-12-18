@@ -2868,7 +2868,15 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .mwarm .on{color:var(--green)} .mwarm .ld{color:#a9d4ff}
 .sym .wb{display:flex;gap:7px;margin-top:9px;flex-wrap:wrap}
 #xp{position:static;display:flex;align-items:center;gap:9px;margin-top:7px;pointer-events:none}
-#xps{flex:1;display:flex;gap:3px;height:7px;min-width:0}
+#xpw{flex:1;position:relative;min-width:0}
+#xps{display:flex;gap:3px;height:7px;min-width:0;transition:height .3s ease}
+#xpt{display:none}
+#xp.tst #xps{height:20px}
+#xp.tst #xps i{opacity:.55}
+#xp.tst #xpt{display:flex;align-items:center;justify-content:center;gap:7px;position:absolute;inset:0;
+  font:700 12px system-ui,sans-serif;color:#fff3c4;text-shadow:0 1px 2px #000,0 0 6px #000;white-space:nowrap;overflow:hidden;letter-spacing:.2px}
+#xp.tst #xpt small{font:600 11.5px ui-monospace,Consolas,monospace;color:#ffd977}
+#xp.tst #xps i.c b{background:repeating-linear-gradient(-45deg,#e0b23c 0 5px,#b88a22 5px 10px);background-size:14px 14px}
 #xps i{flex:1;border-radius:4px;background:#2a2f37;position:relative;overflow:hidden}
 #xps i.d{background:linear-gradient(90deg,#4fb072,#8fe0a8);box-shadow:0 0 6px #6fd08c55}
 #xps i.s{background:repeating-linear-gradient(45deg,#3a3f48 0 3px,#2a2f37 3px 6px)}
@@ -3089,7 +3097,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
     <span class="hc" id="hel"></span><span class="hctx" id="hctx"></span></div>
     <div class="hdo" id="hdo"><span class="hact" id="hact"></span><span class="hwhim" id="hwhim"></span></div>
     <div class="hwt" id="hwt"></div></div>
-  <div id="xp" class="none"><div id="xps"></div><span id="xpn"></span></div>
+  <div id="xp" class="none"><div id="xpw"><div id="xps"></div><span id="xpt"></span></div><span id="xpn"></span></div>
 </header>
 <div id="qback"></div>
 <div id="pjback"></div>
@@ -3297,7 +3305,8 @@ let hsub = "";
 function hlog(){   // what the orchestrator itself is doing, from its newest log lines
   for (let i = logLines.length - 1; i >= 0 && i > logLines.length - 200; i--) {
     const l = logLines[i];
-    if (/⇄ testen (bestod|fejlede)|worker arbejder|▸ |» |▶ |modelkald|✔ .* bestået/.test(l)) return null;
+    if (/worker arbejder \.\.\./.test(l)) continue;   // heartbeats say nothing about what it is doing
+    if (/⇄ testen (bestod|fejlede)|▸ |» |▶ |modelkald|✔ .* bestået/.test(l)) return null;
     if (/⇄ worker bad om testkørsel/.test(l)) return ["test", "🧪 tester uden sandkasse", l.replace(/^\[[\d:]+\]\s*⇄\s*/, "")];
     if (/^\[[\d:]+\]\s+test: /.test(l)) return ["test", "🧪 kører testen", l.replace(/^\[[\d:]+\]\s+test:\s*/, "")];
     if (/Dokumenterer milepælen|Planlægger næste milepæl|review af|Milepæls-review/i.test(l)) return ["plan", "🧠 planlægger", l.replace(/^\[[\d:]+\]\s*/, "")];
@@ -3904,7 +3913,29 @@ function renderXP(s){   // a slim XP bar: one segment per task, the running one 
     if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
   }
   lastDone = done;
+  const ts = s.running ? xpTest() : null;
+  $("#xp").classList.toggle("tst", !!ts);
+  if (ts) {
+    const d = new Date(), now = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
+    let el = ts.t0 == null ? null : now - ts.t0; if (el != null && el < 0) el += 86400;
+    $("#xpt").innerHTML = `🧪 ${ts.label}` + (el != null ? ` <small>⏱ ${Math.floor(el / 60)}:${String(el % 60).padStart(2, "0")}</small>` : "");
+  }
 }
+// Is a test running right now? The worker's request through the test bridge (until "⇄ testen …"), or the
+// orchestrator's own test after the worker is done (the "test:" line until the next line that is not a heartbeat).
+function xpTest(){
+  for (let i = logLines.length - 1; i >= 0 && i > logLines.length - 400; i--) {
+    const l = logLines[i];
+    if (/worker arbejder \.\.\./.test(l)) continue;
+    if (/⇄ testen (bestod|fejlede)|^\[[\d:]+\]\s*▶ |afbrudt|⏸/.test(l)) return null;
+    if (/⇄ worker bad om testkørsel/.test(l)) return {label: "Kører testen uden for sandkassen (workeren venter på svar)", t0: hms(l)};
+    if (/^\[[\d:]+\]\s+test: /.test(l)) return i === logLines.length - 1 || logLines.slice(i + 1).every(x => /worker arbejder \.\.\.|^\s*$/.test(x))
+      ? {label: "Kører testen uden for sandkassen", t0: hms(l)} : null;
+    if (/^\[[\d:]+\]\s+(▸|»|☁|✔|✘)/.test(l)) return null;
+  }
+  return null;
+}
+setInterval(() => { if (state && $("#xp").classList.contains("tst")) renderXP(state); }, 1000);
 function renderFoot(s){
   const c = [], t = curTask(s), lines = sinceTask();
   const chip = (txt, cls, tip) => c.push(`<span class="fc ${cls || ""}"${tip ? ` title="${esc(tip)}"` : ""}>${txt}</span>`);
