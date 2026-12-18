@@ -356,7 +356,7 @@ def flush_held():
         _send_push(f"🌙 Mens det var stille ({len(held)}): {lines}", 3, "held")
 
 
-def _send_push(msg, priority, cat):
+def _send_push(msg, priority, cat, actions=None):
     url = notify_target()
     if not url:
         return False
@@ -365,6 +365,8 @@ def _send_push(msg, priority, cat):
             "message": msg[:300], "priority": priority, "tags": ["robot"]}
     if os.environ.get("ORCH_WEB_URL"):   # tapping the push opens the web view (no key in it)
         data["click"] = os.environ["ORCH_WEB_URL"]
+    if actions:
+        data["actions"] = actions
     body = json.dumps(data).encode()
     try:
         req = urllib.request.Request(server + "/", data=body,
@@ -378,7 +380,7 @@ def _send_push(msg, priority, cat):
         return False
 
 
-def notify(msg, priority=4, cat="info"):
+def notify(msg, priority=4, cat="info", actions=None):
     """Send a short push message, as the web page's push choices allow. Never raises:
     a failed push must not stop the run. cat: question, error, done, long, loop, test."""
     if not notify_target():
@@ -404,7 +406,7 @@ def notify(msg, priority=4, cat="info"):
             push_log(cat, msg, "held")
             return False
         flush_held()
-    return _send_push(msg, priority, cat)
+    return _send_push(msg, priority, cat, actions)
 
 
 def check_long_task():
@@ -1213,25 +1215,71 @@ def _stdin_reader(q):
             return
 
 
+# Answer buttons in the push: the question's [x] choices become ntfy "http" actions that POST
+# to the web page (/api/act) with a one-time code, so a tap answers without opening the page.
+# The codes live only in .orch/QUESTION.json and die with the question. Anyone who can read
+# the (secret) ntfy topic could press them, so at most 3 choices, and "stop" is left out when
+# there are more. Needs the web page's https address (Tailscale), else no buttons.
+OPT_RE = re.compile(r"\[(\w)\]\s*([^/\[\]:\n]+)")
+
+
+def push_actions(prompt):
+    url = os.environ.get("ORCH_WEB_URL", "").rstrip("/")
+    if not url.startswith("https://") or not ANSWER_DIR:
+        return [], {}
+    opts, seen = [], set()
+    for k, label in OPT_RE.findall(prompt):
+        if k.lower() not in seen:
+            seen.add(k.lower())
+            opts.append((k.lower(), " ".join(label.split())))
+    if len(opts) > 3:
+        opts = [o for o in opts if o[0] != "q"][:3]
+    if not opts:
+        return [], {}
+    import secrets
+    try:
+        pid = _webview().project_id(ANSWER_DIR.parent)
+    except Exception:
+        return [], {}
+    codes, acts = {}, []
+    for k, label in opts:
+        c = secrets.token_urlsafe(18)
+        codes[c] = k
+        acts.append({"action": "http", "label": (label[:1].upper() + label[1:])[:40] or k,
+                     "url": f"{url}/api/act?p={pid}&c={c}", "method": "POST", "clear": True})
+    return acts, codes
+
+
 def ask(prompt, push=None):
     """Read an answer from the keyboard, or from .orch/SVAR.txt (the `svar` command), so a
     question can be answered from elsewhere. Also pushes the question to the phone."""
     global _STDIN_Q
-    notify(push or prompt.split("[")[0].strip(" :"), 4, "question")
+    acts, codes = push_actions(prompt)
+    qf0 = ANSWER_DIR / "QUESTION.json" if ANSWER_DIR else None
+    if qf0 and codes:   # the codes must be there before a button can be pressed
+        try:
+            (ANSWER_DIR / "SVAR.txt").unlink(missing_ok=True)   # an old answer does not count
+            tmp = ANSWER_DIR / "QUESTION.tmp"
+            tmp.write_text(json.dumps({"text": prompt, "push": push, "asked": time.time(), "pid": os.getpid(),
+                                       "codes": codes}, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, qf0)
+        except OSError:
+            acts, codes = [], {}
+    notify(push or prompt.split("[")[0].strip(" :"), 4, "question", actions=acts)
     print(prompt, end="", flush=True)
     if _STDIN_Q is None:
         import queue
         _STDIN_Q = queue.Queue()
         threading.Thread(target=_stdin_reader, args=(_STDIN_Q,), daemon=True).start()
     f = ANSWER_DIR / "SVAR.txt" if ANSWER_DIR else None
-    if f and f.exists():
+    if f and f.exists() and not codes:
         f.unlink()   # an answer written before the question was asked does not count
     qf = ANSWER_DIR / "QUESTION.json" if ANSWER_DIR else None
     if qf:   # tells the web view what we wait on
         try:
             tmp = ANSWER_DIR / "QUESTION.tmp"
             tmp.write_text(json.dumps({"text": prompt, "push": push, "asked": time.time(),
-                                       "pid": os.getpid()}, ensure_ascii=False), encoding="utf-8")
+                                       "pid": os.getpid(), "codes": codes}, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, qf)
         except OSError:
             qf = None

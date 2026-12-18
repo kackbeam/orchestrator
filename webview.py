@@ -1752,9 +1752,31 @@ def _route_get(self):
         return self._send(404, {"error": "ukendt"})
 
 
+def act_answer(pid, code):
+    """A tap on an answer button in the push: the one-time code answers the waiting question."""
+    target = dict(projects()).get(pid)
+    if not target or not code:
+        return 404, "Ukendt projekt eller kode"
+    orch = target / ".orch"
+    q = read_json(orch / "QUESTION.json") or {}
+    if not q or not pid_alive(q.get("pid")):
+        return 409, "Spørgsmålet er allerede besvaret"
+    ans = next((v for c, v in (q.get("codes") or {}).items() if hmac.compare_digest(str(c), code)), None)
+    if ans is None:
+        return 403, "Koden passer ikke (spørgsmålet er skiftet?)"
+    tmp = orch / "SVAR.tmp"
+    tmp.write_text(str(ans), encoding="utf-8")
+    os.replace(tmp, orch / "SVAR.txt")
+    return 200, f"Svaret »{ans}« er sendt til {target.name}"
+
+
 def _route_post(self):
         self.orch = pick_orch(self)
         u = urlparse(self.path)
+        if u.path == "/api/act":   # push button: the one-time code is the authorisation
+            qa = parse_qs(u.query)
+            code, msg = act_answer((qa.get("p") or [""])[0][:20], (qa.get("c") or [""])[0][:64])
+            return self._send(code, {"ok": code == 200, "message": msg})
         if not self._authed(parse_qs(u.query)):
             return self._send(403, {"error": "ingen adgang"})
         if self.headers.get("X-Orch") != "1":   # blocks cross-site form posts
