@@ -59,6 +59,33 @@ def pid_alive(pid):
     return bool(ok) and code.value == 259    # STILL_ACTIVE
 
 
+def proc_image(pid):
+    """Full image path (or on POSIX the process name) of a running process, '' if it is gone.
+    Used to avoid trusting a stale pid in web-service.pid that the OS reused for another program."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return ""
+    if os.name != "nt":
+        try:
+            return Path(f"/proc/{pid}/comm").read_text(encoding="utf-8").strip()
+        except OSError:
+            return ""
+    import ctypes
+    k = ctypes.windll.kernel32
+    h = k.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return ""
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        size = ctypes.c_ulong(1024)
+        if k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+            return buf.value
+        return ""
+    finally:
+        k.CloseHandle(h)
+
+
 def read_json(p):
     try:
         return json.loads(p.read_text(encoding="utf-8-sig"))

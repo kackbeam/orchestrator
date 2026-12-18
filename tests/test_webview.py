@@ -11,6 +11,13 @@ sys.path.insert(0, str(ROOT))
 import webview as wv  # noqa: E402
 
 
+class ProcImageTest(unittest.TestCase):
+    def test_own_process_is_python_and_dead_pid_is_empty(self):
+        img = wv.proc_image(wv.os.getpid())
+        self.assertIn("python", Path(img).name.lower())
+        self.assertEqual(wv.proc_image(999999), "")
+
+
 class ReadChunkTest(unittest.TestCase):
     def test_multibyte_char_is_not_cut_in_half(self):
         with tempfile.TemporaryDirectory(prefix="orch_wv_") as td:

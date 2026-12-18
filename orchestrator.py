@@ -3285,15 +3285,20 @@ def cmd_web(orch, a):
             old = int(read(pidf).strip() or 0)
         except ValueError:
             old = 0
+        # Windows can hand an old pid to a completely different program (e.g. Chrome); a pid
+        # that is alive is only our service if it is still a Python process with the page up.
+        old_alive = (bool(old) and old != os.getpid() and webview.pid_alive(old)
+                     and webview.proc_image(old).lower().endswith(("python.exe", "pythonw.exe"))
+                     and webview.port_in_use(port))
         if a.stop:
-            if old and old != os.getpid() and webview.pid_alive(old):
+            if old_alive:
                 subprocess.run(["taskkill", "/F", "/PID", str(old)], capture_output=True)
                 say(f"Den fælles webside (pid {old}) er stoppet.")
             else:
                 say("Den fælles webside kører ikke.")
             pidf.unlink(missing_ok=True)
             return
-        if old and old != os.getpid() and webview.pid_alive(old):
+        if old_alive:
             say(f"Den fælles webside kører allerede (pid {old}).")
             return
         pidf.write_text(str(os.getpid()), encoding="utf-8")
