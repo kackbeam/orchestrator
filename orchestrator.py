@@ -163,9 +163,25 @@ REVIEW_MILESTONE = os.environ.get("ORCH_REVIEW_MILESTONE", "1") != "0"
 REVIEW_TESTS = os.environ.get("ORCH_REVIEW_TESTS", "1") != "0"
 REVIEWER = None      # CloudReviewer when the cloud is on
 CLOUD_SPENT = {"in": 0, "cache": 0, "out": 0, "usd": 0.0}
-# USD per 1M tokens (peak), from DeepSeek's price page 2026-12: cache hit, cache miss, output.
+# USD per 1M tokens (peak): cache hit, cache miss, output. Defaults from DeepSeek's price
+# page 2026-12. ORCH_CLOUD_PRICES='{"flash": [hit, miss, out], ...}' overrides or adds
+# entries (the model name is matched by substring; "flash" and "pro" are the fallbacks).
 # Off-peak is half: outside 01-04 and 06-10 UTC on weekdays.
-CLOUD_PRICES = {"flash": (0.006, 0.3, 1.2), "pro": (0.044, 1.32, 3.96)}
+def _cloud_prices():
+    prices = {"flash": (0.006, 0.3, 1.2), "pro": (0.044, 1.32, 3.96)}
+    try:
+        raw = json.loads(os.environ.get("ORCH_CLOUD_PRICES") or "{}")
+    except ValueError:
+        raw = {}
+    if isinstance(raw, dict):
+        for k, v in raw.items():
+            if (isinstance(v, (list, tuple)) and len(v) == 3
+                    and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v)):
+                prices[str(k)] = tuple(float(x) for x in v)
+    return prices
+
+
+CLOUD_PRICES = _cloud_prices()
 # Live view of the planner: DeepSeek calls (planning, reviews, documentation, failure
 # reviews) are streamed into .orch/logs/planner-*.live.txt, which `live` follows too.
 PLANNER_LIVE_DIR = None   # set in main for `run` (st.logs); None = no streaming
@@ -305,6 +321,15 @@ def read(p, limit=None):
         return ""
     t = p.read_text(encoding="utf-8", errors="replace")
     return t if limit is None or len(t) <= limit else t[:limit] + "\n...[afkortet]"
+
+
+def atomic_write(path, text):
+    """Write text to path via a temp file and replace, so a crash never leaves a half file."""
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, p)
 
 
 def git(proj, *args, check=True):
@@ -1177,7 +1202,8 @@ def exclude_pause_file(st):
         return
     have = read(ex)
     add = [p for p in (".orch/PAUSE*", ".orch/SVAR*", ".orch/QUESTION*", ".orch/RUN.*", ".orch/settings*",
-                       ".orch/TIPS*", ".orch/STOP*", ".orch/push*", ".orch/plan.tmp") if p not in have]
+                       ".orch/TIPS*", ".orch/STOP*", ".orch/push*", ".orch/plan.tmp",
+                       ".orch/USER_NOTE*") if p not in have]
     if add:
         with open(ex, "a", encoding="utf-8") as f:
             f.write("\n" + "\n".join(add) + "\n")
@@ -1964,8 +1990,8 @@ def project_context(st, limit=60000):
 
 
 def user_note(st):
-    """Standing steering from the user (plan.json "user_note"), read at every planning."""
-    note = (st.data.get("user_note") or "").strip()
+    """Standing steering from the user: .orch/USER_NOTE.txt (web page) or plan.json "user_note"."""
+    note = read(st.dir / "USER_NOTE.txt").strip() or (st.data.get("user_note") or "").strip()
     return f"\n# NOTE FROM THE USER: follow this when you plan\n{note}\n" if note else ""
 
 
@@ -2950,10 +2976,18 @@ def summarize_milestone(st, planner, m):
 
 # git log
 {git(st.proj, 'log', '--oneline', '-15', check=False)}"""
-    s = pcall(planner, "dokumentation af milepælen", SUMMARY_SYSTEM, user, SUMMARY_SCHEMA, effort="medium")
-    with open(st.proj / "analyse.md", "a", encoding="utf-8") as f:
-        f.write("\n\n" + s["analyse_section"].strip() + "\n")
-    (st.proj / "HANDOVER.md").write_text(s["handover_md"].strip() + "\n", encoding="utf-8")
+    s = m.get("summary")
+    if not s:
+        s = pcall(planner, "dokumentation af milepælen", SUMMARY_SYSTEM, user, SUMMARY_SCHEMA, effort="medium")
+        m["summary"] = s            # kept in plan.json: a retry after a crash reuses it
+        st.save()
+    section = str(s.get("analyse_section", "")).strip()
+    handover = str(s.get("handover_md", "")).strip()
+    analyse = st.proj / "analyse.md"
+    cur = read(analyse)
+    if section and section not in cur:   # idempotent: never append the same section twice
+        atomic_write(analyse, cur + "\n\n" + section + "\n")
+    atomic_write(st.proj / "HANDOVER.md", handover + "\n")
     m["status"] = "done"
     m["finished_at"] = time.time()
     st.save()

@@ -143,6 +143,61 @@ class CloudPriceTest(unittest.TestCase):
         self.assertAlmostEqual(self.price(8), 1.5)    # weekday 06-10 UTC: full price
         self.assertAlmostEqual(self.price(12), 0.75)  # the rest: half price
 
+    def test_cloud_prices_can_be_overridden(self):
+        with mock.patch.dict(os.environ, {"ORCH_CLOUD_PRICES": '{"my": [1, 2, 3], "bad": [1, "x"]}'}):
+            p = o._cloud_prices()
+        self.assertEqual(p["my"], (1.0, 2.0, 3.0))
+        self.assertIn("flash", p)
+        self.assertNotIn("bad", p)
+
+    def test_cloud_prices_ignore_bad_json(self):
+        with mock.patch.dict(os.environ, {"ORCH_CLOUD_PRICES": "not json"}):
+            self.assertIn("flash", o._cloud_prices())
+
+
+class UserNoteTest(unittest.TestCase):
+    def test_user_note_from_file_and_plan(self):
+        with tempfile.TemporaryDirectory(prefix="orch_note_") as td:
+            d = Path(td) / ".orch"
+            d.mkdir()
+            st = type("S", (), {"dir": d, "data": {"user_note": "fra plan"}})()
+            self.assertIn("fra plan", o.user_note(st))
+            (d / "USER_NOTE.txt").write_text("fra fil", encoding="utf-8")
+            self.assertIn("fra fil", o.user_note(st))
+            self.assertNotIn("fra plan", o.user_note(st))
+            (d / "USER_NOTE.txt").unlink()
+            st.data = {}
+            self.assertEqual(o.user_note(st), "")
+
+
+class SummarizeTest(unittest.TestCase):
+    def test_documentation_is_idempotent(self):
+        with tempfile.TemporaryDirectory(prefix="orch_sum_") as td:
+            proj = Path(td) / "p"
+            make_repo(proj, {"README.md": "x\n"})
+            (proj / ".orch").mkdir()
+            st = o.State(proj)
+            m = {"title": "M1", "rationale": "R", "status": "approved",
+                 "tasks": [{"id": "M1.T1", "status": "done", "title": "T", "done_when": "D",
+                            "test": "t", "result": "ok"}]}
+            st.data = {"goal": "g", "offset": 0, "milestones": [m]}
+            st.save()
+            s = {"analyse_section": "## M1\nAfsnit", "handover_md": "# Handover\nStatus"}
+            fp = FakePlanner([s])
+            o.summarize_milestone(st, fp, m)
+            self.assertEqual(len(fp.calls), 1)
+            self.assertEqual(m["status"], "done")
+            txt = (proj / "analyse.md").read_text(encoding="utf-8")
+            self.assertEqual(txt.count("## M1\nAfsnit"), 1)
+            self.assertTrue((proj / "HANDOVER.md").exists())
+            # simulated crash before the commit: reset the commit, keep the files, retry
+            git(proj, "reset", "--soft", "HEAD~1")
+            m["status"] = "approved"
+            st.save()
+            o.summarize_milestone(st, fp, m)
+            self.assertEqual(len(fp.calls), 1)   # the stored summary is reused
+            self.assertEqual((proj / "analyse.md").read_text(encoding="utf-8").count("## M1\nAfsnit"), 1)
+
 
 class PlanValidationTest(unittest.TestCase):
     def good(self, **kw):

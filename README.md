@@ -121,6 +121,7 @@ hvor du slap.
 | 👆 **Svar fra push** | Spørgsmålets valg (fx Ja / Commit) er knapper i push-beskeden, med engangskoder. |
 | 🧪 **Modeltest** | Giv planlægger- og worker-modeller de samme testopgaver, få point og sammenlign dem på en resultattavle. |
 | 📟 **Modelstatus** | Øverst på siden: hvad workeren laver i almindeligt sprog, og en bjælke med ur, når den venter på et job. |
+| 🧭 **Stående instrukser** | Skriv regler under ⚙, som planlæggeren følger ved hver milepæl. |
 
 ## Krav
 

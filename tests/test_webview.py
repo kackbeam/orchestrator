@@ -85,6 +85,18 @@ class LiveTodoTest(unittest.TestCase):
             self.assertEqual(texts, ["Ret koden i main.py", "Kør testen"])
 
 
+class UserNoteTest(unittest.TestCase):
+    def test_user_note_is_read_and_exposed_in_state(self):
+        with tempfile.TemporaryDirectory(prefix="orch_note_") as td:
+            orch = Path(td) / ".orch"
+            orch.mkdir()
+            self.assertEqual(wv.user_note(orch), "")
+            (orch / "USER_NOTE.txt").write_text("brug kun stdlib", encoding="utf-8")
+            self.assertEqual(wv.user_note(orch), "brug kun stdlib")
+            st = wv.project_state(orch)
+            self.assertEqual(st["user_note"], "brug kun stdlib")
+
+
 class LineEditTest(unittest.TestCase):
     def test_up_moves_one_step_and_unknown_is_left_alone(self):
         with tempfile.TemporaryDirectory(prefix="orch_line_") as td:

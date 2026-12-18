@@ -268,6 +268,14 @@ def _timeout_min(orch, run):
         return 150
 
 
+def user_note(orch):
+    """Standing instructions to the planner (.orch/USER_NOTE.txt), written from the ⚙ tab."""
+    try:
+        return (orch / "USER_NOTE.txt").read_text(encoding="utf-8", errors="replace")[:4000]
+    except OSError:
+        return ""
+
+
 def project_state(orch):
     plan = read_json(orch / "plan.json") or {}
     run = read_json(orch / "RUN.json") or {}
@@ -314,6 +322,7 @@ def project_state(orch):
                                   "cloud": t.get("worker") == "cloud"} for t in (m.get("tasks") or [])]}
                        for i, m in enumerate(ms)],
         "goal": str(plan.get("goal") or "")[:20000],
+        "user_note": user_note(orch),
         "cloud_usd": spent.get("usd"),
         "task_spent": {"id": spent.get("task_id"), "usd": spent.get("task_usd")},
         "timeout_min": _timeout_min(orch, run),
@@ -1979,6 +1988,19 @@ def _route_post(self):
                 return self._send(400, {"error": "tom besked"})
             tip_add(orch, text, remove=rm or None)
             return self._send(200, {"ok": True, "tips": tips_state(orch)})
+        if u.path == "/api/user_note":
+            text = str(body.get("text") or "").strip()[:4000]
+            _exclude(orch.parent, ".orch/USER_NOTE*")
+            try:
+                if text:
+                    tmp = orch / "USER_NOTE.tmp"
+                    tmp.write_text(text, encoding="utf-8")
+                    os.replace(tmp, orch / "USER_NOTE.txt")
+                else:
+                    (orch / "USER_NOTE.txt").unlink(missing_ok=True)
+            except OSError as e:
+                return self._send(500, {"error": str(e)})
+            return self._send(200, {"ok": True, "user_note": text})
         if u.path == "/api/stop":
             mode = str(body.get("mode") or "")
             if mode not in ("task", "milestone", "time", "cancel"):
@@ -3182,7 +3204,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
   </div>
   <div class="pane" id="p-plan"><div id="plan"></div></div>
   <div class="pane" id="p-set"><div id="set"><div id="setstat"><span class="si">⏳</span><span>Henter indstillinger …</span></div>
-    <div id="sysc"></div><div id="push"></div><div id="spend"></div><div id="mstat"></div><div id="bench"></div><div class="presets" id="presets"></div><div id="setform"></div><div id="setdiff"></div><button class="sreset" id="setreset">Nulstil alt til standard</button>
+    <div id="sysc"></div><div id="push"></div><div id="spend"></div><div id="mstat"></div><div id="bench"></div><div class="presets" id="presets"></div><div id="setform"></div><div id="setdiff"></div><div id="notec"></div><button class="sreset" id="setreset">Nulstil alt til standard</button>
     <div id="setbar"><span class="n">Ingen ændringer</span><button id="setundo" disabled>Fortryd</button>
       <button class="pri" id="setsave" disabled>Gem</button></div></div></div>
   <button id="jump">↓ nyeste</button>
@@ -3909,6 +3931,7 @@ function render(s){
   // footer
   renderXP(s); renderFoot(s);
   setStat();
+  if (pane === "set") renderNote();
   const pb = $("#pause"), sp = s.stop || {};
   const canStart = !s.running && !!s.pid;
   if (s.running) startClicked = 0;
@@ -4361,7 +4384,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
   document.querySelectorAll(".pane").forEach(x => x.classList.toggle("on", x.id === "p-"+pane));
   if (pane === "live") { lscroll(); todoLoad(true); }
-  if (pane === "set") { loadSettings(setLoaded && !Object.keys(setChanges()).length); loadSys(); loadStats(); loadSpend(); loadPush(); loadBench(); }
+  if (pane === "set") { loadSettings(setLoaded && !Object.keys(setChanges()).length); loadSys(); loadStats(); loadSpend(); loadPush(); loadBench(); renderNote(); }
   else if (follow[pane]) { const box = $("#p-"+pane); box.scrollTop = box.scrollHeight; }
   updJump();
 });
@@ -5045,6 +5068,31 @@ function markSet(){
     const p = PRESETS[+el.dataset.x][3];
     el.classList.toggle("on", Object.keys(cur).every(k => (cur[k] || "") === (p[k] || ""))); });
   setStat();
+}
+function renderNote(){
+  if (!state) return;
+  const v = state.user_note || "", e = $("#notec");
+  if (!e || e.dataset.v === v) return;
+  if (document.activeElement && document.activeElement.id === "notet") return;  // do not overwrite while typing
+  e.dataset.v = v;
+  e.innerHTML = `<div class="syh"><span>🧭 Stående instrukser</span><small>til planlæggeren</small></div>` +
+    `<div class="sub">Kommer med i planlæggerens kontekst ved hver ny milepæl. Tom = ingen.</div>` +
+    `<textarea id="notet" maxlength="4000" placeholder="Fx: Brug altid kun standardbiblioteket. Skriv korte opgavetekster." ` +
+    `style="width:100%;min-height:84px;margin-top:6px;background:#14161a;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px;font:inherit"></textarea>` +
+    `<div class="gnote" id="notest" style="margin:6px 0 8px"></div><button class="pri gbtn" id="notesave">Gem instrukser</button>`;
+  const ta = $("#notet"); ta.value = v;
+  ta.addEventListener("input", () => { $("#notesave").disabled = ta.value.trim() === v; });
+  $("#notesave").disabled = true;
+  $("#notesave").onclick = async () => {
+    const t = ta.value.trim();
+    try {
+      const r = await post("/api/user_note", {text: t});
+      state.user_note = r.user_note || "";
+      delete e.dataset.v;   // redraw with the saved text
+      toast(t ? "🧭 Stående instrukser gemt" : "🧭 Stående instrukser ryddet");
+      renderNote();
+    } catch (err) { toast("Ikke gemt: " + err.message); }
+  };
 }
 function setStat(){
   const e = $("#setstat"); if (!e || !setLoaded) return;

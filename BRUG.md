@@ -92,6 +92,7 @@ python orchestrator.py doctor [<projekt>]
 | `ORCH_CONTEXT_MAX` | fra Ollama | Kontekstvinduets størrelse i live-visningen |
 | `ORCH_HERMES_MODEL` | Hermes' standardmodel | Model til `--worker hermes` (fx `qwen4-35b-64k`) |
 | `ORCH_DEEPSEEK_RETRIES` | 4 | Forsøg pr. DeepSeek-kald ved midlertidige netværks-/429-/5xx-fejl |
+| `ORCH_CLOUD_PRICES` | indbyggede | Priser pr. 1M tokens som JSON, fx `{"flash": [0.006, 0.3, 1.2]}` (cache, ind, ud) |
 | `ORCH_TEST_TIMEOUT_MIN` | 30 | Maks. minutter pr. testkørsel (sluttest og test-broen) |
 | `ORCH_POWERSHELL` | `powershell` | PowerShell-programmet, der kører testen (fx `pwsh`) |
 | `DSH_CMD` | dsh.cmd i DeepSeek Harness | Sti til dsh |
@@ -208,6 +209,8 @@ spørger den først, om det skal holde pause. Når den kører, bliver knappen ti
   Indstillingerne på siden vinder over flagene, fx `--planner`.
 - Lokal model til dsh: kun modeller, som dsh-profilen kender (`cordis.patch.yml`);
   kontekststørrelsen følger modellen. Virker sammen med live-visningen (standard til).
+- **🧭 Stående instrukser** (under indstillingerne) gemmes i `.orch/USER_NOTE.txt` og kommer
+  med i planlæggerens kontekst ved hver ny milepæl. Tom = ingen.
 - "Nulstil til standard" sletter `settings.json`.
 
 ### Flere projekter: projektvælger, start og pause

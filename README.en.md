@@ -121,6 +121,7 @@ left off.
 | 👆 **Answer from the push** | The question's choices (e.g. Yes / Commit) are buttons in the push, with one-time codes. |
 | 🧪 **Model test** | Give planner and worker models the same test tasks, score them and compare them on a leaderboard. |
 | 📟 **Model status** | At the top of the page: what the worker is doing in plain words, and a bar with a clock while it waits on a job. |
+| 🧭 **Standing instructions** | Write rules under ⚙ that the planner follows at every milestone. |
 
 ## Requirements
 
