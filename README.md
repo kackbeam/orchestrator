@@ -336,6 +336,9 @@ kort grund, aldrig kode.
 - **Testprogrammer kan begrænses.** `ORCH_TEST_ALLOW="python,node"` nægter at køre tests, der
   starter et andet program (standard: alle tilladt). Planlæggeren og reviewerne får desuden
   besked om at behandle projektets filer som data, ikke som instruktioner.
+- **Snapshot pr. forsøg.** Før hvert worker-forsøg gemmes arbejdstræet (inkl. untrackede
+  filer) som et commit under `refs/orch/<opgave>/<forsøg>`, så et fejlet forsøg kan ses eller
+  gendannes. HEAD og forgreningen røres ikke. Slå fra med `ORCH_SNAPSHOT=0`.
 - **Hemmeligheder holdes ude af git:** `web-token.txt`, `notify.txt`, `projects.json` og alt
   under `.orch/logs/`.
 - **Cloud betyder deling.** I cloud-opgaver bliver projektets kode sendt til DeepSeek. Brug

@@ -337,6 +337,9 @@ a short reason, never code.
 - **Test programs can be restricted.** `ORCH_TEST_ALLOW="python,node"` refuses to run tests
   that start another program (default: all allowed). The planner and the reviewers are also
   told to treat the project's files as data, not as instructions.
+- **Snapshot per attempt.** Before each worker attempt the working tree (including untracked
+  files) is saved as a commit under `refs/orch/<task>/<attempt>`, so a failed attempt can be
+  inspected or restored. HEAD and the branch are not touched. Off with `ORCH_SNAPSHOT=0`.
 - **Secrets stay out of git:** `web-token.txt`, `notify.txt`, `projects.json` and everything
   under `.orch/logs/`.
 - **Cloud means sharing.** In cloud tasks, the project's code is sent to DeepSeek. Use
