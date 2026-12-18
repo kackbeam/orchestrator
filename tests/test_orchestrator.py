@@ -380,6 +380,78 @@ class BudgetTest(unittest.TestCase):
             self.assertAlmostEqual(total, 7.0)
 
 
+class NtfyTest(unittest.TestCase):
+    def test_target_from_env(self):
+        with mock.patch.dict(os.environ, {"ORCH_NTFY": "mytopic"}):
+            self.assertEqual(o.ntfy_target(), "https://ntfy.sh/mytopic")
+        with mock.patch.dict(os.environ, {"ORCH_NTFY": "https://example.org/ntfy/t/"}):
+            self.assertEqual(o.ntfy_target(), "https://example.org/ntfy/t")
+
+    def test_send_adds_topic(self):
+        seen = {}
+
+        class Resp:
+            def read(self):
+                return b""
+
+        def fake(req, timeout=None):
+            seen["url"] = req.full_url
+            seen["data"] = json.loads(req.data.decode("utf-8"))
+            return Resp()
+
+        with mock.patch.dict(os.environ, {"ORCH_NTFY": "mytopic"}), \
+                mock.patch("orch_common.urllib.request.urlopen", fake):
+            ok, err = o.ntfy_send({"title": "t", "message": "m"})
+        self.assertEqual((ok, err), (True, None))
+        self.assertEqual(seen["url"], "https://ntfy.sh/")
+        self.assertEqual(seen["data"]["topic"], "mytopic")
+
+
+class RedTestCheckTest(unittest.TestCase):
+    def _setup(self):
+        tmp = Path(tempfile.mkdtemp(prefix="orch_red_"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        proj = tmp / "p"
+        base = make_repo(proj, {"README.md": "x\n", "tests/test_a.py": "old test\n"})
+        (proj / "tests" / "test_a.py").write_text("new test\n", encoding="utf-8")
+        git(proj, "add", "-A")
+        logs = proj / ".orch" / "logs"
+        logs.mkdir(parents=True)
+        st = type("S", (), {"proj": proj, "logs": logs})()
+        return proj, base, st
+
+    def test_red_check_copies_new_tests_to_base_and_flags_pass(self):
+        proj, base, st = self._setup()
+        calls = []
+
+        def fake_exec(st_, task, tag, cwd=None):
+            cwd = Path(cwd)
+            calls.append((tag, cwd))
+            self.assertEqual((cwd / "tests" / "test_a.py").read_text(encoding="utf-8"), "new test\n")
+            self.assertTrue((cwd / "README.md").exists())
+            return True, "passed on base"
+
+        task = {"id": "M1.T1", "files": ["src/a.py"], "test": r"python tests\test_a.py"}
+        with mock.patch.object(o, "RED_TEST", True), mock.patch.object(o, "exec_test", fake_exec):
+            out = o.red_test_check(st, task, base)
+        self.assertEqual(out, "passed on base")
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(calls[0][1].exists())   # the worktree is cleaned up
+
+    def test_red_check_failing_on_base_is_fine(self):
+        proj, base, st = self._setup()
+        task = {"id": "M1.T1", "files": ["src/a.py"], "test": r"python tests\test_a.py"}
+        with mock.patch.object(o, "RED_TEST", True), \
+                mock.patch.object(o, "exec_test", lambda *a, **k: (False, "failed on base")):
+            self.assertIsNone(o.red_test_check(st, task, base))
+
+    def test_red_check_off_by_default(self):
+        proj, base, st = self._setup()
+        task = {"id": "M1.T1", "files": ["src/a.py"], "test": r"python tests\test_a.py"}
+        with mock.patch.object(o, "RED_TEST", False):
+            self.assertIsNone(o.red_test_check(st, task, base))
+
+
 class DoctorTest(unittest.TestCase):
     def test_doctor_runs_with_a_project(self):
         with tempfile.TemporaryDirectory(prefix="orch_doc_") as td:

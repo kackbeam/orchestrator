@@ -408,6 +408,7 @@ The cost is shown after every call and logged in `.orch/logs/cloud-usage.jsonl`.
 |---|---|
 | `orchestrator.py` | The orchestrator itself: commands, planning, worker, test, guard, review and commit. |
 | `webview.py` | The web view (one Python module with HTML, CSS and JS built in). |
+| `orch_common.py` | Shared helpers for push and ntfy, used by both the orchestrator and the web view (so the two copies do not drift apart). |
 | `liveproxy.py` | Proxy between worker and Ollama, so the live view can watch the model write. |
 | `kontekst.mjs` | Shows how much context the worker has used. |
 | `bench.py` / `bench_cases.py` | The model test and its fixed test tasks. |

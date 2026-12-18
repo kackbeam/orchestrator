@@ -15,6 +15,7 @@ Usage:
 """
 import base64, argparse, datetime, http.client, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, urllib.error, urllib.request
 from pathlib import Path
+from orch_common import PUSH_DEFAULTS, ntfy_send, ntfy_target
 
 # ---------------------------------------------------------------- settings from the web page
 # The phone page's ⚙ tab saves <project>/.orch/settings.json. The `run` child reads it here,
@@ -140,6 +141,10 @@ NOTIFY_HOURS = float(os.environ.get("ORCH_NOTIFY_HOURS", "3"))
 # Flaky-test check: after a pass, run the test once more when the test already failed
 # earlier in the same task ("auto"), after every pass ("always") or never ("never").
 TEST_RECHECK = os.environ.get("ORCH_TEST_RECHECK", "auto").lower()
+# Red-test check (opt-in, ORCH_RED_TEST=1): when a task adds or changes test files, run its
+# test on the base commit in a temporary worktree (with the new test files copied in). A
+# test that already passes there does not test the task, and the task is sent back once.
+RED_TEST = os.environ.get("ORCH_RED_TEST", "").lower() in ("1", "true", "ja", "yes")
 PROJECT_NAME = ""    # set in main
 CURRENT_TASK = None  # task being worked on, for the long-task notification
 # Cloud worker: the hardest tasks (marked "cloud" by the planner, at most CLOUD_MAX per
@@ -347,19 +352,7 @@ def dirty(proj):
 
 
 # ---------------------------------------------------------------- push notifications
-def notify_target():
-    v = os.environ.get("ORCH_NTFY", "").strip()
-    if not v:
-        v = next((l.strip() for l in read(NOTIFY_FILE).splitlines()
-                  if l.strip() and not l.strip().startswith("#")), "")
-    if not v:
-        return None
-    return v.rstrip("/") if v.startswith("http") else "https://ntfy.sh/" + v
-
-
-PUSH_DEFAULTS = {"on": True, "events": {"question": True, "error": True, "done": True, "long": True, "loop": True,
-                                        "budget": True},
-                 "quiet": {"on": False, "from": "22:00", "to": "07:00", "allow": "urgent"}}
+# PUSH_DEFAULTS, the ntfy topic lookup and sending are shared with webview.py in orch_common.py.
 
 
 def push_prefs():
@@ -420,33 +413,27 @@ def flush_held():
 
 
 def _send_push(msg, priority, cat, actions=None):
-    url = notify_target()
-    if not url:
+    if not ntfy_target():
         return False
-    server, _, topic = url.rpartition("/")
-    data = {"topic": topic, "title": f"Orchestrator: {PROJECT_NAME}",
-            "message": msg[:300], "priority": priority, "tags": ["robot"]}
+    data = {"title": f"Orchestrator: {PROJECT_NAME}", "message": msg[:300],
+            "priority": priority, "tags": ["robot"]}
     if os.environ.get("ORCH_WEB_URL"):   # tapping the push opens the web view (no key in it)
         data["click"] = os.environ["ORCH_WEB_URL"]
     if actions:
         data["actions"] = actions
-    body = json.dumps(data).encode()
-    try:
-        req = urllib.request.Request(server + "/", data=body,
-                                     headers={"Content-Type": "application/json"})
-        urllib.request.urlopen(req, timeout=10).read()
+    ok, err = ntfy_send(data)
+    if ok:
         push_log(cat, msg, "sent")
         return True
-    except Exception as e:
-        say(f"  (push-besked kunne ikke sendes: {e})")
-        push_log(cat, msg, "failed")
-        return False
+    say(f"  (push-besked kunne ikke sendes: {err})")
+    push_log(cat, msg, "failed")
+    return False
 
 
 def notify(msg, priority=4, cat="info", actions=None):
     """Send a short push message, as the web page's push choices allow. Never raises:
     a failed push must not stop the run. cat: question, error, done, long, loop, test."""
-    if not notify_target():
+    if not ntfy_target():
         return False
     p = push_prefs()
     if cat != "test":
@@ -632,7 +619,7 @@ def start_cloud(st, enabled):
 
 
 def cmd_notify():
-    url = notify_target()
+    url = ntfy_target()
     if not url:
         import secrets
         topic = "orch-" + secrets.token_hex(8)
@@ -2433,7 +2420,7 @@ def run_test(st, task):
     return exec_test(st, task, "test")
 
 
-def exec_test(st, task, tag):
+def exec_test(st, task, tag, cwd=None):
     """Run the task's test outside the sandbox; logs go to <id>-<n>.<tag>.*"""
     # A UTF-8 (BOM) .ps1 file keeps æøå intact; a command-line argument does not.
     base = f"{task['id']}-{task.get('attempts', 0)}.{tag}"
@@ -2442,7 +2429,7 @@ def exec_test(st, task, tag):
     try:
         r = subprocess.run([POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass",
                             "-File", str(ps1)],
-                           cwd=st.proj, capture_output=True, text=True, encoding="utf-8",
+                           cwd=cwd or st.proj, capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=TEST_TIMEOUT_MIN * 60,
                            # Python scripts in tests then print UTF-8, which we decode as
                            # UTF-8; otherwise æøå arrive garbled (cp1252 in a pipe).
@@ -2452,6 +2439,39 @@ def exec_test(st, task, tag):
         out, ok = f"test timeout efter {TEST_TIMEOUT_MIN} min", False
     (st.logs / f"{base}.txt").write_text(out, encoding="utf-8")
     return ok, tail(out, 40, 3000)
+
+
+def red_test_check(st, task, base):
+    """With ORCH_RED_TEST=1: run the task's test against the base commit in a temporary
+    worktree, with the task's changed/added test files copied in. Returns the test output
+    when it PASSES there (the test does not verify the task), else None."""
+    if not RED_TEST or not base:
+        return None
+    files = changed_test_files(st, task, base)
+    if not files:
+        return None
+    tmp = Path(tempfile.mkdtemp(prefix="orch-red-"))
+    wt = tmp / "wt"
+    try:
+        r = subprocess.run(["git", "-C", str(st.proj), "worktree", "add", "--detach", "-q", str(wt), base],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if r.returncode:
+            say(f"  rød-test sprunget over: kunne ikke lave midlertidigt arbejdstræ ({r.stderr.strip()[:120]})")
+            return None
+        for f in files:
+            try:
+                dst = wt / f
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(st.proj / f, dst)
+            except OSError:
+                pass
+        ok, out = exec_test(st, task, "red", cwd=wt)
+        return out if ok else None
+    finally:
+        subprocess.run(["git", "-C", str(st.proj), "worktree", "remove", "--force", str(wt)],
+                       capture_output=True)
+        shutil.rmtree(tmp, ignore_errors=True)
+        subprocess.run(["git", "-C", str(st.proj), "worktree", "prune"], capture_output=True)
 
 
 BRIDGE_HELPER = r'''r"""Bed orchestratoren køre opgavens test UDEN sandkasse og vis resultatet.
@@ -2895,6 +2915,19 @@ def execute_task(st, planner, m, task):
                 continue
             if important:
                 say("  ⚠ test-reviewet har stadig vigtige fund; committes alligevel og tages op i milepæls-reviewet")
+            red = red_test_check(st, task, base)
+            if red and not task.get("red_test_retry"):
+                task["red_test_retry"] = True
+                git(st.proj, "reset", "-q", check=False)
+                st.save()
+                say("  rød-test: testen består allerede uden opgavens ændringer: sendes tilbage til workeren én gang")
+                note = ("Testen består allerede på projektets tilstand FØR opgavens ændringer. Den viser "
+                        "derfor ikke, at opgaven virker. Skriv testen, så den fejler uden opgavens "
+                        "ændringer og består med dem; svæk den ikke. Output fra kørslen på udgangspunktet:\n"
+                        + red)
+                continue
+            if red:
+                say("  ⚠ rød-test: testen består stadig på udgangspunktet; committes alligevel")
             if git(st.proj, "status", "--porcelain", check=False):
                 git(st.proj, "commit", "-m", f"{task['id']}: {task['title']}\n\nAutomatisk commit fra orchestrator (test bestået).")
             task["status"] = "done"
@@ -3314,7 +3347,7 @@ def main():
         say("⚙ Indstillinger fra websiden: " + ", ".join(f"{k}={v}" for k, v in shown.items()))
     WORKER = a.worker
     say(f"Worker: {WORKER}")
-    say("Push-beskeder: " + (notify_target() and "til" or "slået fra (opsæt med 'notify')"))
+    say("Push-beskeder: " + (ntfy_target() and "til" or "slået fra (opsæt med 'notify')"))
     exclude_pause_file(st)
     if os.environ.get("ORCH_RELOADED"):
         say("↻ Genstartet mellem opgaverne: kører nu på den nye kode / de nye indstillinger.")

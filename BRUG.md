@@ -95,6 +95,7 @@ python orchestrator.py doctor [<projekt>]
 | `ORCH_CLOUD_PRICES` | indbyggede | Priser pr. 1M tokens som JSON, fx `{"flash": [0.006, 0.3, 1.2]}` (cache, ind, ud) |
 | `ORCH_TEST_TIMEOUT_MIN` | 30 | Maks. minutter pr. testkørsel (sluttest og test-broen) |
 | `ORCH_POWERSHELL` | `powershell` | PowerShell-programmet, der kører testen (fx `pwsh`) |
+| `ORCH_RED_TEST` | (tom) | `1`: kør opgavens test på udgangspunktet, når testfiler er ændret; består den der, sendes opgaven tilbage én gang |
 | `DSH_CMD` | dsh.cmd i DeepSeek Harness | Sti til dsh |
 
 ## Bemærk

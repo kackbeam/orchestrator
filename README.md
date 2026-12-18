@@ -404,6 +404,7 @@ Prisen vises efter hvert kald og logges i `.orch/logs/cloud-usage.jsonl`.
 |---|---|
 | `orchestrator.py` | Selve orchestratoren: kommandoer, planlægning, worker, test, vagt, review og commit. |
 | `webview.py` | Websiden (ét Python-modul med HTML, CSS og JS indbygget). |
+| `orch_common.py` | Fælles hjælpere til push og ntfy, brugt af både orchestratoren og websiden (så de to kopier ikke driver fra hinanden). |
 | `liveproxy.py` | Proxy mellem worker og Ollama, så live-visningen kan se modellen skrive. |
 | `kontekst.mjs` | Viser, hvor meget kontekst workeren har brugt. |
 | `bench.py` / `bench_cases.py` | Modeltesten og dens faste testopgaver. |

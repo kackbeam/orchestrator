@@ -14,6 +14,7 @@ import hmac, importlib, json, os, re, secrets, socket, subprocess, sys, threadin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+from orch_common import PUSH_DEFAULTS, ntfy_send, ntfy_target
 
 HERE = Path(__file__).resolve().parent
 TOKEN_FILE = HERE / "web-token.txt"
@@ -535,23 +536,13 @@ def report_text(r):
 
 
 def _send_ntfy(title, msg, priority=3, actions=None):
-    import urllib.request
-    url = _ntfy_target()
-    if not url:
-        return False
-    server, _, topic = url.rpartition("/")
-    data = {"topic": topic, "title": title, "message": msg[:400], "priority": priority, "tags": ["sunrise"]}
+    data = {"title": title, "message": msg[:400], "priority": priority, "tags": ["sunrise"]}
     web = os.environ.get("ORCH_WEB_URL") or phone_url(DEFAULT_PORT)
     if web:
         data["click"] = web
     if actions:
         data["actions"] = actions
-    try:
-        urllib.request.urlopen(urllib.request.Request(server + "/", data=json.dumps(data).encode(),
-                                                      headers={"Content-Type": "application/json"}), timeout=10).read()
-        return True
-    except Exception:
-        return False
+    return ntfy_send(data)[0]
 
 
 def morning_check():
@@ -1262,23 +1253,8 @@ def spend_history(orch):
     }
 
 
-PUSH_DEFAULTS = {"on": True, "events": {"question": True, "error": True, "done": True, "long": True, "loop": True,
-                                       "budget": True},
-                 "quiet": {"on": False, "from": "22:00", "to": "07:00", "allow": "urgent"}}
+# PUSH_DEFAULTS and the ntfy helpers are shared with orchestrator.py in orch_common.py.
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d\Z")
-
-
-def _ntfy_target():
-    v = os.environ.get("ORCH_NTFY", "").strip()
-    if not v:
-        try:
-            v = next((l.strip() for l in Path(__file__).with_name("notify.txt").read_text(encoding="utf-8").splitlines()
-                      if l.strip() and not l.strip().startswith("#")), "")
-        except OSError:
-            v = ""
-    if not v:
-        return None
-    return v.rstrip("/") if v.startswith("http") else "https://ntfy.sh/" + v
 
 
 def push_prefs(orch):
@@ -1294,7 +1270,7 @@ def push_prefs(orch):
 
 
 def push_info(orch):
-    url = _ntfy_target()
+    url = ntfy_target()
     tgt = None
     if url:
         server, _, topic = url.rpartition("/")
@@ -1334,21 +1310,16 @@ def push_save(orch, body):
 
 
 def push_test(orch):
-    import urllib.request
-    url = _ntfy_target()
-    if not url:
+    if not ntfy_target():
         return "Push er ikke sat op (kør: python orchestrator.py notify)"
-    server, _, topic = url.rpartition("/")
     msg = "📨 Testbesked fra websiden: push-beskeder virker."
-    data = {"topic": topic, "title": f"Orchestrator: {orch.parent.name}", "message": msg, "priority": 3, "tags": ["robot"]}
+    data = {"title": f"Orchestrator: {orch.parent.name}", "message": msg, "priority": 3, "tags": ["robot"]}
     if os.environ.get("ORCH_WEB_URL"):
         data["click"] = os.environ["ORCH_WEB_URL"]
-    status, err = "sent", None
-    try:
-        urllib.request.urlopen(urllib.request.Request(server + "/", data=json.dumps(data).encode(),
-                                                      headers={"Content-Type": "application/json"}), timeout=10).read()
-    except Exception as e:
-        status, err = "failed", f"Kunne ikke sende: {e}"
+    ok, err = ntfy_send(data)
+    status = "sent" if ok else "failed"
+    if not ok:
+        err = f"Kunne ikke sende: {err}"
     try:
         (orch / "logs").mkdir(parents=True, exist_ok=True)
         with open(orch / "logs" / "push-log.jsonl", "a", encoding="utf-8") as f:
