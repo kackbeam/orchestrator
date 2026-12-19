@@ -228,7 +228,8 @@ running and shows all projects. The interface is in Danish.
   background job …) with a small playful word next to it, time, context use and milestone
   progress. When the worker waits on a tool with a time limit, a bar fills up with a clock,
   e.g. ⏳ 3:12 / 10:00. While a test runs outside the sandbox, it is shown at the top of the
-  status card with the test's name and a clock, e.g. 🧪 … · ⏱ 3:12.
+  status card with the test's name and a clock, e.g. 🧪 … · ⏱ 3:12. When the test is done,
+  ✔ Test bestod or ✘ Test fejlede (test passed / failed) is shown there for 15 seconds.
 - **☀️ Skærm (screen):** keeps the phone's screen on while the page is open (needs https via Tailscale).
 - **Log:** everything the console shows, with the filters All, Important and Errors.
 - **Live:** the model's thoughts and actions as it writes. On the phone 💭 Overvejelser has a
@@ -240,6 +241,8 @@ running and shows all projects. The interface is in Danish.
 - **Project picker:** switch between projects, and start or pause them. Only one runs at a
   time; another can be queued.
 - **▶ Start:** when the project shown is stopped, **⏸ Pause** at the bottom becomes **▶ Start**.
+- **⛔ Nødstop** (emergency stop): stops the run at once (tap twice) without finishing the
+  current task. **⏸ Pause** finishes the task first.
 
 The page follows along while the model works, and reloads itself when `webview.py` changes.
 It is built phone-first but also works on a big screen. On a wide screen all tabs share one

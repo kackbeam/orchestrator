@@ -226,7 +226,8 @@ viser alle projekter.
   "Kører tests", "Venter på et baggrundsjob" …) med et lille sjovt ord ved siden af, tid,
   kontekstforbrug og milepælens fremskridt. Venter workeren på et værktøj med en tidsgrænse,
   fyldes en bjælke op med et ur, fx ⏳ 3:12 / 10:00. Kører en test uden for sandkassen, står
-  det øverst i statusrubrikken med testens navn og et ur, fx 🧪 … · ⏱ 3:12.
+  det øverst i statusrubrikken med testens navn og et ur, fx 🧪 … · ⏱ 3:12. Når testen er
+  slut, står ✔ Test bestod eller ✘ Test fejlede samme sted i 15 sekunder.
 - **☀️ Skærm:** holder telefonens skærm tændt, mens siden er åben (kræver https via Tailscale).
 - **Log:** alt det, konsollen viser, med filtrene Alle, Vigtige og Fejl.
 - **Live:** modellens overvejelser og handlinger, mens den skriver. På telefonen har 💭 Overvejelser
@@ -238,6 +239,8 @@ viser alle projekter.
 - **Projektvælger:** skift mellem projekter, og start eller sæt dem på pause. Der kører kun ét
   ad gangen; et nyt kan sættes i kø.
 - **▶ Start:** når det viste projekt er stoppet, bliver **⏸ Pause** nederst på siden til **▶ Start**.
+- **⛔ Nødstop:** stopper kørslen med det samme (tryk to gange), uden at gøre den aktuelle
+  opgave færdig. **⏸ Pause** gør opgaven færdig først.
 
 Siden følger med, mens modellen arbejder, og opdaterer sig selv, når `webview.py` ændres.
 Den er bygget til telefonen først, men fungerer også på en stor skærm. På en bred skærm står
