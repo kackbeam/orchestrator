@@ -223,8 +223,8 @@ viser alle projekter.
 - **Modelstatus (top-kortet):** hvad workeren laver lige nu i almindeligt sprog ("Retter kode",
   "Kører tests", "Venter på et baggrundsjob" …) med et lille sjovt ord ved siden af, tid,
   kontekstforbrug og milepælens fremskridt. Venter workeren på et værktøj med en tidsgrænse,
-  fyldes en bjælke op med et ur, fx ⏳ 3:12 / 10:00. Kører en test uden for sandkassen, vises
-  det i en linje over fremskridtsbjælken.
+  fyldes en bjælke op med et ur, fx ⏳ 3:12 / 10:00. Kører en test uden for sandkassen, står
+  det øverst i statusrubrikken med testens navn og et ur, fx 🧪 … · ⏱ 3:12.
 - **☀️ Skærm:** holder telefonens skærm tændt, mens siden er åben (kræver https via Tailscale).
 - **Log:** alt det, konsollen viser, med filtrene Alle, Vigtige og Fejl.
 - **Live:** modellens overvejelser og handlinger, mens den skriver.
