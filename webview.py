@@ -3153,6 +3153,8 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .bboard{margin-top:12px}
 .bcols{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
 .bcol h5{margin:0 0 4px;font-size:13px;color:#dfe5ec}
+.bsort{font-size:12.5px;color:var(--dim);margin:2px 0 8px}
+.bsort select{background:#262a31;color:#dfe5ec;border:1px solid var(--line);border-radius:8px;padding:3px 6px}
 .bmore{margin:8px 0 0;width:100%;background:#262a31;border:1px solid var(--line);color:#c9d1db;border-radius:9px;padding:6px;font-size:12.5px}
 @media (max-width:700px){.bcols{grid-template-columns:1fr}}
 .bboard h4{margin:0 0 6px;font-size:13.5px;color:#dfe5ec}
@@ -4815,6 +4817,12 @@ function benchOpts(){
                                  : [["cloud:", tag("☁ DeepSeek (sky)")],
                                     ...nv.map(m => [`nvidia:${m}`, tag(`☁ NVIDIA · ${mDisp(m)}`)]), ...locR];
 }
+let bsort = localStorage.orchBenchSort || "score";
+function bsortFn(a, b){
+  if (bsort === "tps") return (b.tps || 0) - (a.tps || 0);
+  if (bsort === "secs") return (a.secs || 1e9) - (b.secs || 1e9);
+  return b.avg - a.avg;
+}
 function benchAgg(type){
   const by = {};
   for (const e of (benchData && benchData.results || []).filter(x => x.type === type)) {
@@ -4828,7 +4836,7 @@ function benchAgg(type){
     const usd = L.reduce((a, e) => a + (e.usd || 0), 0);
     return Object.assign(m, {avg, n, secs: secs.length ? secs.reduce((a, b) => a + b) / secs.length : 0,
       tps: tps.length ? tps.reduce((a, b) => a + b) / tps.length : 0, usd, date: L.map(e => e.date).sort().pop()});
-  }).sort((a, b) => b.avg - a.avg || b.n - a.n);
+  }).sort((a, b) => (bsortFn(a, b)) || b.n - a.n);
 }
 function scCls(v){ return v >= 75 ? "g" : v >= 50 ? "y" : "r"; }
 function benchQueueHtml(opts, run){
@@ -4936,7 +4944,7 @@ function renderBench(){
       (list.length > BTOP ? `<button type="button" class="bmore" data-bmore="${key}">${bvisMore[key] ? "Vis færre" : "Vis flere (" + (list.length - BTOP) + ")"}</button>` : "") + `</div>`;
   };
   h += `<div class="bboard"><h4>🏆 Resultattavle · ${benchType === "planner" ? "planlæggere" : "workere"}</h4>` +
-    (ag.length ? `<div class="bcols">${col("🖥 Lokale modeller", ag.filter(isLoc), "loc")}${col("☁ Cloud-modeller", ag.filter(m => !isLoc(m)), "cloud")}</div>`
+    (ag.length ? `<div class="bsort">Sortér efter <select id="bsortsel"><option value="score"${bsort === "score" ? " selected" : ""}>Score</option><option value="tps"${bsort === "tps" ? " selected" : ""}>Tokens pr. sekund</option><option value="secs"${bsort === "secs" ? " selected" : ""}>Tid pr. opgave</option></select></div><div class="bcols">${col("🖥 Lokale modeller", ag.filter(isLoc), "loc")}${col("☁ Cloud-modeller", ag.filter(m => !isLoc(m)), "cloud")}</div>`
                : `<div class="sub">Ingen resultater endnu. Vælg en model og tryk på en testknap.</div>`) + `</div>`;
   if (benchHold) { benchHeld = true; return; }   // the user is scrolling the log: redraw when they let go
   if (h === benchLastH) return;                  // nothing changed: keep the page as it is
@@ -4981,6 +4989,8 @@ function renderBench(){
     loadBench();
   };
   e.querySelectorAll("details.bent").forEach(d => d.ontoggle = () => { benchOpen[d.dataset.bk] = d.open; });
+  const bss = $("#bsortsel");
+  if (bss) bss.onchange = () => { bsort = bss.value; localStorage.orchBenchSort = bsort; benchLastH = ""; renderBench(); };
   e.querySelectorAll("[data-bmore]").forEach(b => b.onclick = () => { bvisMore[b.dataset.bmore] = !bvisMore[b.dataset.bmore]; benchLastH = ""; renderBench(); });
   e.querySelectorAll("[data-bd]").forEach(b => b.onclick = () => benchShow(b.dataset.bd, b));
   e.querySelectorAll("[data-bdel]").forEach(b => {
