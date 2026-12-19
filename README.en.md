@@ -229,7 +229,8 @@ running and shows all projects. The interface is in Danish.
   status card with the test's name and a clock, e.g. 🧪 … · ⏱ 3:12.
 - **☀️ Skærm (screen):** keeps the phone's screen on while the page is open (needs https via Tailscale).
 - **Log:** everything the console shows, with the filters All, Important and Errors.
-- **Live:** the model's thoughts and actions as it writes.
+- **Live:** the model's thoughts and actions as it writes. On the phone 💭 Overvejelser has a
+  tab of its own, and 📋 To-do stands beside 🛠 Handlinger.
 - **Plan:** the milestone's tasks with status.
 - **⚙ Settings:** planner, worker, models, cloud, reviews, timeouts and daily budget. Changes
   take effect from the next task. The **🧪 Model test** lives here too (see below).
@@ -246,9 +247,9 @@ centred column, and Live shows its three panes side by side.
 |---|---|---|
 | ![Plan](docs/screenshots/phone-plan.png) | ![Live](docs/screenshots/phone-live.png) | ![Settings](docs/screenshots/phone-settings.png) |
 
-**Live** shows the model's thoughts, its actions (read, edit, run) and a to-do list. On the
-phone they are stacked and the dividers can be dragged; on a computer they are three equal
-panes side by side.
+**Live** shows the model's thoughts, its actions (read, edit, run) and a to-do list. On a
+computer they are three equal panes side by side. On the phone 📋 To-do stands beside
+🛠 Handlinger, and 💭 Overvejelser has a tab of its own.
 
 ![Live view on a computer](docs/screenshots/desktop-live.png)
 

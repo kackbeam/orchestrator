@@ -227,7 +227,8 @@ viser alle projekter.
   det øverst i statusrubrikken med testens navn og et ur, fx 🧪 … · ⏱ 3:12.
 - **☀️ Skærm:** holder telefonens skærm tændt, mens siden er åben (kræver https via Tailscale).
 - **Log:** alt det, konsollen viser, med filtrene Alle, Vigtige og Fejl.
-- **Live:** modellens overvejelser og handlinger, mens den skriver.
+- **Live:** modellens overvejelser og handlinger, mens den skriver. På telefonen har 💭 Overvejelser
+  sin egen fane, og 📋 To-do står ved siden af 🛠 Handlinger.
 - **Plan:** milepælens opgaver med status.
 - **⚙ Indstillinger:** planlægger, worker, modeller, cloud, reviews, timeouts og dagsbudget.
   Ændringer slår igennem fra næste opgave. Her ligger også **🧪 Modeltest** (se nedenfor).
@@ -245,8 +246,8 @@ alle faner i én fælles kolonne på midten, og Live viser sine tre vinduer side
 | ![Plan](docs/screenshots/phone-plan.png) | ![Live](docs/screenshots/phone-live.png) | ![Indstillinger](docs/screenshots/phone-settings.png) |
 
 **Live** viser modellens overvejelser, dens handlinger (læs, ret, kør) og en to-do-liste. På
-telefonen står de over hinanden, og skillelinjerne kan trækkes. På computeren står de som tre
-lige store vinduer side om side.
+computeren står de som tre lige store vinduer side om side. På telefonen står 📋 To-do ved
+siden af 🛠 Handlinger, og 💭 Overvejelser har sin egen fane.
 
 ![Live-visning på en computer](docs/screenshots/desktop-live.png)
 
