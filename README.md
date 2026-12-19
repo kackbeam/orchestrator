@@ -90,7 +90,8 @@ flowchart TD
    committet.
 5. **Fejl.** Workeren får et nyt forsøg med testfejlen. Fejler den igen, kan en stærkere
    cloud-model tage over, eller planlæggeren deler opgaven op, springer den over eller
-   spørger dig.
+   spørger dig. Er Claude Code installeret, kan Claude også tage over efter et antal fejl
+   (standard 3).
 6. **Dokumentation.** Når en milepæl er færdig, bliver dens diff gennemgået. Planlæggeren
    skriver så et afsnit i `analyse.md` og en ny `HANDOVER.md`, før næste milepæl
    planlægges.
@@ -104,7 +105,7 @@ hvor du slap.
 |---|---|
 | 🧭 **Milepæl for milepæl** | Planlæggeren planlægger kun næste skridt og bruger det, der faktisk skete. |
 | 🧪 **Testen afgør** | En opgave er først færdig, når orchestratorens egen kørsel af testen består. Har workeren lige bestået den via test-broen, og er intet ændret siden, genbruges kørslen. |
-| 🔁 **Nye forsøg og eskalering** | Efter 2 lokale fejl kan cloud-workeren tage over og bygge videre på ændringerne. |
+| 🔁 **Nye forsøg og eskalering** | Efter 2 lokale fejl kan cloud-workeren tage over og bygge videre på ændringerne. Er Claude Code installeret, kan Claude også tage over (standard efter 3 fejl, vælges under ⚙). |
 | ☁️ **Lokal, sky eller blandet** | Ollama-model lokalt, DeepSeek i skyen, NVIDIA NIM som cloud-worker eller planlægger, eller kun sky (`--cloud-only`). |
 | 🕵️ **Snyd-vagt** | Stopper, hvis testfiler ændres uden lov, eller der dukker diagnose- og mock-kode op. |
 | 🔍 **Review** | En cloud-model gennemgår nye tests og hver færdig milepæl. |
@@ -139,6 +140,7 @@ hvor du slap.
   - en lokal model i Ollama (`--planner local`; gratis, men svagere)
 - **Valgfrit:**
   - `NVIDIA_API_KEY` hvis cloud-workeren eller planlæggeren skal køre på NVIDIA NIM i stedet for DeepSeek
+  - Claude Code CLI (`claude`) hvis Claude skal kunne tage over som worker ved eskalering
   - [Ollama](https://ollama.com) til lokale worker-modeller og billedmodellen
   - [ntfy](https://ntfy.sh) til push-beskeder
   - [Tailscale](https://tailscale.com) til at bruge websiden uden for huset (se [Adgang hjemmefra](#adgang-hjemmefra-tailscale))
@@ -378,7 +380,8 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ANTHROPIC_API_KEY` | | Nøgle til `--planner claude` og Claude-analyse |
 | `ORCH_DEEPSEEK_MODEL` | `deepseek-flash` | Planlæggerens model |
 | `ORCH_NVIDIA_PLANNER_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | Planlæggerens model med `--planner nvidia` |
-| `ORCH_CLAUDE_MODEL` | | Planlæggerens model med `--planner claude` og til Claude-analyse: `opus`, `sonnet` eller `haiku`. Tom = Claude Codes egen standard |
+| `ORCH_CLAUDE_MODEL` | | Planlæggerens model med `--planner claude`, Claude-analyse og Claude-worker ved eskalering: `opus`, `sonnet` eller `haiku`. Tom = Claude Codes egen standard |
+| `ORCH_CLAUDE_ESCALATE_AFTER` | 3 | Efter så mange fejlede forsøg på én opgave kører næste forsøg på Claude Code (kun med worker = dsh, og hvis `claude` er installeret). `0` = aldrig |
 | `ORCH_CLOUD_PROVIDER` | `deepseek` | Cloud-workerens API: `deepseek` eller `nvidia` (NVIDIA NIM) |
 | `ORCH_CLOUD_MODEL` | `deepseek-flash` | Cloud-workerens model (ved NVIDIA: `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
 | `ORCH_CLOUD_ONLY` | | `1`: alle opgaver i skyen |

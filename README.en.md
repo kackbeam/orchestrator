@@ -91,6 +91,8 @@ flowchart TD
    and committed.
 5. **Failure.** The worker gets a new attempt with the test failure. If it fails again, a
    stronger cloud model can take over, or the planner splits the task, skips it or asks you.
+   If Claude Code is installed, Claude can also take over after a number of failures
+   (default 3).
 6. **Documentation.** When a milestone is done, its diff is reviewed. The planner then
    writes a section in `analyse.md` and a new `HANDOVER.md` before planning the next
    milestone.
@@ -104,7 +106,7 @@ left off.
 |---|---|
 | 🧭 **Milestone by milestone** | The planner only plans the next step and uses what actually happened. |
 | 🧪 **The test decides** | A task is only done when the orchestrator's own run of the test passes. If the worker just passed it via the test bridge and nothing changed since, that run is reused. |
-| 🔁 **Retries and escalation** | After 2 local failures, the cloud worker can take over and build on the changes. |
+| 🔁 **Retries and escalation** | After 2 local failures, the cloud worker can take over and build on the changes. If Claude Code is installed, Claude can also take over (default after 3 failures, chosen under ⚙). |
 | ☁️ **Local, cloud or mixed** | Ollama model locally, DeepSeek in the cloud, NVIDIA NIM as cloud worker or planner, or cloud only (`--cloud-only`). |
 | 🕵️ **Cheat guard** | Stops if test files are changed without permission or diagnostic/mock code shows up. |
 | 🔍 **Review** | A cloud model reviews new tests and every finished milestone. |
@@ -139,6 +141,7 @@ left off.
   - a local model in Ollama (`--planner local`; free, but weaker)
 - **Optional:**
   - `NVIDIA_API_KEY` if the cloud worker or planner should run on NVIDIA NIM instead of DeepSeek
+  - the Claude Code CLI (`claude`) if Claude should be able to take over as worker on escalation
   - [Ollama](https://ollama.com) for local worker models and the vision model
   - [ntfy](https://ntfy.sh) for push notifications
   - [Tailscale](https://tailscale.com) to use the web view away from home (see [Remote access](#remote-access-tailscale))
@@ -380,7 +383,8 @@ important:
 | `ANTHROPIC_API_KEY` | | Key for `--planner claude` and Claude analysis |
 | `ORCH_DEEPSEEK_MODEL` | `deepseek-flash` | The planner's model |
 | `ORCH_NVIDIA_PLANNER_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | The planner's model with `--planner nvidia` |
-| `ORCH_CLAUDE_MODEL` | | The planner's model with `--planner claude` and for Claude analysis: `opus`, `sonnet` or `haiku`. Empty = Claude Code's own default |
+| `ORCH_CLAUDE_MODEL` | | The planner's model with `--planner claude`, for Claude analysis and for the Claude worker on escalation: `opus`, `sonnet` or `haiku`. Empty = Claude Code's own default |
+| `ORCH_CLAUDE_ESCALATE_AFTER` | 3 | After this many failed attempts at one task, the next attempt runs on Claude Code (only with worker = dsh and if `claude` is installed). `0` = never |
 | `ORCH_CLOUD_PROVIDER` | `deepseek` | The cloud worker's API: `deepseek` or `nvidia` (NVIDIA NIM) |
 | `ORCH_CLOUD_MODEL` | `deepseek-flash` | The cloud worker's model (on NVIDIA: `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
 | `ORCH_CLOUD_ONLY` | | `1`: all tasks in the cloud |
