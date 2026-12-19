@@ -2514,9 +2514,9 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
   background:var(--card,#1d2026);border:1px solid var(--line);overflow-x:auto}
 #setgrp button{flex:1;white-space:nowrap;padding:7px 10px;border-radius:9px;border:0;background:none;color:var(--dim);font-size:14px;cursor:pointer}
 #setgrp button.on{background:#2c3440;color:var(--text);font-weight:600}
-#set[data-g="run"] [data-g="test"],#set[data-g="run"] [data-g="sys"],
-#set[data-g="test"] [data-g="run"],#set[data-g="test"] [data-g="sys"],
-#set[data-g="sys"] [data-g="run"],#set[data-g="sys"] [data-g="test"]{display:none!important}
+#set[data-g="run"]>[data-g="test"],#set[data-g="run"]>[data-g="sys"],
+#set[data-g="test"]>[data-g="run"],#set[data-g="test"]>[data-g="sys"],
+#set[data-g="sys"]>[data-g="run"],#set[data-g="sys"]>[data-g="test"]{display:none!important}
 #set[data-g="test"] #setdiff,#set[data-g="sys"] #setdiff,#set[data-g="test"] #setbar,#set[data-g="sys"] #setbar{display:none!important}
 .bcmpw{overflow-x:auto;margin:6px 0}
 .bcmp table{width:100%;border-collapse:collapse;font-size:13px}
@@ -2524,12 +2524,12 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 .bcmp td{padding:5px 6px;border-bottom:1px solid var(--line);white-space:nowrap;font-variant-numeric:tabular-nums}
 .bcmp td small{color:var(--dim);margin-left:3px;font-size:11px}
 .bcmp td .g{color:var(--green);font-weight:700} .bcmp td .y{color:var(--amber);font-weight:700} .bcmp td .r{color:var(--red);font-weight:700}
-.tl .tlr{display:grid;grid-template-columns:42px 1fr auto;align-items:center;gap:8px;margin:5px 0;font-size:13px}
-.tl .tln{color:var(--dim);font-weight:600}
-.tl .tlb{height:9px;border-radius:5px;background:#2a2e36;overflow:hidden}
-.tl .tlb i{display:block;height:100%;border-radius:5px;background:var(--green)}
-.tl .tlb i.hi{background:var(--amber)} .tl .tlb i.max{background:var(--red)}
-.tl .tlv{color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums;font-size:12px}
+.mtl .tlr{display:grid;grid-template-columns:42px 1fr auto;align-items:center;gap:8px;margin:5px 0;font-size:13px}
+.mtl .tln{color:var(--dim);font-weight:600}
+.mtl .tlb{height:9px;border-radius:5px;background:#2a2e36;overflow:hidden}
+.mtl .tlb i{display:block;height:100%;border-radius:5px;background:var(--green)}
+.mtl .tlb i.hi{background:var(--amber)} .mtl .tlb i.max{background:var(--red)}
+.mtl .tlv{color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums;font-size:12px}
 #hnow{position:relative;padding-right:144px}
 #rings{position:absolute;right:10px;top:50%;transform:translateY(-50%);display:flex;gap:8px}
 .hring{position:relative;width:58px;height:58px}
@@ -2771,6 +2771,9 @@ b.mdl{font-weight:600}
 .rd.cur .dot{background:#26364a;border-color:var(--blue);color:#dcebff;box-shadow:0 0 0 4px #6cb4ff22;animation:pulse 2s ease-in-out infinite}
 .rd small{font-size:11px;color:var(--dim)} .rd.cur small{color:var(--blue);font-weight:600}
 .rl{flex:1;min-width:14px;height:2px;background:#3a3f48;margin-bottom:18px} .rl.done{background:#2f6b45}
+.road.many .rd{min-width:30px} .road.many .rd .dot{width:20px;height:20px;font-size:10px}
+.road.many .rd.cur .dot{width:26px;height:26px;font-size:11.5px} .road.many .rl{min-width:6px;margin-bottom:16px}
+.road .rgap{flex:none;color:var(--dim);font-size:12px;padding:0 6px 16px}
 .goal{margin-bottom:10px} .goal summary{margin-top:0}
 .goal .why{max-height:45vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:13.5px}
 .mhero{display:flex;gap:14px;align-items:center}
@@ -2809,7 +2812,9 @@ b.mdl{font-weight:600}
 .mstat.s-approved{background:#1f3a29;color:var(--green)} .mstat.s-proposed{background:#3d3418;color:var(--amber)}
 .mstat.s-done{background:#26364a;color:var(--blue)}
 .mcard h2{font-size:19px;line-height:1.3;margin:2px 0 10px}
-.tiles{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:12px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:7px;margin-top:12px}
+.tile{transition:border-color .2s} .tile:hover{border-color:#3a4150}
+.mtl>summary,.goal>summary{border-radius:8px;padding:5px 6px} .mtl>summary:hover,.goal>summary:hover{background:#1c2027}
 .tile{background:#1b1f26;border:1px solid var(--line);border-radius:11px;padding:8px 10px;min-width:0}
 .tile b{display:block;font:700 17px system-ui,sans-serif;color:var(--text);white-space:nowrap}
 .tile small{display:block;font-size:11.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -4374,7 +4379,7 @@ function msTimeline(ms, op){
     return `<div class="tlr"><span class="tln">M${x.number}</span><div class="tlb"><i class="${cls}" style="width:${Math.max(2, x.work / max * 100).toFixed(1)}%"></i></div>` +
       `<span class="tlv">${dur(x.work)} · ${x.attempts}/${x.tasks} forsøg${x.usd ? " · $" + x.usd.toFixed(2) : ""}${x.failed ? " · ⚠ " + x.failed : ""}</span></div>`;
   }).join("");
-  return `<details class="goal tl" data-id="tl"${op("tl")}><summary>📈 Tidslinje · ${L.length} milepæle · ${dur(tot)} arbejde${usd ? " · $" + usd.toFixed(2) : ""}</summary>` +
+  return `<details class="goal mtl" data-id="mtl"${op("mtl")}><summary>📈 Alle milepæle (${L.length}) · ${dur(tot)} arbejde${usd ? " · $" + usd.toFixed(2) : ""}</summary>` +
     `<div class="why">Længden er workerens tid. Gul = over 1,5 forsøg pr. opgave, rød = over 2,5: dér gik den i ring.</div>${rows}</details>`;
 }
 function renderPlan(s){
@@ -4399,7 +4404,9 @@ function renderPlan(s){
   let h = "";
   // road map of all milestones
   if (ms.length > 1) {
-    h += `<div class="road">` + ms.map((x, i) => {
+    const many = ms.length > 14, cut = many ? ms.length - 11 : 0;
+    h += `<div class="road${many ? " many" : ""}">` + ms.map((x, i) => {
+      if (many && i > 0 && i < cut) return i === 1 ? `<span class="rgap" title="M2–M${ms[cut - 1].number}: færdige">··· ${cut - 1} ···</span>` : "";
       const c = x.status === "done" ? "done" : x.number === m.number ? "cur" : "";
       return (i ? `<div class="rl ${ms[i - 1].status === "done" ? "done" : ""}"></div>` : "") +
         `<div class="rd ${c}"><span class="dot">${x.status === "done" ? "✓" : x.number}</span><small>M${x.number}</small></div>`;
@@ -4419,7 +4426,7 @@ function renderPlan(s){
     `<div class="tiles"><div class="tile"><b>${spent ? dur(spent) : "–"}</b><small>⏱ brugt</small></div>` +
     (left ? `<div class="tile eta"><b>${eta ? "≈ " + dur(eta) : "?"}</b><small>⏳ ${s.running && eta ? "færdig ca. " + hhmm(s.now + eta) : "tilbage"}</small></div>` : "") +
     `<div class="tile${tries - done > 1 ? " warn" : ""}"><b>${tries}</b><small>🔁 forsøg</small></div>` +
-    `<div class="tile usd"><b>$${usd.toFixed(usd < 0.1 ? 3 : 2)}</b><small>💰 DeepSeek</small></div></div>` +
+    `<div class="tile usd"><b>$${usd.toFixed(usd < 0.1 ? 3 : 2)}</b><small>💰 sky</small></div></div>` +
     `<div class="segs">` + m.tasks.map(t => { const c = t === cur0 ? "cur" : ["done", "failed", "skipped"].includes(t.status) ? t.status : "";
       const w = durs[t.id] || (t === cur0 ? Math.max(curEl, avg || 1) : avg || 1);
       return `<a class="sg ${c}" data-t="${esc(t.id)}" style="flex:${Math.max(0.35, w / (avg || 1)).toFixed(2)}">${esc(String(t.id).replace(/^M\d+\./, ""))}</a>`; }).join("") +
