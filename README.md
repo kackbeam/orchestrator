@@ -135,6 +135,7 @@ hvor du slap.
   - Hermes Agent (`hermes -z`), valgt med `--worker hermes`.
 - **En planlægger** (mindst én):
   - DeepSeek API, med `DEEPSEEK_API_KEY` (standard; billig)
+  - NVIDIA NIM, med `NVIDIA_API_KEY` og `ORCH_CLOUD_PROVIDER=nvidia` (samme OpenAI-kompatible API)
   - Claude, via `ANTHROPIC_API_KEY` eller Claude Code
   - en lokal model i Ollama (`--planner local`; gratis, men svagere)
 - **Valgfrit:**
@@ -151,6 +152,10 @@ cd orchestrator
 
 # API-nøgle til planlæggeren (og cloud-workeren)
 setx DEEPSEEK_API_KEY "din-nøgle"
+
+# Valgfrit: NVIDIA NIM i stedet for DeepSeek (OpenAI-kompatibel)
+# setx ORCH_CLOUD_PROVIDER nvidia
+# setx NVIDIA_API_KEY "din-nøgle"
 
 # Valgfrit: den fælles webside starter automatisk ved login
 .\autostart.ps1
@@ -343,7 +348,8 @@ kort grund, aldrig kode.
   gendannes. HEAD og forgreningen røres ikke. Slå fra med `ORCH_SNAPSHOT=0`.
 - **Hemmeligheder holdes ude af git:** `web-token.txt`, `notify.txt`, `projects.json` og alt
   under `.orch/logs/`.
-- **Cloud betyder deling.** I cloud-opgaver bliver projektets kode sendt til DeepSeek. Brug
+- **Cloud betyder deling.** I cloud-opgaver bliver projektets kode sendt til sky-provideren
+  (DeepSeek eller NVIDIA NIM). Brug
   `--no-cloud`, hvis koden ikke må forlade maskinen.
 
 ## Hvor ligger tingene
@@ -371,9 +377,15 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | Variabel | Standard | Betydning |
 |---|---|---|
 | `DEEPSEEK_API_KEY` | | Nøgle til DeepSeek (planlægger, cloud-worker, review) |
+| `ORCH_CLOUD_PROVIDER` | `deepseek` | Sky-provider: `deepseek` eller `nvidia` (NVIDIA NIM) |
+| `NVIDIA_API_KEY` | | Nøgle til NVIDIA NIM, når `ORCH_CLOUD_PROVIDER=nvidia` |
+| `ORCH_CLOUD_BASE_URL` | efter provider | Overstyr API'ets base-URL (uden slut-/) |
+| `ORCH_CLOUD_API_KEY_ENV` | efter provider | Navnet på miljøvariablen med sky-nøglen |
+| `ORCH_CLOUD_API_KEY` | | Nøglen direkte i stedet for miljøvariablen |
+| `ORCH_CLOUD_MAX_TOKENS` | 131072 / 16384 | Maks. output-tokens (DeepSeek / andre) |
 | `ANTHROPIC_API_KEY` | | Nøgle til `--planner claude` og Claude-analyse |
 | `ORCH_DEEPSEEK_MODEL` | `deepseek-flash` | Planlæggerens model |
-| `ORCH_CLOUD_MODEL` | `deepseek-flash` | Cloud-workerens model |
+| `ORCH_CLOUD_MODEL` | efter provider | Cloud-workerens model (NVIDIA: `qwen/qwen4-35b-a3b`) |
 | `ORCH_CLOUD_ONLY` | | `1`: alle opgaver i skyen |
 | `ORCH_CLOUD_MAX` | 4 | ☁-opgaver pr. milepæl |
 | `ORCH_CLOUD_EFFORT` | `high` | Tænkeniveau: `off`, `low`, `high`, `max` |
@@ -396,6 +408,15 @@ Med DeepSeek er det billigt:
 
 En hel milepæl, hvor alle opgaver kører i skyen, koster typisk mellem $0,20 og $1.
 Prisen vises efter hvert kald og logges i `.orch/logs/cloud-usage.jsonl`.
+
+Med `ORCH_CLOUD_PROVIDER=nvidia` og ingen `ORCH_CLOUD_PRICES` viser orchestratoren
+kostnaden som $0,00; NVIDIA's priser afhænger af din konto. DeepSeek-priserne gælder
+kun DeepSeek.
+
+Genstart den kørende `run` (eller start en ny), før provideren skifter — planlæggeren
+vælges ved start. Den fælles webside læser provideren ved næste opdatering og viser
+modellerne fra den valgte API i ⚙; har du en gammel `cloud_model`/`deepseek_model`
+gemt (fx `deepseek-flash`), så vælg den nye model der.
 
 ## Begrænsninger
 

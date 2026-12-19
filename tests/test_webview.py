@@ -117,6 +117,92 @@ class StopReasonStateTest(unittest.TestCase):
             self.assertEqual(st["stopped"]["kind"], "auto")
 
 
+class CloudProviderViewTest(unittest.TestCase):
+    def test_cloud_balance_never_calls_api_with_nvidia_config(self):
+        cfg = {"provider": "nvidia", "label": "NVIDIA", "base_url": "https://integrate.api.nvidia.com/v1",
+               "key": "nvapi-test", "is_deepseek": False}
+        with mock.patch.object(wv, "_http_json", side_effect=AssertionError("must not call DeepSeek")):
+            self.assertIsNone(wv._cloud_balance(cfg))
+
+    def test_cloud_balance_uses_deepseek_endpoint_in_deepseek_mode(self):
+        cfg = {"provider": "deepseek", "label": "DeepSeek", "base_url": "https://api.deepseek.com",
+               "key": "sk-test", "is_deepseek": True}
+        seen = {}
+
+        def fake(url, headers=None, timeout=4):
+            seen["url"], seen["auth"] = url, (headers or {}).get("Authorization")
+            return {"is_available": True, "balance_infos": [{"currency": "USD", "total_balance": "12.5"}]}
+
+        with mock.patch.object(wv, "_http_json", side_effect=fake):
+            bal = wv._cloud_balance(cfg)
+        self.assertEqual(seen["url"], "https://api.deepseek.com/user/balance")
+        self.assertEqual(seen["auth"], "Bearer sk-test")
+        self.assertEqual(bal["amount"], 12.5)
+
+    def test_model_ids_and_defaults_come_from_configured_endpoint(self):
+        cfg = {"provider": "nvidia", "label": "NVIDIA", "base_url": "https://integrate.api.nvidia.com/v1",
+               "key": "nvapi-test", "is_deepseek": False, "planner_model": "qwen/qwen4-35b-a3b",
+               "cloud_model": "qwen/qwen4-35b-a3b", "max_tokens": 16384}
+        seen = []
+
+        def fake(url, headers=None, timeout=4):
+            seen.append((url, (headers or {}).get("Authorization")))
+            if url.endswith("/models"):
+                return {"data": [{"id": "qwen/qwen4-35b-a3b"}, {"id": "moonshotai/kimi-k3.1-pro"}]}
+            if url.endswith("/api/tags") or url.endswith("/api/ps"):
+                return {"models": []}
+            raise AssertionError(url)
+
+        old = wv._DS_CACHE.copy()
+        wv._DS_CACHE.update(t=0, ids=[], sig="")
+        try:
+            with mock.patch.object(wv, "cloud_config", return_value=cfg), \
+                 mock.patch.object(wv, "_http_json", side_effect=fake), \
+                 mock.patch.object(wv, "_dsh_models", return_value=([], "")), \
+                 mock.patch.object(wv, "system_info", return_value={"gpu": {"memt": 16.0}}):
+                opts = wv.settings_options()
+        finally:
+            wv._DS_CACHE.update(old)
+        urls = [u for u, _ in seen]
+        self.assertIn("https://integrate.api.nvidia.com/v1/models", urls)
+        self.assertNotIn("https://api.deepseek.com/models", urls)
+        self.assertEqual(opts["deepseek"], ["qwen/qwen4-35b-a3b", "moonshotai/kimi-k3.1-pro"])
+        self.assertEqual(opts["cloud_provider"], "nvidia")
+        self.assertEqual(opts["cloud_label"], "NVIDIA")
+        self.assertEqual(opts["cloud_defaults"], {"deepseek_model": "qwen/qwen4-35b-a3b",
+                                                  "cloud_model": "qwen/qwen4-35b-a3b"})
+
+    def test_default_deepseek_mode_unchanged(self):
+        cfg = {"provider": "deepseek", "label": "DeepSeek", "base_url": "https://api.deepseek.com",
+               "key": "sk-test", "is_deepseek": True, "planner_model": "", "cloud_model": "",
+               "max_tokens": 131072}
+        seen = []
+
+        def fake(url, headers=None, timeout=4):
+            seen.append((url, (headers or {}).get("Authorization")))
+            if url.endswith("/models"):
+                return {"data": [{"id": "deepseek-flash"}, {"id": "deepseek-v4-pro"}]}
+            if url.endswith("/api/tags") or url.endswith("/api/ps"):
+                return {"models": []}
+            raise AssertionError(url)
+
+        old = wv._DS_CACHE.copy()
+        wv._DS_CACHE.update(t=0, ids=[], sig="")
+        try:
+            with mock.patch.object(wv, "cloud_config", return_value=cfg), \
+                 mock.patch.object(wv, "_http_json", side_effect=fake), \
+                 mock.patch.object(wv, "_dsh_models", return_value=([], "")), \
+                 mock.patch.object(wv, "system_info", return_value={"gpu": {"memt": 16.0}}):
+                opts = wv.settings_options()
+        finally:
+            wv._DS_CACHE.update(old)
+        self.assertIn(("https://api.deepseek.com/models", "Bearer sk-test"), seen)
+        self.assertEqual(opts["deepseek"], ["deepseek-flash", "deepseek-v4-pro"])
+        self.assertEqual(opts["cloud_provider"], "deepseek")
+        self.assertEqual(opts["cloud_label"], "DeepSeek")
+        self.assertEqual(opts["cloud_defaults"], {"deepseek_model": "", "cloud_model": ""})
+
+
 class LineEditTest(unittest.TestCase):
     def test_up_moves_one_step_and_unknown_is_left_alone(self):
         with tempfile.TemporaryDirectory(prefix="orch_line_") as td:

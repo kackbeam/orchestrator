@@ -24,6 +24,11 @@ class PageTest(unittest.TestCase):
         self.assertIn("function updateTest", wv.PAGE)
         self.assertIn("s.stopped", wv.PAGE)       # the stop reason is shown in the status card
 
+    def test_settings_are_cloud_provider_aware(self):
+        self.assertIn("cloud_defaults", wv.PAGE)
+        self.assertIn("cloud_label", wv.PAGE)
+        self.assertNotIn('deepseek_model: "deepseek-flash", cloud_model: "deepseek-flash"', wv.PAGE)
+
     def test_javascript_syntax(self):
         node = shutil.which("node")
         if not node:

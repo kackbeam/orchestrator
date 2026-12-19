@@ -1,4 +1,5 @@
-"""Helpers shared by orchestrator.py and webview.py (push defaults and ntfy sending).
+"""Helpers shared by orchestrator.py and webview.py (push defaults, ntfy sending and
+the cloud-provider configuration).
 
 No imports from either module, so both can use the same code without drift or an import cycle."""
 import json
@@ -13,6 +14,20 @@ NOTIFY_FILE = HERE / "notify.txt"
 PUSH_DEFAULTS = {"on": True, "events": {"question": True, "error": True, "done": True, "long": True,
                                         "loop": True, "budget": True},
                  "quiet": {"on": False, "from": "22:00", "to": "07:00", "allow": "urgent"}}
+
+# Cloud provider: the planner, the cloud worker and the reviews all speak the
+# OpenAI-compatible chat completions API. DeepSeek is the default (unchanged);
+# NVIDIA NIM is the second preset. Anything else needs an explicit base URL and key env.
+CLOUD_ENV_NAMES = ("ORCH_CLOUD_PROVIDER", "ORCH_CLOUD_BASE_URL", "ORCH_CLOUD_API_KEY",
+                   "ORCH_CLOUD_API_KEY_ENV", "ORCH_CLOUD_MODEL", "ORCH_DEEPSEEK_MODEL",
+                   "ORCH_CLOUD_MAX_TOKENS", "ORCH_DEEPSEEK_MAX_TOKENS",
+                   "NVIDIA_API_KEY", "DEEPSEEK_API_KEY")
+CLOUD_PRESETS = {
+    "deepseek": {"base_url": "https://api.deepseek.com", "key_env": "DEEPSEEK_API_KEY",
+                 "label": "DeepSeek", "model": ""},
+    "nvidia": {"base_url": "https://integrate.api.nvidia.com/v1", "key_env": "NVIDIA_API_KEY",
+               "label": "NVIDIA", "model": "qwen/qwen4-35b-a3b"},
+}
 
 
 def ntfy_target():
@@ -45,3 +60,89 @@ def ntfy_send(data, timeout=10):
         return True, None
     except Exception as e:
         return False, str(e)
+
+
+def load_user_env(*names):
+    """Copy values that only live in the Windows user environment into os.environ.
+
+    dsh children inherit os.environ, so this is also how the cloud key reaches the
+    worker. Values already set in the environment win; keys are never logged."""
+    if os.name != "nt":
+        return
+    try:
+        import winreg
+    except ImportError:
+        return
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+            for n in names:
+                if os.environ.get(n):
+                    continue
+                try:
+                    v = winreg.QueryValueEx(k, n)[0]
+                except OSError:
+                    continue
+                if v not in (None, ""):
+                    os.environ[n] = str(v)
+    except OSError:
+        pass
+
+
+def _int_env(name, default):
+    try:
+        v = int(str(os.environ.get(name) or "").strip())
+    except (TypeError, ValueError):
+        return default
+    return v if v > 0 else default
+
+
+def cloud_config():
+    """Resolve the shared cloud-provider configuration.
+
+    Returns a dict: provider, label, base_url, key, key_env, is_deepseek,
+    planner_model, cloud_model, max_tokens. Missing registry values are copied into
+    os.environ first. The key is only returned here, never printed or written."""
+    load_user_env(*CLOUD_ENV_NAMES)
+    provider = (os.environ.get("ORCH_CLOUD_PROVIDER") or "deepseek").strip().lower() or "deepseek"
+    preset = CLOUD_PRESETS.get(provider)
+    if preset is None:
+        # Unknown provider: the user must point at a base URL and name the key env.
+        preset = {"base_url": "", "key_env": "", "label": provider.upper(), "model": ""}
+
+    base_url = (os.environ.get("ORCH_CLOUD_BASE_URL") or preset["base_url"]).strip().rstrip("/")
+    key_env = (os.environ.get("ORCH_CLOUD_API_KEY_ENV") or preset["key_env"]).strip()
+    direct = (os.environ.get("ORCH_CLOUD_API_KEY") or "").strip()
+    if direct:
+        key, key_env = direct, "ORCH_CLOUD_API_KEY"
+    else:
+        key = (os.environ.get(key_env) or "").strip() if key_env else ""
+
+    is_deepseek = provider == "deepseek"
+    if is_deepseek and not key.startswith("sk-"):
+        key = ""
+    elif not is_deepseek and not key:
+        key = ""
+
+    default_model = preset["model"]
+
+    def _model(name):
+        # A project's saved settings.json may still hold DeepSeek model names (e.g.
+        # deepseek-v4-pro) after switching ORCH_CLOUD_PROVIDER to nvidia; ignore those
+        # instead of sending them to the other provider.
+        v = (os.environ.get(name) or "").strip()
+        if not is_deepseek and v.lower().startswith("deepseek"):
+            return ""
+        return v
+
+    cloud_model = _model("ORCH_CLOUD_MODEL") or _model("ORCH_DEEPSEEK_MODEL") or default_model
+    planner_model = _model("ORCH_DEEPSEEK_MODEL") or _model("ORCH_CLOUD_MODEL") or default_model
+    if is_deepseek:
+        max_tokens = _int_env("ORCH_CLOUD_MAX_TOKENS",
+                              _int_env("ORCH_DEEPSEEK_MAX_TOKENS", 131072))
+    else:
+        max_tokens = _int_env("ORCH_CLOUD_MAX_TOKENS", 16384)
+
+    return {"provider": provider, "label": preset["label"], "base_url": base_url,
+            "key": key, "key_env": key_env, "is_deepseek": is_deepseek,
+            "planner_model": planner_model, "cloud_model": cloud_model,
+            "max_tokens": max_tokens}

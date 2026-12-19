@@ -406,11 +406,16 @@ def _entry(lines, entry_id):
     return start, end
 
 
-def make_cloud_patch(user_patch_text, base_url, model, timeout_min=60, context=262144, effort="high"):
-    """dsh --patch overlay that makes DeepSeek's API (key in DEEPSEEK_API_KEY) the agent's
+def make_cloud_patch(user_patch_text, base_url, model, timeout_min=60, context=262144, effort="high",
+                     key_env="DEEPSEEK_API_KEY", display_name="DeepSeek API", max_tokens=65536):
+    """dsh --patch overlay that makes the cloud API (key in `key_env`) the agent's
     model: the user's llm-pi-ai entry with a `deepseek` provider added, agent-default-model
     pointed at it, and a compaction policy for it. The user's own files are not changed.
-    `context` caps the window dsh plans for (the model has 1M), which keeps cost bounded."""
+    `context` caps the window dsh plans for (the model has 1M), which keeps cost bounded.
+    `max_tokens` is used for the worker model's maxTokens and the compaction policy's
+    maxTokens. The provider
+    id stays `deepseek` so old overlays/policies keep working; the base URL, key env and
+    display name are what route it to another OpenAI-compatible API."""
     lines = user_patch_text.splitlines()
     r = _entry(lines, "llm-pi-ai")
     if r is None:
@@ -422,8 +427,8 @@ def make_cloud_patch(user_patch_text, base_url, model, timeout_min=60, context=2
     ind = " " * (len(el[pi]) - len(el[pi].lstrip()) + 2)
     ms = int(timeout_min * 60000)
     block = [f"{ind}deepseek:",
-             f"{ind}  displayName: DeepSeek API",
-             f"{ind}  apiKeyEnv: DEEPSEEK_API_KEY",
+             f"{ind}  displayName: {display_name}",
+             f"{ind}  apiKeyEnv: {key_env}",
              f"{ind}  api: openai-completions",
              f"{ind}  baseURL: {base_url}",
              f"{ind}  timeoutMs: {ms}",
@@ -431,9 +436,9 @@ def make_cloud_patch(user_patch_text, base_url, model, timeout_min=60, context=2
              f"{ind}  models:",
              f"{ind}    - id: {model}",
              f"{ind}      contextWindow: {context}",
-             f"{ind}      maxTokens: 65536"]
+             f"{ind}      maxTokens: {max_tokens}"]
     el[pi + 1:pi + 1] = block
-    out = ["# Lavet af orchestratoren: cloud-worker (DeepSeek API). Slet ikke mens den kører."]
+    out = [f"# Lavet af orchestratoren: cloud-worker ({display_name}). Slet ikke mens den kører."]
     out += el
     out += ["- id: agent-default-model",
             '  name: "@deepseek-ai/dsh-agent-default-model"',
@@ -447,7 +452,7 @@ def make_cloud_patch(user_patch_text, base_url, model, timeout_min=60, context=2
     policy = ["      - provider: deepseek",
               f"        model: {model}",
               "        headroomTokens: 40960",
-              "        maxTokens: 16384",
+              f"        maxTokens: {max_tokens}",
               "        retainTokens: 32768"]
     c = _entry(lines, "compaction-basic")
     if c is not None and any(l.strip() == "modelPolicies:" for l in lines[c[0]:c[1]]):

@@ -72,6 +72,8 @@ python orchestrator.py doctor [<projekt>]
 - `--planner deepseek` (standard) bruger DeepSeeks API med `DEEPSEEK_API_KEY`.
   Den vælger `deepseek-flash` (V4.1); vælg en anden med `ORCH_DEEPSEEK_MODEL`,
   fx `deepseek-v4-pro`. Et planlægningskald koster typisk under en cent.
+  Med `ORCH_CLOUD_PROVIDER=nvidia` bruger planlæggeren i stedet NVIDIA NIM
+  (se [Anden sky-provider](#anden-sky-provider-nvidia-nim)).
 - `--planner claude` bruger `claude-opus-5-5` via `ANTHROPIC_API_KEY`, kræver
   kredit på API-kontoen og pakken `anthropic` (`pip install anthropic`). Prisen vises efter
   hvert kald. `--planner local` bruger din lokale qwen og er gratis, men er svagere til at
@@ -88,6 +90,13 @@ python orchestrator.py doctor [<projekt>]
 | `ORCH_BRIDGE_WAIT_S` | 540 | Sekunder hjælperen venter på en testkørsel |
 | `ORCH_NO_LIVE` | (tom) | `1` slår live-proxyen fra |
 | `ORCH_DEEPSEEK_MODEL` | `deepseek-flash` | Model til `--planner deepseek` |
+| `ORCH_CLOUD_PROVIDER` | `deepseek` | Sky-provider til planlægger, cloud-worker og reviews: `deepseek` eller `nvidia` |
+| `ORCH_CLOUD_BASE_URL` | efter provider | Overstyr API'ets base-URL (uden slut-/) |
+| `ORCH_CLOUD_API_KEY` | | Nøglen direkte i stedet for miljøvariablen i `ORCH_CLOUD_API_KEY_ENV` |
+| `ORCH_CLOUD_API_KEY_ENV` | `DEEPSEEK_API_KEY` / `NVIDIA_API_KEY` | Navnet på miljøvariablen med sky-nøglen |
+| `ORCH_CLOUD_MODEL` | efter provider | Cloud-workerens model (NVIDIA: `qwen/qwen4-35b-a3b`; DeepSeek vælges fra `/models`) |
+| `ORCH_CLOUD_MAX_TOKENS` | 131072 / 16384 | Maks. output-tokens for sky-kald (DeepSeek / andre) |
+| `NVIDIA_API_KEY` | | Nøgle til NVIDIA NIM, når `ORCH_CLOUD_PROVIDER=nvidia` |
 | `ORCH_LOCAL_MODEL` | `qwen4-35b-64k:latest` | Model til `--planner local` |
 | `ORCH_CONTEXT_MAX` | fra Ollama | Kontekstvinduets størrelse i live-visningen |
 | `ORCH_HERMES_MODEL` | Hermes' standardmodel | Model til `--worker hermes` (fx `qwen4-35b-64k`) |
@@ -421,9 +430,11 @@ Efter hvert cloud-forsøg skriver orchestratoren antal tokens og en anslået pri
 (ud fra DeepSeek's prisside, inkl. billigere off-peak-tider). Alle forsøg logges i
 `.orch\logs\cloud-usage.jsonl`. Live-visningen virker også for cloud-opgaver.
 
-Projektets kode sendes til DeepSeek i de opgaver, der kører i skyen. Nøglen er den samme
-`DEEPSEEK_API_KEY`, som planlæggeren bruger. Din egen dsh-konfiguration ændres ikke:
-orchestratoren skriver sin egen `.orch\logs\dsh-cloud.patch.yml`.
+Projektets kode sendes til sky-provideren i de opgaver, der kører i skyen. Som standard er
+det DeepSeek med den samme `DEEPSEEK_API_KEY`, som planlæggeren bruger; med
+`ORCH_CLOUD_PROVIDER=nvidia` er det NVIDIA NIM (se næste afsnit). Din egen
+dsh-konfiguration ændres ikke: orchestratoren skriver sin egen
+`.orch\logs\dsh-cloud.patch.yml`.
 
 - `--no-cloud` kører alt lokalt.
 - `ORCH_CLOUD_MAX` (standard 4) er antal ☁-opgaver pr. milepæl.
@@ -432,6 +443,39 @@ orchestratoren skriver sin egen `.orch\logs\dsh-cloud.patch.yml`.
 - `ORCH_CLOUD_MODEL` vælger en anden model (fx `deepseek-v4-pro`, dyrere).
 - `ORCH_CLOUD_CONTEXT_K` (standard 256) er den kontekst, dsh planlægger efter; modellen kan 1M,
   men grænsen holder prisen nede.
+
+## Anden sky-provider: NVIDIA NIM
+
+Standard er DeepSeek uændret. Vil du bruge NVIDIA NIM (samme OpenAI-kompatible API), sæt:
+
+```powershell
+setx ORCH_CLOUD_PROVIDER nvidia
+setx NVIDIA_API_KEY "din-nøgle"
+```
+
+Åbn en ny terminal. Planlæggeren, cloud-workeren og begge reviews bruger derefter
+`https://integrate.api.nvidia.com/v1` med `qwen/qwen4-35b-a3b` (kan ændres med
+`ORCH_CLOUD_MODEL` eller `ORCH_DEEPSEEK_MODEL`). Nøglen læses også fra Windows'
+brugermiljøvariabler, så dsh-arbejderen får den med. Nøglen skrives aldrig i filer
+eller logs; `.orch\logs\dsh-cloud.patch.yml` peger på live-proxyen og bruger
+`NVIDIA_API_KEY`.
+
+Genstart den kørende `run` (eller start en ny), før provideren skifter — planlæggeren
+vælges ved start. Den fælles webside læser provideren ved næste opdatering og viser
+modellerne fra den valgte API i ⚙; har du en gammel `cloud_model`/`deepseek_model`
+gemt (fx `deepseek-flash`), så vælg den nye model der. Listen over modeller kommer fra
+kontoens `/models`; nogle modeller kan være langsomme eller ikke svare — vælg en anden,
+hvis et kald hænger.
+
+- `ORCH_CLOUD_BASE_URL` overstyrer base-URL'en, `ORCH_CLOUD_API_KEY` kan give nøglen
+  direkte, og `ORCH_CLOUD_API_KEY_ENV` navngiver en anden miljøvariabel.
+- `ORCH_CLOUD_MAX_TOKENS` sætter maks. output-tokens (standard 131072 hos DeepSeek,
+  16384 hos andre).
+- Prisen for NVIDIA-kald er 0, medmindre du angiver `ORCH_CLOUD_PRICES` med en nøgle,
+  der matcher modellen (fx `{"qwen": [0, 0, 0]}`). DeepSeek's indbyggede flash/pro-priser
+  bruges kun, når provideren er DeepSeek.
+- Andre providernavne end `deepseek` og `nvidia` kræver både `ORCH_CLOUD_BASE_URL` og
+  `ORCH_CLOUD_API_KEY_ENV` (eller `ORCH_CLOUD_API_KEY`).
 
 ## Cloud-review af tests og milepæle
 

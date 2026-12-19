@@ -14,7 +14,7 @@ import hmac, importlib, json, os, re, secrets, socket, subprocess, sys, threadin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
-from orch_common import PUSH_DEFAULTS, ntfy_send, ntfy_target
+from orch_common import PUSH_DEFAULTS, cloud_config, ntfy_send, ntfy_target
 
 HERE = Path(__file__).resolve().parent
 TOKEN_FILE = HERE / "web-token.txt"
@@ -719,7 +719,7 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "worker_timeout_min": ("int", (5, 600)), "notify_hours": ("num", (0, 48)),
     "budget_day": ("num", (0, 1000)),
 }
-_DS_CACHE = {"t": 0, "ids": []}
+_DS_CACHE = {"t": 0, "ids": [], "sig": ""}
 
 
 def settings_sig(orch):
@@ -760,19 +760,35 @@ def _http_json(url, headers=None, timeout=4):
         return json.loads(r.read())
 
 
+def _cloud():
+    """The configured cloud API (DeepSeek by default, or e.g. NVIDIA NIM)."""
+    try:
+        return cloud_config()
+    except Exception:
+        return {"provider": "deepseek", "label": "DeepSeek", "base_url": "https://api.deepseek.com",
+                "key": "", "key_env": "DEEPSEEK_API_KEY", "is_deepseek": True,
+                "planner_model": "", "cloud_model": "", "max_tokens": 131072}
+
+
 def _ds_key():
-    key = os.environ.get("DEEPSEEK_API_KEY", "")
-    if not key and os.name == "nt":
-        try:
-            import winreg
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as h:
-                key = winreg.QueryValueEx(h, "DEEPSEEK_API_KEY")[0]
-        except OSError:
-            pass
-    return key
+    """The cloud API key (the name is historical: the provider may be NVIDIA now)."""
+    return _cloud()["key"]
 
 
-_SYS = {"t": 0, "v": None, "bt": 0, "bal": None}
+def _cloud_balance(cfg):
+    """DeepSeek balance, for the settings tab; other providers have no such endpoint."""
+    if not cfg.get("is_deepseek") or not cfg.get("key"):
+        return None
+    base = (cfg.get("base_url") or "https://api.deepseek.com").rstrip("/")
+    j = _http_json(base + "/user/balance", {"Authorization": f"Bearer {cfg['key']}"}, 6)
+    bi = [x for x in j.get("balance_infos", []) if x.get("currency") == "USD"] or j.get("balance_infos", [])
+    if not bi:
+        return None
+    return {"amount": float(bi[0].get("total_balance") or 0), "cur": bi[0].get("currency", "USD"),
+            "ok": bool(j.get("is_available", True))}
+
+
+_SYS = {"t": 0, "v": None, "bt": 0, "bal": None, "bsig": None}
 _SHOW = {}            # model name -> architecture facts from Ollama /api/show
 _WARM = {}            # model name -> {"state": loading|ok|error, "t": time, "act": warm|free}
 _MEM_FILE = Path(__file__).with_name("model-mem.json")   # sizes Ollama reported for loaded models
@@ -990,15 +1006,15 @@ def system_info():
     if _SYS["v"] and now - _SYS["t"] < 3:
         return _SYS["v"]
     out = {}
+    cfg = _cloud()
+    sig = (cfg["provider"], cfg["base_url"], bool(cfg["key"]))
+    if _SYS.get("bsig") != sig:      # provider changed: drop the old provider's balance
+        _SYS.update(bsig=sig, bt=0, bal=None)
     if now - _SYS["bt"] > 120:   # the balance changes slowly; do not ask DeepSeek every poll
-        bal, key = None, _ds_key()
-        if key:
+        bal = None
+        if cfg["is_deepseek"] and cfg["key"]:
             try:
-                j = _http_json("https://api.deepseek.com/user/balance", {"Authorization": f"Bearer {key}"}, 6)
-                bi = [x for x in j.get("balance_infos", []) if x.get("currency") == "USD"] or j.get("balance_infos", [])
-                if bi:
-                    bal = {"amount": float(bi[0].get("total_balance") or 0), "cur": bi[0].get("currency", "USD"),
-                           "ok": bool(j.get("is_available", True))}
+                bal = _cloud_balance(cfg)
             except Exception:
                 bal = _SYS["bal"]
         _SYS.update(bt=now, bal=bal)
@@ -1374,19 +1390,22 @@ def warm_model(name, act):
 
 
 def _deepseek_ids():
-    if time.time() - _DS_CACHE["t"] < 3600 and _DS_CACHE["ids"]:
+    """Model ids from the configured cloud API (the setting's name is historical)."""
+    cfg = _cloud()
+    sig = cfg["base_url"]
+    if _DS_CACHE.get("sig") == sig and time.time() - _DS_CACHE["t"] < 3600 and _DS_CACHE["ids"]:
         return _DS_CACHE["ids"]
-    key = _ds_key()
+    key = cfg["key"]
     ids = []
-    if key:
+    if key and cfg["base_url"]:
         try:
-            ids = [m["id"] for m in _http_json("https://api.deepseek.com/models",
+            ids = [m["id"] for m in _http_json(cfg["base_url"] + "/models",
                                               {"Authorization": f"Bearer {key}"}, 8).get("data", [])]
         except Exception:
             pass
     if ids:
-        _DS_CACHE.update(t=time.time(), ids=ids)
-    return ids or _DS_CACHE["ids"]
+        _DS_CACHE.update(t=time.time(), ids=ids, sig=sig)
+    return ids if ids else (_DS_CACHE["ids"] if _DS_CACHE.get("sig") == sig else [])
 
 
 def _dsh_models():
@@ -1429,7 +1448,10 @@ def settings_options():
     g = (system_info() or {}).get("gpu") or {}
     fit = model_fit(tags, g.get("memt") or 0) if tags else {}
     dsh, dsh_default = _dsh_models()
+    cfg = _cloud()
     return {"ollama": ollama, "dsh": dsh, "dsh_default": dsh_default, "deepseek": _deepseek_ids(),
+            "cloud_provider": cfg["provider"], "cloud_label": cfg["label"],
+            "cloud_defaults": {"deepseek_model": cfg["planner_model"], "cloud_model": cfg["cloud_model"]},
             "info": info, "loaded": loaded, "fit": fit, "vram": round(g.get("memt") or 0, 1)}
 
 
@@ -4531,10 +4553,10 @@ const SET = [
   ["🤖", "Modeller"],
   ["dsh_model", "💻", "Lokal model til dsh", "dsh", null, "Kun modeller, som dsh-profilen kender. Konteksten følger modellen."],
   ["hermes_model", "🪶", "Lokal model til Hermes", "ollama", null, ""],
-  ["deepseek_model", "🧠", "Planlægger-model (DeepSeek)", "deepseek", null, "Standard: DeepSeek Flash."],
+  ["deepseek_model", "🧠", "Planlægger-model (sky)", "deepseek", null, "Standard: efter sky-provideren."],
   ["local_model", "🏠", "Planlægger-model (lokal)", "ollama", null, "Kun med planlægger = Lokal. Standard: Qwen4 35B · 64k."],
-  ["cloud_model", "☁️", "Cloud-worker-model", "deepseek", null, "Standard: DeepSeek Flash."],
-  ["cloud_effort", "💭", "Cloud-tænkning", "seg", [["off","Fra"],["low","Lav"],["high","Høj"],["max","Maks"]], "Standard: Høj."],
+  ["cloud_model", "☁️", "Cloud-worker-model", "deepseek", null, "Standard: efter sky-provideren."],
+  ["cloud_effort", "💭", "Cloud-tænkning", "seg", [["off","Fra"],["low","Lav"],["high","Høj"],["max","Maks"]], "Standard: Høj. Sæt Fra, hvis sky-provideren ikke tager tænkning."],
   ["cloud_max", "🔢", "Højst ☁-opgaver pr. milepæl", "int", [0, 50, 1], "Standard: 4."],
   ["budget_day", "💰", "Dagsbudget for DeepSeek ($)", "num", [0, 1000, 0.5], "Når det er brugt, kører resten af døgnet lokalt: ingen ☁-opgaver, ingen eskalering og ingen reviews (med »Kun sky« stopper kørslen). Tæller alle projekter. Tom = intet loft."],
   ["🛡️", "Kontrol"],
@@ -4942,7 +4964,7 @@ async function warmClick(btn){
 }
 function opt(v, label, cur){ return `<option value="${esc(v)}"${v===cur?" selected":""}>${esc(label)}</option>`; }
 const PRESETS = [
-  ["🏠", "Kun lokalt", "Gratis: ingen DeepSeek-kald", {planner: "local", cloud: "off", review_milestone: "0", review_tests: "0"}],
+  ["🏠", "Kun lokalt", "Gratis: ingen kald til sky-API", {planner: "local", cloud: "off", review_milestone: "0", review_tests: "0"}],
   ["⚖️", "Standard", "Som orchestratoren blev startet", {}],
   ["🚀", "Maks kvalitet", "Stærkeste modeller, koster mere",
    {planner: "deepseek", cloud: "auto", cloud_effort: "max", deepseek_model: "deepseek-v4-pro", cloud_model: "deepseek-v4-pro",
@@ -4974,9 +4996,11 @@ function mMeta(kind, v){
   return t.join("");
 }
 function mDefault(k){
-  const o = setData.options || {};
-  return {dsh_model: o.dsh_default, deepseek_model: "deepseek-flash", cloud_model: "deepseek-flash",
-          local_model: "qwen4-35b-64k"}[k] || "";
+  const o = setData.options || {}, cd = o.cloud_defaults || {}, ids = o.deepseek || [];
+  const dsDef = o.cloud_provider === "deepseek" ? "deepseek-flash"
+    : (ids.includes("deepseek-flash") ? "deepseek-flash" : (ids[0] || ""));
+  return {dsh_model: o.dsh_default, deepseek_model: cd.deepseek_model || dsDef,
+          cloud_model: cd.cloud_model || dsDef, local_model: "qwen4-35b-64k"}[k] || "";
 }
 function pickHTML(k, kind, v){
   const d = mDefault(k);
@@ -5010,17 +5034,29 @@ function buildPresets(){
   $("#presets").innerHTML = PRESETS.map(([i, n, d], x) => `<button type="button" class="preset" data-x="${x}"><span class="pi">${i}</span><b>${esc(n)}</b><small>${esc(d)}</small></button>`).join("");
   $("#presets").querySelectorAll(".preset").forEach(el => el.onclick = () => {
     const v = {}; SET.forEach(r => { if (r.length > 2) v[r[0]] = ""; });
-    Object.assign(v, PRESETS[+el.dataset.x][3]); buildSettings(v); });
+    const p = Object.assign({}, PRESETS[+el.dataset.x][3]);
+    const o = setData.options || {}, cd = o.cloud_defaults || {};
+    if (o.cloud_provider && o.cloud_provider !== "deepseek") {   // other providers have other model ids
+      if ("deepseek_model" in p) p.deepseek_model = cd.deepseek_model || (o.deepseek || [])[0] || "";
+      if ("cloud_model" in p) p.cloud_model = cd.cloud_model || (o.deepseek || [])[0] || "";
+    }
+    Object.assign(v, p); buildSettings(v); });
 }
 function buildSettings(form){
   const s = form || setData.settings || {}, o = setData.options || {};
   let h = "", open = false;
   for (const row of SET) {
     if (row.length === 2) { if (open) h += `</div>`; h += `<div class="sgh">${row[0]} ${esc(row[1])}</div><div class="scard">`; open = true; continue; }
-    const [k, ico, label, kind, arg, help] = row, cur = s[k] == null ? "" : String(s[k]);
+    const [k, ico, label, kind, arg, help] = row;
+    let cur = s[k] == null ? "" : String(s[k]);
+    if (o.cloud_provider && o.cloud_provider !== "deepseek" && (k === "deepseek_model" || k === "cloud_model")
+        && cur.toLowerCase().startsWith("deepseek")) cur = "";   // stale DeepSeek model from before the switch
     let ctl, dflt = "";
+    let helpTxt = help || "";
+    if (k === "deepseek_model" && o.cloud_label) helpTxt = `Sky-API: ${o.cloud_label}. ` + helpTxt;
     if (kind === "seg") {
-      ctl = `<div class="seg" data-seg="${k}">` + [["", arg.length > 3 ? "Std." : "Standard"]].concat(arg).map(([v, l]) =>
+      const segArg = k === "planner" ? arg.map(([v, l]) => [v, v === "deepseek" ? (o.cloud_label || "DeepSeek") : l]) : arg;
+      ctl = `<div class="seg" data-seg="${k}">` + [["", segArg.length > 3 ? "Std." : "Standard"]].concat(segArg).map(([v, l]) =>
         `<button type="button" data-v="${esc(v)}" class="${v === cur ? "on" : ""}${v === "" ? " std" : ""}">${esc(l)}</button>`).join("") +
         `</div><input type="hidden" data-k="${k}" value="${esc(cur)}">`;
     } else if (kind === "int" || kind === "num") {
@@ -5033,7 +5069,7 @@ function buildSettings(form){
     }
     h += `<div class="srow" data-row="${k}"><div class="slab"><span class="ico">${ico}</span><span>${esc(label)}</span>` +
       (dflt ? `<span class="dflt">std: ${esc(dflt)}</span>` : "") + `</div>` +
-      (help ? `<div class="shelp">${esc(help)}</div>` : `<div style="height:8px"></div>`) + ctl + `</div>`;
+      (helpTxt ? `<div class="shelp">${esc(helpTxt)}</div>` : `<div style="height:8px"></div>`) + ctl + `</div>`;
   }
   if (open) h += `</div>`;
   const f = $("#setform"); f.innerHTML = h;
@@ -5115,8 +5151,10 @@ function setStat(){
     txt = any ? "Indstillingerne er i brug." : "Alt står på standard (som orchestratoren blev startet)."; }
   const v = setData.settings || {}, o = setData.options || {}, run = (state && state.run) || {};
   const pl = v.planner || run.planner || "deepseek", wk = v.worker || run.worker || "dsh";
-  const PLN = {deepseek: "DeepSeek", claude: "Claude", local: "Lokal"};
-  const plm = pl === "deepseek" ? (v.deepseek_model || "deepseek-flash") : pl === "local" ? (v.local_model || "qwen4-35b-64k") : "";
+  const PLN = {deepseek: (o.cloud_label || "DeepSeek"), claude: "Claude", local: "Lokal"};
+  const keptModel = x => (x && !(o.cloud_provider && o.cloud_provider !== "deepseek"
+                                  && String(x).toLowerCase().startsWith("deepseek"))) ? x : "";
+  const plm = pl === "deepseek" ? (keptModel(v.deepseek_model) || mDefault("deepseek_model")) : pl === "local" ? (v.local_model || "qwen4-35b-64k") : "";
   const wm = wk === "hermes" ? (v.hermes_model || "") : (v.dsh_model || o.dsh_default || "");
   const cl = v.cloud || (run.cloud_only ? "only" : run.no_cloud ? "off" : "auto");
   const mb = x => ` · <b class="mdl">${esc(mDisp(x))}</b>`;

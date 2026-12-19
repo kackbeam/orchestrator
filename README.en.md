@@ -135,6 +135,7 @@ left off.
   - Hermes Agent (`hermes -z`), chosen with `--worker hermes`.
 - **A planner** (at least one):
   - DeepSeek API, with `DEEPSEEK_API_KEY` (default; cheap)
+  - NVIDIA NIM, with `NVIDIA_API_KEY` and `ORCH_CLOUD_PROVIDER=nvidia` (same OpenAI-compatible API)
   - Claude, via `ANTHROPIC_API_KEY` or Claude Code
   - a local model in Ollama (`--planner local`; free, but weaker)
 - **Optional:**
@@ -151,6 +152,10 @@ cd orchestrator
 
 # API key for the planner (and the cloud worker)
 setx DEEPSEEK_API_KEY "your-key"
+
+# Optional: NVIDIA NIM instead of DeepSeek (OpenAI-compatible)
+# setx ORCH_CLOUD_PROVIDER nvidia
+# setx NVIDIA_API_KEY "your-key"
 
 # Optional: the shared web page starts automatically at login
 .\autostart.ps1
@@ -344,7 +349,8 @@ a short reason, never code.
   inspected or restored. HEAD and the branch are not touched. Off with `ORCH_SNAPSHOT=0`.
 - **Secrets stay out of git:** `web-token.txt`, `notify.txt`, `projects.json` and everything
   under `.orch/logs/`.
-- **Cloud means sharing.** In cloud tasks, the project's code is sent to DeepSeek. Use
+- **Cloud means sharing.** In cloud tasks, the project's code is sent to the cloud
+  provider (DeepSeek or NVIDIA NIM). Use
   `--no-cloud` if the code must not leave the machine.
 
 ## Where things live
@@ -373,9 +379,15 @@ important:
 | Variable | Default | Meaning |
 |---|---|---|
 | `DEEPSEEK_API_KEY` | | Key for DeepSeek (planner, cloud worker, review) |
+| `ORCH_CLOUD_PROVIDER` | `deepseek` | Cloud provider: `deepseek` or `nvidia` (NVIDIA NIM) |
+| `NVIDIA_API_KEY` | | Key for NVIDIA NIM when `ORCH_CLOUD_PROVIDER=nvidia` |
+| `ORCH_CLOUD_BASE_URL` | by provider | Override the API base URL (no trailing `/`) |
+| `ORCH_CLOUD_API_KEY_ENV` | by provider | Name of the environment variable holding the cloud key |
+| `ORCH_CLOUD_API_KEY` | | The key directly instead of the environment variable |
+| `ORCH_CLOUD_MAX_TOKENS` | 131072 / 16384 | Max output tokens (DeepSeek / others) |
 | `ANTHROPIC_API_KEY` | | Key for `--planner claude` and Claude analysis |
 | `ORCH_DEEPSEEK_MODEL` | `deepseek-flash` | The planner's model |
-| `ORCH_CLOUD_MODEL` | `deepseek-flash` | The cloud worker's model |
+| `ORCH_CLOUD_MODEL` | by provider | The cloud worker's model (NVIDIA: `qwen/qwen4-35b-a3b`) |
 | `ORCH_CLOUD_ONLY` | | `1`: all tasks in the cloud |
 | `ORCH_CLOUD_MAX` | 4 | ☁ tasks per milestone |
 | `ORCH_CLOUD_EFFORT` | `high` | Thinking level: `off`, `low`, `high`, `max` |
@@ -398,6 +410,15 @@ With DeepSeek it's cheap:
 
 A whole milestone with every task in the cloud typically costs between $0.20 and $1.
 The cost is shown after every call and logged in `.orch/logs/cloud-usage.jsonl`.
+
+With `ORCH_CLOUD_PROVIDER=nvidia` and no `ORCH_CLOUD_PRICES`, the orchestrator shows
+the cost as $0.00; NVIDIA's prices depend on your account. DeepSeek's prices apply
+only to DeepSeek.
+
+Restart the running `run` (or start a new one) to switch provider — the planner is
+chosen at start-up. The shared web page reads the provider on its next refresh and
+lists that API's models in ⚙; if a `cloud_model`/`deepseek_model` from DeepSeek is
+already saved (e.g. `deepseek-flash`), pick the new model there.
 
 ## Limitations
 
