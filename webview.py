@@ -2467,6 +2467,16 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #hpw:empty{display:none}
 #hpw .pw{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:99px;background:#1c2028;border:1px solid var(--line);overflow:hidden;text-overflow:ellipsis}
 #hpw .pw b{color:var(--text);font-weight:600} #hpw .ar{color:#5c6370}
+#hpw button.pw{font:inherit;color:inherit;cursor:pointer} #hpw button.pw:hover{border-color:#4a5262;background:#232833}
+#hpw .pw i{font-style:normal;font-size:10px;color:#6b7380}
+#qpick{position:fixed;inset:0;z-index:60;display:none;background:#0008;align-items:flex-start;justify-content:center;padding-top:70px}
+#qpick.on{display:flex}
+#qpick .qb{width:min(420px,94vw);max-height:75vh;overflow:auto;background:#191c22;border:1px solid var(--line);border-radius:14px;padding:10px;box-shadow:0 12px 40px #000a}
+#qpick h3{margin:2px 6px 8px;font-size:15px} #qpick .qn{margin:0 6px 8px;font-size:12px;color:var(--dim)}
+#qpick .qg{margin:10px 6px 4px;font-size:11.5px;letter-spacing:.05em;color:var(--dim);text-transform:uppercase}
+#qpick .qo{display:flex;width:100%;align-items:center;gap:8px;text-align:left;padding:9px 10px;margin:2px 0;border-radius:10px;border:1px solid transparent;background:none;color:var(--text);font:inherit;font-size:14px;cursor:pointer}
+#qpick .qo:hover{background:#232833} #qpick .qo.cur{border-color:#3b5f8a;background:#1c2634}
+#qpick .qo small{margin-left:auto;color:var(--dim);font-size:11.5px}
 @media (max-width:640px){ #hpw{font-size:11.5px;gap:3px} #hpw .pw{padding:1px 6px} #hpw .lb{display:none} }
 #pj{position:fixed;left:0;right:0;top:0;z-index:41;max-height:85vh;overflow:auto;background:var(--panel);
   border-bottom:1px solid var(--line);border-radius:0 0 16px 16px;padding:12px 12px 14px;
@@ -4237,13 +4247,57 @@ function lastBeat(){
   return "";
 }
 
+// quick switch of planner or worker from the header; saved now, used from the next task
+let lastRun = null;
+async function qpOpen(kind){
+  if (!setData) { try { setData = await (await fetch("/api/settings", {cache:"no-store"})).json(); } catch (e) { toast("Kunne ikke hente indstillinger"); return; } }
+  const o = setData.options || {}, st = setData.settings || {}, nv = (o.cloud_models || {}).nvidia || [], items = [];
+  const g = t => items.push({g: t}), add = (label, ch, cur, note) => items.push({label, ch, cur, note});
+  if (kind === "planner") {
+    const p = st.planner || (lastRun && lastRun.planner) || "deepseek";
+    g("Sky");
+    add("☁ DeepSeek", {planner: "deepseek"}, p === "deepseek", "fik 87 i testen");
+    for (const [k, n] of [["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]])
+      add("🟠 Claude · " + n, {planner: "claude", claude_model: k}, p === "claude" && (st.claude_model || "") === k, "abonnement");
+    g("NVIDIA");
+    for (const m of nv) add("☁ " + niceModel(m), {planner: "nvidia", nvidia_planner_model: m}, p === "nvidia" && (st.nvidia_planner_model || "") === m);
+    g("Lokal");
+    add("🖥 Lokal model", {planner: "local"}, p === "local", st.local_model ? niceModel(st.local_model) : "");
+  } else {
+    const cl = st.cloud || (lastRun && lastRun.cloud_only ? "only" : "auto"), pr = st.cloud_provider || "deepseek";
+    g("Sky (alle opgaver)");
+    add("☁ DeepSeek Flash", {cloud: "only", cloud_provider: "deepseek", cloud_model: ""}, cl === "only" && pr === "deepseek");
+    for (const m of nv) add("☁ " + niceModel(m), {cloud: "only", cloud_provider: "nvidia", cloud_model: m}, cl === "only" && pr === "nvidia" && st.cloud_model === m, "NVIDIA");
+    g("Lokal (dit grafikkort)");
+    for (const m of (o.dsh || [])) add("🖥 " + niceModel(m), {cloud: "off", worker: "dsh", dsh_model: m}, cl === "off" && st.dsh_model === m);
+    for (const m of (o.dsh || []).slice(0, 3)) add("🖥 " + niceModel(m) + " + sky ved fejl", {cloud: "auto", worker: "dsh", dsh_model: m}, cl === "auto" && st.dsh_model === m, "skyen tager over");
+  }
+  $("#qpb").innerHTML = `<h3>${kind === "planner" ? "🧠 Vælg planlægger" : "🛠 Vælg worker"}</h3>` +
+    `<div class="qn">Gemmes nu og bruges fra næste opgave. Den opgave, der kører, gøres færdig først.</div>` +
+    items.map((x, i) => x.g ? `<div class="qg">${esc(x.g)}</div>` :
+      `<button class="qo${x.cur ? " cur" : ""}" data-i="${i}">${esc(x.label)}${x.cur ? " ✓" : ""}${x.note ? `<small>${esc(x.note)}</small>` : ""}</button>`).join("");
+  $("#qpb").querySelectorAll(".qo").forEach(b => b.onclick = async () => {
+    const x = items[+b.dataset.i];
+    try { await post("/api/settings", {changes: x.ch}); setData = null; setLoaded = false;
+      toast(`✔ ${x.label.replace(/^\S+\s/, "")} bruges fra næste opgave`); }
+    catch (e) { toast("Fejl: " + e.message); }
+    $("#qpick").classList.remove("on");
+  });
+  $("#qpick").classList.add("on");
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("#hpw button.pw"); if (b) { qpOpen(b.dataset.qp); return; }
+  if (e.target.id === "qpick") $("#qpick").classList.remove("on");
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("#qpick").classList.remove("on"); });
 function render(s){
+  lastRun = s.run || lastRun;
   { const h = $("#hpw");   // "Planner DeepSeek → Worker Qwen4" in the header
     if (h) { if (s.running && s.run) {
         const pl = PLN[s.run.planner] || hcap(s.run.planner || "");
         const wk = curWorker || (s.run.cloud_only ? "☁ Sky" : "🖥 " + niceModel(s.run.worker || ""));
-        h.innerHTML = `<span class="pw" title="Planlægger">🧠 <span class="lb">Planner</span> <b>${esc(pl)}</b></span><span class="ar">→</span>` +
-          `<span class="pw" title="Worker på den aktuelle opgave">🛠 <span class="lb">Worker</span> <b>${esc(wk)}</b></span>`;
+        h.innerHTML = `<button class="pw" data-qp="planner" title="Skift planlægger (gælder fra næste opgave)">🧠 <span class="lb">Planner</span> <b>${esc(pl)}</b> <i>▾</i></button><span class="ar">→</span>` +
+          `<button class="pw" data-qp="worker" title="Skift worker (gælder fra næste opgave)">🛠 <span class="lb">Worker</span> <b>${esc(wk)}</b> <i>▾</i></button>`;
       } else h.innerHTML = ""; } }
   state = s;
   const pill = $("#pill");
@@ -5872,7 +5926,8 @@ function gantt(m, s, op){
 }
 loadReport();
 poll();
-</script></body></html>"""
+</script><div id="qpick"><div class="qb" id="qpb"></div></div>
+</body></html>"""
 
 
 # Changes whenever the page changes; an open page compares it with /api/state and reloads
