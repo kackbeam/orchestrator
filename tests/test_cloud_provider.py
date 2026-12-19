@@ -476,7 +476,7 @@ class StartCloudTest(unittest.TestCase):
             self.assertNotIn("DEEPSEEK_API_KEY", text)
             self.assertNotIn("nvapi-test", text)   # the key is never written into the patch
             self.assertIn("baseURL: http://127.0.0.1:", text)   # through LiveProxy
-            self.assertIn(f"baseURL: {o.LIVE_CLOUD.url}", text)
+            self.assertIn(f"baseURL: {o.LIVE_CLOUD.url}/v1", text)   # NIM's /v1 prefix is kept
             self.assertNotIn("reasoningEffort", text)   # dsh rejects it for this model
             # The API key reaches the dsh child through the environment.
             self.assertEqual(os.environ.get("NVIDIA_API_KEY"), "nvapi-test")

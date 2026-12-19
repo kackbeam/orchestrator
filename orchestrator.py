@@ -13,7 +13,7 @@ Usage:
   python orchestrator.py notify            # opsæt/test push-beskeder til telefonen (ntfy)
   python orchestrator.py web    <project>   # webside til telefonen (starter også selv med 'run')
 """
-import base64, argparse, datetime, http.client, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, urllib.error, urllib.request
+import base64, argparse, datetime, http.client, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 from orch_common import PUSH_DEFAULTS, cloud_config, ntfy_send, ntfy_target
 
@@ -626,7 +626,9 @@ def start_cloud(st, enabled):
         if not os.environ.get("ORCH_NO_LIVE"):
             LIVE_CLOUD = liveproxy.LiveProxy(base)
             LIVE_CLOUD.inject = live_tip
-            base = LIVE_CLOUD.url
+            # Keep the API path prefix (NVIDIA NIM needs /v1/chat/completions) when the
+            # dsh provider is pointed at the proxy.
+            base = LIVE_CLOUD.url + urllib.parse.urlsplit(cfg["base_url"]).path.rstrip("/")
         tmo = float(os.environ.get("ORCH_DSH_MODEL_TIMEOUT_MIN", "60"))
         # dsh rejects reasoningEffort unless the model declares it (UNSUPPORTED_REASONING_EFFORT).
         # DeepSeek uses the setting; other cloud providers let their model decide.
