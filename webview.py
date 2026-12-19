@@ -4714,9 +4714,13 @@ function benchOpts(){
     const t = !f || f.gpu == null ? "" : f.gpu >= 98 ? " · helt på GPU" : ` · ${f.measured ? "" : "~"}${f.gpu} % på GPU`;
     return [`local:${m}`, `${g}${mDisp(m)}${t}`]; });
   const nv = ((setData.options || {}).cloud_models || {}).nvidia || [];
-  return benchType === "planner" ? [["deepseek:", "☁ DeepSeek (sky)"], ...nv.map(m => [`nvidia:${m}`, `☁ NVIDIA · ${mDisp(m)}`]), ["claude:", "🟠 Claude (API)"], ...loc]
-                                 : [["cloud:", "☁ DeepSeek (sky)"],
-                                    ...(((setData.options || {}).cloud_models || {}).nvidia || []).map(m => [`nvidia:${m}`, `☁ NVIDIA · ${mDisp(m)}`]), ...loc];
+  // every entry says whether it is tested as a planner or as a worker
+  const role = benchType === "planner" ? "planlægger" : "worker";
+  const tag = (lbl) => `${lbl} · ${role}`;
+  const locR = loc.map(([k, l]) => [k, tag(l)]);
+  return benchType === "planner" ? [["deepseek:", tag("☁ DeepSeek (sky)")], ...nv.map(m => [`nvidia:${m}`, tag(`☁ NVIDIA · ${mDisp(m)}`)]), ["claude:", tag("🟠 Claude (API)")], ...locR]
+                                 : [["cloud:", tag("☁ DeepSeek (sky)")],
+                                    ...nv.map(m => [`nvidia:${m}`, tag(`☁ NVIDIA · ${mDisp(m)}`)]), ...locR];
 }
 function benchAgg(type){
   const by = {};
