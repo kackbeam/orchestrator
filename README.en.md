@@ -240,8 +240,10 @@ running and shows all projects. The interface is in Danish.
 - **☀️ Skærm (screen):** keeps the phone's screen on while the page is open (needs https via Tailscale).
 - **Log:** everything the console shows, with the filters All, Important and Errors. Tool calls
   have coloured chips (read, edit, run), and the context % only shows when it changes.
-- **Live:** the model's thoughts and actions as it writes. On the phone 💭 Overvejelser has a
-  tab of its own, and 📋 To-do stands beside 🛠 Handlinger.
+- **Live:** the model's thoughts and actions as it writes. Tool calls have coloured chips, and
+  a JSON answer (e.g. a review or a plan) is shown as quiet code with the field names
+  highlighted. On the phone 💭 Overvejelser has a tab of its own, and 📋 To-do stands beside
+  🛠 Handlinger.
 - **Plan:** the milestone's tasks with status.
 - **⚙ Settings:** planner, worker, models, cloud, reviews, timeouts and daily budget. The tabs
   at the top split them into ⚙ Kørsel, 🧪 Modeller og test and 🖥 System (or Alle). Changes take

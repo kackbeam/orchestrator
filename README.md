@@ -237,8 +237,9 @@ viser alle projekter.
 - **☀️ Skærm:** holder telefonens skærm tændt, mens siden er åben (kræver https via Tailscale).
 - **Log:** alt det, konsollen viser, med filtrene Alle, Vigtige og Fejl. Værktøjskald har farvede
   mærker (læs, ret, kør), og kontekst-% vises kun, når den ændrer sig.
-- **Live:** modellens overvejelser og handlinger, mens den skriver. På telefonen har 💭 Overvejelser
-  sin egen fane, og 📋 To-do står ved siden af 🛠 Handlinger.
+- **Live:** modellens overvejelser og handlinger, mens den skriver. Værktøjskald har farvede
+  mærker, og svar i JSON (fx reviews og planer) vises som dæmpet kode med fremhævede feltnavne.
+  På telefonen har 💭 Overvejelser sin egen fane, og 📋 To-do står ved siden af 🛠 Handlinger.
 - **Plan:** milepælens opgaver med status.
 - **⚙ Indstillinger:** planlægger, worker, modeller, cloud, reviews, timeouts og dagsbudget.
   Fanerne øverst deler dem i ⚙ Kørsel, 🧪 Modeller og test og 🖥 System (eller Alle). Ændringer
