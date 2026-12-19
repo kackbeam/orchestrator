@@ -3961,7 +3961,9 @@ function liveFeed(text, reset){
         while (box.childElementCount > 400) box.firstElementChild.remove();
         lmode = "act"; continue; }
       if ((mm = m.match(/^={5} slut:?\s*(.*?)\s*={5}$/))) {
-        { const r = mm[1].match(/\((\d+) tok\/s\)/); if (r) liveTps = +r[1]; }   // the worker's speed on its last call
+        { const r = mm[1].match(/\((\d+) tok\/s\)/), o = mm[1].match(/^(\d+) tokens på ([\d.]+) min/);   // the worker's speed on its last call
+          if (r) liveTps = +r[1];
+          else if (o && +o[1] >= 200 && +o[2] >= 0.1) liveTps = -Math.round(+o[1] / (+o[2] * 60)); }   // older proxy: rough, from whole minutes (shown with ≈)
         buf.act += `<div class="tf"><span>📊 ${esc(mm[1])}</span></div>`; flush();
         if (lturn) { const t = lturn.parentElement; t.classList.remove("on"); const e = t.querySelector(".el"); if (e) e.textContent = ""; }
         { const t0 = hms(lt0), dm = (mm[1].match(/på ([\d.]+) min/) || [])[1];   // the tool starts when the call ends
@@ -4311,7 +4313,7 @@ function render(s){
         const wk = curWorker || (s.run.cloud_only ? "☁ Sky" : "🖥 " + niceModel(s.run.worker || ""));
         h.innerHTML = `<button class="pw" data-qp="planner" title="Skift planlægger (gælder fra næste opgave)">🧠 <span class="lb">Planner</span> <b>${esc(pl)}</b> <i>▾</i></button><span class="ar">→</span>` +
           `<button class="pw" data-qp="worker" title="Skift worker (gælder fra næste opgave)">🛠 <span class="lb">Worker</span> <b>${esc(wk)}</b>${(() => { const v = (lstat && lstat.tps) ? parseFloat(String(lstat.tps).replace(",", ".")) : liveTps;
-          return v ? `<span class="tps" title="Workerens hastighed på det seneste modelkald">⚡ ${Math.round(v)} tok/s</span>` : ""; })()} <i>▾</i></button>`;
+          return v ? `<span class="tps" title="Workerens hastighed på det seneste modelkald${v < 0 ? " (omtrentlig)" : ""}">⚡ ${v < 0 ? "≈" : ""}${Math.round(Math.abs(v))} tok/s</span>` : ""; })()} <i>▾</i></button>`;
       } else h.innerHTML = ""; } }
   state = s;
   const pill = $("#pill");
