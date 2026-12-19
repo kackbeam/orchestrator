@@ -201,7 +201,7 @@ python orchestrator.py live   <project>
 python orchestrator.py web    [<project>] [--port N] [--wait] [--stop]
 python orchestrator.py notify
 
-python bench.py planner --kind deepseek|claude|local [--model M] [--cases quick|full]
+python bench.py planner --kind deepseek|claude|nvidia|local [--model M] [--cases quick|full]
 python bench.py worker  --kind cloud|nvidia|local [--model M] [--cases quick|full]
 ```
 
