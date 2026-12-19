@@ -2463,6 +2463,11 @@ h1#pjbtn{cursor:pointer;flex:0 1 auto;display:flex;align-items:center;gap:5px;mi
 h1#pjbtn span{overflow:hidden;text-overflow:ellipsis}
 h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #pjq{font-size:12px;color:var(--amber);white-space:nowrap}
+#hpw{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;font-size:13px;color:var(--dim);white-space:nowrap}
+#hpw:empty{display:none}
+#hpw .pw{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:99px;background:#1c2028;border:1px solid var(--line);overflow:hidden;text-overflow:ellipsis}
+#hpw .pw b{color:var(--text);font-weight:600} #hpw .ar{color:#5c6370}
+@media (max-width:640px){ #hpw{font-size:11.5px;gap:3px} #hpw .pw{padding:1px 6px} #hpw .lb{display:none} }
 #pj{position:fixed;left:0;right:0;top:0;z-index:41;max-height:85vh;overflow:auto;background:var(--panel);
   border-bottom:1px solid var(--line);border-radius:0 0 16px 16px;padding:12px 12px 14px;
   padding-top:max(12px,env(safe-area-inset-top));transform:translateY(-105%);visibility:hidden;
@@ -3449,7 +3454,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
   padding:9px 14px;border-radius:10px;display:none;max-width:90%;font-size:14px}
 </style></head><body>
 <header>
-  <div class="row"><h1 id="pjbtn" title="Skift projekt"><span>@@PROJECT@@</span></h1><span id="pill" class="pill">…</span><span id="pjq"></span><button id="wake" title="Hold skærmen tændt, mens siden er åben">☀️ Skærm</button></div>
+  <div class="row"><h1 id="pjbtn" title="Skift projekt"><span>@@PROJECT@@</span></h1><span id="pill" class="pill">…</span><span id="hpw"></span><span id="pjq"></span><button id="wake" title="Hold skærmen tændt, mens siden er åben">☀️ Skærm</button></div>
   <div id="hnow"><div class="hn1"><span class="hph" id="hph">Henter status …</span><span class="hc" id="hnt"></span>
     <span class="hc" id="hel"></span><span class="hctx" id="hctx"></span></div>
     <div class="hdo" id="hdo"><span class="hact" id="hact"></span><span class="hwhim" id="hwhim"></span></div>
@@ -4081,6 +4086,7 @@ function logRow(line){
 // Start-up blocks and review reports are folded into cards; everything else is a row.
 const taskFin = {};   // task id -> "HH:MM:SS" of its ✔ line in the log
 let logGrp = null, curSec = null, logCnt = {w: 0, e: 0};
+let curWorker = "";   // the current task's worker, from its start line in the log (icon + model)
 function secClose(except){   // fold finished task sections the user has not opened themselves
   document.querySelectorAll("#log .tsec[open]").forEach(d => { if (d !== except && !d.dataset.user && $("#log").className !== "f-err") d.open = false; });
 }
@@ -4113,6 +4119,7 @@ function logPlace(el, line){
     const wm = body.match(/\s(☁|🛠|🟠)\s*(\S.*)$/), wk = wm ? wm[2].match(/^(dsh|hermes)\s*·\s*/i) : null;
     const wnm = niceModel(wk ? wm[2].slice(wk[0].length) : wm ? wm[2] : "");
     const wnh = `<b>${esc(wnm)}</b>`;
+    curWorker = wm ? `${wm[1]} ${wnm}` : "";
     const wl = wm ? `<span class="wm" title="${esc(wm[2])}">${wm[1]} Worker ${wnh}` +
       `${wk && wk[1].toLowerCase() !== "dsh" ? ` · ${esc(wk[1])}` : ""}</span>` : "";
     el.insertAdjacentHTML("beforeend", `<details class="tsec run" open><summary>${logRow(line)}` +
@@ -4231,6 +4238,13 @@ function lastBeat(){
 }
 
 function render(s){
+  { const h = $("#hpw");   // "Planner DeepSeek → Worker Qwen4" in the header
+    if (h) { if (s.running && s.run) {
+        const pl = PLN[s.run.planner] || hcap(s.run.planner || "");
+        const wk = curWorker || (s.run.cloud_only ? "☁ Sky" : "🖥 " + niceModel(s.run.worker || ""));
+        h.innerHTML = `<span class="pw" title="Planlægger">🧠 <span class="lb">Planner</span> <b>${esc(pl)}</b></span><span class="ar">→</span>` +
+          `<span class="pw" title="Worker på den aktuelle opgave">🛠 <span class="lb">Worker</span> <b>${esc(wk)}</b></span>`;
+      } else h.innerHTML = ""; } }
   state = s;
   const pill = $("#pill");
   if (!s.running) { pill.className="pill off"; pill.textContent="stoppet"; }
