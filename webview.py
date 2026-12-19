@@ -2705,6 +2705,8 @@ b.mdl{font-weight:600}
 .k-task .tid{display:inline-block;margin-right:7px;padding:0 7px;border-radius:7px;background:#2b3a4f;color:#cfe3ff;
   font:700 12.5px/1.7 system-ui,sans-serif;vertical-align:1px}
 .k-task .try{margin-left:6px;font-weight:400;font-size:12.5px;color:var(--dim)}
+.k-task .try{white-space:nowrap}
+#log .k-test .tx{font-weight:500}
 .lr.bn .tx{justify-self:start;padding:3px 11px;border-radius:9px;font-weight:600}
 .lr.k-ok.bn .tx{background:#1d3326;border:1px solid #2f6b45} .lr.k-err.bn .tx{background:#3a2222;border:1px solid #6a2c2c}
 .lr.k-warn.bn .tx{background:#33290f;border:1px solid #6b5720}
@@ -2713,6 +2715,19 @@ b.mdl{font-weight:600}
   font:600 11.5px/1.75 system-ui,sans-serif;text-align:center;vertical-align:1px}
 .k-tool .dir{color:var(--dim);word-break:normal;overflow-wrap:anywhere} .k-tool b{word-break:normal;overflow-wrap:anywhere}
 .k-tool .dir{color:var(--dim)} .k-tool b{color:#e3ecf5;font-weight:600}
+/* tidier tool rows: one calm monospace size, coloured tool chips, the file name a little brighter */
+#log .lr .tt{font:400 13.5px/1.5 ui-monospace,"Cascadia Mono",Consolas,monospace;color:#b9c6d4}
+#log .k-tool b{font-weight:600;color:#e6eef7}
+#log .k-tool .tag{min-width:3.6em;font-weight:600;letter-spacing:.02em}
+#log .k-tool .tag.t-read{background:#1c2a3b;color:#8fc1ff}
+#log .k-tool .tag.t-edit{background:#33290f;color:#f0c66b}
+#log .k-tool .tag.t-run{background:#15302f;color:#7fe0d2}
+#log .k-tool .tag.t-oth{background:#2a2e36;color:#b9c1cc}
+#log .lr{border-radius:7px;padding:2px 4px;margin:0 -4px}
+#log .lr:not(.k-task):hover{background:#1c2027}
+#log .lr .tm{opacity:.65;font-size:11.5px}
+#log .lr.k-tool .ic{opacity:.8;font-size:13px}
+#log .lr .ctx{opacity:.85}
 .k-tool .ex{margin-left:4px;font:12px system-ui,sans-serif;color:var(--dim)} .k-tool .dl{color:#ff9b9b} .k-tool .ad{color:#8fe0a8}
 .lgrp{margin:6px 0 6px calc(4.9em + 3px);border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden}
 .lgrp>summary{list-style:none;display:flex;gap:8px;align-items:baseline;padding:9px 11px;cursor:pointer;margin:0;
@@ -3949,7 +3964,7 @@ function kind(t){
   let m;
   if ((m = t.match(/^▸\s*([\w.-]+):\s?([\s\S]*)$/)))
     return {i: TOOLICON[m[1].toLowerCase()] || "🔧", c: "k-tool mono", tag: m[1], t: m[2]};
-  if ((m = t.match(/^»\s*RESULTAT:\s?(.*)$/))) return {i:"🏁", c:"k-say k-res", t:m[1]};
+  if ((m = t.match(/^»\s*RESULTAT:\s?(.*)$/))) return {i:"🏁", c:"k-say k-res", t:resText(m[1])};
   const sym = [["»","💬","k-say"],["☁","☁️","k-cloud"],["◆","🔬","k-cloud"],["⇄","🔁","k-bridge"],["▶","▶️","k-task"],
     ["✔","✅","k-ok"],["✘","❌","k-err"],["⚠","⚠️","k-warn"],["❗","❗","k-warn"],["·","•","k-fix"],
     ["→","↳","k-fix"],["⏸","⏸️","k-warn"],["↻","🔄","k-dim"],["⚙","⚙️","k-dim"],["❓","❓","k-ask"]];
@@ -3966,6 +3981,19 @@ function kind(t){
   const old = cls(t);
   return {i:"", c: old === "l-err" ? "k-err" : old === "l-ok" ? "k-ok" : old === "l-warn" ? "k-warn" : "", t};
 }
+let logCtxLast = -99;
+// The worker's result often arrives as ```json { "summary": "…" }: show just the summary.
+function resText(t){
+  const raw = String(t).replace(/^\s*```(?:json)?\s*/i, "").replace(/\s*```\s*$/, "");
+  const sm = raw.match(/"summary"\s*:\s*"((?:[^"\\]|\\.)*)"?/);
+  if (sm) return sm[1].replace(/\\n/g, " ").replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+  return raw;
+}
+function toolCls(t){
+  t = String(t).toLowerCase();
+  return /^(read|glob|grep|ls|list|find|search)$/.test(t) ? "t-read" : /^(edit|write|multiedit|apply_patch|patch)$/.test(t) ? "t-edit"
+       : /^(pwsh|bash|shell|powershell|cmd)$/.test(t) ? "t-run" : "t-oth";
+}
 function logRow(line){
   line = line.replace(/\r/g, "");
   if (!line.trim()) return `<div class="lr blank"></div>`;
@@ -3976,7 +4004,12 @@ function logRow(line){
   let txt = k.t, ctx = "";
   const cm = txt.match(/\s*\[kontekst (\d+k)\/(\d+k) = (\d+)%\]\s*$/);
   if (cm) { txt = txt.slice(0, cm.index); const p = +cm[3];
-    ctx = `<span class="ctx${p >= 85 ? " max" : p >= 70 ? " hi" : ""}" title="kontekst ${cm[1]}/${cm[2]}">${p}%</span>`; }
+    // the context share only shows when it moved: 22 %, 22 %, 22 % on every row is noise
+    if (Math.abs(p - logCtxLast) >= 3 || p >= 70) {
+      logCtxLast = p;
+      ctx = `<span class="ctx${p >= 85 ? " max" : p >= 70 ? " hi" : ""}" title="kontekst ${cm[1]}/${cm[2]}">${p}%</span>`;
+    } }
+  if (k.c.startsWith("k-task")) logCtxLast = -99;
   const pad = !tm && ind > 3 ? ` style="padding-left:${Math.min(ind - 3, 6) * 0.3}em"` : "";
   txt = stripRoot(txt);
   let html = esc(txt), extra = "";
@@ -3991,7 +4024,7 @@ function logRow(line){
   }
   if (tm && ind <= 1 && /^k-(ok|err|warn)/.test(k.c)) extra = " bn";
   return `<div class="lr ${k.c}${extra}${tm ? "" : " cont"}"><span class="tm">${tm}</span><span class="ic">${k.i}</span>` +
-    `<span class="tx"${pad}>${k.tag ? `<span class="tag">${esc(k.tag)}</span><span class="tt">${html}</span>` : html}${ctx}</span></div>`;
+    `<span class="tx"${pad}>${k.tag ? `<span class="tag ${toolCls(k.tag)}">${esc(k.tag)}</span><span class="tt">${html}</span>` : html}${ctx}</span></div>`;
 }
 // Start-up blocks and review reports are folded into cards; everything else is a row.
 const taskFin = {};   // task id -> "HH:MM:SS" of its ✔ line in the log
