@@ -2562,6 +2562,13 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
   color:var(--text);font-variant-numeric:tabular-nums;padding-bottom:7px}
 .hring small{position:absolute;left:0;right:0;bottom:13px;text-align:center;font-size:9px;letter-spacing:.06em;color:var(--dim)}
 .hring.off{opacity:.35}
+@property --p{syntax:'<number>';inherits:false;initial-value:0}
+/* the filled part runs green -> yellow -> red along the ring, like a real gauge */
+.hring .gv{display:none}
+.hring .arc{position:absolute;inset:0;border-radius:50%;--p:0;
+  background:conic-gradient(#3fcf6e 0%,#3fcf6e 45%,#f2c84b 62%,#f2c84b 74%,#ef5350 88%,#ef5350 100%);
+  -webkit-mask:radial-gradient(farthest-side,transparent 69%,#000 71%,#000 92%,transparent 94%),conic-gradient(#000 calc(var(--p)*1%),transparent 0);
+  -webkit-mask-composite:source-in;mask-composite:intersect;transition:--p .8s}
 @media (max-width:640px){ #hnow{padding-right:112px} #ramg,#tmpg{display:none} #ctxg small{font-size:6.5px} #vramg{display:none} .hring{width:48px;height:48px} #rings{right:7px} .hring b{font-size:12px;padding-bottom:6px} .hring small{bottom:10px;font-size:8px} }
 #hnow .hwt:empty{display:none}
 #hnow .hwt .wb{flex:1;min-width:60px;max-width:520px;height:9px;border-radius:5px;background:#2a2e36;overflow:hidden;position:relative}
@@ -3471,7 +3478,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
     <span class="hc" id="hel"></span><span class="hctx" id="hctx"></span></div>
     <div class="hdo" id="hdo"><span class="hact" id="hact"></span><span class="hwhim" id="hwhim"></span></div>
     <div class="hwt" id="hwt"></div>
-    <div id="rings"><div class="hring off" id="ctxg" title="Workerens kontekst"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="ctxv" cx="22" cy="22" r="18"/></svg><b id="ctxp">–</b><small>KONTEKST</small></div><div class="hring" id="vramg" title="Grafikkortets hukommelse"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="vramv" cx="22" cy="22" r="18"/></svg><b id="vramp">–</b><small>VRAM</small></div><div class="hring" id="ramg" title="Arbejdshukommelse (RAM)"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="ramv" cx="22" cy="22" r="18"/></svg><b id="ramp">–</b><small>RAM</small></div><div class="hring" id="gpug" title="Grafikkort"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="gpuv" cx="22" cy="22" r="18"/></svg><b id="gpup">–</b><small>GPU</small></div><div class="hring" id="tmpg" title="Grafikkortets temperatur"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="tmpv" cx="22" cy="22" r="18"/></svg><b id="tmpp">–</b><small>TEMP</small></div></div></div>
+    <div id="rings"><div class="hring off" id="ctxg" title="Workerens kontekst"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="ctxv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="ctxp">–</b><small>KONTEKST</small></div><div class="hring" id="vramg" title="Grafikkortets hukommelse"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="vramv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="vramp">–</b><small>VRAM</small></div><div class="hring" id="ramg" title="Arbejdshukommelse (RAM)"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="ramv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="ramp">–</b><small>RAM</small></div><div class="hring" id="gpug" title="Grafikkort"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="gpuv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="gpup">–</b><small>GPU</small></div><div class="hring" id="tmpg" title="Grafikkortets temperatur"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="tmpv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="tmpp">–</b><small>TEMP</small></div></div></div>
   <div id="xp" class="none"><div id="xpw"><span id="xpt"></span><div id="xps"></div></div><span id="xpn"></span></div>
 </header>
 <div id="qback"></div>
@@ -3795,7 +3802,7 @@ function hnow(){
   { const g = $("#ctxg"), on = !!(run && c), p = on ? Math.min(100, +c[3]) : 0;   // context ring beside VRAM and GPU
     if (g) { g.classList.toggle("off", !on); g.classList.toggle("hi", on && p >= 70 && p < 85); g.classList.toggle("max", on && p >= 85);
       $("#ctxp").textContent = on ? Math.round(p) + "%" : "–";
-      $("#ctxv").style.strokeDashoffset = (113.1 * (1 - p / 100)).toFixed(1);
+      hset("ctx", p);
       g.title = on ? `Workerens kontekst: ${c[1]}k af ${c[2]}k tokens` + (lstat.tps ? ` · ${lstat.tps} tok/s` : "") : "Workerens kontekst (ingen model i gang)"; } }
   $("#hact").textContent = hcap(act);
   $("#hdo").title = (t ? t.id + " " + (t.title || "") : hsub) + (tip ? "\n" + tip : "");
@@ -5470,27 +5477,27 @@ function renderGpu(){
   e.classList.toggle("off", u == null);
   e.classList.toggle("hi", u != null && u >= 60 && u < 85); e.classList.toggle("max", u != null && u >= 85);
   $("#gpup").textContent = u == null ? "–" : Math.round(u) + "%";
-  $("#gpuv").style.strokeDashoffset = (113.1 * (1 - (u || 0) / 100)).toFixed(1);
+  hset("gpu", (u || 0));
   const v = $("#vramg");
   if (v) {
     const vp = g && g.memt ? Math.min(100, g.mem / g.memt * 100) : null;
     v.classList.toggle("off", vp == null);
     v.classList.toggle("hi", vp != null && vp >= 85 && vp < 97); v.classList.toggle("max", vp != null && vp >= 97);
     $("#vramp").textContent = vp == null ? "–" : Math.round(vp) + "%";
-    $("#vramv").style.strokeDashoffset = (113.1 * (1 - (vp || 0) / 100)).toFixed(1);
+    hset("vram", (vp || 0));
     v.title = g ? `VRAM ${gb(g.mem)} / ${gb(g.memt)} GB` : "VRAM: ingen data";
   }
   { const r = sysData && sysData.ram, rg = $("#ramg");   // system RAM, incl. the part of the model that did not fit in VRAM
     if (rg) { const rp = r && r.total ? Math.min(100, r.used / r.total * 100) : null;
       rg.classList.toggle("off", rp == null); rg.classList.toggle("hi", rp != null && rp >= 80 && rp < 92); rg.classList.toggle("max", rp != null && rp >= 92);
       $("#ramp").textContent = rp == null ? "–" : Math.round(rp) + "%";
-      $("#ramv").style.strokeDashoffset = (113.1 * (1 - (rp || 0) / 100)).toFixed(1);
+      hset("ram", (rp || 0));
       const off = ((sysData && sysData.ollama) || []).reduce((a, m) => a + Math.max(0, (m.gb || 0) - (m.vram || 0)), 0);
       rg.title = r ? `RAM ${gb(r.used)} / ${gb(r.total)} GB` + (off > 0.2 ? ` · heraf ca. ${gb(off)} GB model, der ikke kunne være i VRAM (delt)` : "") : "RAM: ingen data"; } }
   { const tg = $("#tmpg"), t = g && g.temp != null ? +g.temp : null;   // GPU temperature, ring full at 100 °C
     if (tg) { tg.classList.toggle("off", t == null); tg.classList.toggle("hi", t != null && t >= 70 && t < 83); tg.classList.toggle("max", t != null && t >= 83);
       $("#tmpp").textContent = t == null ? "–" : Math.round(t) + "°";
-      $("#tmpv").style.strokeDashoffset = (113.1 * (1 - Math.min(100, t || 0) / 100)).toFixed(1);
+      hset("tmp", Math.min(100, t || 0));
       tg.title = t == null ? "Temperatur: ingen data" : `Grafikkort ${Math.round(t)} °C` + (g.w != null ? ` · ${Math.round(g.w)} W` : ""); } }
   e.title = g ? `${g.name}: ${u == null ? "?" : Math.round(u)} % belastning · VRAM ${gb(g.mem)} / ${gb(g.memt)} GB` +
     (g.temp != null ? ` · ${Math.round(g.temp)} °C` : "") + (g.w != null ? ` · ${Math.round(g.w)} W` : "") : "Grafikkort: ingen data";
@@ -5500,6 +5507,9 @@ async function loadGpu(){
 }
 setInterval(() => { if (!document.hidden) loadGpu(); }, 5000);
 setTimeout(loadGpu, 500);
+function hset(id, pct){   // fill a header gauge to pct %
+  const a = document.querySelector(`#${id}g .arc`); if (a) a.style.setProperty("--p", Math.max(0, Math.min(100, +pct || 0)).toFixed(1));
+}
 function gb(x){ return x >= 10 ? x.toFixed(0) : x.toFixed(1); }
 function bar(label, used, total, extra, calm){
   const p = total ? Math.min(100, used / total * 100) : 0;

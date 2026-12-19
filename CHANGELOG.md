@@ -2,7 +2,7 @@
 
 ## Unreleased (since 1.1)
 
-- **Header gauges:** five round gauges at the top: context, VRAM, RAM (with the part of the model that did not fit in VRAM), GPU load and GPU temperature. Hover for details.
+- **Header gauges:** five round gauges at the top: context, VRAM, RAM (with the part of the model that did not fit in VRAM), GPU load and GPU temperature. Each ring runs green, then yellow, then red along its length, like a real gauge. Hover for details.
 - **Planner → Worker in the header**, next to the project name. Click either one to pick another planner or worker; the choice is saved now and used from the next task.
 - **Automatic fallback:** if the NVIDIA worker is down (DEGRADED, 504, two failed starts), the run switches to DeepSeek and sends a push.
 - **Claude Code as worker by escalation** after a set number of failed attempts (⚙ → "Claude som worker efter fejl"). Runs on the Claude subscription.
