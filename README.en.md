@@ -307,7 +307,8 @@ the plan itself. Tap 🗑 twice on a single test result to delete
 it. A local test waits while a project is using the GPU. Under **☑ Sæt flere i kø** (put
 several in the queue) you can queue several models; they are tested one after another, and a
 model that goes over the time limit (1–30 min per task) is stopped so the next one starts.
-The same runs from the command line with `bench.py` (see Commands).
+Tap ↻ on a model to queue the same test again. The same runs from the command line with
+`bench.py` (see Commands).
 
 **Access** requires a secret key. The first time, you open the link with `?k=…`; after that
 the browser remembers it. Never open the port in your router; use Tailscale (see below).
