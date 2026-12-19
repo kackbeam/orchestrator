@@ -28,7 +28,7 @@ SETTINGS_ENV = {
     "local_model": "ORCH_LOCAL_MODEL", "deepseek_model": "ORCH_DEEPSEEK_MODEL",
     "cloud_model": "ORCH_CLOUD_MODEL", "cloud_effort": "ORCH_CLOUD_EFFORT",
     "cloud_provider": "ORCH_CLOUD_PROVIDER", "nvidia_planner_model": "ORCH_NVIDIA_PLANNER_MODEL",
-    "claude_model": "ORCH_CLAUDE_MODEL",
+    "claude_model": "ORCH_CLAUDE_MODEL", "claude_escalate": "ORCH_CLAUDE_ESCALATE_AFTER",
     "cloud_max": "ORCH_CLOUD_MAX", "review_milestone": "ORCH_REVIEW_MILESTONE",
     "review_tests": "ORCH_REVIEW_TESTS", "worker_timeout_min": "ORCH_WORKER_TIMEOUT_MIN",
     "notify_hours": "ORCH_NOTIFY_HOURS", "vision_model": "ORCH_VISION_MODEL",
@@ -122,6 +122,8 @@ VISION_MAX = int(os.environ.get("ORCH_VISION_MAX", "15"))            # per attem
 VISION_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp"}
 MAX_ATTEMPTS = 2
 WORKER = "dsh"  # or "hermes"; set from --worker
+# After this many failed attempts at one task, the next attempt runs on Claude Code (claude -p,
+# the user's subscription) instead of dsh. 0 = never.
 # Context window of the worker model in k tokens: dsh headless runs qwen4-35b-256k,
 # Hermes runs qwen4-35b-64k. Override with ORCH_WORKER_CONTEXT_K.
 WORKER_CONTEXT_K = {"dsh": 256, "hermes": 64}
@@ -2016,6 +2018,8 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
 {retry}
 {with_ctx(WORKER_RULES)}
 """
+    if claude_escalates(task):
+        return run_claude_worker(st, task, prompt.replace(bridge_txt, CLAUDE_TEST_TXT), log)
     log(".prompt.txt").write_text(prompt, encoding="utf-8")
     load_user_env("OLLAMA_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY")
     global LIVE, CLOUD_ACTIVE
@@ -2080,6 +2084,104 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
         result += f"\n(worker-fejl: {final['error']})"
     if not result.strip():
         result = "(intet svar fra worker)\n" + tail(errtxt, 15, 1500)
+    return result
+
+
+def claude_escalate_after():
+    try:
+        return max(0, int(os.environ.get("ORCH_CLAUDE_ESCALATE_AFTER", "3") or 0))
+    except ValueError:
+        return 0
+
+
+def claude_escalates(task):
+    """Does this attempt go to Claude Code? Only with dsh, after N failed attempts, if claude is installed."""
+    k = claude_escalate_after()
+    # attempts is already counted up for the attempt about to run
+    return bool(WORKER == "dsh" and k and task.get("attempts", 0) > k and shutil.which("claude"))
+
+
+CLAUDE_TEST_TXT = """KØR TESTEN SELV: du kører uden sandkasse, så kør testkommandoen ovenfor direkte
+  (PowerShell) og se output og exit-kode (0 = bestået). Ret fejl og kør igen, til den består."""
+
+CLAUDE_WORKER_RULES = """
+SÆRLIGT FOR DIG (Claude Code som worker, fordi tidligere forsøg fejlede):
+- Commit ikke, og rør ikke git-historikken (ingen commit, reset, rebase, checkout eller push).
+  Orchestratoren tester og committer selv bagefter.
+- Arbejd kun i projektmappen. Ingen web-opslag.
+- Svækk aldrig testen for at få den grøn. Find og ret den rigtige årsag."""
+
+
+def _claude_tool_line(name, inp):
+    if not isinstance(inp, dict):
+        return name
+    v = (inp.get("command") or inp.get("file_path") or inp.get("path") or inp.get("pattern")
+         or inp.get("description") or "")
+    return f"{name.lower()}: {_short(str(v), 150)}" if v else name.lower()
+
+
+def run_claude_worker(st, task, prompt, log):
+    """One attempt on Claude Code (claude -p, stream-json): live tool lines in the log, the
+    final answer as the worker's result. Runs on the user's subscription: no API cost."""
+    n = task.get("attempts", 0)
+    prompt += CLAUDE_WORKER_RULES
+    log(".prompt.txt").write_text(prompt, encoding="utf-8")
+    model = os.environ.get("ORCH_CLAUDE_MODEL", "").strip()
+    say(f"    🟠 eskalering: forsøg {n} kører på Claude Code"
+        f"{' (' + model + ')' if model else ''} efter {n - 1} fejlede forsøg (dit abonnement)")
+    cmd = [shutil.which("claude"), "-p", "--output-format", "stream-json", "--verbose",
+           "--no-session-persistence", "--permission-mode", "acceptEdits",
+           "--allowedTools", "Read", "Edit", "Write", "Glob", "Grep", "Bash", "PowerShell", "TodoWrite",
+           "--disallowedTools", "WebFetch", "WebSearch", "Bash(git commit:*)", "Bash(git push:*)",
+           "Bash(git reset:*)", "Bash(git rebase:*)", "Bash(git checkout:*)"]
+    if model:
+        cmd += ["--model", model]
+    final = {}
+    live_f = log(".live.txt")
+    live_f.write_text(f"Live: {task['id']} forsøg {n} 🟠 Claude Code\n", encoding="utf-8")
+    t0 = time.time()
+    with open(log(".err.txt"), "w", encoding="utf-8") as err, \
+         open(log(".events.jsonl"), "w", encoding="utf-8") as ev:
+        p = subprocess.Popen(cmd, cwd=st.proj, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,
+                             text=True, encoding="utf-8", errors="replace",
+                             env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        p.stdin.write(prompt)
+        p.stdin.close()
+
+        def reader():
+            for line in p.stdout:
+                ev.write(line)
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    continue
+                if e.get("type") == "assistant":
+                    for c in (e.get("message") or {}).get("content") or []:
+                        if c.get("type") == "tool_use":
+                            say(f"    ▸ {_claude_tool_line(c.get('name', ''), c.get('input'))}")
+                        elif c.get("type") == "text" and c.get("text"):
+                            with open(live_f, "a", encoding="utf-8") as lf:
+                                lf.write(c["text"] + "\n")
+                elif e.get("type") == "result":
+                    final.update(e)
+        th = threading.Thread(target=reader, daemon=True)
+        th.start()
+        while p.poll() is None:
+            time.sleep(5)
+            if (time.time() - t0) / 60 > worker_timeout_min():
+                kill_tree(p.pid)
+                say(f"  Claude-worker stoppet efter {worker_timeout_min()} min (timeout)")
+                break
+        th.join(timeout=10)
+    result = str(final.get("result") or "")
+    log(".out.txt").write_text(result, encoding="utf-8")
+    u = final.get("usage") or {}
+    dk = lambda v: f"{v:,}".replace(",", ".")
+    say(f"    🟠 Claude Code: {final.get('num_turns', '?')} trin, "
+        f"{dk((u.get('input_tokens') or 0) + (u.get('cache_read_input_tokens') or 0))} input-tokens, "
+        f"{dk(u.get('output_tokens') or 0)} output-tokens, {round(time.time() - t0)} s (abonnement, ingen API-pris)")
+    if final.get("is_error") or not result.strip():
+        result += "\n(intet svar fra Claude-worker)\n" + tail(read(log(".err.txt")), 15, 1500)
     return result
 
 
@@ -2739,7 +2841,8 @@ def execute_task(st, planner, m, task):
         runs.append({"t0": round(time.time()), "cloud": on_cloud})
         del runs[:-20]
         say(f"▶ {task['id']} {task['title']} (forsøg {task['attempts']})"
-            + (f" ☁ {CLOUD_MODEL}" if on_cloud else f" 🛠 {WORKER} · {worker_model_name().removesuffix(':latest')}"))
+            + (" 🟠 Claude Code" if claude_escalates(task) else
+               f" ☁ {CLOUD_MODEL}" if on_cloud else f" 🛠 {WORKER} · {worker_model_name().removesuffix(':latest')}"))
         result = run_worker(st, task, note)
         task["result"] = tail(result, 20, 2500)
         if INFRA_RE.search(result or "") and not has_changes(st, base) \
