@@ -54,8 +54,12 @@ def pid_alive(pid):
         return False
     code = ctypes.c_ulong()
     ok = k.GetExitCodeProcess(h, ctypes.byref(code))
+    # A pid is reused after a run ends: only a Python process counts as the orchestrator.
+    buf, size = ctypes.create_unicode_buffer(1024), ctypes.c_ulong(1024)
+    named = k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size))
     k.CloseHandle(h)
-    return bool(ok) and code.value == 259    # STILL_ACTIVE
+    is_py = bool(named) and os.path.basename(buf.value).lower().startswith("python")
+    return bool(ok) and code.value == 259 and is_py    # STILL_ACTIVE and a Python process
 
 
 def read_json(p):
@@ -268,6 +272,24 @@ def _timeout_min(orch, run):
         return 150
 
 
+def stop_reason_of(orch):
+    """Why a stopped run stopped: STOPPED.json if the orchestrator wrote one, else a pause
+    seen in the log (a PAUSE file is removed by the run, so the log is the only trace)."""
+    reason = (read_json(orch / "STOPPED.json") or {}).get("reason")
+    if reason:
+        return reason
+    try:
+        lines = (orch / "logs" / "orchestrator.log").read_text(encoding="utf-8", errors="replace").splitlines()[-400:]
+    except OSError:
+        lines = []
+    for l in reversed(lines):
+        if "Pause (PAUSE-filen" in l or "⏸ Pause" in l:
+            return "Pause efter opgaven (du bad om det)"
+        if "startet (pid" in l:
+            break
+    return None
+
+
 def project_state(orch):
     plan = read_json(orch / "plan.json") or {}
     run = read_json(orch / "RUN.json") or {}
@@ -298,6 +320,8 @@ def project_state(orch):
         "project": orch.parent.name,
         "pid": project_id(orch.parent),
         "running": running,
+        # Why the run stopped (STOPPED.json, written by the orchestrator); empty while it runs.
+        "stop_reason": None if running else stop_reason_of(orch),
         "run": {k: run.get(k) for k in ("started", "worker", "planner", "cloud_only", "no_cloud")} if running else None,
         "question": q and {"text": q.get("text", ""), "asked": q.get("asked"), "push": q.get("push") or ""},
         "pause_pending": any(orch.glob("PAUSE*")),
@@ -2873,7 +2897,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 #xpt{display:none}
 #xp.tst #xps{height:20px}
 #xp.tst #xps i{opacity:.55}
-#xp.tst #xpt{display:flex;align-items:center;justify-content:center;gap:7px;position:absolute;inset:0;
+#xp.tst #xpt{display:flex;align-items:center;justify-content:center;gap:7px;position:relative;margin-bottom:4px;
   font:700 12px system-ui,sans-serif;color:#fff3c4;text-shadow:0 1px 2px #000,0 0 6px #000;white-space:nowrap;overflow:hidden;letter-spacing:.2px}
 #xp.tst #xpt small{font:600 11.5px ui-monospace,Consolas,monospace;color:#ffd977}
 #xp.tst #xps i.c b{background:repeating-linear-gradient(-45deg,#e0b23c 0 5px,#b88a22 5px 10px);background-size:14px 14px}
@@ -3097,7 +3121,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
     <span class="hc" id="hel"></span><span class="hctx" id="hctx"></span></div>
     <div class="hdo" id="hdo"><span class="hact" id="hact"></span><span class="hwhim" id="hwhim"></span></div>
     <div class="hwt" id="hwt"></div></div>
-  <div id="xp" class="none"><div id="xpw"><div id="xps"></div><span id="xpt"></span></div><span id="xpn"></span></div>
+  <div id="xp" class="none"><div id="xpw"><span id="xpt"></span><div id="xps"></div></div><span id="xpn"></span></div>
 </header>
 <div id="qback"></div>
 <div id="pjback"></div>
@@ -3377,7 +3401,7 @@ function hnow(){
   const run = !!s.running, t = curTask(s), lg = run ? hlog() : null;
   let ph, label, act = "", tip = "", fun = true;
   if (s.question) { ph = "ask"; label = "❓ venter på dig"; act = $("#qtt") ? $("#qtt").textContent : ""; fun = false; }
-  else if (!run) { ph = "stop"; label = "⏹ stoppet"; act = "Orchestratoren kører ikke"; fun = false; }
+  else if (!run) { ph = "stop"; label = "⏹ stoppet"; act = "Orchestratoren kører ikke · " + (s.stop_reason || "ingen årsag registreret"); fun = false; }
   else if (lg && lphase === "idle") { [ph, label, tip] = lg; act = ph === "test" ? "Tester uden for sandkassen" : "Planlægger næste skridt"; }
   else {
     ph = lphase; label = LPH[lphase] || "⏳ venter";
