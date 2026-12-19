@@ -4932,7 +4932,8 @@ function renderBench(){
     for (let k = 1; k <= n; k++) bars.push(`<i class="${k < i || (!run && k <= i) ? "d" : k === i && run ? "c" : ""}"></i>`);
     const el = st.started ? Math.max(0, (run ? Date.now() / 1000 : st.ended || Date.now() / 1000) - st.started) : 0;
     const timedOut = !run && /tidsgrænse/.test(st.phase || "");
-    h += `<div class="brun"><div class="bt">${run ? "⏳" : timedOut ? "⏱" : "✔"} <b>${esc(st.type === "worker" ? "Worker" : "Planlægger")}: ${esc(/^(deepseek|cloud|claude)$/.test(st.model || "") ? hcap(st.model).replace(/^Deepseek/, "DeepSeek") : mDisp(st.model || ""))}</b>` +
+    const where = st.kind === "local" ? "🖥 Lokal · " : st.kind === "nvidia" ? "☁ NVIDIA · " : st.kind === "claude" ? "🟠 Claude · " : "☁ ";
+    h += `<div class="brun"><div class="bt">${run ? "⏳" : timedOut ? "⏱" : "✔"} <b>${esc(st.type === "worker" ? "Worker" : "Planlægger")}: ${esc(where)}${esc(/^(deepseek|cloud|claude)$/.test(st.model || "") ? hcap(st.model).replace(/^Deepseek/, "DeepSeek") : mDisp(st.model || ""))}</b>` +
       `<span>${n ? `opgave ${i}/${n}` : ""}</span><span class="el">⏱ ${dur(el)}</span></div>` +
       (n ? `<div class="bp">${bars.join("")}</div>` : "") +
       `<div class="ph">${esc(st.case ? st.case + " · " : "")}${esc(hcap(st.phase || ""))}</div>` +

@@ -167,6 +167,7 @@ def call_planner(kind, model, system, user):
         p = o.NvidiaPlanner()
         if model:
             p.model = model
+            say(f"  (testen bruger {model}, ikke standardmodellen ovenfor)")
         plan = p.call(system, user, o.PLAN_SCHEMA)
         secs = time.time() - t0
         return plan, {"secs": round(secs, 1), "tokens": None, "tps": None, "usd": 0, "model": p.model}
@@ -520,7 +521,9 @@ def main():
     def _activity():   # time of the model's last output (cloud or local proxy), if any
         px = (o.LIVE_CLOUD if CLOUD_RUN else o.LIVE)
         return getattr(px, "last_token", None) if px else None
-    WATCH.start(say_raw, o.notify, _activity)
+    # A planner answers in one call without streaming, so "no output for 3 min" says nothing there;
+    # only the error rule is used for planner tests.
+    WATCH.start(say_raw, o.notify, (lambda: time.time()) if args.type == "planner" else _activity)
     say(f"Modeltest: {'planlægger' if args.type == 'planner' else 'worker'} · {label} · "
         f"{len(cases)} opgave(r)")
     try:
