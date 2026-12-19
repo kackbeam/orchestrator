@@ -423,7 +423,8 @@ def run_worker_bench(args, cases, run_id):
         if CLOUD_RUN:
             entry["usd"] = round(o.CLOUD_SPENT.get("usd", 0) - usd0, 4)
         save(entry)
-        say(f"  ★ score {entry['score']}/100 på {entry['secs'] // 60} min")
+        t = entry['secs']
+        say(f"  ★ score {entry['score']}/100 på " + (f"{t} s" if t < 120 else f"{round(t / 60)} min"))
 
 
 # ---------------------------------------------------------------- common

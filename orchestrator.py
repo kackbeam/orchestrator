@@ -2323,8 +2323,49 @@ def test_script(test):
     return test + "\n$__ok = $?\nif (-not $__ok) { exit 1 }\nexit 0\n"
 
 
+# The worker's last passing bridge run: (task id, attempt, tree fingerprint, log tag, output).
+# If nothing in the project changed since, the final test reuses it instead of running again.
+LAST_BRIDGE_PASS = None
+
+
+def tree_fingerprint(st):
+    """A hash of HEAD plus every changed or new file (content included), outside .orch/logs.
+    None if git fails, so a reuse is never based on a guess."""
+    import hashlib
+    try:
+        head = git(st.proj, "rev-parse", "HEAD", check=False).strip()
+        status = git(st.proj, "status", "--porcelain=v1", "-uall", check=False)
+    except Exception:
+        return None
+    h = hashlib.sha256(head.encode())
+    for line in sorted(status.splitlines()):
+        path = line[3:].split(" -> ")[-1].strip().strip('"')
+        if path.replace("\\", "/").startswith(".orch/logs/"):
+            continue
+        h.update(line.encode("utf-8", "replace"))
+        f = st.proj / path
+        try:
+            if f.is_file():
+                h.update(hashlib.sha256(f.read_bytes()).digest())
+        except OSError:
+            return None
+    return h.hexdigest()
+
+
 def run_test(st, task):
     say(f"  test: {task['test']}")
+    lb = LAST_BRIDGE_PASS
+    if (lb and lb[0] == task["id"] and lb[1] == task.get("attempts", 0)
+            and os.environ.get("ORCH_TEST_REUSE", "1") != "0"):
+        fp = tree_fingerprint(st)
+        if fp and fp == lb[2]:
+            base = f"{task['id']}-{task.get('attempts', 0)}"
+            try:   # the web page shows the newest <id>-<n>.test.txt
+                (st.logs / f"{base}.test.txt").write_text(read(st.logs / f"{base}.{lb[3]}.txt"), encoding="utf-8")
+            except OSError:
+                pass
+            say(f"    genbruger workerens beståede testkørsel ({lb[3]}): intet er ændret siden")
+            return True, lb[4]
     return exec_test(st, task, "test")
 
 
@@ -2539,6 +2580,9 @@ class TestBridge:
                 ok, out = exec_test(self.st, self.task, f"bridge{self.runs}")
             except Exception as e:   # never let the bridge thread die silently
                 ok, out = False, f"orchestratoren kunne ikke køre testen: {e}"
+            global LAST_BRIDGE_PASS
+            LAST_BRIDGE_PASS = ((self.task["id"], self.task.get("attempts", 0), tree_fingerprint(self.st),
+                                 f"bridge{self.runs}", out) if ok else None)
             code = 0 if ok else 1
             say(f"    ⇄ testen {'bestod' if ok else 'fejlede'}")
             if not ok:
