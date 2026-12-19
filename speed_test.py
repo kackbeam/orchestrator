@@ -14,7 +14,7 @@ RESULTS = HERE / "bench" / "speed_results.jsonl"
 PROMPT = ("Skriv en lang, sammenhængende forklaring på dansk om, hvordan en vandkedel fungerer. "
           "Ingen punktlister, ingen overskrifter. Skriv så meget du kan, mindst 500 ord.")
 MAX_TOKENS = 600
-TIMEOUT = 300
+TIMEOUT = 90   # no data for this long = the model does not answer
 
 
 def stream_chat(base, key, model):
@@ -50,7 +50,7 @@ def local_chat(model):
     body = json.dumps({"model": model, "stream": False, "options": {"num_predict": MAX_TOKENS},
                        "messages": [{"role": "user", "content": PROMPT}]}).encode()
     req = urllib.request.Request("http://127.0.0.1:11434/api/chat", body, {"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=TIMEOUT * 3) as r:
+    with urllib.request.urlopen(req, timeout=600) as r:
         out = json.loads(r.read())
     n = out.get("eval_count") or 0
     dur = (out.get("eval_duration") or 0) / 1e9
@@ -83,6 +83,7 @@ def main():
     print(f"Hastighedstest: {len(jobs)} modeller x {args.runs} kørsler, max {MAX_TOKENS} tokens", flush=True)
     summary = {}
     for label, model, fn in jobs:
+        print(f"  {model}: tester …", flush=True)
         for i in range(1, args.runs + 1):
             try:
                 res = fn(model)
@@ -97,6 +98,9 @@ def main():
                   + (f" · fejl: {row['error']}" if row.get("error") else ""), flush=True)
             if row.get("tps"):
                 summary.setdefault((label, model), []).append(row["tps"])
+            elif row.get("error"):   # a model that fails once is skipped, so a dead endpoint costs 90 s, not 15 min
+                print(f"  {model}: springer de øvrige kørsler over", flush=True)
+                break
     print("\nGennemsnit (tok/s):")
     for (label, model), v in sorted(summary.items(), key=lambda kv: -sum(kv[1]) / len(kv[1])):
         print(f"  {sum(v)/len(v):6.1f}  {label} · {model}  ({len(v)} kørsler)")
