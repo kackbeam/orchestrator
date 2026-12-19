@@ -150,11 +150,30 @@ def call_planner(kind, model, system, user):
         n = u.get("completion_tokens") or 0
         return plan, {"secs": round(secs, 1), "tokens": n, "tps": round(n / secs, 1) if secs else None,
                       "usd": round(usd, 4), "model": p.model}
+    if kind == "nvidia":
+        p = NvidiaPlanner(model)
+        plan = p.call(system, user, o.PLAN_SCHEMA)
+        secs = time.time() - t0
+        return plan, {"secs": round(secs, 1), "tokens": None, "tps": None, "usd": 0, "model": p.model}
     if kind == "claude":
         p = o.ClaudePlanner()
         plan = p.call(system, user, o.PLAN_SCHEMA, effort="high")
         return plan, {"secs": round(time.time() - t0, 1), "tokens": None, "tps": None, "usd": round(p.cost, 4)}
     raise SystemExit(f"ukendt planlægger: {kind}")
+
+
+def NvidiaPlanner(model):
+    """The planner's JSON call against NVIDIA NIM (same OpenAI-style request). No spend ledger.
+    Built on first use, because the orchestrator module is only imported inside main()."""
+    class _NvidiaPlanner(o.DeepSeekPlanner):
+        def __init__(self, model):
+            cfg = o.cloud_config("nvidia")
+            if not cfg["key"]:
+                raise SystemExit("NVIDIA_API_KEY mangler")
+            self.URL, self.key = cfg["base_url"], cfg["key"]
+            self.model = model or cfg["cloud_model"]
+            self.last_usage = {}
+    return _NvidiaPlanner(model)
 
 
 class Quiet:
@@ -381,8 +400,10 @@ def main():
     args = ap.parse_args()
     if args.type == "worker" and args.kind not in ("local", "cloud", "nvidia"):
         raise SystemExit("worker-test: --kind local, cloud eller nvidia")
-    if args.type == "worker" and args.kind == "nvidia" and not args.model:
-        raise SystemExit("worker-test: --kind nvidia kræver --model")
+    if args.kind == "nvidia" and not args.model:
+        raise SystemExit("--kind nvidia kræver --model")
+    if args.type == "planner" and args.kind == "nvidia":
+        os.environ["ORCH_CLOUD_PROVIDER"] = "nvidia"
     if args.type == "planner" and args.kind == "cloud":
         args.kind = "deepseek"
     try:

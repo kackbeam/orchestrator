@@ -31,7 +31,7 @@ CLOUD_PRESETS = {
 # Model ids offered in the web page for the cloud worker (NVIDIA: the free endpoints).
 CLOUD_MODELS = {
     "deepseek": ["deepseek-flash", "deepseek-v4-pro"],
-    "nvidia": ["minimaxai/minimax-m3.1-flash", "z-ai/glm-5.3-flash"],
+    "nvidia": ["minimaxai/minimax-m3.1-flash", "z-ai/glm-5.3-flash", "nvidia/nemotron-3.5-super-vl-120b-a12b"],
 }
 
 
