@@ -477,9 +477,27 @@ class StartCloudTest(unittest.TestCase):
             self.assertNotIn("nvapi-test", text)   # the key is never written into the patch
             self.assertIn("baseURL: http://127.0.0.1:", text)   # through LiveProxy
             self.assertIn(f"baseURL: {o.LIVE_CLOUD.url}", text)
+            self.assertNotIn("reasoningEffort", text)   # dsh rejects it for this model
             # The API key reaches the dsh child through the environment.
             self.assertEqual(os.environ.get("NVIDIA_API_KEY"), "nvapi-test")
             self.assertEqual(o.REVIEWER.model, "qwen/qwen4-35b-a3b")
+
+    def test_deepseek_patch_keeps_reasoning_effort(self):
+        env = dict(CLEAN, ORCH_CLOUD_PROVIDER="deepseek", DEEPSEEK_API_KEY="sk-test",
+                   DSH_HOME=str(self.home), ORCH_NO_LIVE="1")
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(common, "load_user_env"), \
+                mock.patch.object(o, "say"), \
+                mock.patch.object(o, "WORKER", "dsh"), \
+                mock.patch.object(o, "CLOUD_MODEL", "deepseek-flash"), \
+                mock.patch.object(o, "CLOUD_EFFORT", "high"), \
+                mock.patch.object(o, "CLOUD", False), \
+                mock.patch.object(o, "LIVE_CLOUD", None):
+            o.start_cloud(self.st, True)
+            self.assertTrue(o.CLOUD)
+            text = o.CLOUD_PATCH.read_text(encoding="utf-8")
+            self.assertIn("reasoningEffort: high", text)
+            self.assertIn("apiKeyEnv: DEEPSEEK_API_KEY", text)
 
     def test_nvidia_missing_key_message(self):
         env = dict(CLEAN, ORCH_CLOUD_PROVIDER="nvidia", DSH_HOME=str(self.home))

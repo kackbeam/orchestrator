@@ -403,7 +403,7 @@ important:
 | `ORCH_CLOUD_MODEL` | by provider | The cloud worker's model (NVIDIA: `qwen/qwen4-35b-a3b`) |
 | `ORCH_CLOUD_ONLY` | | `1`: all tasks in the cloud |
 | `ORCH_CLOUD_MAX` | 4 | ☁ tasks per milestone |
-| `ORCH_CLOUD_EFFORT` | `high` | Thinking level: `off`, `low`, `high`, `max` |
+| `ORCH_CLOUD_EFFORT` | `high` | Thinking level (DeepSeek only): `off`, `low`, `high`, `max` |
 | `ORCH_WORKER_TIMEOUT_MIN` | 150 / 90 | Max minutes per worker attempt (dsh/hermes) |
 | `ORCH_REVIEW_TESTS` | 1 | `0` turns test review off |
 | `ORCH_REVIEW_MILESTONE` | 1 | `0` turns milestone review off |

@@ -628,7 +628,10 @@ def start_cloud(st, enabled):
             LIVE_CLOUD.inject = live_tip
             base = LIVE_CLOUD.url
         tmo = float(os.environ.get("ORCH_DSH_MODEL_TIMEOUT_MIN", "60"))
-        text = liveproxy.make_cloud_patch(user_patch, base, CLOUD_MODEL, tmo, CLOUD_CONTEXT, CLOUD_EFFORT,
+        # dsh rejects reasoningEffort unless the model declares it (UNSUPPORTED_REASONING_EFFORT).
+        # DeepSeek uses the setting; other cloud providers let their model decide.
+        effort = CLOUD_EFFORT if cfg["is_deepseek"] else "off"
+        text = liveproxy.make_cloud_patch(user_patch, base, CLOUD_MODEL, tmo, CLOUD_CONTEXT, effort,
                                           key_env=cfg["key_env"], display_name=cfg["label"],
                                           max_tokens=cfg["max_tokens"])
         if not text:
@@ -643,7 +646,7 @@ def start_cloud(st, enabled):
             REVIEWER = CloudReviewer(CLOUD_MODEL)
             say("Cloud-review: " + ", ".join(n for n, on in (("milepæle", REVIEW_MILESTONE),
                                                               ("nye/ændrede tests", REVIEW_TESTS)) if on))
-        say(f"Cloud-worker: {CLOUD_MODEL} (tænkning: {CLOUD_EFFORT}) via {cfg['label']} API (højst {CLOUD_MAX} ☁-opgaver pr. "
+        say(f"Cloud-worker: {CLOUD_MODEL} (tænkning: {CLOUD_EFFORT if cfg['is_deepseek'] else 'fra'}) via {cfg['label']} API (højst {CLOUD_MAX} ☁-opgaver pr. "
             "milepæl + eskalering efter 2 lokale fejl; --no-cloud slår det fra)")
     except Exception as e:
         CLOUD = False

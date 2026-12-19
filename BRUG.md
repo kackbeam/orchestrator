@@ -476,7 +476,9 @@ dsh-konfiguration ændres ikke: orchestratoren skriver sin egen
 - `--no-cloud` kører alt lokalt.
 - `ORCH_CLOUD_MAX` (standard 4) er antal ☁-opgaver pr. milepæl.
 - `--cloud-only` (eller `ORCH_CLOUD_ONLY=1`): alle opgaver kører på sky-modellen, og den lokale model bruges ikke af workeren. Planlæggeren markerer alle opgaver med ☁, og der er ingen eskalering. Kan cloud-workeren ikke startes (fx ingen API-nøgle), stopper den i stedet for at falde tilbage til den lokale model.
-- `ORCH_CLOUD_EFFORT` er tænkeniveau: `off`, `low`, `high` (standard) eller `max`.
+- `ORCH_CLOUD_EFFORT` er tænkeniveau for DeepSeek: `off`, `low`, `high` (standard) eller `max`.
+  Andre sky-API'er får intet `reasoningEffort` i dsh-overlayet, fordi dsh afviser det,
+  medmindre modellen erklærer det (`UNSUPPORTED_REASONING_EFFORT`); de styrer selv tænkningen.
 - `ORCH_CLOUD_MODEL` vælger en anden model (fx `deepseek-v4-pro` hos DeepSeek, dyrere).
 - `ORCH_CLOUD_CONTEXT_K` (standard 256) er den kontekst, dsh planlægger efter; modellen kan 1M,
   men grænsen holder prisen nede.
@@ -504,6 +506,9 @@ gemt (fx `deepseek-flash`), så vælg den nye model der. Listen over modeller ko
 kontoens `/models`; nogle modeller kan være langsomme eller ikke svare — vælg en anden,
 hvis et kald hænger.
 
+- `ORCH_CLOUD_EFFORT`/Cloud-tænkning bruges ikke hos NVIDIA: overlayet får ingen
+  `reasoningEffort` (dsh ville ellers fejle med `UNSUPPORTED_REASONING_EFFORT`), og
+  modellen tænker efter sin egen opsætning.
 - `ORCH_CLOUD_BASE_URL` overstyrer base-URL'en, `ORCH_CLOUD_API_KEY` kan give nøglen
   direkte, og `ORCH_CLOUD_API_KEY_ENV` navngiver en anden miljøvariabel.
 - `ORCH_CLOUD_MAX_TOKENS` sætter maks. output-tokens (standard 131072 hos DeepSeek,

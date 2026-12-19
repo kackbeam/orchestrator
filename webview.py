@@ -4556,7 +4556,7 @@ const SET = [
   ["deepseek_model", "🧠", "Planlægger-model (sky)", "deepseek", null, "Standard: efter sky-provideren."],
   ["local_model", "🏠", "Planlægger-model (lokal)", "ollama", null, "Kun med planlægger = Lokal. Standard: Qwen4 35B · 64k."],
   ["cloud_model", "☁️", "Cloud-worker-model", "deepseek", null, "Standard: efter sky-provideren."],
-  ["cloud_effort", "💭", "Cloud-tænkning", "seg", [["off","Fra"],["low","Lav"],["high","Høj"],["max","Maks"]], "Standard: Høj. Sæt Fra, hvis sky-provideren ikke tager tænkning."],
+  ["cloud_effort", "💭", "Cloud-tænkning", "seg", [["off","Fra"],["low","Lav"],["high","Høj"],["max","Maks"]], "Standard: Høj. Bruges kun hos DeepSeek; andre sky-API'er styrer selv tænkningen."],
   ["cloud_max", "🔢", "Højst ☁-opgaver pr. milepæl", "int", [0, 50, 1], "Standard: 4."],
   ["budget_day", "💰", "Dagsbudget for DeepSeek ($)", "num", [0, 1000, 0.5], "Når det er brugt, kører resten af døgnet lokalt: ingen ☁-opgaver, ingen eskalering og ingen reviews (med »Kun sky« stopper kørslen). Tæller alle projekter. Tom = intet loft."],
   ["🛡️", "Kontrol"],
