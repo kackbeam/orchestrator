@@ -856,6 +856,76 @@ _BENCH_BIG = ("plan", "result", "test_tail", "checks")
 _BENCH_LOCK = threading.Lock()
 
 
+SPEED_LOG = BENCH_DIR / "speed.log"
+
+
+def speed_info():
+    """The speed test's state, its log tail and the average tok/s per model (last 20 runs each)."""
+    st = read_json(BENCH_DIR / "speed_status.json") or {}
+    running = bool(st.get("pid")) and pid_alive(st.get("pid"))
+    try:
+        log = SPEED_LOG.read_text(encoding="utf-8", errors="replace").splitlines()[-40:]
+    except OSError:
+        log = []
+    by = {}
+    try:
+        for line in (BENCH_DIR / "speed_results.jsonl").read_text(encoding="utf-8").splitlines():
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            by.setdefault(r.get("model"), []).append(r)
+    except OSError:
+        pass
+    res = []
+    for m, rows in by.items():
+        rows = rows[-20:]
+        ok = [r for r in rows if r.get("tps")]
+        res.append({"model": m, "provider": rows[-1].get("provider"), "last": rows[-1].get("time"),
+                    "runs": len(ok), "errors": len(rows) - len(ok),
+                    "tps": round(sum(r["tps"] for r in ok) / len(ok), 1) if ok else None,
+                    "t_first": round(sum(r.get("t_first") or 0 for r in ok) / len(ok), 1) if ok else None})
+    res.sort(key=lambda x: -(x["tps"] or 0))
+    return {"running": running, "started": st.get("started"), "models": st.get("models"), "log": log, "results": res}
+
+
+def speed_start(body):
+    st = read_json(BENCH_DIR / "speed_status.json") or {}
+    if st.get("pid") and pid_alive(st.get("pid")):
+        return 409, "Hastighedstesten kører allerede"
+    cloud = ["deepseek-flash"] + list(CLOUD_MODELS["nvidia"])
+    models = [m for m in (body.get("models") or []) if m in cloud]
+    local = str(body.get("local") or "")
+    if local and not re.fullmatch(r"[\w.:/@-]{1,120}", local):
+        return 400, "ukendt lokal model"
+    if not models and not local:
+        return 400, "Vælg mindst én model"
+    runs = min(max(int(body.get("runs") or 3), 1), 5)
+    cmd = [sys.executable, str(Path(__file__).resolve().with_name("speed_test.py")), "--runs", str(runs),
+           "--models", ",".join(models) if models else "none"]
+    if local:
+        cmd += ["--local", "--local-model", local]
+    BENCH_DIR.mkdir(exist_ok=True)
+    out = open(SPEED_LOG, "w", encoding="utf-8")
+    p = subprocess.Popen(cmd, cwd=str(BENCH_DIR.parent), env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+                         stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, close_fds=True,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+    out.close()
+    (BENCH_DIR / "speed_status.json").write_text(json.dumps({"pid": p.pid, "started": time.time(),
+                                                              "models": models + ([local] if local else [])}), encoding="utf-8")
+    return 200, "Hastighedstesten er startet"
+
+
+def speed_stop():
+    st = read_json(BENCH_DIR / "speed_status.json") or {}
+    pid = st.get("pid")
+    if pid and pid_alive(pid):
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
+        with open(SPEED_LOG, "a", encoding="utf-8") as f:
+            f.write("\n⏹ Stoppet fra websiden\n")
+    return 200, "Hastighedstesten er stoppet"
+
+
 def bench_info():
     """Status of a running model test and all results (without the big fields)."""
     st = read_json(BENCH_DIR / "status.json") or {}
@@ -1964,6 +2034,8 @@ def _route_get(self):
             return self._send(200, system_info())
         if u.path == "/api/bench":
             return self._send(200, bench_info())
+        if u.path == "/api/speed":
+            return self._send(200, speed_info())
         if u.path == "/api/bench-detail":
             d = bench_detail(re.sub(r"[^0-9a-f]", "", (q.get("id") or [""])[0])[:12])
             return self._send(200 if d else 404, d or {"error": "findes ikke"})
@@ -2037,6 +2109,10 @@ def _route_post(self):
                          bench_delete(b.get("id")) if u.path == "/api/bench-delete" else
                          queue_add(b) if u.path == "/api/bench-queue-add" else
                          queue_clear() if u.path == "/api/bench-queue-clear" else bench_stop())
+            return self._send(code, {"ok": code == 200, "message": msg, "error": None if code == 200 else msg})
+        if u.path in ("/api/speed-start", "/api/speed-stop"):
+            b = body if isinstance(body, dict) else {}
+            code, msg = speed_start(b) if u.path == "/api/speed-start" else speed_stop()
             return self._send(code, {"ok": code == 200, "message": msg, "error": None if code == 200 else msg})
         if u.path in ("/api/select", "/api/start", "/api/start-cancel", "/api/project-pause", "/api/line"):
             return _route_projects(self, u.path, body if isinstance(body, dict) else {})
@@ -3160,6 +3236,13 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .brun pre{margin:7px 0 0;max-height:120px;overflow:auto;font:11.5px/1.45 ui-monospace,Consolas,monospace;color:#9fb0c2;white-space:pre-wrap;word-break:break-word}
 .brun .bs{margin-top:8px;padding:6px 12px;border-radius:9px;font-size:12.5px;background:#3a2222;color:#ffc9c9;border:1px solid #6a2c2c}
 .bboard{margin-top:12px}
+#speed{margin-top:12px}
+.sptab{margin-top:10px;display:flex;flex-direction:column;gap:8px}
+.sprow{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(60px,1fr) auto;gap:4px 10px;align-items:center}
+.sprow small{grid-column:1/-1;color:var(--dim);font-size:12px}
+.spn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.spbar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}
+.spbar i{display:block;height:100%;background:linear-gradient(90deg,#4caf50,#8bc34a)}
 #bench{overflow-anchor:none}
 .bcols{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
 .bcol h5{margin:0 0 4px;font-size:13px;color:#dfe5ec}
@@ -3317,7 +3400,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
   <div class="pane" id="p-think"></div>
   <div class="pane" id="p-plan"><div id="plan"></div></div>
   <div class="pane" id="p-set"><div id="set"><div id="setstat"><span class="si">⏳</span><span>Henter indstillinger …</span></div>
-    <div id="sysc"></div><div id="push"></div><div id="spend"></div><div id="mstat"></div><div id="bench"></div><div class="presets" id="presets"></div><div id="setform"></div><div id="setdiff"></div><button class="sreset" id="setreset">Nulstil alt til standard</button>
+    <div id="sysc"></div><div id="push"></div><div id="spend"></div><div id="mstat"></div><div id="bench"></div><div id="speed"></div><div class="presets" id="presets"></div><div id="setform"></div><div id="setdiff"></div><button class="sreset" id="setreset">Nulstil alt til standard</button>
     <div id="setbar"><span class="n">Ingen ændringer</span><button id="setundo" disabled>Fortryd</button>
       <button class="pri" id="setsave" disabled>Gem</button></div></div></div>
   <button id="jump">↓ nyeste</button>
@@ -4815,6 +4898,55 @@ let bqSel = new Set();
 let bvisMore = {};
 let benchData = null, benchType = localStorage.orchBenchType || "planner", benchOpen = {}, benchPlans = {}, benchArm = 0;
 const BCASES = {planner: ["P1", "P2", "P3"], worker: ["W1", "W2", "W3"]};
+let speedData = null, speedSel = null, speedOpen = false;
+async function loadSpeed(){
+  try { const r = await fetch("/api/speed", {cache: "no-store"}); if (r.ok) { speedData = await r.json(); renderSpeed(); } } catch (e) {}
+}
+setInterval(() => { if (pane === "set" && !document.hidden) loadSpeed(); }, 3000);
+function renderSpeed(){
+  const e = $("#speed"); if (!e || !setData || !speedData) return;
+  if (e.contains(document.activeElement) && document.activeElement.tagName === "SELECT") return;
+  const cm = (setData.options && setData.options.cloud_models) || {};
+  const cloud = ["deepseek-flash"].concat(cm.nvidia || []);
+  const ol = ((setData.options && setData.options.ollama) || []).filter(m => !/vl:|vision/i.test(m));
+  if (!speedSel) speedSel = new Set(cloud);
+  const run = speedData.running;
+  const nm = m => m === "deepseek-flash" ? "☁ DeepSeek Flash" : (cloud.includes(m) ? "☁ NVIDIA · " : "🖥 ") + hcap((m.split("/").pop() || m).replace(/-/g, " "));
+  let h = `<details class="bq" id="spdet"${speedOpen || run ? " open" : ""}><summary>⚡ Hastighedstest (tokens pr. sekund)${run ? " · kører" : ""}</summary>`;
+  h += `<div class="bhint">Sender den samme tekst-opgave til hver model og måler, hvor hurtigt den skriver. Ingen værktøjer og ingen bedømmelse. Kør den helst, mens modeltesten ikke bruger de samme modeller.</div>`;
+  if (!run) {
+    h += `<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:13px;margin:6px 0">` + cloud.map(m => `<label><input type="checkbox" class="spc" value="${esc(m)}"${speedSel.has(m) ? " checked" : ""}> ${esc(nm(m))}</label>`).join("") + `</div>`;
+    h += `<div class="brow"><label>Lokal model <select id="splocal"><option value="">ingen</option>${ol.map(m => `<option value="${esc(m)}">🖥 ${esc(m)}</option>`).join("")}</select></label>`;
+    h += ` <label>Kørsler pr. model <select id="spruns">${[1, 2, 3, 5].map(n => `<option${n === 3 ? " selected" : ""}>${n}</option>`).join("")}</select></label></div>`;
+    h += `<button class="pri" id="spgo">⚡ Start hastighedstest</button>`;
+  } else {
+    h += `<button class="warn" id="spstop">⛔ Stop hastighedstesten</button>`;
+  }
+  if (speedData.log && speedData.log.length) h += `<div class="brun" style="margin-top:8px"><pre>${esc(speedData.log.slice(-14).join("\n"))}</pre></div>`;
+  const rs = speedData.results || [];
+  if (rs.length) {
+    const max = Math.max(...rs.map(r => r.tps || 0), 1);
+    h += `<div class="sptab">` + rs.map(r => `<div class="sprow"><span class="spn">${esc(nm(r.model))}</span>` +
+      `<span class="spbar"><i style="width:${Math.round(100 * (r.tps || 0) / max)}%"></i></span>` +
+      `<b>${r.tps != null ? r.tps + " tok/s" : "fejl"}</b>` +
+      `<small>${r.t_first != null ? "svar efter " + r.t_first + " s · " : ""}${r.runs} kørsler${r.errors ? " · " + r.errors + " fejl" : ""} · ${esc((r.last || "").slice(5, 16))}</small></div>`).join("") + `</div>`;
+  }
+  h += `</details>`;
+  if (h === e._last) return;
+  const sp = scrollParent(e), keep = sp.scrollTop;
+  e._last = h; e.innerHTML = h; sp.scrollTop = keep;
+  $("#spdet").ontoggle = ev => { speedOpen = ev.target.open; };
+  e.querySelectorAll(".spc").forEach(c => c.onchange = () => { c.checked ? speedSel.add(c.value) : speedSel.delete(c.value); });
+  const go = $("#spgo"); if (go) go.onclick = async () => {
+    const models = [...speedSel], local = $("#splocal").value;
+    if (!models.length && !local) { toast("Vælg mindst én model"); return; }
+    try { await post("/api/speed-start", {models, local, runs: +$("#spruns").value}); toast("Hastighedstesten er startet"); speedOpen = true; setTimeout(loadSpeed, 800); }
+    catch (err) { toast("Fejl: " + err.message); }
+  };
+  const stp = $("#spstop"); if (stp) stp.onclick = async () => {
+    try { await post("/api/speed-stop", {}); toast("Hastighedstesten er stoppet"); setTimeout(loadSpeed, 500); } catch (err) { toast("Fejl: " + err.message); }
+  };
+}
 async function loadBench(){
   try { const r = await fetch("/api/bench", {cache: "no-store"}); if (r.ok) { benchData = await r.json(); renderBench(); } } catch (e) {}
 }

@@ -73,11 +73,12 @@ def main():
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--models", default="")
     ap.add_argument("--local", action="store_true", help="also test the local Qwen via Ollama")
+    ap.add_argument("--local-model", default="qwen4-35b-128k:latest", help="which Ollama model --local uses")
     args = ap.parse_args()
     only = [m for m in args.models.split(",") if m]
     jobs = targets(only)
     if args.local:
-        jobs.append(("Lokal (Ollama)", "qwen4-35b-128k:latest", local_chat))
+        jobs.append(("Lokal (Ollama)", args.local_model, local_chat))
     RESULTS.parent.mkdir(exist_ok=True)
     print(f"Hastighedstest: {len(jobs)} modeller x {args.runs} kørsler, max {MAX_TOKENS} tokens", flush=True)
     summary = {}

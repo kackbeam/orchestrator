@@ -1376,6 +1376,8 @@ def start_log_copy(st, args):
         tmp = st.dir / "RUN.tmp"
         tmp.write_text(json.dumps(info), encoding="utf-8")
         os.replace(tmp, st.dir / "RUN.json")
+        # A new run: an old stop reason (e.g. a nødstop) no longer applies.
+        (st.dir / "STOPPED.json").unlink(missing_ok=True)
     except OSError as e:
         say(f"(log-kopi til websiden virker ikke: {e})")
 
