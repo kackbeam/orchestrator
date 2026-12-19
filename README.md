@@ -414,6 +414,7 @@ cloud-worker vises ingen pris (den er ukendt).
 | `liveproxy.py` | Proxy mellem worker og Ollama, så live-visningen kan se modellen skrive. |
 | `kontekst.mjs` | Viser, hvor meget kontekst workeren har brugt. |
 | `bench.py` / `bench_cases.py` | Modeltesten og dens faste testopgaver. |
+| `speed_test.py` | Hastighedstest: samme prompt, 3 kørsler pr. model, uden værktøjer. Gennemsnit i tok/s. |
 | `autostart.ps1` | Lægger den fælles webside i Windows' Startup-mappe. |
 | `docs_sync.py` | Holder README og wiki i takt med koden efter hvert commit via en post-commit-hook og DeepSeek. |
 | `profiles/` | dsh-profiler til DeepSeek-cloud-workeren. |

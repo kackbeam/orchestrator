@@ -418,6 +418,7 @@ NIM as the cloud worker no cost is shown (it is unknown).
 | `liveproxy.py` | Proxy between worker and Ollama, so the live view can watch the model write. |
 | `kontekst.mjs` | Shows how much context the worker has used. |
 | `bench.py` / `bench_cases.py` | The model test and its fixed test tasks. |
+| `speed_test.py` | Speed test: the same prompt, 3 runs per model, without tools. Average in tokens/s. |
 | `autostart.ps1` | Puts the shared web page in Windows' Startup folder. |
 | `docs_sync.py` | Keeps README and wiki in step with the code after every commit, via a post-commit hook and DeepSeek. |
 | `profiles/` | dsh profiles for the DeepSeek cloud worker. |
