@@ -1023,7 +1023,8 @@ def queue_clear():
 
 def bench_queue_loop():
     """Background loop: starts the next queued model when no test runs, and stops a model that
-    goes over its time cap, so the next one can start."""
+    goes over its time cap on one task (each task gets the cap anew), so the next one can start."""
+    case_key, case_t0 = None, 0.0
     while True:
         time.sleep(5)
         try:
@@ -1032,8 +1033,11 @@ def bench_queue_loop():
                 st = read_json(BENCH_DIR / "status.json") or {}
                 busy = bool(st.get("running")) and pid_alive(st.get("pid"))
                 if busy:
-                    if q.get("started") and time.time() - q["started"] > q["cap"]:
-                        bench_stop(f"tidsgrænse nået ({int(q['cap'] // 60)} min)")
+                    key = (st.get("pid"), st.get("i"), st.get("case"))
+                    if key != case_key:   # a new task started: its own clock
+                        case_key, case_t0 = key, time.time()
+                    if q.get("started") and time.time() - case_t0 > q["cap"]:
+                        bench_stop(f"tidsgrænse nået ({int(q['cap'] // 60)} min på én opgave)")
                         q["started"] = None
                         queue_write(q)
                     continue
@@ -4856,7 +4860,7 @@ function benchQueueHtml(opts, run){
     `<div class="bhint">Sæt flueben ved modellerne og tryk på knappen. De testes efter hinanden. En model, der går over grænsen, stoppes, og næste starter.</div>` +
     `<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:13px;margin:6px 0">${opts.map(o => `<label><input type="checkbox" class="bqc" value="${esc(o[0])}"> ${esc(o[1])}</label>`).join("")}</div>` +
     `<div class="brow"><select id="bqcases"><option value="quick">Hurtig test</option><option value="full">Fuld test</option></select>` +
-    `<input id="bqcap" type="number" min="1" max="30" value="${mins}" style="width:4.5em"> min pr. model` +
+    `<input id="bqcap" type="number" min="1" max="30" value="${mins}" style="width:4.5em"> min pr. opgave` +
     `<button type="button" data-bqadd>➕ Sæt valgte i kø</button></div>` +
     `<ul style="font-size:13px">${list}</ul>` +
     (items.length ? `<button type="button" data-bqclr>🗑 Ryd køen</button> <small>(stopper ikke den kørende test)</small>` : "") + `</details>`;
