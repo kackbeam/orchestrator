@@ -103,7 +103,7 @@ hvor du slap.
 | | |
 |---|---|
 | 🧭 **Milepæl for milepæl** | Planlæggeren planlægger kun næste skridt og bruger det, der faktisk skete. |
-| 🧪 **Testen afgør** | En opgave er først færdig, når orchestratorens egen kørsel af testen består. |
+| 🧪 **Testen afgør** | En opgave er først færdig, når orchestratorens egen kørsel af testen består. Har workeren lige bestået den via test-broen, og er intet ændret siden, genbruges kørslen. |
 | 🔁 **Nye forsøg og eskalering** | Efter 2 lokale fejl kan cloud-workeren tage over og bygge videre på ændringerne. |
 | ☁️ **Lokal, sky eller blandet** | Ollama-model lokalt, DeepSeek i skyen, NVIDIA NIM som cloud-worker eller planlægger, eller kun sky (`--cloud-only`). |
 | 🕵️ **Snyd-vagt** | Stopper, hvis testfiler ændres uden lov, eller der dukker diagnose- og mock-kode op. |

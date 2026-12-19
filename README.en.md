@@ -103,7 +103,7 @@ left off.
 | | |
 |---|---|
 | 🧭 **Milestone by milestone** | The planner only plans the next step and uses what actually happened. |
-| 🧪 **The test decides** | A task is only done when the orchestrator's own run of the test passes. |
+| 🧪 **The test decides** | A task is only done when the orchestrator's own run of the test passes. If the worker just passed it via the test bridge and nothing changed since, that run is reused. |
 | 🔁 **Retries and escalation** | After 2 local failures, the cloud worker can take over and build on the changes. |
 | ☁️ **Local, cloud or mixed** | Ollama model locally, DeepSeek in the cloud, NVIDIA NIM as cloud worker or planner, or cloud only (`--cloud-only`). |
 | 🕵️ **Cheat guard** | Stops if test files are changed without permission or diagnostic/mock code shows up. |
