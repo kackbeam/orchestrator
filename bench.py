@@ -164,10 +164,7 @@ def call_planner(kind, model, system, user):
         return plan, {"secs": round(secs, 1), "tokens": n, "tps": round(n / secs, 1) if secs else None,
                       "usd": round(usd, 4), "model": p.model}
     if kind == "nvidia":
-        p = o.NvidiaPlanner()
-        if model:
-            p.model = model
-            say(f"  (testen bruger {model}, ikke standardmodellen ovenfor)")
+        p = o.NvidiaPlanner(model or None)   # the line it prints names the model under test
         plan = p.call(system, user, o.PLAN_SCHEMA)
         secs = time.time() - t0
         return plan, {"secs": round(secs, 1), "tokens": None, "tps": None, "usd": 0, "model": p.model}

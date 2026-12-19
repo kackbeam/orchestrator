@@ -1806,13 +1806,13 @@ class NvidiaPlanner(DeepSeekPlanner):
     DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
     TIMEOUT = 300   # NVIDIA's free endpoints can hang; fail after 5 min instead of 30
 
-    def __init__(self):
+    def __init__(self, model=None):
         cfg = cloud_config("nvidia")
         if not cfg["key"]:
             sys.exit("NVIDIA_API_KEY mangler (sæt den som brugervariabel og start igen).")
         self.URL, self.key = cfg["base_url"], cfg["key"]
         self.max_tokens = cfg["max_tokens"]
-        self.model = os.environ.get("ORCH_NVIDIA_PLANNER_MODEL") or self.DEFAULT_MODEL
+        self.model = model or os.environ.get("ORCH_NVIDIA_PLANNER_MODEL") or self.DEFAULT_MODEL
         self.last_usage = {}
         say(f"NVIDIA-planner bruger modellen {self.model}")
 
