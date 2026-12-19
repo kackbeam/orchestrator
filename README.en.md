@@ -237,7 +237,7 @@ running and shows all projects. The interface is in Danish.
   tab of its own, and 📋 To-do stands beside 🛠 Handlinger.
 - **Plan:** the milestone's tasks with status.
 - **⚙ Settings:** planner, worker, models, cloud, reviews, timeouts and daily budget. Changes
-  take effect from the next task. The **🧪 Model test** lives here too (see below).
+  take effect from the next task. The **🧪 Model test** and **⚡ Speed test** live here too (see below).
 - **Questions:** buttons for approval and a field for corrections.
 - **Project picker:** switch between projects, and start or pause them. Only one runs at a
   time; another can be queued.
@@ -427,7 +427,7 @@ NIM as the cloud worker no cost is shown (it is unknown).
 | `liveproxy.py` | Proxy between worker and Ollama, so the live view can watch the model write. |
 | `kontekst.mjs` | Shows how much context the worker has used. |
 | `bench.py` / `bench_cases.py` | The model test and its fixed test tasks. |
-| `speed_test.py` | Speed test: the same prompt, 3 runs per model, without tools. Average in tokens/s. |
+| `speed_test.py` | Speed test: the same prompt, 3 runs per model, without tools. Average in tokens/s. Can be started under ⚙ in the web view. |
 | `autostart.ps1` | Puts the shared web page in Windows' Startup folder. |
 | `docs_sync.py` | Keeps README and wiki in step with the code after every commit, via a post-commit hook and DeepSeek. |
 | `profiles/` | dsh profiles for the DeepSeek cloud worker. |
