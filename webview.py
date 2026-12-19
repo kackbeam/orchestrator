@@ -2433,6 +2433,7 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #hnow .hwt.over .wb i{background:linear-gradient(90deg,#c0603a,#e08a5a)}
 @keyframes hshim{from{background-position:110% 0}to{background-position:-110% 0}}
 #hnow.prompt{--hc:#a9d4ff;--hb:#1e3247} #hnow.think{--hc:#cdb8ff;--hb:#2c2440} #hnow.say{--hc:var(--green);--hb:#1f3a29}
+#kill.armed{background:#b3261e;color:#fff;border-color:#ff6b6b}
 #hnow.tool,#hnow.wait{--hc:var(--amber);--hb:#3d3418} #hnow.test{--hc:#8fe0e8;--hb:#173439}
 #hnow.plan{--hc:#a9d4ff;--hb:#1e3247} #hnow.ask{--hc:var(--amber);--hb:#3d3418} #hnow.stop{--hc:var(--red);--hb:#3a2222}
 #q{--qa:#f2c14e;--qb1:#33290f;--qb2:#1c1810;--qbd:#6b5720;--qi:#4a3a14;
@@ -4491,8 +4492,14 @@ let startClicked = 0;
 let killArmed = 0;
 $("#kill").onclick = async () => {
   const kb = $("#kill");
-  if (Date.now() - killArmed > 4000) { killArmed = Date.now(); kb.textContent = "Tryk igen for nødstop"; setTimeout(() => { if (Date.now() - killArmed >= 4000) kb.textContent = "⛔ Nødstop"; }, 4100); return; }
-  killArmed = 0; kb.textContent = "⛔ Nødstop"; kb.disabled = true;
+  const since = Date.now() - killArmed;
+  if (since > 5000) {   // first press only arms it
+    killArmed = Date.now(); kb.textContent = "⚠ Tryk igen for at stoppe"; kb.classList.add("armed");
+    setTimeout(() => { if (Date.now() - killArmed >= 5000) { kb.textContent = "⛔ Nødstop"; kb.classList.remove("armed"); } }, 5100);
+    return;
+  }
+  if (since < 1000) return;   // a double tap or bounce right after arming does not count
+  killArmed = 0; kb.textContent = "⛔ Nødstop"; kb.classList.remove("armed"); kb.disabled = true;
   try { await post("/api/kill", {}); toast("⛔ Kørslen er stoppet med det samme"); setTimeout(poll, 300); }
   catch (err) { toast("Fejl: " + err.message); }
   finally { kb.disabled = false; }
