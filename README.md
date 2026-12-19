@@ -262,7 +262,8 @@ siden af 🛠 Handlinger, og 💭 Overvejelser har sin egen fane.
 
 ### Modeltest
 
-Under ⚙ ligger kortet **🧪 Modeltest**. Vælg 🧠 Planlægger eller 🛠 Worker og en model, og tryk
+Under ⚙ ligger kortet **🧪 Modeltest**. Vælg 🧠 Planlægger eller 🛠 Worker og en model (hver
+model på listen står med *planlægger* eller *worker*), og tryk
 **Hurtig test** (én opgave) eller **Fuld test** (let, mellem og svær). Alle modeller får præcis
 de samme opgaver:
 

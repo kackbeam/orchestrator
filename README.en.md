@@ -264,7 +264,8 @@ computer they are three equal panes side by side. On the phone 📋 To-do stands
 
 ### Model test
 
-Under ⚙ there is a **🧪 Modeltest** card. Pick 🧠 Planner or 🛠 Worker and a model, and press
+Under ⚙ there is a **🧪 Modeltest** card. Pick 🧠 Planner or 🛠 Worker and a model (each
+model in the list is tagged *planlægger* – planner – or *worker*), and press
 **Hurtig test** (quick: one task) or **Fuld test** (full: easy, medium and hard). Every model
 gets exactly the same tasks:
 
