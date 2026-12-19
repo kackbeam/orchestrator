@@ -10,7 +10,7 @@ import collections, json, re, threading, time, urllib.request
 
 STALL_S = 180      # 3 minutes without output
 CHECK_S = 30       # how often the stall rule is checked
-ERR = re.compile(r"HTTP \d{3}|API \d{3}|UNKNOWN_TOOL|ugyldigt svar|DEGRADED|timed out|Timeout|✘|forbindelsen", re.I)
+ERR = re.compile(r"HTTP \d{3}|API \d{3}|UNKNOWN_TOOL|ugyldigt svar|DEGRADED|timed out|Timeout|✘|forbindelsen|\b0 output-tokens", re.I)
 REPEAT_S = 120     # the same kind of error warns at most once every 2 minutes per case
 
 

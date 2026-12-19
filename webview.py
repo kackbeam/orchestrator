@@ -4730,7 +4730,7 @@ function benchAgg(type){
     by[k].last[e.case] = e;   // the newest result per test task counts
   }
   return Object.values(by).map(m => {
-    const L = Object.values(m.last), n = L.length, avg = n ? L.reduce((a, e) => a + (e.score || 0), 0) / n : 0;
+    const L = Object.values(m.last).filter(e => !e.down), n = L.length, avg = n ? L.reduce((a, e) => a + (e.score || 0), 0) / n : 0;
     const secs = L.filter(e => e.secs).map(e => e.secs), tps = L.filter(e => e.tps).map(e => e.tps);
     const usd = L.reduce((a, e) => a + (e.usd || 0), 0);
     return Object.assign(m, {avg, n, secs: secs.length ? secs.reduce((a, b) => a + b) / secs.length : 0,
@@ -4740,6 +4740,7 @@ function benchAgg(type){
 function scCls(v){ return v >= 75 ? "g" : v >= 50 ? "y" : "r"; }
 function benchCase(e){
   const ch = [];
+  if (e.down) ch.push(`<span>⛔ nede, ikke målt: ${e.down_reason || 'ingen svar'}</span>`);
   if (e.type === "planner") {
     if (e.auto != null) ch.push(`<span>🤖 automatisk ${e.auto}</span>`);
     if (e.judge_total != null) ch.push(`<span>⚖️ dommer ${e.judge_total}</span>`);

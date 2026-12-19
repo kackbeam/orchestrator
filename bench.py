@@ -17,7 +17,7 @@ bestået (50 ved 1. forsøg, 30 ved 2.), skjult test (op til 40) og en ren ændr
 
 Resultater: bench/results.jsonl. Status mens den kører: bench/status.json. Logs: bench/runs/.
 """
-import argparse, datetime, json, os, re, shutil, subprocess, sys, time, traceback, uuid
+import argparse, datetime, json, os, re, shutil, subprocess, sys, time, traceback, urllib.error, urllib.request, uuid
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -322,6 +322,24 @@ def make_project(case, run_dir):
 CLOUD_RUN = False
 
 
+def probe_down(provider, model):
+    """Ask the provider one tiny question. Returns the refusal text if the model cannot be used now
+    (HTTP error, e.g. NVIDIA's 'DEGRADED function'), or None if it answers."""
+    try:
+        cfg = o.cloud_config(provider)
+        body = json.dumps({"model": model, "messages": [{"role": "user", "content": "ok"}],
+                           "max_tokens": 5}).encode()
+        req = urllib.request.Request(cfg["base_url"] + "/chat/completions", body,
+                                     {"Content-Type": "application/json",
+                                      "Authorization": "Bearer " + cfg["key"]})
+        urllib.request.urlopen(req, timeout=60).read()
+        return None
+    except urllib.error.HTTPError as e:
+        return f"HTTP {e.code}: " + e.read().decode("utf-8", "replace")[:160]
+    except Exception as e:
+        return f"{type(e).__name__}: {str(e)[:160]}"
+
+
 def run_worker_bench(args, cases, run_id):
     global CLOUD_RUN
     CLOUD_RUN = args.kind in ("cloud", "nvidia")
@@ -392,6 +410,13 @@ def run_worker_bench(args, cases, run_id):
             say(f"  ✘ fejlede: {e}")
             entry.update(error=str(e)[:500], score=0)
             traceback.print_exc()
+        if CLOUD_RUN and not tok_total:   # no output at all: is the model down, or did it just fail?
+            prov = "nvidia" if args.kind == "nvidia" else "deepseek"
+            mdl = args.model if args.kind == "nvidia" else o.cloud_config("deepseek").get("cloud_model", "")
+            why = probe_down(prov, mdl)
+            if why:
+                entry.update(down=True, down_reason=why)
+                say(f"  ⛔ modellen svarer ikke, testen gælder ikke: {why}")
         entry["secs"] = round(time.time() - t0)
         entry["tokens"] = tok_total
         entry["tps"] = round(tok_total / gen_secs, 1) if gen_secs and tok_total else None
