@@ -2469,6 +2469,7 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #hpw .pw b{color:var(--text);font-weight:600} #hpw .ar{color:#5c6370}
 #hpw button.pw{font:inherit;color:inherit;cursor:pointer} #hpw button.pw:hover{border-color:#4a5262;background:#232833}
 #hpw .pw i{font-style:normal;font-size:10px;color:#6b7380}
+#hpw .pw .tps{margin-left:4px;padding-left:7px;border-left:1px solid #3a404c;color:#f2c84b;font-weight:600;font-variant-numeric:tabular-nums}
 #qpick{position:fixed;inset:0;z-index:60;display:none;background:#0008;align-items:flex-start;justify-content:center;padding-top:70px}
 #qpick.on{display:flex}
 #qpick .qb{width:min(420px,94vw);max-height:75vh;overflow:auto;background:#191c22;border:1px solid var(--line);border-radius:14px;padding:10px;box-shadow:0 12px 40px #000a}
@@ -3652,6 +3653,7 @@ function lline(line, mode, id){   // one text line in the current section
   }
   return lrow("k-say", "", ic, esc(line), id);
 }
+let liveTps = 0;   // tok/s of the worker's last model call, from the live file
 let lturn = null, lthk = null, lphase = "idle", lt0 = "", lstat = {}, lwait0 = null;   // lwait0: when the tool started   // current call's card / thinking group
 function lput(which, html){
   if (!html) return;
@@ -3959,6 +3961,7 @@ function liveFeed(text, reset){
         while (box.childElementCount > 400) box.firstElementChild.remove();
         lmode = "act"; continue; }
       if ((mm = m.match(/^={5} slut:?\s*(.*?)\s*={5}$/))) {
+        { const r = mm[1].match(/\((\d+) tok\/s\)/); if (r) liveTps = +r[1]; }   // the worker's speed on its last call
         buf.act += `<div class="tf"><span>📊 ${esc(mm[1])}</span></div>`; flush();
         if (lturn) { const t = lturn.parentElement; t.classList.remove("on"); const e = t.querySelector(".el"); if (e) e.textContent = ""; }
         { const t0 = hms(lt0), dm = (mm[1].match(/på ([\d.]+) min/) || [])[1];   // the tool starts when the call ends
@@ -4139,6 +4142,7 @@ function logPlace(el, line){
     const wnm = niceModel(wk ? wm[2].slice(wk[0].length) : wm ? wm[2] : "");
     const wnh = `<b>${esc(wnm)}</b>`;
     curWorker = wm ? `${wm[1]} ${wnm}` : "";
+    liveTps = 0;
     const wl = wm ? `<span class="wm" title="${esc(wm[2])}">${wm[1]} Worker ${wnh}` +
       `${wk && wk[1].toLowerCase() !== "dsh" ? ` · ${esc(wk[1])}` : ""}</span>` : "";
     el.insertAdjacentHTML("beforeend", `<details class="tsec run" open><summary>${logRow(line)}` +
@@ -4306,7 +4310,8 @@ function render(s){
         const pl = PLN[s.run.planner] || hcap(s.run.planner || "");
         const wk = curWorker || (s.run.cloud_only ? "☁ Sky" : "🖥 " + niceModel(s.run.worker || ""));
         h.innerHTML = `<button class="pw" data-qp="planner" title="Skift planlægger (gælder fra næste opgave)">🧠 <span class="lb">Planner</span> <b>${esc(pl)}</b> <i>▾</i></button><span class="ar">→</span>` +
-          `<button class="pw" data-qp="worker" title="Skift worker (gælder fra næste opgave)">🛠 <span class="lb">Worker</span> <b>${esc(wk)}</b> <i>▾</i></button>`;
+          `<button class="pw" data-qp="worker" title="Skift worker (gælder fra næste opgave)">🛠 <span class="lb">Worker</span> <b>${esc(wk)}</b>${(() => { const v = (lstat && lstat.tps) ? parseFloat(String(lstat.tps).replace(",", ".")) : liveTps;
+          return v ? `<span class="tps" title="Workerens hastighed på det seneste modelkald">⚡ ${Math.round(v)} tok/s</span>` : ""; })()} <i>▾</i></button>`;
       } else h.innerHTML = ""; } }
   state = s;
   const pill = $("#pill");

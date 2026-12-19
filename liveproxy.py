@@ -332,11 +332,13 @@ class LiveProxy:
                     self.active = False
                     dur = time.time() - (self.call_start or time.time())
                     toks = self.tokens
+                    gen = (self.last_token or 0) - (self.first_token or 0)   # generation time, from first to last token
+                    rate = toks / gen if toks > 1 and gen > 0.5 else 0
                     if aborted:
                         self.events.append(f"modelkald #{self.calls} blev afbrudt af dsh efter "
                                            f"{dur/60:.1f} min ({toks} tokens)")
                 self._write(f"\n===== {'AFBRUDT af dsh' if aborted else 'slut'}: {toks} tokens "
-                            f"på {dur/60:.1f} min =====\n")
+                            f"på {dur/60:.1f} min" + (f" ({rate:.0f} tok/s)" if rate else "") + " =====\n")
 
 
 def add_note(body, note):
