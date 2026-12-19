@@ -2530,7 +2530,8 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 .mtl .tlb i{display:block;height:100%;border-radius:5px;background:var(--green)}
 .mtl .tlb i.hi{background:var(--amber)} .mtl .tlb i.max{background:var(--red)}
 .mtl .tlv{color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums;font-size:12px}
-#hnow{position:relative;padding-right:144px}
+#hnow{position:relative;padding-right:210px}
+#hnow .hctx{display:none}
 #rings{position:absolute;right:10px;top:50%;transform:translateY(-50%);display:flex;gap:8px}
 .hring{position:relative;width:58px;height:58px}
 .hring svg{width:100%;height:100%;transform:rotate(-90deg)}
@@ -2538,12 +2539,13 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 .hring .gt{stroke:#2a2e36}
 .hring .gv{stroke:var(--green);stroke-linecap:round;stroke-dasharray:113.1;stroke-dashoffset:113.1;transition:stroke-dashoffset .8s ease,stroke .4s}
 .hring.hi .gv{stroke:var(--amber)} .hring.max .gv{stroke:var(--red)}
+#ctxg .gv{stroke:#b49cff} #ctxg.hi .gv{stroke:var(--amber)} #ctxg.max .gv{stroke:var(--red)} #ctxg small{font-size:7.5px;letter-spacing:.02em}
 #vramg .gv{stroke:#7fb4ff} #vramg.hi .gv{stroke:var(--amber)} #vramg.max .gv{stroke:var(--red)}
 .hring b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:700 14px ui-monospace,Consolas,monospace;
   color:var(--text);font-variant-numeric:tabular-nums;padding-bottom:7px}
 .hring small{position:absolute;left:0;right:0;bottom:13px;text-align:center;font-size:9px;letter-spacing:.06em;color:var(--dim)}
 .hring.off{opacity:.35}
-@media (max-width:640px){ #hnow{padding-right:62px} #vramg{display:none} .hring{width:48px;height:48px} #rings{right:7px} .hring b{font-size:12px;padding-bottom:6px} .hring small{bottom:10px;font-size:8px} }
+@media (max-width:640px){ #hnow{padding-right:112px} #ctxg small{font-size:6.5px} #vramg{display:none} .hring{width:48px;height:48px} #rings{right:7px} .hring b{font-size:12px;padding-bottom:6px} .hring small{bottom:10px;font-size:8px} }
 #hnow .hwt:empty{display:none}
 #hnow .hwt .wb{flex:1;min-width:60px;max-width:520px;height:9px;border-radius:5px;background:#2a2e36;overflow:hidden;position:relative}
 #hnow .hwt .wb i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:linear-gradient(90deg,#b8862a,var(--amber));transition:width .9s linear}
@@ -3452,7 +3454,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
     <span class="hc" id="hel"></span><span class="hctx" id="hctx"></span></div>
     <div class="hdo" id="hdo"><span class="hact" id="hact"></span><span class="hwhim" id="hwhim"></span></div>
     <div class="hwt" id="hwt"></div>
-    <div id="rings"><div class="hring" id="vramg" title="Grafikkortets hukommelse"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="vramv" cx="22" cy="22" r="18"/></svg><b id="vramp">–</b><small>VRAM</small></div><div class="hring" id="gpug" title="Grafikkort"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="gpuv" cx="22" cy="22" r="18"/></svg><b id="gpup">–</b><small>GPU</small></div></div></div>
+    <div id="rings"><div class="hring off" id="ctxg" title="Workerens kontekst"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="ctxv" cx="22" cy="22" r="18"/></svg><b id="ctxp">–</b><small>KONTEKST</small></div><div class="hring" id="vramg" title="Grafikkortets hukommelse"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="vramv" cx="22" cy="22" r="18"/></svg><b id="vramp">–</b><small>VRAM</small></div><div class="hring" id="gpug" title="Grafikkort"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="gpuv" cx="22" cy="22" r="18"/></svg><b id="gpup">–</b><small>GPU</small></div></div></div>
   <div id="xp" class="none"><div id="xpw"><span id="xpt"></span><div id="xps"></div></div><span id="xpn"></span></div>
 </header>
 <div id="qback"></div>
@@ -3773,6 +3775,11 @@ function hnow(){
   const c = lstat.ctx;
   $("#hctx").innerHTML = run && c ? `<span class="bar ${+c[3] >= 85 ? "max" : +c[3] >= 70 ? "hi" : ""}"><i style="width:${Math.min(100, +c[3])}%"></i></span>kontekst ${c[3]}%` : "";
   $("#hctx").title = c ? `kontekst ${c[1]}k af ${c[2]}k` + (lstat.tps ? ` · ${lstat.tps} tok/s` : "") : "";
+  { const g = $("#ctxg"), on = !!(run && c), p = on ? Math.min(100, +c[3]) : 0;   // context ring beside VRAM and GPU
+    if (g) { g.classList.toggle("off", !on); g.classList.toggle("hi", on && p >= 70 && p < 85); g.classList.toggle("max", on && p >= 85);
+      $("#ctxp").textContent = on ? Math.round(p) + "%" : "–";
+      $("#ctxv").style.strokeDashoffset = (113.1 * (1 - p / 100)).toFixed(1);
+      g.title = on ? `Workerens kontekst: ${c[1]}k af ${c[2]}k tokens` + (lstat.tps ? ` · ${lstat.tps} tok/s` : "") : "Workerens kontekst (ingen model i gang)"; } }
   $("#hact").textContent = hcap(act);
   $("#hdo").title = (t ? t.id + " " + (t.title || "") : hsub) + (tip ? "\n" + tip : "");
   const wh = $("#hwhim"); wh.textContent = fun ? hwhim(ph) : ""; wh.className = "hwhim" + (ph === "idle" ? " plain" : "");
