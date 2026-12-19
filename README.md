@@ -135,7 +135,7 @@ hvor du slap.
 - **En planlægger** (mindst én):
   - DeepSeek API, med `DEEPSEEK_API_KEY` (standard; billig)
   - NVIDIA NIM, med `NVIDIA_API_KEY` (`--planner nvidia`; standard Nemotron 3.5 Super)
-  - Claude, via `ANTHROPIC_API_KEY` eller Claude Code
+  - Claude: Claude Code CLI (abonnement) først, ellers `ANTHROPIC_API_KEY`
   - en lokal model i Ollama (`--planner local`; gratis, men svagere)
 - **Valgfrit:**
   - `NVIDIA_API_KEY` hvis cloud-workeren eller planlæggeren skal køre på NVIDIA NIM i stedet for DeepSeek
