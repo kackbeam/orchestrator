@@ -123,7 +123,7 @@ left off.
 | ⏭️ **Project queue** | Several projects in a queue that start by themselves when the running one stops. |
 | 👆 **Answer from the push** | The question's choices (e.g. Yes / Commit) are buttons in the push, with one-time codes. |
 | 🧪 **Model test** | Give planner and worker models the same test tasks, score them and compare them on a leaderboard. A table compares every tested model, and **Brug de bedste** (use the best) sets the best as planner and worker. During a test it warns (log, push and a short explanation) if a worker model is quiet for 3 minutes or the log shows errors. |
-| 📟 **Model status** | At the top of the page: what the worker is doing in plain words, and a bar with a clock while it waits on a job. On the right of the card, two rings: the graphics card's load and its memory (VRAM). |
+| 📟 **Model status** | At the top of the page: what the worker is doing in plain words, and a bar with a clock while it waits on a job. On the right of the card, three rings: the worker's context, the graphics card's load and its memory (VRAM). |
 
 ## Requirements
 
@@ -234,9 +234,11 @@ running and shows all projects. The interface is in Danish.
   e.g. ⏳ 3:12 / 10:00. While a test runs outside the sandbox, it is shown at the top of the
   status card with the test's name and a clock, e.g. 🧪 … · ⏱ 3:12. When the test is done,
   ✔ Test bestod or ✘ Test fejlede (test passed / failed) is shown there for 15 seconds. On the
-  right of the card are two rings: one for the graphics card's load (yellow from 60 %, red from
-  85 %) and one for its memory (VRAM, yellow from 85 %, red from 97 %; hidden on the phone).
-  Hover a ring to see the card's name, VRAM, temperature and watts.
+  right of the card are three rings: the worker's context (purple, yellow from 70 %, red from
+  85 %; faded out when no model is running), the graphics card's load (yellow from 60 %, red
+  from 85 %) and its memory (VRAM, yellow from 85 %, red from 97 %; hidden on the phone).
+  Hover a ring to see the context's tokens and tok/s, or the card's name, VRAM, temperature and
+  watts.
 - **☀️ Skærm (screen):** keeps the phone's screen on while the page is open (needs https via Tailscale).
 - **Log:** everything the console shows, with the filters All, Important and Errors. Tool calls
   have coloured chips (read, edit, run), and the context % only shows when it changes.
