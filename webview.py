@@ -878,7 +878,7 @@ def bench_info():
                        ({"judge_total": j.get("total"), "judge_scores": j.get("scores"), "comment": j.get("comment")} if j else {}))
     except OSError:
         pass
-    return {"status": st, "log": log, "results": res}
+    return {"status": st, "log": log, "results": res, "queue": queue_read()}
 
 
 def bench_detail(eid):
@@ -964,6 +964,90 @@ def bench_stop():
     st.update(running=False, phase="stoppet af dig", ended=time.time())
     (BENCH_DIR / "status.json").write_text(json.dumps(st), encoding="utf-8")
     return 200, "Modeltesten er stoppet"
+
+
+BENCH_QUEUE = BENCH_DIR / "queue.json"
+_BQ_MAX = 30
+
+
+def queue_read():
+    q = read_json(BENCH_QUEUE) or {}
+    return {"items": [x for x in (q.get("items") or []) if isinstance(x, dict)],
+            "cap": int(q.get("cap") or 300), "started": q.get("started")}
+
+
+def queue_write(q):
+    BENCH_DIR.mkdir(exist_ok=True)
+    tmp = BENCH_DIR / "queue.tmp"
+    tmp.write_text(json.dumps(q, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, BENCH_QUEUE)
+
+
+def queue_add(body):
+    """Put models in the test queue. Each item is one model; they are tested one after another."""
+    typ = str(body.get("type") or "")
+    cases = "full" if body.get("cases") == "full" else "quick"
+    try:
+        cap = min(max(int(body.get("cap") or 300), 60), 1800)
+    except (TypeError, ValueError):
+        cap = 300
+    raw = body.get("items") or []
+    if typ not in ("planner", "worker") or not isinstance(raw, list) or not raw:
+        return 400, "ugyldig kø"
+    with _BENCH_LOCK:
+        q = queue_read()
+        for it in raw[:_BQ_MAX]:
+            if not isinstance(it, dict):
+                continue
+            item = {"type": typ, "kind": str(it.get("kind") or "")[:20],
+                    "model": str(it.get("model") or "")[:120], "cases": cases}
+            if item not in q["items"]:   # the same model is not queued twice
+                q["items"].append(item)
+        q["cap"] = cap
+        queue_write(q)
+    return 200, f"{len(q['items'])} i køen"
+
+
+def queue_clear():
+    """Empties the waiting list. A test that is already running is not stopped."""
+    with _BENCH_LOCK:
+        q = queue_read()
+        q["items"] = []
+        queue_write(q)
+    return 200, "Køen er ryddet (den kørende test stopper ikke)"
+
+
+def bench_queue_loop():
+    """Background loop: starts the next queued model when no test runs, and stops a model that
+    goes over its time cap, so the next one can start."""
+    while True:
+        time.sleep(5)
+        try:
+            with _BENCH_LOCK:
+                q = queue_read()
+                st = read_json(BENCH_DIR / "status.json") or {}
+                busy = bool(st.get("running")) and pid_alive(st.get("pid"))
+                if busy:
+                    if q.get("started") and time.time() - q["started"] > q["cap"]:
+                        bench_stop()
+                        q["started"] = None
+                        queue_write(q)
+                    continue
+                if not q["items"]:
+                    if q.get("started"):
+                        q["started"] = None
+                        queue_write(q)
+                    continue
+                code, _ = bench_start(q["items"][0])
+                if code == 200:
+                    q["items"].pop(0)
+                    q["started"] = time.time()
+                    queue_write(q)
+                elif code != 409:   # a bad item is dropped so the queue does not get stuck on it
+                    q["items"].pop(0)
+                    queue_write(q)
+        except Exception as e:
+            print("bench-kø:", e, file=sys.stderr)
 
 
 def system_info():
@@ -1939,10 +2023,12 @@ def _route_post(self):
             body = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
             return self._send(400, {"error": "ugyldig json"})
-        if u.path in ("/api/bench-start", "/api/bench-stop", "/api/bench-delete"):
+        if u.path in ("/api/bench-start", "/api/bench-stop", "/api/bench-delete", "/api/bench-queue-add", "/api/bench-queue-clear"):
             b = body if isinstance(body, dict) else {}
             code, msg = (bench_start(b) if u.path == "/api/bench-start" else
-                         bench_delete(b.get("id")) if u.path == "/api/bench-delete" else bench_stop())
+                         bench_delete(b.get("id")) if u.path == "/api/bench-delete" else
+                         queue_add(b) if u.path == "/api/bench-queue-add" else
+                         queue_clear() if u.path == "/api/bench-queue-clear" else bench_stop())
             return self._send(code, {"ok": code == 200, "message": msg, "error": None if code == 200 else msg})
         if u.path in ("/api/select", "/api/start", "/api/start-cancel", "/api/project-pause", "/api/line"):
             return _route_projects(self, u.path, body if isinstance(body, dict) else {})
@@ -2215,6 +2301,7 @@ def start_background(orch, port=DEFAULT_PORT, host=DEFAULT_HOST, say=print):
     except OSError as e:
         say(f"Webside ikke startet (port {port} optaget? {e}). Kør evt. 'web' for sig.")
         return None
+    threading.Thread(target=bench_queue_loop, daemon=True, name="benchqueue").start()
     threading.Thread(target=srv.serve_forever, daemon=True, name="webview").start()
     describe(port, say)
     return srv
@@ -4700,6 +4787,7 @@ function renderStats(){
 function benchFree(){ if (!benchHold) return; benchHold = false; if (benchHeld) { benchHeld = false; setTimeout(renderBench, 50); } }
 ["pointerup", "pointercancel", "touchend", "touchcancel"].forEach(t => window.addEventListener(t, benchFree, {passive: true}));
 let benchDelArm = {}, benchLog = {top: 0, bottom: true}, benchLastH = "", benchHold = false, benchHeld = false;
+let bqSel = new Set();
 let benchData = null, benchType = localStorage.orchBenchType || "planner", benchOpen = {}, benchPlans = {}, benchArm = 0;
 const BCASES = {planner: ["P1", "P2", "P3"], worker: ["W1", "W2", "W3"]};
 async function loadBench(){
@@ -4738,6 +4826,21 @@ function benchAgg(type){
   }).sort((a, b) => b.avg - a.avg || b.n - a.n);
 }
 function scCls(v){ return v >= 75 ? "g" : v >= 50 ? "y" : "r"; }
+function benchQueueHtml(opts, run){
+  const q = (benchData && benchData.queue) || {items: [], cap: 300};
+  const items = q.items || [], mins = Math.round((q.cap || 300) / 60);
+  const name = it => { const o = opts.find(x => x[0] === it.kind + ":" + (it.model || "")); return o ? o[1] : (it.kind + " " + it.model); };
+  const list = items.length ? items.map(it => `<li>${esc(name(it))} <small>(${it.cases === "full" ? "fuld" : "hurtig"})</small></li>`).join("") : "<li><small>ingen i køen</small></li>";
+  const state = items.length ? (run ? "kører nu · " + items.length + " venter" : items.length + " venter") : "tom";
+  return `<details class="bq"><summary>☑ Sæt flere i kø (${esc(state)})</summary>` +
+    `<div class="bhint">Sæt flueben ved modellerne og tryk på knappen. De testes efter hinanden. En model, der går over grænsen, stoppes, og næste starter.</div>` +
+    `<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:13px;margin:6px 0">${opts.map(o => `<label><input type="checkbox" class="bqc" value="${esc(o[0])}"> ${esc(o[1])}</label>`).join("")}</div>` +
+    `<div class="brow"><select id="bqcases"><option value="quick">Hurtig test</option><option value="full">Fuld test</option></select>` +
+    `<input id="bqcap" type="number" min="1" max="30" value="${mins}" style="width:4.5em"> min pr. model` +
+    `<button type="button" data-bqadd>➕ Sæt valgte i kø</button></div>` +
+    `<ul style="font-size:13px">${list}</ul>` +
+    (items.length ? `<button type="button" data-bqclr>🗑 Ryd køen</button> <small>(stopper ikke den kørende test)</small>` : "") + `</details>`;
+}
 function benchCase(e){
   const ch = [];
   if (e.down) ch.push(`<span>⛔ nede, ikke målt: ${e.down_reason || 'ingen svar'}</span>`);
@@ -4796,6 +4899,7 @@ function renderBench(){
     `<div class="brow"><select id="bsel">${opts.map(o => `<option value="${esc(o[0])}"${o[0] === cur ? " selected" : ""}>${esc(o[1])}</option>`).join("")}</select>` +
     `<button type="button" data-bc="quick"${run ? " disabled" : ""}>🧪 Hurtig test</button><button type="button" class="full" data-bc="full"${run ? " disabled" : ""}>🧪 Fuld test</button></div>` +
     `<div class="bhint">${esc(hint)} Hurtig = den lette opgave, fuld = alle tre.</div>`;
+  h += benchQueueHtml(opts, run);
   if (run || (st.phase && st.ended && Date.now() / 1000 - st.ended < 600)) {
     const n = st.n || 0, i = st.i || 0, bars = [];
     for (let k = 1; k <= n; k++) bars.push(`<i class="${k < i || (!run && k <= i) ? "d" : k === i && run ? "c" : ""}"></i>`);
@@ -4841,6 +4945,19 @@ function renderBench(){
     try { await post("/api/bench-start", {type: benchType, kind, model, cases: b.dataset.bc}); toast("Modeltesten er startet"); }
     catch (err) { toast("Fejl: " + err.message); }
     setTimeout(loadBench, 800);
+  });
+  e.querySelectorAll(".bqc").forEach(c => { c.checked = bqSel.has(c.value); c.onchange = () => { c.checked ? bqSel.add(c.value) : bqSel.delete(c.value); }; });
+  e.querySelectorAll("details.bq").forEach(d => { d.open = !!benchOpen.bq; d.ontoggle = () => { benchOpen.bq = d.open; }; });
+  e.querySelectorAll("[data-bqadd]").forEach(b => b.onclick = async () => {
+    const items = [...bqSel].map(v => ({kind: v.split(":")[0], model: v.split(":").slice(1).join(":")}));
+    if (!items.length) { toast("Sæt flueben ved mindst én model"); return; }
+    try { await post("/api/bench-queue-add", {type: benchType, cases: $("#bqcases").value, cap: Number($("#bqcap").value) * 60, items}); bqSel.clear(); toast(items.length + " model(ler) sat i kø"); }
+    catch (err) { toast("Fejl: " + err.message); }
+    loadBench();
+  });
+  e.querySelectorAll("[data-bqclr]").forEach(b => b.onclick = async () => {
+    try { await post("/api/bench-queue-clear", {}); toast("Køen er ryddet"); } catch (err) { toast("Fejl: " + err.message); }
+    loadBench();
   });
   const sb = $("#bstop");
   if (sb) sb.onclick = async () => {
