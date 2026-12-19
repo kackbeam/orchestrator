@@ -2500,6 +2500,18 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
   -webkit-background-clip:text;background-clip:text;color:transparent;animation:hshim 2.6s linear infinite}
 #hnow .hwhim.plain{animation:none;background:none;color:var(--dim)}
 #hnow .hwt{display:flex;align-items:center;gap:10px;margin-top:8px}
+#hnow{position:relative;padding-right:78px}
+#gpug{position:absolute;right:10px;top:50%;transform:translateY(-50%);width:58px;height:58px}
+#gpug svg{width:100%;height:100%;transform:rotate(-90deg)}
+#gpug circle{fill:none;stroke-width:5}
+#gpug .gt{stroke:#2a2e36}
+#gpug .gv{stroke:var(--green);stroke-linecap:round;stroke-dasharray:113.1;stroke-dashoffset:113.1;transition:stroke-dashoffset .8s ease,stroke .4s}
+#gpug.hi .gv{stroke:var(--amber)} #gpug.max .gv{stroke:var(--red)}
+#gpug b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:700 14px ui-monospace,Consolas,monospace;
+  color:var(--text);font-variant-numeric:tabular-nums;padding-bottom:7px}
+#gpug small{position:absolute;left:0;right:0;bottom:13px;text-align:center;font-size:9px;letter-spacing:.06em;color:var(--dim)}
+#gpug.off{opacity:.35}
+@media (max-width:640px){ #hnow{padding-right:62px} #gpug{width:48px;height:48px;right:7px} #gpug b{font-size:12px;padding-bottom:6px} #gpug small{bottom:10px;font-size:8px} }
 #hnow .hwt:empty{display:none}
 #hnow .hwt .wb{flex:1;min-width:60px;max-width:520px;height:9px;border-radius:5px;background:#2a2e36;overflow:hidden;position:relative}
 #hnow .hwt .wb i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:linear-gradient(90deg,#b8862a,var(--amber));transition:width .9s linear}
@@ -3357,7 +3369,8 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
   <div id="hnow"><div class="hn1"><span class="hph" id="hph">Henter status …</span><span class="hc" id="hnt"></span>
     <span class="hc" id="hel"></span><span class="hctx" id="hctx"></span></div>
     <div class="hdo" id="hdo"><span class="hact" id="hact"></span><span class="hwhim" id="hwhim"></span></div>
-    <div class="hwt" id="hwt"></div></div>
+    <div class="hwt" id="hwt"></div>
+    <div id="gpug" title="Grafikkort"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="gpuv" cx="22" cy="22" r="18"/></svg><b id="gpup">–</b><small>GPU</small></div></div>
   <div id="xp" class="none"><div id="xpw"><span id="xpt"></span><div id="xps"></div></div><span id="xpn"></span></div>
 </header>
 <div id="qback"></div>
@@ -5177,7 +5190,21 @@ function renderBench(){
 async function loadSys(){
   try { const r = await fetch("/api/system", {cache: "no-store"}); if (r.ok) { sysData = await r.json(); renderSys(); } } catch (e) {}
 }
-setInterval(() => { if (pane === "set" && !document.hidden) loadSys(); }, 5000);
+function renderGpu(){
+  const e = $("#gpug"); if (!e) return;
+  const g = sysData && sysData.gpu, u = g && g.util != null ? Math.max(0, Math.min(100, g.util)) : null;
+  e.classList.toggle("off", u == null);
+  e.classList.toggle("hi", u != null && u >= 60 && u < 85); e.classList.toggle("max", u != null && u >= 85);
+  $("#gpup").textContent = u == null ? "–" : Math.round(u) + "%";
+  $("#gpuv").style.strokeDashoffset = (113.1 * (1 - (u || 0) / 100)).toFixed(1);
+  e.title = g ? `${g.name}: ${u == null ? "?" : Math.round(u)} % belastning · VRAM ${gb(g.mem)} / ${gb(g.memt)} GB` +
+    (g.temp != null ? ` · ${Math.round(g.temp)} °C` : "") + (g.w != null ? ` · ${Math.round(g.w)} W` : "") : "Grafikkort: ingen data";
+}
+async function loadGpu(){
+  try { const r = await fetch("/api/system", {cache: "no-store"}); if (r.ok) { sysData = await r.json(); renderGpu(); if (pane === "set") renderSys(); } } catch (e) {}
+}
+setInterval(() => { if (!document.hidden) loadGpu(); }, 5000);
+setTimeout(loadGpu, 500);
 function gb(x){ return x >= 10 ? x.toFixed(0) : x.toFixed(1); }
 function bar(label, used, total, extra, calm){
   const p = total ? Math.min(100, used / total * 100) : 0;
