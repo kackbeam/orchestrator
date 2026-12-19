@@ -230,7 +230,9 @@ viser alle projekter.
   kontekstforbrug og milepælens fremskridt. Venter workeren på et værktøj med en tidsgrænse,
   fyldes en bjælke op med et ur, fx ⏳ 3:12 / 10:00. Kører en test uden for sandkassen, står
   det øverst i statusrubrikken med testens navn og et ur, fx 🧪 … · ⏱ 3:12. Når testen er
-  slut, står ✔ Test bestod eller ✘ Test fejlede samme sted i 15 sekunder. I højre side af kortet
+  slut, står ✔ Test bestod eller ✘ Test fejlede samme sted i 15 sekunder. Øverst ved siden af
+  projektnavnet viser to små mærker planlæggeren og den worker, der kører den aktuelle opgave,
+  fx 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B. I højre side af kortet
   sidder tre ringe: workerens kontekst (lilla, gul fra 70 %, rød fra 85 %; dæmpet når ingen
   model kører), grafikkortets belastning (gul fra 60 %, rød fra 85 %) og hukommelsen (VRAM, gul
   fra 85 %, rød fra 97 %; skjult på telefonen). Hold musen over en ring for at se kontekstens

@@ -233,7 +233,9 @@ running and shows all projects. The interface is in Danish.
   progress. When the worker waits on a tool with a time limit, a bar fills up with a clock,
   e.g. ⏳ 3:12 / 10:00. While a test runs outside the sandbox, it is shown at the top of the
   status card with the test's name and a clock, e.g. 🧪 … · ⏱ 3:12. When the test is done,
-  ✔ Test bestod or ✘ Test fejlede (test passed / failed) is shown there for 15 seconds. On the
+  ✔ Test bestod or ✘ Test fejlede (test passed / failed) is shown there for 15 seconds. At the
+  top, next to the project name, two small pills show the planner and the worker on the current
+  task, e.g. 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B. On the
   right of the card are three rings: the worker's context (purple, yellow from 70 %, red from
   85 %; faded out when no model is running), the graphics card's load (yellow from 60 %, red
   from 85 %) and its memory (VRAM, yellow from 85 %, red from 97 %; hidden on the phone).
