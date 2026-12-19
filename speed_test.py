@@ -90,8 +90,14 @@ def main():
                 row = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "provider": label, "model": model,
                        "run": i, **res}
             except Exception as e:
+                why = str(e)
+                if hasattr(e, "read"):   # HTTPError: the body says why (e.g. NVIDIA's "DEGRADED function")
+                    try:
+                        why += ": " + e.read().decode("utf-8", "replace")[:200]
+                    except Exception:
+                        pass
                 row = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "provider": label, "model": model,
-                       "run": i, "error": str(e)[:200], "tps": None}
+                       "run": i, "error": why[:300], "tps": None}
             with RESULTS.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
             print(f"  {model} #{i}: {row.get('tps')} tok/s, {row.get('tokens')} tokens"
