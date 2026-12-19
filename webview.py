@@ -702,6 +702,7 @@ MODEL_RE = re.compile(r"^[\w.:/@-]{1,120}\Z")
 SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "planner": ("choice", ["", "deepseek", "claude", "local", "nvidia"]),
     "nvidia_planner_model": ("model", None),
+    "claude_model": ("choice", ["", "opus", "sonnet", "haiku"]),
     "worker": ("choice", ["", "dsh", "hermes"]),
     "cloud": ("choice", ["", "auto", "off", "only"]),
     "cloud_provider": ("choice", ["", "deepseek", "nvidia"]),
@@ -4619,6 +4620,7 @@ const SET = [
   ["hermes_model", "🪶", "Lokal model til Hermes", "ollama", null, ""],
   ["deepseek_model", "🧠", "Planlægger-model (DeepSeek)", "deepseek", null, "Standard: DeepSeek Flash."],
   ["nvidia_planner_model", "🧠", "Planlægger-model (NVIDIA)", "nvm", null, "Kun med planlægger = NVIDIA. Standard: Nemotron 3.5 Super 120B."],
+  ["claude_model", "🧠", "Planlægger-model (Claude)", "seg", [["opus","Opus"],["sonnet","Sonnet"],["haiku","Haiku"]], "Kun med planlægger = Claude. Kører via Claude Code på dit abonnement. Intet valgt = Claude Codes egen standard."],
   ["local_model", "🏠", "Planlægger-model (lokal)", "ollama", null, "Kun med planlægger = Lokal. Standard: Qwen4 35B · 64k."],
   ["cloud_provider", "☁️", "Cloud-worker-leverandør", "seg", [["deepseek","DeepSeek"],["nvidia","NVIDIA"]], "Hvilken API workeren bruger. Planlæggeren og reviews bliver altid ved DeepSeek."],
   ["cloud_model", "☁️", "Cloud-worker-model", "cloudm", null, "Standard: DeepSeek Flash, ved NVIDIA MiniMax M3.1 Flash."],
@@ -5246,7 +5248,7 @@ function setStat(){
   const v = setData.settings || {}, o = setData.options || {}, run = (state && state.run) || {};
   const pl = v.planner || run.planner || "deepseek", wk = v.worker || run.worker || "dsh";
   const PLN = {deepseek: "DeepSeek", nvidia: "NVIDIA", claude: "Claude", local: "Lokal"};
-  const plm = pl === "deepseek" ? (v.deepseek_model || "deepseek-flash") : pl === "nvidia" ? (v.nvidia_planner_model || "nvidia/nemotron-3.5-super-vl-120b-a12b") : pl === "local" ? (v.local_model || "qwen4-35b-64k") : "";
+  const plm = pl === "deepseek" ? (v.deepseek_model || "deepseek-flash") : pl === "nvidia" ? (v.nvidia_planner_model || "nvidia/nemotron-3.5-super-vl-120b-a12b") : pl === "local" ? (v.local_model || "qwen4-35b-64k") : pl === "claude" ? (v.claude_model || "") : "";
   const wm = wk === "hermes" ? (v.hermes_model || "") : (v.dsh_model || o.dsh_default || "");
   const cl = v.cloud || (run.cloud_only ? "only" : run.no_cloud ? "off" : "auto");
   const mb = x => ` · <b class="mdl">${esc(mDisp(x))}</b>`;

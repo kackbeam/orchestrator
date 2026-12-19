@@ -28,6 +28,7 @@ SETTINGS_ENV = {
     "local_model": "ORCH_LOCAL_MODEL", "deepseek_model": "ORCH_DEEPSEEK_MODEL",
     "cloud_model": "ORCH_CLOUD_MODEL", "cloud_effort": "ORCH_CLOUD_EFFORT",
     "cloud_provider": "ORCH_CLOUD_PROVIDER", "nvidia_planner_model": "ORCH_NVIDIA_PLANNER_MODEL",
+    "claude_model": "ORCH_CLAUDE_MODEL",
     "cloud_max": "ORCH_CLOUD_MAX", "review_milestone": "ORCH_REVIEW_MILESTONE",
     "review_tests": "ORCH_REVIEW_TESTS", "worker_timeout_min": "ORCH_WORKER_TIMEOUT_MIN",
     "notify_hours": "ORCH_NOTIFY_HOURS", "vision_model": "ORCH_VISION_MODEL",
@@ -694,7 +695,7 @@ GUARD_SCHEMA = {
 GUARD_DIFF_MAX = 150_000   # characters of diff sent to Claude
 
 
-def claude_cli_call(system, user, schema, timeout=600):
+def claude_cli_call(system, user, schema, timeout=600, model=None):
     """One question to Claude through the Claude Code CLI (claude -p), which runs on the user's
     Claude subscription. No tools, no MCP, no session saved; the prompt goes in on stdin.
     Returns the parsed JSON answer, or raises RuntimeError."""
@@ -704,7 +705,8 @@ def claude_cli_call(system, user, schema, timeout=600):
     with tempfile.TemporaryDirectory() as tmp:   # empty folder: no project files or CLAUDE.md
         try:
             p = subprocess.run([exe, "-p", "--output-format", "json", "--tools", "", "--no-session-persistence",
-                                "--strict-mcp-config", "--json-schema", json.dumps(schema), "--system-prompt", system],
+                                "--strict-mcp-config", "--json-schema", json.dumps(schema), "--system-prompt", system]
+                               + (["--model", model] if model else []),
                                input=user, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                cwd=tmp, timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -1450,12 +1452,13 @@ class ClaudePlanner:
         self.anthropic = anthropic
         self.client = anthropic.Anthropic()
         self.cost = 0.0
+        self.model = os.environ.get("ORCH_CLAUDE_MODEL", "").strip()   # "" = Claude Code's own default
 
     def call(self, system, user, schema, effort="high"):
         # First the Claude Code CLI (the user's subscription, no API credit needed), then the API key
         try:
-            say("  claude: via Claude Code (abonnement)")
-            return claude_cli_call(system, user, schema)
+            say(f"  claude: via Claude Code (abonnement), model: {self.model or 'Claude Codes standard'}")
+            return claude_cli_call(system, user, schema, model=self.model or None)
         except Exception as e:
             say(f"  claude CLI kunne ikke svare ({str(e)[:160]}), prøver API-nøglen")
         try:
