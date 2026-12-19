@@ -243,7 +243,8 @@ running and shows all projects. The interface is in Danish.
   time; another can be queued.
 - **▶ Start:** when the project shown is stopped, **⏸ Pause** at the bottom becomes **▶ Start**.
 - **⛔ Nødstop** (emergency stop): stops the run at once (tap twice) without finishing the
-  current task. **⏸ Pause** finishes the task first.
+  current task. The second tap must come 1–5 seconds after the first, and the button turns
+  red while it waits for it. **⏸ Pause** finishes the task first.
 
 The page follows along while the model works, and reloads itself when `webview.py` changes.
 It is built phone-first but also works on a big screen. On a wide screen all tabs share one

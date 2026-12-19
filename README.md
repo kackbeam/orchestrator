@@ -241,7 +241,8 @@ viser alle projekter.
   ad gangen; et nyt kan sættes i kø.
 - **▶ Start:** når det viste projekt er stoppet, bliver **⏸ Pause** nederst på siden til **▶ Start**.
 - **⛔ Nødstop:** stopper kørslen med det samme (tryk to gange), uden at gøre den aktuelle
-  opgave færdig. **⏸ Pause** gør opgaven færdig først.
+  opgave færdig. Det andet tryk skal komme 1–5 sek. efter det første, og knappen bliver rød,
+  mens den venter på det. **⏸ Pause** gør opgaven færdig først.
 
 Siden følger med, mens modellen arbejder, og opdaterer sig selv, når `webview.py` ændres.
 Den er bygget til telefonen først, men fungerer også på en stor skærm. På en bred skærm står
