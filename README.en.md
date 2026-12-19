@@ -282,15 +282,18 @@ gets exactly the same tasks:
   prompt. Score = 40 % automatic checks (fields, test, files, size, coverage) + 60 % a judge
   from the configured cloud provider (DeepSeek or NVIDIA NIM) rating coverage, task size,
   self-containedness, testability and order.
-- **Worker:** solves three small coding tasks in a temporary git project, in the sandbox and
-  with the test bridge. Score = visible test (50 on the 1st attempt, 30 on the 2nd), a hidden
-  test the worker can't see (up to 40) and a clean change for the cheat guard (10).
+- **Worker:** solves five small coding tasks in a temporary git project, in the sandbox and
+  with the test bridge: Roman numerals with a CLI, debugging a cash book, a binary frame
+  parser, an invoice engine with øre precision, VAT/discount and a CLI, and a shortest-path
+  algorithm with lexicographic tie-breaking. Score = visible test (30 on the 1st attempt, 20
+  on the 2nd), a hidden test the worker can't see (up to 60) and a clean change for the cheat
+  guard (10).
 
 The cloud choices in the list come from the configured cloud provider (`ORCH_CLOUD_PROVIDER`):
 DeepSeek or NVIDIA NIM with the provider's models from `/models` — both as planner and worker.
 
 The **🏆 leaderboard** ranks the models by score and shows provider and model, time,
-tokens/s and cost. Tap a model
+points per minute, tokens/s and cost; with equal points the faster model ranks first. Tap a model
 for the judge's reasoning and the plan itself. Tap 🗑 twice on a single test result to delete
 it. A local test waits while a project is using the GPU. The same runs from the command line
 with `bench.py` (see Commands).

@@ -280,15 +280,17 @@ de samme opgaver:
   prompt. Point = 40 % automatiske tjek (felter, test, filer, størrelse, dækning) + 60 % en
   dommer fra den valgte sky-provider (DeepSeek eller NVIDIA NIM), der bedømmer dækning,
   opgavestørrelse, selvstændighed, testbarhed og rækkefølge.
-- **Worker:** løser tre små kodeopgaver i et midlertidigt git-projekt, i sandkassen og med
-  test-broen. Point = synlig test (50 ved 1. forsøg, 30 ved 2.), en skjult test, som workeren
-  ikke kan se (op til 40), og en ren ændring for snyd-vagten (10).
+- **Worker:** løser fem små kodeopgaver i et midlertidigt git-projekt, i sandkassen og med
+  test-broen: romertal med CLI, fejlretning af en kassebog, en binær rammeparser, en
+  faktura-motor med øre-præcision, moms/rabat og CLI samt en korteste-vej-algoritme med
+  leksikografisk tie-break. Point = synlig test (30 ved 1. forsøg, 20 ved 2.), en skjult test,
+  som workeren ikke kan se (op til 60), og en ren ændring for snyd-vagten (10).
 
 Sky-valgene i listen kommer fra den valgte sky-provider (`ORCH_CLOUD_PROVIDER`): DeepSeek
 eller NVIDIA NIM med providerens modeller fra `/models` — både som planlægger og worker.
 
 **🏆 Resultattavlen** sorterer modellerne efter point og viser provider og model, tid,
-tokens/s og pris. Tryk på en
+point pr. minut, tokens/s og pris; ved lige point rangeres den hurtigste først. Tryk på en
 model for dommerens begrundelse og selve planen. Tryk 🗑 to gange på et enkelt testresultat for
 at slette det. En lokal test venter, hvis et projekt bruger grafikkortet. Det samme kan køres fra
 kommandolinjen med `bench.py` (se Kommandoer).

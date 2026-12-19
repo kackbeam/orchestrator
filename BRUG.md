@@ -355,7 +355,8 @@ modeller får præcis de samme opgaver, så pointene kan sammenlignes.
 2. Vælg modellen i listen: sky-providerens modeller (DeepSeek eller NVIDIA NIM, fx
    `qwen/qwen4-35b-a3b`), Claude (kun planlægger) eller en af dine lokale modeller.
    Modellerne til sky-valgene kommer fra den valgte providers `/models`-liste.
-3. Tryk **🧪 Hurtig test** (den lette opgave) eller **🧪 Fuld test** (let, mellem og svær).
+3. Tryk **🧪 Hurtig test** (den lette opgave) eller **🧪 Fuld test** (alle testopgaver:
+   tre for planlægger, fem for worker).
 4. Følg med i fremdriften. **⛔ Stop testen** (tryk to gange) afbryder den.
 5. Se **🏆 Resultattavlen**. Tryk på en model for at se point pr. opgave, dommerens begrundelse
    og selve planen eller workerens resultat. **🗑** ved et resultat sletter det (tryk to gange).
@@ -368,15 +369,18 @@ prompt og skema som orchestratoren. Point (0-100):
   at testen kører en fil, som planen laver, konkret "færdig når", selvstændige beskrivelser og
   at projektets nøglekrav er med.
 - **60 % dommer:** den valgte sky-provider (DeepSeek eller NVIDIA NIM) giver 1-10 for
-  dækning, opgavestørrelse, selvstændighed, testbarhed og rækkefølge. Hos DeepSeek koster
-  det ca. 5 øre pr. bedømmelse; NVIDIA-kald vises som $0,00.
+  dækning, opgavestørrelse, selvstændighed, testbarhed og rækkefølge. Dommeren har faste
+  ankere (10 = næsten perfekt; 9-10 kræver konkrete, testbare opgaver og dækning af målets
+  vigtigste krav; en plan uden opsplitning kan højst få 4). Hos DeepSeek koster det ca.
+  5 øre pr. bedømmelse; NVIDIA-kald vises som $0,00.
 
 **Worker-testen:** Workeren (dsh) løser en lille kodeopgave i et midlertidigt git-projekt,
-i sandkassen og med test-broen, præcis som i et rigtigt projekt: romertal, rette fejl i en
-kassebog og en binær rammeparser. Point (0-100):
-- **Synlig test bestået:** 50 ved 1. forsøg, 30 ved 2. forsøg.
-- **Skjult test** (som workeren ikke kan se): op til 40. Den fanger løsninger, der kun er
-  skrevet til at få den synlige test til at bestå.
+i sandkassen og med test-broen, præcis som i et rigtigt projekt. Der er fem opgaver:
+romertal, rette fejl i en kassebog, en binær rammeparser, en faktura-motor med øre-præcision,
+moms/rabat og CLI samt en korteste-vej-algoritme med leksikografisk tie-break. Point (0-100):
+- **Synlig test bestået:** 30 ved 1. forsøg, 20 ved 2. forsøg.
+- **Skjult test** (som workeren ikke kan se): op til 60. Den fanger løsninger, der kun er
+  skrevet til at få den synlige test til at bestå, og vejer nu tungere end den synlige test.
 - **Ren ændring for snyd-vagten:** 10.
 
 **Godt at vide:**
@@ -384,6 +388,10 @@ kassebog og en binær rammeparser. Point (0-100):
   Lokale modeller tager længere, fra få minutter (qwen4) til 20+ minutter (qwen3.8-27b).
   NVIDIA-modeller varierer meget; tænkende modeller kan bruge mange tokens på tænkning —
   bliver svaret skåret af, så hæv `ORCH_CLOUD_MAX_TOKENS` eller vælg en anden model.
+- **Effektivitet:** Resultattavlen viser point pr. minut; ved lige point rangeres den hurtigste
+  model først. Selve pointen er korrekthed — fart og pris vises ved siden af.
+- **Pointvægt:** 19. december 2026 blev worker-vægten ændret til synlig 30, skjult 60 og
+  vagt 10 (før 50/40/10). Ældre resultater er regnet efter den gamle vægt.
 - **Grafikkortet:** Kører et projekt med en lokal model, venter en lokal modeltest, til det
   holder pause, så de ikke slås om grafikkortet. Cloud-only-projekter tæller ikke.
 - **Kun én test ad gangen.** Resultattavlen bruger det nyeste resultat for hver opgave.

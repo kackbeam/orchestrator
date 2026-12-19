@@ -4729,7 +4729,7 @@ function benchFree(){ if (!benchHold) return; benchHold = false; if (benchHeld) 
 ["pointerup", "pointercancel", "touchend", "touchcancel"].forEach(t => window.addEventListener(t, benchFree, {passive: true}));
 let benchDelArm = {}, benchLog = {top: 0, bottom: true}, benchLastH = "", benchHold = false, benchHeld = false;
 let benchData = null, benchType = localStorage.orchBenchType || "planner", benchOpen = {}, benchPlans = {}, benchArm = 0;
-const BCASES = {planner: ["P1", "P2", "P3"], worker: ["W1", "W2", "W3"]};
+const BCASES = {planner: ["P1", "P2", "P3"], worker: ["W1", "W2", "W3", "W4", "W5"]};
 async function loadBench(){
   try { const r = await fetch("/api/bench", {cache: "no-store"}); if (r.ok) { benchData = await r.json(); renderBench(); } } catch (e) {}
 }
@@ -4767,7 +4767,7 @@ function benchAgg(type){
     const usd = L.reduce((a, e) => a + (e.usd || 0), 0);
     return Object.assign(m, {avg, n, secs: secs.length ? secs.reduce((a, b) => a + b) / secs.length : 0,
       tps: tps.length ? tps.reduce((a, b) => a + b) / tps.length : 0, usd, date: L.map(e => e.date).sort().pop()});
-  }).sort((a, b) => b.avg - a.avg || b.n - a.n);
+  }).sort((a, b) => b.avg - a.avg || (a.secs || 1e9) - (b.secs || 1e9) || b.n - a.n);
 }
 function scCls(v){ return v >= 75 ? "g" : v >= 50 ? "y" : "r"; }
 function benchCase(e){
@@ -4827,7 +4827,7 @@ function renderBench(){
     `<button type="button" data-bt="worker" class="${benchType === "worker" ? "on" : ""}">🛠 Worker</button></div>` +
     `<div class="brow"><select id="bsel">${opts.map(o => `<option value="${esc(o[0])}"${o[0] === cur ? " selected" : ""}>${esc(o[1])}</option>`).join("")}</select>` +
     `<button type="button" data-bc="quick"${run ? " disabled" : ""}>🧪 Hurtig test</button><button type="button" class="full" data-bc="full"${run ? " disabled" : ""}>🧪 Fuld test</button></div>` +
-    `<div class="bhint">${esc(hint)} Hurtig = den lette opgave, fuld = alle tre.</div>`;
+    `<div class="bhint">${esc(hint)} Hurtig = den lette opgave, fuld = alle ${BCASES[benchType].length}.</div>`;
   if (run || (st.phase && st.ended && Date.now() / 1000 - st.ended < 600)) {
     const n = st.n || 0, i = st.i || 0, bars = [];
     for (let k = 1; k <= n; k++) bars.push(`<i class="${k < i || (!run && k <= i) ? "d" : k === i && run ? "c" : ""}"></i>`);
@@ -4847,11 +4847,12 @@ function renderBench(){
       const ch = BCASES[benchType].map(c => m.last[c] ? `<span class="${scCls(m.last[c].score || 0)}">${c} ${m.last[c].score || 0}</span>` : `<span>${c} –</span>`);
       if (m.secs) ch.push(`<span>⏱ ${m.secs >= 90 ? dur(m.secs) : Math.round(m.secs) + " s"} pr. opgave</span>`);
       if (m.tps) ch.push(`<span>⚡ ${Math.round(m.tps)} tok/s</span>`);
+      if (m.secs) ch.push(`<span>📈 ${(m.avg / (m.secs / 60)).toFixed(1)} point/min</span>`);
       if (m.usd) ch.push(`<span>💰 $${m.usd.toFixed(3)}</span>`);
       const key = benchType + ":" + m.name;
       return `<details class="bent${ix === 0 ? " r1" : ""}" data-bk="${esc(key)}"${benchOpen[key] ? " open" : ""}><summary><span class="rk">${ix === 0 ? "🏆" : ix + 1}</span>` +
         `<span class="nm"><b>${esc(m.name)}</b><span class="ch">${ch.join("")}</span></span>` +
-        `<span class="sc ${scCls(m.avg)}">${Math.round(m.avg)}<small>${m.n}/3 opgaver</small></span></summary>` +
+        `<span class="sc ${scCls(m.avg)}">${Math.round(m.avg)}<small>${m.n}/${BCASES[benchType].length} opgaver</small></span></summary>` +
         `<div class="bd">${BCASES[benchType].filter(c => m.last[c]).map(c => benchCase(m.last[c])).join("")}</div></details>`;
     }).join("") : `<div class="sub">Ingen resultater endnu. Vælg en model og tryk på en testknap.</div>`) + `</div>`;
   if (benchHold) { benchHeld = true; return; }   // the user is scrolling the log: redraw when they let go

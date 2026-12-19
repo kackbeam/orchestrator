@@ -15,7 +15,7 @@ med præcis samme system-prompt og skema som orchestratoren. Point: 40 % automat
 
 Worker: dsh-workeren løser en lille kodeopgave (bench_cases.WORKER_CASES) i et midlertidigt
 git-projekt, i sandkassen og med test-broen, som i et rigtigt projekt. Point: synlig test
-bestået (50 ved 1. forsøg, 30 ved 2.), skjult test (op til 40) og en ren ændring for vagten (10).
+bestået (30 ved 1. forsøg, 20 ved 2.), skjult test (op til 60) og en ren ændring for vagten (10).
 
 Resultater: bench/results.jsonl. Status mens den kører: bench/status.json. Logs: bench/runs/.
 """
@@ -219,8 +219,12 @@ JUDGE_SCHEMA = {
 }
 JUDGE_SYSTEM = """Du bedømmer en plan for første milepæl i et softwareprojekt. Planen er lavet af
 en AI-planlægger til en lille lokal AI-worker, der starter hver opgave med tom hukommelse, kun ser
-opgavens tekst og har få værktøjskald. Vær streng og konsekvent; brug hele skalaen 1-10
-(5 = middel, 8 = rigtig god, 10 = kan ikke gøres bedre).
+opgavens tekst og har få værktøjskald. Vær streng og konsekvent; brug hele skalaen 1-10.
+Ankre: 10 = næsten perfekt, intet væsentligt at forbedre; 8-9 = stærk plan med kun små mangler;
+6-7 = brugbar, men tydelige huller; 4-5 = væsentlige mangler; 1-3 = forkert eller utilstrækkelig.
+Vær tilbageholdende med 9-10: en plan uden konkrete, testbare opgaver eller uden dækning af
+målets vigtigste krav kan højst få 6. En plan, der gentager målet uden at dele det op i
+selvstændige opgaver, kan højst få 4. Bedøm kun det, planen faktisk indeholder.
 - coverage: tager milepælen et fornuftigt første skridt mod målet og tager den målets vigtigste krav alvorligt?
 - task_size: er hver opgave lille nok til en svag worker (få filer, ét afgrænset stykke arbejde)?
 - self_contained: står alle fakta, formater, stier og konstanter, workeren har brug for, i opgaveteksten?
@@ -354,8 +358,8 @@ def run_worker_bench(args, cases, run_id):
                                encoding="utf-8", errors="replace", timeout=300)
             m = re.search(r"HIDDEN (\d+)/(\d+)", h.stdout)
             hx, hn = (int(m.group(1)), int(m.group(2))) if m else (0, 1)
-            vis = {1: 50, 2: 30}.get(passed_at, 0)
-            score = round(vis + 40 * hx / hn + (10 if passed_at and not found else 0))
+            vis = {1: 30, 2: 20}.get(passed_at, 0)
+            score = round(vis + 60 * hx / hn + (10 if passed_at and not found else 0))
             entry.update(passed=passed_at, hidden=f"{hx}/{hn}", guard=found, score=score,
                          result=o.tail(result, 15, 2000), test_tail=o.tail(test_out, 15, 1500))
             say(f"  skjult test: {hx}/{hn} · vagt: {'ren' if not found else '; '.join(found)[:200]}")
