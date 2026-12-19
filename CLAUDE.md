@@ -1,0 +1,67 @@
+# Orchestrator — notes for a new session
+
+Read this first when working on the orchestrator. Claude Code loads it automatically in this folder.
+Personal paths and setup are in `CLAUDE.local.md` (not in git).
+
+## What it is
+
+A Python script that plans a project in milestones and tasks, hands each task to a coding worker,
+runs the task's test, reviews the result and commits it. A web page shows it all live and on the phone.
+
+- **Planner**: DeepSeek API (default), NVIDIA NIM, Claude Code (`claude -p`, on the subscription) or a local Ollama model.
+- **Worker**: `dsh` (DeepSeek Harness) with a local Ollama model (Qwen4 etc.), or a cloud worker
+  (DeepSeek or NVIDIA NIM through `liveproxy.py`). After N failed attempts a task can be escalated to
+  Claude Code as worker (`claude_escalate`).
+- **Reviews**: DeepSeek reviews new/changed tests, failed tests and whole milestones.
+- Each project has its own state in `<project>\.orch\` (`plan.json`, `settings.json`, `logs\`, `RUN.json`, `STOPPED.json`, `QUESTION.json`).
+
+## Files
+
+| File | What |
+|---|---|
+| `orchestrator.py` (~3.3k lines) | The run loop: planner classes, `run_worker`, test bridge, reviews, questions, cloud fallback, Claude worker. `python orchestrator.py run <project>`; subcommands `web`, `pause`, `svar`, `status`, `live`, `notify`. |
+| `webview.py` (~6k lines) | The web page (one HTML/CSS/JS string + HTTP API). Tabs Log, Live, Overvejelser, Plan, ⚙. |
+| `orch_common.py` | Shared config: `CLOUD_MODELS`, `CLOUD_PRESETS`, `cloud_config()`. |
+| `liveproxy.py` | Proxy between dsh and Ollama/cloud; live text, token counts, tool-name rewriting (`shell`/`bash` → `pwsh`). |
+| `bench.py`, `bench_cases.py` | Model test (planner P1–P3, worker W1–W3), results in `bench\results.jsonl`, queue in `bench\queue.json`. |
+| `speed_test.py` | Tokens-per-second test; results in `bench\speed_results.jsonl`. |
+| `watch.py` | Watcher during a model test (warns on silence / error lines, push to phone). |
+| `docs_sync.py` | Post-commit hook: writes README/README.en/wiki updates and pushes "Docs:" commits by itself. |
+| `CHANGELOG.md` | "What's new in x.y" per release. Releases are git tags `Version_1.0`, `Version_1.1`, `Version_1.2`. |
+| `tests\` | `python -m unittest discover tests` |
+
+`*.bak*` files are old copies (git-ignored). Ignore them.
+
+## Settings
+
+`<project>\.orch\settings.json`, edited from ⚙ or the header (click Planner / Worker).
+Keys: `planner`, `claude_model`, `nvidia_planner_model`, `deepseek_model`, `worker`, `cloud` (`auto`/`off`/`only`),
+`cloud_provider`, `cloud_model`, `dsh_model`, `cloud_max`, `claude_escalate`, `review_*`, `worker_timeout_min`, ...
+They map to `ORCH_*` environment variables (`SETTINGS_ENV` in `orchestrator.py`).
+**A saved change is picked up between tasks**: the run restarts itself (`RELOAD_EXIT`) when the settings hash changes.
+
+## How to work on it
+
+- **Restart the web page** after changing `webview.py`:
+  `python orchestrator.py web --stop`, wait 3 s, then `python orchestrator.py web --wait` in the background.
+  This does **not** stop a running project or model test.
+- A change to `orchestrator.py` reaches a running project at its next task (it reloads when the code changes).
+- POST requests to the web API need the header `X-Orch: 1`.
+- `py_compile` can fail with "Access is denied" on `__pycache__` while the web page runs; check syntax with `ast.parse` instead.
+- Verify page changes in the browser (desktop and phone width). The PC layout (columns) must stay as it is.
+- Commit and push each finished change. `docs_sync.py` then documents it automatically.
+- Never print or write API key values (`DEEPSEEK_API_KEY`, `NVIDIA_API_KEY`, `ANTHROPIC_API_KEY`). Read them from user environment variables only.
+- Stop only processes you started, by pid.
+
+## Lessons learned (bugs we hit)
+
+- Test commands in a plan must be real PowerShell commands, not prose ("-> OK, eller ..."). Chain with `; if ($LASTEXITCODE -ne 0) { exit 1 }`.
+- `settings.json` must be written without a BOM, or it is silently ignored.
+- When patching `orchestrator.py` by script, check that no class or function ends up defined twice (the last copy wins in Python).
+- One bad log line must not stop the page's status poll (that showed as "ingen forbindelse").
+- Free NVIDIA endpoints are often slow or down (`DEGRADED`, 404 "Function not found for account", 504). The worker falls back to DeepSeek; the NVIDIA planner has a 5-minute timeout.
+- A test run by the worker that passed is reused by the final check when nothing changed (`ORCH_TEST_REUSE=0` turns it off).
+
+## The user
+
+Writes Danish; answer in Danish. Calls the orchestrator "slavepiskeren". Wants proactive improvement ideas.
