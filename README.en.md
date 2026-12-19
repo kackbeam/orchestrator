@@ -289,7 +289,8 @@ gets exactly the same tasks:
 The cloud choices in the list come from the configured cloud provider (`ORCH_CLOUD_PROVIDER`):
 DeepSeek or NVIDIA NIM with the provider's models from `/models` — both as planner and worker.
 
-The **🏆 leaderboard** ranks the models by score and shows time, tokens/s and cost. Tap a model
+The **🏆 leaderboard** ranks the models by score and shows provider and model, time,
+tokens/s and cost. Tap a model
 for the judge's reasoning and the plan itself. Tap 🗑 twice on a single test result to delete
 it. A local test waits while a project is using the GPU. The same runs from the command line
 with `bench.py` (see Commands).

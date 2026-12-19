@@ -287,7 +287,8 @@ de samme opgaver:
 Sky-valgene i listen kommer fra den valgte sky-provider (`ORCH_CLOUD_PROVIDER`): DeepSeek
 eller NVIDIA NIM med providerens modeller fra `/models` — både som planlægger og worker.
 
-**🏆 Resultattavlen** sorterer modellerne efter point og viser tid, tokens/s og pris. Tryk på en
+**🏆 Resultattavlen** sorterer modellerne efter point og viser provider og model, tid,
+tokens/s og pris. Tryk på en
 model for dommerens begrundelse og selve planen. Tryk 🗑 to gange på et enkelt testresultat for
 at slette det. En lokal test venter, hvis et projekt bruger grafikkortet. Det samme kan køres fra
 kommandolinjen med `bench.py` (se Kommandoer).
