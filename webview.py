@@ -700,7 +700,8 @@ def newest_live(logs):
 # "" always means "default" (the run's own flags / environment).
 MODEL_RE = re.compile(r"^[\w.:/@-]{1,120}\Z")
 SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
-    "planner": ("choice", ["", "deepseek", "claude", "local"]),
+    "planner": ("choice", ["", "deepseek", "claude", "local", "nvidia"]),
+    "nvidia_planner_model": ("model", None),
     "worker": ("choice", ["", "dsh", "hermes"]),
     "cloud": ("choice", ["", "auto", "off", "only"]),
     "cloud_provider": ("choice", ["", "deepseek", "nvidia"]),
@@ -4472,13 +4473,14 @@ $("#jump").onclick = () => { if (pane === "live") { lfollow.think = lfollow.act 
 // kind: seg (buttons), dsh/ollama/deepseek (model list), int/num (stepper). "" = standard.
 const SET = [
   ["👥", "Hvem gør arbejdet"],
-  ["planner", "🧠", "Planlægger", "seg", [["deepseek","DeepSeek"],["claude","Claude"],["local","Lokal"]], "Planlægger milepæle og opgaver og vurderer fejl."],
+  ["planner", "🧠", "Planlægger", "seg", [["deepseek","DeepSeek"],["nvidia","NVIDIA"],["claude","Claude"],["local","Lokal"]], "Planlægger milepæle og opgaver og vurderer fejl."],
   ["worker", "🛠", "Worker", "seg", [["dsh","dsh"],["hermes","Hermes"]], "Programmet der udfører opgaverne på den lokale model."],
   ["cloud", "☁️", "Cloud-worker", "seg", [["auto","Til"],["off","Fra"],["only","Kun sky"]], "Til: svære opgaver og efter 2 fejl. Koster API-kredit."],
   ["🤖", "Modeller"],
   ["dsh_model", "💻", "Lokal model til dsh", "dsh", null, "Kun modeller, som dsh-profilen kender. Konteksten følger modellen."],
   ["hermes_model", "🪶", "Lokal model til Hermes", "ollama", null, ""],
   ["deepseek_model", "🧠", "Planlægger-model (DeepSeek)", "deepseek", null, "Standard: DeepSeek Flash."],
+  ["nvidia_planner_model", "🧠", "Planlægger-model (NVIDIA)", "nvm", null, "Kun med planlægger = NVIDIA. Standard: Nemotron 3.5 Super 120B."],
   ["local_model", "🏠", "Planlægger-model (lokal)", "ollama", null, "Kun med planlægger = Lokal. Standard: Qwen4 35B · 64k."],
   ["cloud_provider", "☁️", "Cloud-worker-leverandør", "seg", [["deepseek","DeepSeek"],["nvidia","NVIDIA"]], "Hvilken API workeren bruger. Planlæggeren og reviews bliver altid ved DeepSeek."],
   ["cloud_model", "☁️", "Cloud-worker-model", "cloudm", null, "Standard: DeepSeek Flash, ved NVIDIA MiniMax M3.1 Flash."],
@@ -4900,7 +4902,7 @@ const PRESETS = [
 ];
 const MDESC = {"deepseek-flash": "hurtig og billig", "deepseek-v4-pro": "stærkest · dyrere",
   "minimaxai/minimax-m3.1-flash": "NVIDIA · gratis endpoint · kode og agent", "z-ai/glm-5.3-flash": "NVIDIA · gratis endpoint · multimodal"};
-const PLN = {deepseek: "DeepSeek", claude: "Claude", local: "Lokal"};
+const PLN = {deepseek: "DeepSeek", nvidia: "NVIDIA", claude: "Claude", local: "Lokal"};
 function mName(v){ return String(v || "").replace(/:latest$/, ""); }
 function mDisp(v){ return v ? niceModel(v) : ""; }   // shown to the user: "qwen4-35b-64k" -> "Qwen4 35B · 64k"
 function mMeta(kind, v){
@@ -4931,7 +4933,7 @@ function cloudProvider(){   // the provider picked in the form (not necessarily 
 function mDefault(k){
   const o = setData.options || {};
   if (k === "cloud_model") return cloudProvider() === "nvidia" ? "minimaxai/minimax-m3.1-flash" : "deepseek-flash";
-  return {dsh_model: o.dsh_default, deepseek_model: "deepseek-flash",
+  return {dsh_model: o.dsh_default, deepseek_model: "deepseek-flash", nvidia_planner_model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
           local_model: "qwen4-35b-64k"}[k] || "";
 }
 function pickHTML(k, kind, v){
@@ -4945,7 +4947,8 @@ function openPick(btn){
   const k = btn.dataset.pick, kind = btn.dataset.kind, o = setData.options || {};
   const inp = $("#setform").querySelector(`[data-k="${k}"]`), cur = inp.value;
   let list = kind === "dsh" ? (o.dsh || []) : kind === "deepseek" ? (o.deepseek || []) :
-    kind === "cloudm" ? ((o.cloud_models || {})[cloudProvider()] || []) : (o.ollama || []);
+    kind === "cloudm" ? ((o.cloud_models || {})[cloudProvider()] || []) :
+    kind === "nvm" ? ((o.cloud_models || {}).nvidia || []) : (o.ollama || []);
   if (cur && !list.includes(cur)) list = list.concat([cur]);
   pickKey = k;
   $("#mtitle").textContent = btn.closest(".srow").querySelector(".slab span:nth-child(2)").textContent;
@@ -5023,7 +5026,7 @@ function markSet(){
     if (v === "" || v == null) return "standard";
     const row = SET.find(r => r[0] === k);
     if (row && row[3] === "seg") { const o = row[4].find(x => x[0] === v); return o ? o[1] : v; }
-    if (row && /^(dsh|ollama|deepseek|cloudm)$/.test(row[3])) return mDisp(v);
+    if (row && /^(dsh|ollama|deepseek|cloudm|nvm)$/.test(row[3])) return mDisp(v);
     return v;
   };
   const ch = Object.keys(cur).filter(k => cur[k] !== String(saved[k] ?? ""));
@@ -5047,8 +5050,8 @@ function setStat(){
     txt = any ? "Indstillingerne er i brug." : "Alt står på standard (som orchestratoren blev startet)."; }
   const v = setData.settings || {}, o = setData.options || {}, run = (state && state.run) || {};
   const pl = v.planner || run.planner || "deepseek", wk = v.worker || run.worker || "dsh";
-  const PLN = {deepseek: "DeepSeek", claude: "Claude", local: "Lokal"};
-  const plm = pl === "deepseek" ? (v.deepseek_model || "deepseek-flash") : pl === "local" ? (v.local_model || "qwen4-35b-64k") : "";
+  const PLN = {deepseek: "DeepSeek", nvidia: "NVIDIA", claude: "Claude", local: "Lokal"};
+  const plm = pl === "deepseek" ? (v.deepseek_model || "deepseek-flash") : pl === "nvidia" ? (v.nvidia_planner_model || "nvidia/nemotron-3.5-super-vl-120b-a12b") : pl === "local" ? (v.local_model || "qwen4-35b-64k") : "";
   const wm = wk === "hermes" ? (v.hermes_model || "") : (v.dsh_model || o.dsh_default || "");
   const cl = v.cloud || (run.cloud_only ? "only" : run.no_cloud ? "off" : "auto");
   const mb = x => ` · <b class="mdl">${esc(mDisp(x))}</b>`;

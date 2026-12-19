@@ -27,7 +27,7 @@ SETTINGS_ENV = {
     "dsh_model": "ORCH_DSH_MODEL", "hermes_model": "ORCH_HERMES_MODEL",
     "local_model": "ORCH_LOCAL_MODEL", "deepseek_model": "ORCH_DEEPSEEK_MODEL",
     "cloud_model": "ORCH_CLOUD_MODEL", "cloud_effort": "ORCH_CLOUD_EFFORT",
-    "cloud_provider": "ORCH_CLOUD_PROVIDER",
+    "cloud_provider": "ORCH_CLOUD_PROVIDER", "nvidia_planner_model": "ORCH_NVIDIA_PLANNER_MODEL",
     "cloud_max": "ORCH_CLOUD_MAX", "review_milestone": "ORCH_REVIEW_MILESTONE",
     "review_tests": "ORCH_REVIEW_TESTS", "worker_timeout_min": "ORCH_WORKER_TIMEOUT_MIN",
     "notify_hours": "ORCH_NOTIFY_HOURS", "vision_model": "ORCH_VISION_MODEL",
@@ -1602,6 +1602,21 @@ class DeepSeekPlanner:
         raise RuntimeError("DeepSeek gav ikke gyldig JSON")
 
 
+class NvidiaPlanner(DeepSeekPlanner):
+    """The planner on NVIDIA NIM (same OpenAI-style JSON call as DeepSeek). Reviews stay on DeepSeek."""
+    name = "nvidia"
+    DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+
+    def __init__(self):
+        cfg = cloud_config("nvidia")
+        if not cfg["key"]:
+            sys.exit("NVIDIA_API_KEY mangler (sæt den som brugervariabel og start igen).")
+        self.URL, self.key = cfg["base_url"], cfg["key"]
+        self.model = os.environ.get("ORCH_NVIDIA_PLANNER_MODEL") or self.DEFAULT_MODEL
+        self.last_usage = {}
+        say(f"NVIDIA-planner bruger modellen {self.model}")
+
+
 class CloudReviewer(DeepSeekPlanner):
     """Reviews through the DeepSeek API (same as the planner), whatever the cloud worker is."""
     name = "deepseek-review"
@@ -2858,7 +2873,7 @@ def main():
                    help="antal milepæle der allerede er lavet uden orchestratoren")
     r = sub.add_parser("run")
     r.add_argument("project")
-    r.add_argument("--planner", choices=["claude", "deepseek", "local"], default="deepseek")
+    r.add_argument("--planner", choices=["claude", "deepseek", "local", "nvidia"], default="deepseek")
     r.add_argument("--worker", choices=["dsh", "hermes"], default="dsh")
     r.add_argument("--no-cloud", action="store_true",
                    help="kør alle opgaver på den lokale model (ingen DeepSeek-worker)")
@@ -2942,7 +2957,7 @@ def main():
     global WORKER, CODE_SIG, ANSWER_DIR
     CODE_SIG = code_sig()
     ANSWER_DIR = st.dir
-    if SETTINGS.get("planner") in ("claude", "deepseek", "local"):
+    if SETTINGS.get("planner") in ("claude", "deepseek", "local", "nvidia"):
         a.planner = SETTINGS["planner"]
     if SETTINGS.get("worker") in ("dsh", "hermes"):
         a.worker = SETTINGS["worker"]
@@ -2981,7 +2996,8 @@ def main():
             say("Cloud-only kræver cloud-workeren, men den kunne ikke startes (se linjen ovenfor). Stopper.")
             sys.exit(1)
         say(f"Cloud-only: alle opgaver kører på {CLOUD_MODEL}; den lokale model bruges ikke.")
-    planner = {"claude": ClaudePlanner, "deepseek": DeepSeekPlanner, "local": LocalPlanner}[a.planner]()
+    planner = {"claude": ClaudePlanner, "deepseek": DeepSeekPlanner, "local": LocalPlanner,
+               "nvidia": NvidiaPlanner}[a.planner]()
     try:
         cmd_run(st, planner)
     except KeyboardInterrupt:
