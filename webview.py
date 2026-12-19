@@ -3156,7 +3156,8 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .bsort{font-size:12.5px;color:var(--dim);margin:2px 0 8px}
 .bsort select{background:#262a31;color:#dfe5ec;border:1px solid var(--line);border-radius:8px;padding:3px 6px}
 .bmore{margin:8px 0 0;width:100%;background:#262a31;border:1px solid var(--line);color:#c9d1db;border-radius:9px;padding:6px;font-size:12.5px}
-@media (max-width:700px){.bcols{grid-template-columns:1fr}}
+@media (max-width:700px){.bcols{grid-template-columns:1fr}.bviewsel{display:inline-block!important}.bcols[data-view="loc"] .bcol-cloud{display:none}.bcols[data-view="cloud"] .bcol-loc{display:none}}
+.bviewsel{display:none}
 .bboard h4{margin:0 0 6px;font-size:13.5px;color:#dfe5ec}
 .bent{border:1px solid var(--line);border-radius:11px;background:#1b1f26;margin-top:6px;overflow:hidden}
 .bent>summary{list-style:none;display:grid;grid-template-columns:1.6em minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 10px;cursor:pointer}
@@ -4817,7 +4818,7 @@ function benchOpts(){
                                  : [["cloud:", tag("☁ DeepSeek (sky)")],
                                     ...nv.map(m => [`nvidia:${m}`, tag(`☁ NVIDIA · ${mDisp(m)}`)]), ...locR];
 }
-let bsort = localStorage.orchBenchSort || "score";
+let bsort = localStorage.orchBenchSort || "score", bview = localStorage.orchBenchView || "loc";
 function bsortFn(a, b){
   if (bsort === "tps") return (b.tps || 0) - (a.tps || 0);
   if (bsort === "secs") return (a.secs || 1e9) - (b.secs || 1e9);
@@ -4940,12 +4941,12 @@ function renderBench(){
   };
   const col = (title, list, key) => {
     const shown = bvisMore[key] ? list : list.slice(0, BTOP);
-    return `<div class="bcol"><h5>${title} <small>${list.length}</small></h5>` +
+    return `<div class="bcol bcol-${key}"><h5>${title} <small>${list.length}</small></h5>` +
       (shown.length ? shown.map((m, ix) => card(m, ix)).join("") : `<div class="sub">Ingen endnu.</div>`) +
       (list.length > BTOP ? `<button type="button" class="bmore" data-bmore="${key}">${bvisMore[key] ? "Vis færre" : "Vis flere (" + (list.length - BTOP) + ")"}</button>` : "") + `</div>`;
   };
   h += `<div class="bboard"><h4>🏆 Resultattavle · ${benchType === "planner" ? "planlæggere" : "workere"}</h4>` +
-    (ag.length ? `<div class="bsort">Sortér efter <select id="bsortsel"><option value="score"${bsort === "score" ? " selected" : ""}>Score</option><option value="tps"${bsort === "tps" ? " selected" : ""}>Tokens pr. sekund</option><option value="secs"${bsort === "secs" ? " selected" : ""}>Tid pr. opgave</option></select></div><div class="bcols">${col("🖥 Lokale modeller", ag.filter(isLoc), "loc")}${col("☁ Cloud-modeller", ag.filter(m => !isLoc(m)), "cloud")}</div>`
+    (ag.length ? `<div class="bsort">Sortér efter <select id="bsortsel"><option value="score"${bsort === "score" ? " selected" : ""}>Score</option><option value="tps"${bsort === "tps" ? " selected" : ""}>Tokens pr. sekund</option><option value="secs"${bsort === "secs" ? " selected" : ""}>Tid pr. opgave</option></select> <select id="bviewsel" class="bviewsel"><option value="loc"${bview === "loc" ? " selected" : ""}>Lokale modeller</option><option value="cloud"${bview === "cloud" ? " selected" : ""}>Cloud-modeller</option></select></div><div class="bcols" data-view="${bview}">${col("🖥 Lokale modeller", ag.filter(isLoc), "loc")}${col("☁ Cloud-modeller", ag.filter(m => !isLoc(m)), "cloud")}</div>`
                : `<div class="sub">Ingen resultater endnu. Vælg en model og tryk på en testknap.</div>`) + `</div>`;
   if (benchHold) { benchHeld = true; return; }   // the user is scrolling the log: redraw when they let go
   if (h === benchLastH) return;                  // nothing changed: keep the page as it is
@@ -4990,6 +4991,8 @@ function renderBench(){
     loadBench();
   };
   e.querySelectorAll("details.bent").forEach(d => d.ontoggle = () => { benchOpen[d.dataset.bk] = d.open; });
+  const bvs = $("#bviewsel");
+  if (bvs) bvs.onchange = () => { bview = bvs.value; localStorage.orchBenchView = bview; benchLastH = ""; renderBench(); };
   const bss = $("#bsortsel");
   if (bss) bss.onchange = () => { bsort = bss.value; localStorage.orchBenchSort = bsort; benchLastH = ""; renderBench(); };
   e.querySelectorAll("[data-bmore]").forEach(b => b.onclick = () => { bvisMore[b.dataset.bmore] = !bvisMore[b.dataset.bmore]; benchLastH = ""; renderBench(); });
