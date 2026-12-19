@@ -283,7 +283,7 @@ en rullemenu (lokale eller cloud-modeller). Tryk på en model for dommerens begr
 planen. Tryk 🗑 to gange på et enkelt testresultat for
 at slette det. En lokal test venter, hvis et projekt bruger grafikkortet. Under **☑ Sæt flere i
 kø** kan du sætte flere modeller i kø; de testes efter hinanden, og en model, der går over
-tidsgrænsen (1–30 min pr. model), stoppes, så den næste starter. Det samme kan køres fra
+tidsgrænsen (1–30 min pr. opgave), stoppes, så den næste starter. Det samme kan køres fra
 kommandolinjen med `bench.py` (se Kommandoer).
 
 **Adgang** kræver en hemmelig nøgle. Første gang åbner du linket med `?k=…`, og derefter
