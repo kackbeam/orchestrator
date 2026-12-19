@@ -5389,7 +5389,7 @@ function renderBench(){
       const key = benchType + ":" + m.name, top = m === ag[0];
       return `<details class="bent${top ? " r1" : ""}" data-bk="${esc(key)}"${benchOpen[key] ? " open" : ""}><summary><span class="rk">${top ? "🏆" : ix + 1}</span>` +
         `<span class="nm"><b>${esc(m.name)}</b><span class="ch">${ch.join("")}</span></span>` +
-        `<button type="button" class="bre" data-bre="${encodeURIComponent(JSON.stringify({kind: m.all[0].kind || "", model: m.all[0].model || "", cases: m.n > 1 ? "full" : "quick"}))}" title="Test igen (${m.n > 1 ? "fuld" : "hurtig"} test, sættes i køen)">` +
+        `<button type="button" class="bre" data-bre="${encodeURIComponent(JSON.stringify({kind: m.all[0].kind || "", model: m.all[0].model || "", cases: "full"}))}" title="Test igen (fuld test, sættes i køen)">` +
         `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-14.3 4.9"/><path d="M4 12a8 8 0 0 1 14.3-4.9"/><path d="M18.5 3v4.2h-4.2"/><path d="M5.5 21v-4.2h4.2"/></svg></button>` +
         `<span class="sc ${scCls(m.avg)}">${Math.round(m.avg)}<small>${m.n}/3 opgaver</small></span></summary>` +
         `<div class="bd">${BCASES[benchType].filter(c => m.last[c]).map(c => benchCase(m.last[c])).join("")}</div></details>`;
