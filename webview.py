@@ -2725,7 +2725,7 @@ b.mdl{font-weight:600}
 .k-tool .tag.t-oth{background:#2a2e36;color:#b9c1cc}
 /* Live tab: calmer rows, a soft card per box, a quiet hover */
 #lact .lr.mono .tx{font-size:13px;color:#b9c6d4}
-#lact .lr,#lthink .lr{border-radius:7px;padding:2px 4px;margin:0 -2px}
+#lact .lr{border-radius:7px;padding:2px 4px;margin:0 -2px}
 #lact .lr:hover{background:#1c2027}
 #lact .lr .tm,#lthink .lr .tm{opacity:.6;font-size:11px}
 #lact .k-tool .cmd{display:block;margin-top:1px;font:12.5px/1.45 ui-monospace,"Cascadia Mono",Consolas,monospace;color:#8b97a5;
@@ -2735,7 +2735,10 @@ b.mdl{font-weight:600}
 #lact .k-say .tx{color:#bfe7cb}
 #lact .k-json .tx{font:12px/1.5 ui-monospace,"Cascadia Mono",Consolas,monospace;color:#8f9daa}
 #lact .k-json .jk{color:#c4a7ff}
-#lthink .k-think .tx{line-height:1.55}
+#lthink .k-think .tx{line-height:1.6;font-style:normal;color:#d2cbe6}
+#lthink .k-think:not(.code){padding-top:3px;padding-bottom:3px}
+#lthink .k-think .tx code{font:12.5px ui-monospace,"Cascadia Mono",Consolas,monospace;padding:0 4px;border-radius:4px;background:#2a2540;color:#e2d6ff}
+#lthink .k-think .tx .num{color:#c4a7ff;font-weight:700}
 .lhead{letter-spacing:.01em}
 .lhead>span:first-child{font-weight:700}
 #log .lr{border-radius:7px;padding:2px 4px;margin:0 -4px}
@@ -2875,10 +2878,14 @@ details summary::before{content:"▸ ";} details[open] summary::before{content:"
 #lnow .bar{width:40px;height:6px;border-radius:3px;background:#2a2e36;overflow:hidden}
 #lnow .bar i{display:block;height:100%;background:linear-gradient(90deg,#6fd08c,#9be3b0)}
 #lnow .bar.hi i{background:linear-gradient(90deg,#e0b44a,#f0cf73)} #lnow .bar.max i{background:linear-gradient(90deg,#e06a6a,#ff9b9b)}
-.tgrp{margin:6px 0}
-.tgrp>summary{display:flex;align-items:center;gap:8px;margin:8px 0 4px;color:var(--dim);font-size:12.5px}
+.tgrp{margin:5px 0;border:1px solid #23212d;border-radius:10px;background:#15161b;transition:border-color .2s}
+.tgrp[open]{border-color:#3a3352;background:#17161f}
+.tgrp>summary{display:flex;align-items:center;gap:8px;margin:0;padding:6px 10px;color:var(--dim);font-size:12.5px;cursor:pointer;border-radius:10px}
+.tgrp>summary:hover{background:#1d1c26}
 .tgrp>summary::before{content:none!important}
-.tgrp>summary::after{content:"";flex:1;border-top:1px dashed #3a3f48;order:5}
+.tgrp>summary .pv{order:5;flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-style:italic;color:#8a83a3}
+.tgrp[open]>summary .pv{visibility:hidden}
+.tgrp>.gb{padding:0 6px 6px}
 .tgrp>summary b{color:#c9b8f0;font-weight:700} .tgrp>summary .t{font:12px ui-monospace,Consolas,monospace}
 .tgrp>summary .n{order:6;flex:none;padding:1px 8px;border-radius:99px;background:#262a31;color:#b9b0d4;font-size:11.5px}
 .tgrp:not([open])>summary .n::after{content:" ›"} .tgrp.empty{display:none}
@@ -3602,7 +3609,10 @@ function lline(line, mode, id){   // one text line in the current section
     if (!line.trim()) return `<div class="lr blank"></div>`;
     if (/^\s*```/.test(line)) return lrow("k-think code fence", "", "", esc(line.trim().replace(/^```/, "") || "⋯"), id);
     const code = /^\s{4,}\S/.test(line) || /[{};]\s*$/.test(line) || /^\s*(function|var|let|const|def|class|import|return|if|for|\}|\/\/|#)\b/.test(line);
-    return lrow("k-think" + (code ? " code" : ""), "", "", esc(code ? line.replace(/^\s+/, m => " ".repeat(Math.min(m.length, 16) / 2)) : line), id);
+    if (code) return lrow("k-think code", "", "", esc(line.replace(/^\s+/, m => " ".repeat(Math.min(m.length, 16) / 2))), id);
+    // prose: `code` as small code, a leading "1." as a number
+    const prose = esc(line).replace(/`([^`]{1,120})`/g, "<code>$1</code>").replace(/^(\s*)(\d{1,2}[.)])\s/, '$1<span class="num">$2</span> ');
+    return lrow("k-think", "", "", prose, id);
   }
   if (!line.trim()) return "";
   const t = toolRow(line.trim(), id); if (t) return t;
@@ -3875,6 +3885,9 @@ function lgrpN(){   // line count in the current thinking group's header
   if (!lthk || !lthk.isConnected) return;
   const n = lthk.querySelectorAll(".lr:not(.blank)").length;
   lthk.parentElement.querySelector("summary .n").textContent = n + (n === 1 ? " linje" : " linjer");
+  // a preview of the first thought, so a folded round says what it was about
+  const pv = lthk.parentElement.querySelector("summary .pv"), first = lthk.querySelector(".lr:not(.blank) .tx");
+  if (pv && first) pv.textContent = first.textContent.trim().slice(0, 160);
 }
 $("#lthink").addEventListener("click", e => { const s = e.target.closest(".tgrp>summary"); if (s) s.parentElement.dataset.user = "1"; });
 function ltail(){
@@ -3905,7 +3918,7 @@ function liveFeed(text, reset){
         const tb = $("#lthink");
         if (lfollow.think) tb.querySelectorAll(".tgrp[open]").forEach(g => { if (!g.dataset.user) g.open = false; });
         tb.insertAdjacentHTML("beforeend", `<details class="tgrp empty" open><summary><span>🤖</span><b>#${mm[1]}</b>` +
-          `<span class="t">${esc(mm[2])}</span><span class="n"></span></summary><div class="gb"></div></details>`);
+          `<span class="t">${esc(mm[2])}</span><span class="pv"></span><span class="n"></span></summary><div class="gb"></div></details>`);
         lthk = tb.lastElementChild.querySelector(".gb");
         while (tb.childElementCount > 300) tb.firstElementChild.remove();
         const box = $("#lact"); box.querySelectorAll(".turn.on").forEach(t => { t.classList.remove("on"); const e = t.querySelector(".el"); if (e) e.textContent = ""; });
