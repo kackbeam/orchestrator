@@ -26,6 +26,7 @@ RESULTS = BENCH / "results.jsonl"
 STATUS = BENCH / "status.json"
 sys.path.insert(0, str(HERE))
 import bench_cases as bc   # noqa: E402
+import watch   # noqa: E402
 
 o = None   # orchestrator module, imported after the environment is set up
 
@@ -34,11 +35,23 @@ def now():
     return datetime.datetime.now().strftime("%H:%M:%S")
 
 
-def say(s):
+WATCH = watch.Watch()   # warns on stalls and errors while the test runs (watch.py)
+
+
+def say_raw(s):
     print(f"[{now()}] {s}", flush=True)
 
 
+def say(s):
+    say_raw(s)
+    WATCH.feed(s)
+
+
 def write_status(**kw):
+    if "case" in kw:
+        WATCH.set_case(kw["case"])
+    if kw.get("running") is False:
+        WATCH.set_case(None)
     BENCH.mkdir(exist_ok=True)
     cur = {}
     try:
@@ -477,6 +490,10 @@ def main():
              "cloud": "DeepSeek (sky)", "nvidia": args.model}[args.kind]
     write_status(running=True, type=args.type, kind=args.kind, model=label, cases=args.cases, run=run_id,
                  started=time.time(), i=0, n=len(cases), case="", phase="starter …")
+    def _activity():   # time of the model's last output (cloud or local proxy), if any
+        px = (o.LIVE_CLOUD if CLOUD_RUN else o.LIVE)
+        return getattr(px, "last_token", None) if px else None
+    WATCH.start(say_raw, o.notify, _activity)
     say(f"Modeltest: {'planlægger' if args.type == 'planner' else 'worker'} · {label} · "
         f"{len(cases)} opgave(r)")
     try:
