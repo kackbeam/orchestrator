@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased (since 1.1)
+
+- **Header gauges:** five round gauges at the top: context, VRAM, RAM (with the part of the model that did not fit in VRAM), GPU load and GPU temperature. Hover for details.
+- **Planner → Worker in the header**, next to the project name. Click either one to pick another planner or worker; the choice is saved now and used from the next task.
+- **Automatic fallback:** if the NVIDIA worker is down (DEGRADED, 504, two failed starts), the run switches to DeepSeek and sends a push.
+- **Claude Code as worker by escalation** after a set number of failed attempts (⚙ → "Claude som worker efter fejl"). Runs on the Claude subscription.
+- **Claude Code as planner** and for "Send til Claude for analyse", with a choice of Opus, Sonnet or Haiku.
+- **⚙ in groups** (Kørsel, Modeller og test, System), a **comparison table** of model test results and a **"Brug de bedste"** button.
+- **Speed test** (tokens per second) on the web page, and a **model queue** for running several model tests in a row.
+- **Plan tab:** compact milestone row, key figures on one row, a timeline over all milestones.
+- **Log, Live and Overvejelser tabs** restyled: coloured tool chips, quiet JSON, thinking rounds as cards with a preview.
+- **Emergency stop** now ignores an accidental double tap; the second press must come 1–5 seconds after the first.
+- **Fixes:** the page showed "ingen forbindelse" when a task ran as Claude Code; the planner test hung on slow NVIDIA endpoints (5-minute timeout); the outside-sandbox test was run twice per task (now reused when nothing changed).
+
 ## What's new in 1.1
 
 - **NVIDIA NIM** can be used as cloud worker (MiniMax M3.1 Flash, GLM 5.3 Flash, Nemotron 3.5 Super, Nemotron 3 Ultra and more) and as planner. DeepSeek can still be chosen.
