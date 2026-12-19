@@ -3151,6 +3151,10 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .brun pre{margin:7px 0 0;max-height:120px;overflow:auto;font:11.5px/1.45 ui-monospace,Consolas,monospace;color:#9fb0c2;white-space:pre-wrap;word-break:break-word}
 .brun .bs{margin-top:8px;padding:6px 12px;border-radius:9px;font-size:12.5px;background:#3a2222;color:#ffc9c9;border:1px solid #6a2c2c}
 .bboard{margin-top:12px}
+.bcols{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+.bcol h5{margin:0 0 4px;font-size:13px;color:#dfe5ec}
+.bmore{margin:8px 0 0;width:100%;background:#262a31;border:1px solid var(--line);color:#c9d1db;border-radius:9px;padding:6px;font-size:12.5px}
+@media (max-width:700px){.bcols{grid-template-columns:1fr}}
 .bboard h4{margin:0 0 6px;font-size:13.5px;color:#dfe5ec}
 .bent{border:1px solid var(--line);border-radius:11px;background:#1b1f26;margin-top:6px;overflow:hidden}
 .bent>summary{list-style:none;display:grid;grid-template-columns:1.6em minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 10px;cursor:pointer}
@@ -4788,6 +4792,7 @@ function benchFree(){ if (!benchHold) return; benchHold = false; if (benchHeld) 
 ["pointerup", "pointercancel", "touchend", "touchcancel"].forEach(t => window.addEventListener(t, benchFree, {passive: true}));
 let benchDelArm = {}, benchLog = {top: 0, bottom: true}, benchLastH = "", benchHold = false, benchHeld = false;
 let bqSel = new Set();
+let bvisMore = {};
 let benchData = null, benchType = localStorage.orchBenchType || "planner", benchOpen = {}, benchPlans = {}, benchArm = 0;
 const BCASES = {planner: ["P1", "P2", "P3"], worker: ["W1", "W2", "W3"]};
 async function loadBench(){
@@ -4912,18 +4917,27 @@ function renderBench(){
       (run ? `<button type="button" class="bs" id="bstop">${Date.now() - benchArm < 3500 ? "Tryk igen for at stoppe" : "⛔ Stop testen"}</button>` : "") + `</div>`;
   }
   const ag = benchAgg(benchType);
-  h += `<div class="bboard"><h4>🏆 Resultattavle · ${benchType === "planner" ? "planlæggere" : "workere"}</h4>` +
-    (ag.length ? ag.map((m, ix) => {
+  const isLoc = m => m.kind === "local", BTOP = 6;
+  const card = (m, ix) => {
       const ch = BCASES[benchType].map(c => m.last[c] ? `<span class="${scCls(m.last[c].score || 0)}">${c} ${m.last[c].score || 0}</span>` : `<span>${c} –</span>`);
       if (m.secs) ch.push(`<span>⏱ ${m.secs >= 90 ? dur(m.secs) : Math.round(m.secs) + " s"} pr. opgave</span>`);
       if (m.tps) ch.push(`<span>⚡ ${Math.round(m.tps)} tok/s</span>`);
       if (m.usd) ch.push(`<span>💰 $${m.usd.toFixed(3)}</span>`);
-      const key = benchType + ":" + m.name;
-      return `<details class="bent${ix === 0 ? " r1" : ""}" data-bk="${esc(key)}"${benchOpen[key] ? " open" : ""}><summary><span class="rk">${ix === 0 ? "🏆" : ix + 1}</span>` +
+      const key = benchType + ":" + m.name, top = m === ag[0];
+      return `<details class="bent${top ? " r1" : ""}" data-bk="${esc(key)}"${benchOpen[key] ? " open" : ""}><summary><span class="rk">${top ? "🏆" : ix + 1}</span>` +
         `<span class="nm"><b>${esc(m.name)}</b><span class="ch">${ch.join("")}</span></span>` +
         `<span class="sc ${scCls(m.avg)}">${Math.round(m.avg)}<small>${m.n}/3 opgaver</small></span></summary>` +
         `<div class="bd">${BCASES[benchType].filter(c => m.last[c]).map(c => benchCase(m.last[c])).join("")}</div></details>`;
-    }).join("") : `<div class="sub">Ingen resultater endnu. Vælg en model og tryk på en testknap.</div>`) + `</div>`;
+  };
+  const col = (title, list, key) => {
+    const shown = bvisMore[key] ? list : list.slice(0, BTOP);
+    return `<div class="bcol"><h5>${title} <small>${list.length}</small></h5>` +
+      (shown.length ? shown.map((m, ix) => card(m, ix)).join("") : `<div class="sub">Ingen endnu.</div>`) +
+      (list.length > BTOP ? `<button type="button" class="bmore" data-bmore="${key}">${bvisMore[key] ? "Vis færre" : "Vis flere (" + (list.length - BTOP) + ")"}</button>` : "") + `</div>`;
+  };
+  h += `<div class="bboard"><h4>🏆 Resultattavle · ${benchType === "planner" ? "planlæggere" : "workere"}</h4>` +
+    (ag.length ? `<div class="bcols">${col("🖥 Lokale modeller", ag.filter(isLoc), "loc")}${col("☁ Cloud-modeller", ag.filter(m => !isLoc(m)), "cloud")}</div>`
+               : `<div class="sub">Ingen resultater endnu. Vælg en model og tryk på en testknap.</div>`) + `</div>`;
   if (benchHold) { benchHeld = true; return; }   // the user is scrolling the log: redraw when they let go
   if (h === benchLastH) return;                  // nothing changed: keep the page as it is
   const op = e.querySelector(".brun pre");       // keep the log's scroll position across redraws
@@ -4967,6 +4981,7 @@ function renderBench(){
     loadBench();
   };
   e.querySelectorAll("details.bent").forEach(d => d.ontoggle = () => { benchOpen[d.dataset.bk] = d.open; });
+  e.querySelectorAll("[data-bmore]").forEach(b => b.onclick = () => { bvisMore[b.dataset.bmore] = !bvisMore[b.dataset.bmore]; benchLastH = ""; renderBench(); });
   e.querySelectorAll("[data-bd]").forEach(b => b.onclick = () => benchShow(b.dataset.bd, b));
   e.querySelectorAll("[data-bdel]").forEach(b => {
     if (benchDelArm.id === b.dataset.bdel && Date.now() - benchDelArm.t < 3500) { b.classList.add("arm"); b.textContent = "🗑 Slet?"; }
