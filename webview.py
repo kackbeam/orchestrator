@@ -3154,6 +3154,9 @@ footer #tipb .bd{position:absolute;top:-5px;right:-5px;min-width:17px;height:17p
   font-size:11px;font-weight:700;line-height:17px;text-align:center;padding:0 3px;box-sizing:border-box}
 footer #pause.set{background:#3d3418;border-color:#6b5720;color:var(--amber)}
 footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
+.bent summary .bre{flex:none;display:grid;place-items:center;width:30px;height:30px;margin:0 6px 0 auto;padding:0;border-radius:50%;border:1px solid var(--line);background:#1c2028;color:var(--dim);cursor:pointer;margin:0}
+.bent summary .bre:hover{color:var(--blue);border-color:#3b5f8a;background:#1c2634}
+.bent summary .bre.spin svg{animation:bspin .9s linear infinite} @keyframes bspin{to{transform:rotate(360deg)}}
 .bcase .h .bdel{margin-left:6px;padding:2px 7px;font-size:13px;line-height:1.3;background:transparent;border:1px solid transparent;border-radius:7px;color:var(--dim);cursor:pointer;flex:none}
 .bcase .h .bdel:hover{border-color:#5a2a2a;color:#ff9b9b}
 .bcase .h .bdel.arm{background:#4a1d1d;border-color:#8a3333;color:#ffb3b3}
@@ -3375,7 +3378,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .bviewsel{display:none}
 .bboard h4{margin:0 0 6px;font-size:13.5px;color:#dfe5ec}
 .bent{border:1px solid var(--line);border-radius:11px;background:#1b1f26;margin-top:6px;overflow:hidden}
-.bent>summary{list-style:none;display:grid;grid-template-columns:1.6em minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 10px;cursor:pointer}
+.bent>summary{list-style:none;display:grid;grid-template-columns:1.6em minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:8px 10px;cursor:pointer}
 .bent>summary::-webkit-details-marker{display:none} .bent>summary::before{content:none!important}
 .bent .rk{font-weight:700;color:var(--dim);text-align:center} .bent.r1 .rk{color:#f2c14e}
 .bent .nm{min-width:0} .bent .nm b{font-size:14px;overflow-wrap:anywhere} .bent .nm .ch{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
@@ -5386,6 +5389,8 @@ function renderBench(){
       const key = benchType + ":" + m.name, top = m === ag[0];
       return `<details class="bent${top ? " r1" : ""}" data-bk="${esc(key)}"${benchOpen[key] ? " open" : ""}><summary><span class="rk">${top ? "🏆" : ix + 1}</span>` +
         `<span class="nm"><b>${esc(m.name)}</b><span class="ch">${ch.join("")}</span></span>` +
+        `<button type="button" class="bre" data-bre="${encodeURIComponent(JSON.stringify({kind: m.all[0].kind || "", model: m.all[0].model || "", cases: m.n > 1 ? "full" : "quick"}))}" title="Test igen (${m.n > 1 ? "fuld" : "hurtig"} test, sættes i køen)">` +
+        `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-14.3 4.9"/><path d="M4 12a8 8 0 0 1 14.3-4.9"/><path d="M18.5 3v4.2h-4.2"/><path d="M5.5 21v-4.2h4.2"/></svg></button>` +
         `<span class="sc ${scCls(m.avg)}">${Math.round(m.avg)}<small>${m.n}/3 opgaver</small></span></summary>` +
         `<div class="bd">${BCASES[benchType].filter(c => m.last[c]).map(c => benchCase(m.last[c])).join("")}</div></details>`;
   };
@@ -5423,6 +5428,15 @@ function renderBench(){
     try { await post("/api/bench-start", {type: benchType, kind, model, cases: b.dataset.bc}); toast("Modeltesten er startet"); }
     catch (err) { toast("Fejl: " + err.message); }
     setTimeout(loadBench, 800);
+  });
+  e.querySelectorAll("[data-bre]").forEach(b => b.onclick = async ev => {   // test the same model again (through the queue)
+    ev.preventDefault(); ev.stopPropagation();
+    const it = JSON.parse(decodeURIComponent(b.dataset.bre)), cap = Number(($("#bqcap") || {}).value || 15) * 60;
+    b.classList.add("spin");
+    try { const r = await post("/api/bench-queue-add", {type: benchType, cases: it.cases, cap, items: [{kind: it.kind, model: it.model}]});
+      toast(`↻ Sat i køen igen (${it.cases === "full" ? "fuld" : "hurtig"} test)`); }
+    catch (err) { toast("Fejl: " + err.message); }
+    setTimeout(loadBench, 600);
   });
   e.querySelectorAll(".bqc").forEach(c => { c.checked = bqSel.has(c.value); c.onchange = () => { c.checked ? bqSel.add(c.value) : bqSel.delete(c.value); }; });
   e.querySelectorAll("details.bq").forEach(d => { d.open = !!benchOpen.bq; d.ontoggle = () => { benchOpen.bq = d.open; }; });
