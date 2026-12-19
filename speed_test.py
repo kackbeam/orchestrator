@@ -1,0 +1,105 @@
+"""Separate speed test: streams the same prompt to each model 3 times and reports tokens per second.
+
+Only measures speed. No tools, no grading. Results: bench/speed_results.jsonl (one line per run),
+summary printed at the end. Run:  python speed_test.py [--runs 3] [--models a,b] [--local]
+"""
+import argparse, json, os, sys, time, urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from orch_common import cloud_config, CLOUD_MODELS  # noqa: E402
+
+RESULTS = HERE / "bench" / "speed_results.jsonl"
+PROMPT = ("Skriv en lang, sammenhængende forklaring på dansk om, hvordan en vandkedel fungerer. "
+          "Ingen punktlister, ingen overskrifter. Skriv så meget du kan, mindst 500 ord.")
+MAX_TOKENS = 600
+TIMEOUT = 300
+
+
+def stream_chat(base, key, model):
+    body = json.dumps({"model": model, "messages": [{"role": "user", "content": PROMPT}],
+                       "max_tokens": MAX_TOKENS, "stream": True,
+                       "stream_options": {"include_usage": True}}).encode()
+    req = urllib.request.Request(base + "/chat/completions", body,
+                                 {"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
+    t0 = time.time(); first = None; last = None; chunks = 0; usage = None
+    with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+        for raw in r:
+            line = raw.decode("utf-8", "replace").strip()
+            if not line.startswith("data:") or line[5:].strip() in ("", "[DONE]"):
+                continue
+            ev = json.loads(line[5:])
+            if ev.get("usage"):
+                usage = ev["usage"]
+            for ch in ev.get("choices") or []:
+                d = ch.get("delta") or {}
+                if d.get("content") or d.get("reasoning_content") or d.get("reasoning"):
+                    now = time.time()
+                    first = first or now
+                    last = now
+                    chunks += 1
+    n = (usage or {}).get("completion_tokens") or chunks
+    gen = (last - first) if (first and last) else 0
+    return {"t_first": round((first or t0) - t0, 2), "gen_s": round(gen, 2), "tokens": n,
+            "tps": round(n / gen, 1) if gen > 0 and n else None,
+            "reasoning": bool((usage or {}).get("completion_tokens_details", {}).get("reasoning_tokens"))}
+
+
+def local_chat(model):
+    body = json.dumps({"model": model, "stream": False, "options": {"num_predict": MAX_TOKENS},
+                       "messages": [{"role": "user", "content": PROMPT}]}).encode()
+    req = urllib.request.Request("http://127.0.0.1:11434/api/chat", body, {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=TIMEOUT * 3) as r:
+        out = json.loads(r.read())
+    n = out.get("eval_count") or 0
+    dur = (out.get("eval_duration") or 0) / 1e9
+    return {"t_first": round((out.get("prompt_eval_duration") or 0) / 1e9, 2), "gen_s": round(dur, 2),
+            "tokens": n, "tps": round(n / dur, 1) if dur else None, "reasoning": False}
+
+
+def targets(only):
+    t = []
+    ds = cloud_config("deepseek")
+    t.append(("DeepSeek (sky)", "deepseek-flash", lambda m: stream_chat(ds["base_url"], ds["key"], m)))
+    nv = cloud_config("nvidia")
+    for m in CLOUD_MODELS["nvidia"]:
+        t.append(("NVIDIA", m, lambda m_, m=m: stream_chat(nv["base_url"], nv["key"], m)))
+    return [x for x in t if not only or x[1] in only]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--runs", type=int, default=3)
+    ap.add_argument("--models", default="")
+    ap.add_argument("--local", action="store_true", help="also test the local Qwen via Ollama")
+    args = ap.parse_args()
+    only = [m for m in args.models.split(",") if m]
+    jobs = targets(only)
+    if args.local:
+        jobs.append(("Lokal (Ollama)", "qwen4-35b-128k:latest", local_chat))
+    RESULTS.parent.mkdir(exist_ok=True)
+    print(f"Hastighedstest: {len(jobs)} modeller x {args.runs} kørsler, max {MAX_TOKENS} tokens", flush=True)
+    summary = {}
+    for label, model, fn in jobs:
+        for i in range(1, args.runs + 1):
+            try:
+                res = fn(model)
+                row = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "provider": label, "model": model,
+                       "run": i, **res}
+            except Exception as e:
+                row = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "provider": label, "model": model,
+                       "run": i, "error": str(e)[:200], "tps": None}
+            with RESULTS.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+            print(f"  {model} #{i}: {row.get('tps')} tok/s, {row.get('tokens')} tokens"
+                  + (f" · fejl: {row['error']}" if row.get("error") else ""), flush=True)
+            if row.get("tps"):
+                summary.setdefault((label, model), []).append(row["tps"])
+    print("\nGennemsnit (tok/s):")
+    for (label, model), v in sorted(summary.items(), key=lambda kv: -sum(kv[1]) / len(kv[1])):
+        print(f"  {sum(v)/len(v):6.1f}  {label} · {model}  ({len(v)} kørsler)")
+
+
+if __name__ == "__main__":
+    main()
