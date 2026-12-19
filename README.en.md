@@ -225,8 +225,8 @@ running and shows all projects. The interface is in Danish.
   fixing code, "Kører tests" – running tests, "Venter på et baggrundsjob" – waiting on a
   background job …) with a small playful word next to it, time, context use and milestone
   progress. When the worker waits on a tool with a time limit, a bar fills up with a clock,
-  e.g. ⏳ 3:12 / 10:00. While a test runs outside the sandbox, the progress bar shows it with
-  a clock.
+  e.g. ⏳ 3:12 / 10:00. While a test runs outside the sandbox, the text is shown in a line
+  above the progress bar.
 - **☀️ Skærm (screen):** keeps the phone's screen on while the page is open (needs https via Tailscale).
 - **Log:** everything the console shows, with the filters All, Important and Errors.
 - **Live:** the model's thoughts and actions as it writes.
