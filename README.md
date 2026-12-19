@@ -277,7 +277,9 @@ de samme opgaver:
 
 **🏆 Resultattavlen** sorterer modellerne efter point og viser tid, tokens/s og pris. Tryk på en
 model for dommerens begrundelse og selve planen. Tryk 🗑 to gange på et enkelt testresultat for
-at slette det. En lokal test venter, hvis et projekt bruger grafikkortet. Det samme kan køres fra
+at slette det. En lokal test venter, hvis et projekt bruger grafikkortet. Under **☑ Sæt flere i
+kø** kan du sætte flere modeller i kø; de testes efter hinanden, og en model, der går over
+tidsgrænsen (1–30 min pr. model), stoppes, så den næste starter. Det samme kan køres fra
 kommandolinjen med `bench.py` (se Kommandoer).
 
 **Adgang** kræver en hemmelig nøgle. Første gang åbner du linket med `?k=…`, og derefter
