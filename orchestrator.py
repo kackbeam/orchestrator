@@ -725,7 +725,8 @@ def claude_cli_call(system, user, schema, timeout=600, model=None):
 
 def guard_analyse(st, task, found, base):
     """Ask Claude whether a change the guard flagged is cheating/diagnosis or fine.
-    Uses the Anthropic API key (ANTHROPIC_API_KEY). Returns the parsed answer or None."""
+    Uses Claude Code (claude -p, the user's subscription) first, the Anthropic API key only as fallback.
+    Returns the parsed answer or None."""
     stat = git(st.proj, "diff", "--cached", "--stat", base, check=False)
     diff = git(st.proj, "diff", "--cached", "--no-color", base, "--", ".", ":(exclude).orch", check=False)
     if len(diff) > GUARD_DIFF_MAX:
@@ -747,7 +748,7 @@ def guard_analyse(st, task, found, base):
     say(f"  ◆ Claude analyserer ændringen ({len(diff) // 1000}k tegn diff) …")
     r, errs = None, []
     try:   # the Claude subscription first (Claude Code), then the API key
-        r = claude_cli_call(system, user, GUARD_SCHEMA)
+        r = claude_cli_call(system, user, GUARD_SCHEMA, model=os.environ.get("ORCH_CLAUDE_MODEL", "").strip() or None)
     except Exception as e:
         errs.append(str(e))
         try:

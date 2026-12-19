@@ -3155,6 +3155,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .brun pre{margin:7px 0 0;max-height:120px;overflow:auto;font:11.5px/1.45 ui-monospace,Consolas,monospace;color:#9fb0c2;white-space:pre-wrap;word-break:break-word}
 .brun .bs{margin-top:8px;padding:6px 12px;border-radius:9px;font-size:12.5px;background:#3a2222;color:#ffc9c9;border:1px solid #6a2c2c}
 .bboard{margin-top:12px}
+#bench{overflow-anchor:none}
 .bcols{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
 .bcol h5{margin:0 0 4px;font-size:13px;color:#dfe5ec}
 .bsort{font-size:12.5px;color:var(--dim);margin:2px 0 8px}
@@ -4447,7 +4448,7 @@ const QEXP = {
   "Milepælen er færdig": {j: "Planlæggeren foreslår næste milepæl, som du godkender", q: "Stopper her. Næste start planlægger videre"},
   "Mistænkelig ændring": {c: "Ændringen committes, som den er", r: "Workeren får besked om at fjerne det mistænkelige og prøver igen",
     q: "Stopper. Ændringen bliver liggende ucommittet", _: "Workeren får din besked og prøver igen. Intet committes",
-    a: "Claude læser ændringen og giver en anbefaling. Du vælger selv bagefter (koster lidt på Anthropic-kontoen)",
+    a: "Claude læser ændringen og giver en anbefaling. Du vælger selv bagefter (kører via Claude Code på dit abonnement)",
     m: "Workeren får Claudes forklaring af, hvad der skal rettes, og prøver igen"},
   "Bestået uden ændringer": {r: "Workeren får opgaven igen med besked om at lave selve opgaven",
     d: "Opgaven markeres som færdig uden ændringer", q: "Stopper. Opgaven prøves igen ved næste start"},
@@ -4896,6 +4897,13 @@ async function benchShow(id, btn){
     benchPlans[id] = box.innerHTML;   // kept across the 4-second redraws
   } catch (e) { box.textContent = "Kunne ikke hente: " + e.message; }
 }
+function scrollParent(el){
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const oy = getComputedStyle(p).overflowY;
+    if ((oy === "auto" || oy === "scroll") && p.scrollHeight > p.clientHeight) return p;
+  }
+  return document.scrollingElement || document.documentElement;
+}
 function renderBench(){
   const e = $("#bench"); if (!e || !setData) return;
   if (e.contains(document.activeElement) && document.activeElement.tagName === "SELECT") return;   // don't close an open list
@@ -4958,7 +4966,9 @@ function renderBench(){
   const op = e.querySelector(".brun pre");       // keep the log's scroll position across redraws
   if (op) benchLog = {top: op.scrollTop, bottom: op.scrollHeight - op.scrollTop - op.clientHeight < 8};
   benchLastH = h;
+  const sp = scrollParent(e), keep = sp.scrollTop;   // redrawing must not move the page you are reading
   e.innerHTML = h;
+  sp.scrollTop = keep;
   const np = e.querySelector(".brun pre");
   if (np) {
     np.scrollTop = benchLog.bottom ? np.scrollHeight : benchLog.top;   // newest line, unless you scrolled up
