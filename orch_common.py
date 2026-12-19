@@ -32,7 +32,7 @@ CLOUD_PRESETS = {
 CLOUD_MODELS = {
     "deepseek": ["deepseek-flash", "deepseek-v4-pro"],
     "nvidia": ["minimaxai/minimax-m3.1-flash", "z-ai/glm-5.3-flash", "nvidia/nemotron-3.5-super-vl-120b-a12b",
-              "nvidia/nemotron-3-ultra-550b-a55b", "poolside/laguna-xs-2.1", "bigcode/starcoder2-15b",
+              "nvidia/nemotron-3-ultra-550b-a55b", "poolside/laguna-xs-2.1",
               "moonshotai/kimi-k3.1-pro", "qwen/qwen4-35b-a3b", "stepfun-ai/step-5-preview",
               "thinkingmachines/inkling-2-mini", "thinkingmachines/inkling-2-small"],
 }
