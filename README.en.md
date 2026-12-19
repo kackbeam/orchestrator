@@ -65,7 +65,7 @@ The orchestrator solves this by splitting the work:
 
 ```mermaid
 flowchart TD
-    G[Goal file: mål.md] --> P[Planner<br/>DeepSeek / Claude / local]
+    G[Goal file: mål.md] --> P[Planner<br/>DeepSeek / NVIDIA / Claude / local]
     P -->|one milestone with 2-8 tasks| A{You approve<br/>or correct}
     A -->|corrections| P
     A -->|yes| W[Worker<br/>dsh or Hermes, fresh context]
@@ -104,7 +104,7 @@ left off.
 | 🧭 **Milestone by milestone** | The planner only plans the next step and uses what actually happened. |
 | 🧪 **The test decides** | A task is only done when the orchestrator's own run of the test passes. |
 | 🔁 **Retries and escalation** | After 2 local failures, the cloud worker can take over and build on the changes. |
-| ☁️ **Local, cloud or mixed** | Ollama model locally, DeepSeek in the cloud (the cloud worker can also run on NVIDIA NIM), or cloud only (`--cloud-only`). |
+| ☁️ **Local, cloud or mixed** | Ollama model locally, DeepSeek in the cloud, NVIDIA NIM as cloud worker or planner, or cloud only (`--cloud-only`). |
 | 🕵️ **Cheat guard** | Stops if test files are changed without permission or diagnostic/mock code shows up. |
 | 🔍 **Review** | A cloud model reviews new tests and every finished milestone. |
 | 📱 **Phone web view** | Log, live view of the model, plan, answering questions, pause and settings. |
@@ -133,10 +133,11 @@ left off.
   - Hermes Agent (`hermes -z`), chosen with `--worker hermes`.
 - **A planner** (at least one):
   - DeepSeek API, with `DEEPSEEK_API_KEY` (default; cheap)
+  - NVIDIA NIM, with `NVIDIA_API_KEY` (`--planner nvidia`; Nemotron 3.5 Super by default)
   - Claude, via `ANTHROPIC_API_KEY` or Claude Code
   - a local model in Ollama (`--planner local`; free, but weaker)
 - **Optional:**
-  - `NVIDIA_API_KEY` if the cloud worker should run on NVIDIA NIM instead of DeepSeek
+  - `NVIDIA_API_KEY` if the cloud worker or planner should run on NVIDIA NIM instead of DeepSeek
   - [Ollama](https://ollama.com) for local worker models and the vision model
   - [ntfy](https://ntfy.sh) for push notifications
   - [Tailscale](https://tailscale.com) to use the web view away from home (see [Remote access](#remote-access-tailscale))
@@ -193,7 +194,7 @@ There is a short example (in Danish) in [examples/mål-eksempel.md](examples/må
 
 ```powershell
 python orchestrator.py init   <project> --goal-file mål.md [--offset N]
-python orchestrator.py run    <project> [--planner deepseek|claude|local] [--worker dsh|hermes] [--no-cloud | --cloud-only]
+python orchestrator.py run    <project> [--planner deepseek|nvidia|claude|local] [--worker dsh|hermes] [--no-cloud | --cloud-only]
 python orchestrator.py status <project>
 python orchestrator.py pause  <project>
 python orchestrator.py svar   <project> <text>
@@ -335,8 +336,8 @@ a short reason, never code.
 - **Secrets stay out of git:** `web-token.txt`, `notify.txt`, `projects.json` and everything
   under `.orch/logs/`.
 - **Cloud means sharing.** In cloud tasks, the project's code is sent to the cloud worker
-  (DeepSeek or NVIDIA NIM); the planner and reviews use DeepSeek. Use `--no-cloud` if the code
-  must not leave the machine.
+  (DeepSeek or NVIDIA NIM); the planner uses DeepSeek or NVIDIA NIM, and reviews always use
+  DeepSeek. Use `--no-cloud` if the code must not leave the machine.
 
 ## Where things live
 
@@ -363,9 +364,10 @@ important:
 | Variable | Default | Meaning |
 |---|---|---|
 | `DEEPSEEK_API_KEY` | | Key for DeepSeek (planner, review and the cloud worker on DeepSeek) |
-| `NVIDIA_API_KEY` | | Key for the cloud worker on NVIDIA NIM |
+| `NVIDIA_API_KEY` | | Key for NVIDIA NIM (the cloud worker and `--planner nvidia`) |
 | `ANTHROPIC_API_KEY` | | Key for `--planner claude` and Claude analysis |
 | `ORCH_DEEPSEEK_MODEL` | `deepseek-flash` | The planner's model |
+| `ORCH_NVIDIA_PLANNER_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | The planner's model with `--planner nvidia` |
 | `ORCH_CLOUD_PROVIDER` | `deepseek` | The cloud worker's API: `deepseek` or `nvidia` (NVIDIA NIM) |
 | `ORCH_CLOUD_MODEL` | `deepseek-flash` | The cloud worker's model (on NVIDIA: `minimaxai/minimax-m3.1-flash`) |
 | `ORCH_CLOUD_ONLY` | | `1`: all tasks in the cloud |

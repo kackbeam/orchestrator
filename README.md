@@ -64,7 +64,7 @@ Orchestratoren løser det ved at dele arbejdet op:
 
 ```mermaid
 flowchart TD
-    G[Målfil: mål.md] --> P[Planlægger<br/>DeepSeek / Claude / lokal]
+    G[Målfil: mål.md] --> P[Planlægger<br/>DeepSeek / NVIDIA / Claude / lokal]
     P -->|én milepæl med 2-8 opgaver| A{Du godkender<br/>eller retter}
     A -->|rettelser| P
     A -->|ja| W[Worker<br/>dsh eller Hermes, frisk kontekst]
@@ -104,7 +104,7 @@ hvor du slap.
 | 🧭 **Milepæl for milepæl** | Planlæggeren planlægger kun næste skridt og bruger det, der faktisk skete. |
 | 🧪 **Testen afgør** | En opgave er først færdig, når orchestratorens egen kørsel af testen består. |
 | 🔁 **Nye forsøg og eskalering** | Efter 2 lokale fejl kan cloud-workeren tage over og bygge videre på ændringerne. |
-| ☁️ **Lokal, sky eller blandet** | Ollama-model lokalt, DeepSeek i skyen (cloud-workeren kan også køre på NVIDIA NIM), eller kun sky (`--cloud-only`). |
+| ☁️ **Lokal, sky eller blandet** | Ollama-model lokalt, DeepSeek i skyen, NVIDIA NIM som cloud-worker eller planlægger, eller kun sky (`--cloud-only`). |
 | 🕵️ **Snyd-vagt** | Stopper, hvis testfiler ændres uden lov, eller der dukker diagnose- og mock-kode op. |
 | 🔍 **Review** | En cloud-model gennemgår nye tests og hver færdig milepæl. |
 | 📱 **Webside til telefonen** | Log, live-visning af modellen, plan, svar på spørgsmål, pause og indstillinger. |
@@ -133,10 +133,11 @@ hvor du slap.
   - Hermes Agent (`hermes -z`), valgt med `--worker hermes`.
 - **En planlægger** (mindst én):
   - DeepSeek API, med `DEEPSEEK_API_KEY` (standard; billig)
+  - NVIDIA NIM, med `NVIDIA_API_KEY` (`--planner nvidia`; standard Nemotron 3.5 Super)
   - Claude, via `ANTHROPIC_API_KEY` eller Claude Code
   - en lokal model i Ollama (`--planner local`; gratis, men svagere)
 - **Valgfrit:**
-  - `NVIDIA_API_KEY` hvis cloud-workeren skal køre på NVIDIA NIM i stedet for DeepSeek
+  - `NVIDIA_API_KEY` hvis cloud-workeren eller planlæggeren skal køre på NVIDIA NIM i stedet for DeepSeek
   - [Ollama](https://ollama.com) til lokale worker-modeller og billedmodellen
   - [ntfy](https://ntfy.sh) til push-beskeder
   - [Tailscale](https://tailscale.com) til at bruge websiden uden for huset (se [Adgang hjemmefra](#adgang-hjemmefra-tailscale))
@@ -334,8 +335,8 @@ kort grund, aldrig kode.
 - **Hemmeligheder holdes ude af git:** `web-token.txt`, `notify.txt`, `projects.json` og alt
   under `.orch/logs/`.
 - **Cloud betyder deling.** I cloud-opgaver bliver projektets kode sendt til cloud-workeren
-  (DeepSeek eller NVIDIA NIM); planlægger og reviews bruger DeepSeek. Brug `--no-cloud`, hvis
-  koden ikke må forlade maskinen.
+  (DeepSeek eller NVIDIA NIM); planlæggeren bruger DeepSeek eller NVIDIA NIM, og reviews bruger
+  altid DeepSeek. Brug `--no-cloud`, hvis koden ikke må forlade maskinen.
 
 ## Hvor ligger tingene
 
@@ -361,9 +362,10 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | Variabel | Standard | Betydning |
 |---|---|---|
 | `DEEPSEEK_API_KEY` | | Nøgle til DeepSeek (planlægger, review og cloud-worker med DeepSeek) |
-| `NVIDIA_API_KEY` | | Nøgle til cloud-workeren på NVIDIA NIM |
+| `NVIDIA_API_KEY` | | Nøgle til NVIDIA NIM (cloud-worker og `--planner nvidia`) |
 | `ANTHROPIC_API_KEY` | | Nøgle til `--planner claude` og Claude-analyse |
 | `ORCH_DEEPSEEK_MODEL` | `deepseek-flash` | Planlæggerens model |
+| `ORCH_NVIDIA_PLANNER_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | Planlæggerens model med `--planner nvidia` |
 | `ORCH_CLOUD_PROVIDER` | `deepseek` | Cloud-workerens API: `deepseek` eller `nvidia` (NVIDIA NIM) |
 | `ORCH_CLOUD_MODEL` | `deepseek-flash` | Cloud-workerens model (ved NVIDIA: `minimaxai/minimax-m3.1-flash`) |
 | `ORCH_CLOUD_ONLY` | | `1`: alle opgaver i skyen |
