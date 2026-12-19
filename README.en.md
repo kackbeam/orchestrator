@@ -120,7 +120,7 @@ left off.
 | 🧾 **Task details and timeline** | Commit diff, test output and review per task, and a timeline of the attempts in Plan. |
 | ⏭️ **Project queue** | Several projects in a queue that start by themselves when the running one stops. |
 | 👆 **Answer from the push** | The question's choices (e.g. Yes / Commit) are buttons in the push, with one-time codes. |
-| 🧪 **Model test** | Give planner and worker models the same test tasks, score them and compare them on a leaderboard. During a test it warns (log, push and a short explanation) if the model is quiet for 3 minutes or the log shows errors. |
+| 🧪 **Model test** | Give planner and worker models the same test tasks, score them and compare them on a leaderboard. During a test it warns (log, push and a short explanation) if a worker model is quiet for 3 minutes or the log shows errors. |
 | 📟 **Model status** | At the top of the page: what the worker is doing in plain words, and a bar with a clock while it waits on a job. |
 
 ## Requirements
