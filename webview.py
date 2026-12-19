@@ -2275,6 +2275,7 @@ def serve(orch, port=DEFAULT_PORT, host=DEFAULT_HOST):
     cls = type("Srv", (ThreadingHTTPServer,), {"allow_reuse_address": False})
     srv = cls((host, port), h)
     srv.daemon_threads = True
+    threading.Thread(target=bench_queue_loop, daemon=True, name="benchqueue").start()   # every web start, incl. "web --wait"
     return srv
 
 
@@ -2301,7 +2302,6 @@ def start_background(orch, port=DEFAULT_PORT, host=DEFAULT_HOST, say=print):
     except OSError as e:
         say(f"Webside ikke startet (port {port} optaget? {e}). Kør evt. 'web' for sig.")
         return None
-    threading.Thread(target=bench_queue_loop, daemon=True, name="benchqueue").start()
     threading.Thread(target=srv.serve_forever, daemon=True, name="webview").start()
     describe(port, say)
     return srv
