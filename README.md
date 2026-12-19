@@ -122,7 +122,7 @@ hvor du slap.
 | ⏭️ **Projektkø** | Flere projekter i kø, der starter af sig selv, når det kørende stopper. |
 | 👆 **Svar fra push** | Spørgsmålets valg (fx Ja / Commit) er knapper i push-beskeden, med engangskoder. |
 | 🧪 **Modeltest** | Giv planlægger- og worker-modeller de samme testopgaver, få point og sammenlign dem på en resultattavle. Undervejs advarer den (log, push og en kort forklaring), hvis en worker-model er stille i 3 min., eller loggen viser fejl. |
-| 📟 **Modelstatus** | Øverst på siden: hvad workeren laver i almindeligt sprog, og en bjælke med ur, når den venter på et job. |
+| 📟 **Modelstatus** | Øverst på siden: hvad workeren laver i almindeligt sprog, og en bjælke med ur, når den venter på et job. Til højre i kortet en ring med grafikkortets belastning. |
 
 ## Krav
 
@@ -230,7 +230,10 @@ viser alle projekter.
   kontekstforbrug og milepælens fremskridt. Venter workeren på et værktøj med en tidsgrænse,
   fyldes en bjælke op med et ur, fx ⏳ 3:12 / 10:00. Kører en test uden for sandkassen, står
   det øverst i statusrubrikken med testens navn og et ur, fx 🧪 … · ⏱ 3:12. Når testen er
-  slut, står ✔ Test bestod eller ✘ Test fejlede samme sted i 15 sekunder.
+  slut, står ✔ Test bestod eller ✘ Test fejlede samme sted i 15 sekunder. I højre side af kortet
+  sidder en ring, der fylder op med grafikkortets belastning, med procent i midten. Den bliver
+  gul fra 60 % og rød fra 85 %. Hold musen over ringen for at se grafikkortets navn, VRAM,
+  temperatur og watt.
 - **☀️ Skærm:** holder telefonens skærm tændt, mens siden er åben (kræver https via Tailscale).
 - **Log:** alt det, konsollen viser, med filtrene Alle, Vigtige og Fejl.
 - **Live:** modellens overvejelser og handlinger, mens den skriver. På telefonen har 💭 Overvejelser

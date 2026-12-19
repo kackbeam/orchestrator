@@ -123,7 +123,7 @@ left off.
 | ⏭️ **Project queue** | Several projects in a queue that start by themselves when the running one stops. |
 | 👆 **Answer from the push** | The question's choices (e.g. Yes / Commit) are buttons in the push, with one-time codes. |
 | 🧪 **Model test** | Give planner and worker models the same test tasks, score them and compare them on a leaderboard. During a test it warns (log, push and a short explanation) if a worker model is quiet for 3 minutes or the log shows errors. |
-| 📟 **Model status** | At the top of the page: what the worker is doing in plain words, and a bar with a clock while it waits on a job. |
+| 📟 **Model status** | At the top of the page: what the worker is doing in plain words, and a bar with a clock while it waits on a job. On the right of the card, a ring with the graphics card's load. |
 
 ## Requirements
 
@@ -233,7 +233,10 @@ running and shows all projects. The interface is in Danish.
   progress. When the worker waits on a tool with a time limit, a bar fills up with a clock,
   e.g. ⏳ 3:12 / 10:00. While a test runs outside the sandbox, it is shown at the top of the
   status card with the test's name and a clock, e.g. 🧪 … · ⏱ 3:12. When the test is done,
-  ✔ Test bestod or ✘ Test fejlede (test passed / failed) is shown there for 15 seconds.
+  ✔ Test bestod or ✘ Test fejlede (test passed / failed) is shown there for 15 seconds. On the
+  right of the card is a ring that fills up with the graphics card's load, with the percent in
+  the middle. It turns yellow from 60 % and red from 85 %. Hover it to see the card's name,
+  VRAM, temperature and watts.
 - **☀️ Skærm (screen):** keeps the phone's screen on while the page is open (needs https via Tailscale).
 - **Log:** everything the console shows, with the filters All, Important and Errors.
 - **Live:** the model's thoughts and actions as it writes. On the phone 💭 Overvejelser has a
