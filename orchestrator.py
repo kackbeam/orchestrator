@@ -585,6 +585,46 @@ def start_cloud(st, enabled):
         say(f"Cloud-worker: slået fra ({e})")
 
 
+def probe_cloud(provider, model):
+    """Ask the provider one tiny question. Returns the refusal text if the model cannot be used now
+    (HTTP error, e.g. NVIDIA's 'DEGRADED function', or no answer within a minute), else None."""
+    try:
+        cfg = cloud_config(provider)
+        body = json.dumps({"model": model, "messages": [{"role": "user", "content": "ok"}],
+                           "max_tokens": 5}).encode()
+        req = urllib.request.Request(cfg["base_url"] + "/chat/completions", body,
+                                     {"Content-Type": "application/json",
+                                      "Authorization": "Bearer " + cfg["key"]})
+        urllib.request.urlopen(req, timeout=60).read()
+        return None
+    except urllib.error.HTTPError as e:
+        return f"HTTP {e.code}: " + e.read().decode("utf-8", "replace")[:160]
+    except Exception as e:
+        return f"{type(e).__name__}: {str(e)[:160]}"
+
+
+def cloud_fallback(st, why):
+    """NVIDIA does not work right now: move the cloud worker to DeepSeek for the rest of this
+    run, and tell the user. The saved settings are not changed. Returns True if it switched."""
+    global CLOUD_MODEL, CLOUD_FELL_BACK
+    if CLOUD_PROVIDER == "deepseek" or CLOUD_FELL_BACK or os.environ.get("ORCH_NO_FALLBACK"):
+        return False
+    if not cloud_config("deepseek")["key"]:
+        say("  (kan ikke skifte til DeepSeek: DEEPSEEK_API_KEY mangler)")
+        return False
+    old = f"{CLOUD_LABEL} {CLOUD_MODEL}"
+    os.environ["ORCH_CLOUD_PROVIDER"] = "deepseek"
+    os.environ.pop("ORCH_CLOUD_MODEL", None)
+    CLOUD_MODEL = "deepseek-flash"
+    start_cloud(st, True)
+    if CLOUD_PROVIDER != "deepseek":
+        return False
+    CLOUD_FELL_BACK = True
+    say(f"  🔀 {old} svarer ikke ({_short(why, 140)}): cloud-workeren kører på DeepSeek resten af kørslen")
+    notify(f"🔀 {old} er nede ({_short(why, 90)}). Skiftede til DeepSeek resten af kørslen.", 4, "error")
+    return True
+
+
 def cmd_notify():
     url = notify_target()
     if not url:
@@ -2787,8 +2827,11 @@ def review_failure(st, planner, m, task, result, test_out):
 # A worker run that died on infrastructure (model server down, proxy 502, no answer) is
 # not an attempt: wait for the model and run it again. And a passing test is not enough to
 # call a task done when the worker changed nothing (that happened while Ollama was down).
-INFRA_RE = re.compile(r"SERVER: 5\d\d|Ollama ikke tilg|ECONNREFUSED|WinError 10061|"
-                      r"fetch failed|intet svar fra worker", re.I)
+INFRA_RE = re.compile(r"SERVER: 5\d\d|SERVER: 429|Ollama ikke tilg|ECONNREFUSED|WinError 10061|"
+                      r"fetch failed|intet svar fra worker|DEGRADED|Function not found|"
+                      r"Gateway Time-?out|Service Unavailable|Too Many Requests", re.I)
+CLOUD_INFRA_STREAK = 0   # cloud attempts in a row that never got going
+CLOUD_FELL_BACK = False  # switched from NVIDIA to DeepSeek in this run
 INFRA_MAX = 3   # infrastructure retries per task before it counts as a normal failure
 
 
@@ -2856,8 +2899,13 @@ def execute_task(st, planner, m, task):
             if not on_cloud:
                 wait_for_model(task)
             else:
-                time.sleep(30)
+                global CLOUD_INFRA_STREAK
+                CLOUD_INFRA_STREAK += 1
+                why = probe_cloud(CLOUD_PROVIDER, CLOUD_MODEL) if CLOUD_PROVIDER != "deepseek" else None
+                if not (why or CLOUD_INFRA_STREAK >= 2) or not cloud_fallback(st, why or tail(result, 1, 140)):
+                    time.sleep(30)
             continue
+        CLOUD_INFRA_STREAK = 0
         ok, test_out = run_test(st, task)
         if ok and (TEST_RECHECK == "always" or (TEST_RECHECK == "auto" and task.get("had_fail"))):
             say("  testen har fejlet før i denne opgave: kører den en gang til for at se, om den er stabil")

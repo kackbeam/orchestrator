@@ -335,6 +335,7 @@ def project_state(orch):
         "milestones_done": sum(1 for m in ms if m.get("status") == "done"),
         "milestones": [{"number": i + 1 + int(plan.get("offset") or 0), "title": m.get("title"),
                         "status": m.get("status"), "tasks": len(m.get("tasks") or []),
+                        **_ms_stats(m),
                         "list": [{"id": t.get("id"), "title": t.get("title"), "status": t.get("status"),
                                   "cloud": t.get("worker") == "cloud"} for t in (m.get("tasks") or [])]}
                        for i, m in enumerate(ms)],
@@ -716,6 +717,15 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "budget_day": ("num", (0, 1000)),
 }
 _DS_CACHE = {"t": 0, "ids": []}
+
+
+def _ms_stats(m):
+    """Time, attempts and cost of one milestone, for the timeline on the Plan tab."""
+    ts = m.get("tasks") or []
+    work = sum(max(0, (r.get("t1") or 0) - (r.get("t0") or 0)) for t in ts for r in (t.get("runs") or []) if r.get("t1"))
+    return {"work": round(work), "attempts": sum(int(t.get("attempts") or 0) for t in ts),
+            "usd": round(sum(float(t.get("usd") or 0) for t in ts), 4),
+            "failed": sum(1 for t in ts if t.get("status") in ("failed", "skipped"))}
 
 
 def settings_sig(orch):
@@ -2500,18 +2510,40 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
   -webkit-background-clip:text;background-clip:text;color:transparent;animation:hshim 2.6s linear infinite}
 #hnow .hwhim.plain{animation:none;background:none;color:var(--dim)}
 #hnow .hwt{display:flex;align-items:center;gap:10px;margin-top:8px}
-#hnow{position:relative;padding-right:78px}
-#gpug{position:absolute;right:10px;top:50%;transform:translateY(-50%);width:58px;height:58px}
-#gpug svg{width:100%;height:100%;transform:rotate(-90deg)}
-#gpug circle{fill:none;stroke-width:5}
-#gpug .gt{stroke:#2a2e36}
-#gpug .gv{stroke:var(--green);stroke-linecap:round;stroke-dasharray:113.1;stroke-dashoffset:113.1;transition:stroke-dashoffset .8s ease,stroke .4s}
-#gpug.hi .gv{stroke:var(--amber)} #gpug.max .gv{stroke:var(--red)}
-#gpug b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:700 14px ui-monospace,Consolas,monospace;
+#setgrp{position:sticky;top:0;z-index:5;display:flex;gap:4px;padding:6px;margin:0 0 10px;border-radius:12px;
+  background:var(--card,#1d2026);border:1px solid var(--line);overflow-x:auto}
+#setgrp button{flex:1;white-space:nowrap;padding:7px 10px;border-radius:9px;border:0;background:none;color:var(--dim);font-size:14px;cursor:pointer}
+#setgrp button.on{background:#2c3440;color:var(--text);font-weight:600}
+#set[data-g="run"] [data-g="test"],#set[data-g="run"] [data-g="sys"],
+#set[data-g="test"] [data-g="run"],#set[data-g="test"] [data-g="sys"],
+#set[data-g="sys"] [data-g="run"],#set[data-g="sys"] [data-g="test"]{display:none!important}
+#set[data-g="test"] #setdiff,#set[data-g="sys"] #setdiff,#set[data-g="test"] #setbar,#set[data-g="sys"] #setbar{display:none!important}
+.bcmpw{overflow-x:auto;margin:6px 0}
+.bcmp table{width:100%;border-collapse:collapse;font-size:13px}
+.bcmp th{text-align:left;font-weight:600;color:var(--dim);padding:5px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+.bcmp td{padding:5px 6px;border-bottom:1px solid var(--line);white-space:nowrap;font-variant-numeric:tabular-nums}
+.bcmp td small{color:var(--dim);margin-left:3px;font-size:11px}
+.bcmp td .g{color:var(--green);font-weight:700} .bcmp td .y{color:var(--amber);font-weight:700} .bcmp td .r{color:var(--red);font-weight:700}
+.tl .tlr{display:grid;grid-template-columns:42px 1fr auto;align-items:center;gap:8px;margin:5px 0;font-size:13px}
+.tl .tln{color:var(--dim);font-weight:600}
+.tl .tlb{height:9px;border-radius:5px;background:#2a2e36;overflow:hidden}
+.tl .tlb i{display:block;height:100%;border-radius:5px;background:var(--green)}
+.tl .tlb i.hi{background:var(--amber)} .tl .tlb i.max{background:var(--red)}
+.tl .tlv{color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums;font-size:12px}
+#hnow{position:relative;padding-right:144px}
+#rings{position:absolute;right:10px;top:50%;transform:translateY(-50%);display:flex;gap:8px}
+.hring{position:relative;width:58px;height:58px}
+.hring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.hring circle{fill:none;stroke-width:5}
+.hring .gt{stroke:#2a2e36}
+.hring .gv{stroke:var(--green);stroke-linecap:round;stroke-dasharray:113.1;stroke-dashoffset:113.1;transition:stroke-dashoffset .8s ease,stroke .4s}
+.hring.hi .gv{stroke:var(--amber)} .hring.max .gv{stroke:var(--red)}
+#vramg .gv{stroke:#7fb4ff} #vramg.hi .gv{stroke:var(--amber)} #vramg.max .gv{stroke:var(--red)}
+.hring b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:700 14px ui-monospace,Consolas,monospace;
   color:var(--text);font-variant-numeric:tabular-nums;padding-bottom:7px}
-#gpug small{position:absolute;left:0;right:0;bottom:13px;text-align:center;font-size:9px;letter-spacing:.06em;color:var(--dim)}
-#gpug.off{opacity:.35}
-@media (max-width:640px){ #hnow{padding-right:62px} #gpug{width:48px;height:48px;right:7px} #gpug b{font-size:12px;padding-bottom:6px} #gpug small{bottom:10px;font-size:8px} }
+.hring small{position:absolute;left:0;right:0;bottom:13px;text-align:center;font-size:9px;letter-spacing:.06em;color:var(--dim)}
+.hring.off{opacity:.35}
+@media (max-width:640px){ #hnow{padding-right:62px} #vramg{display:none} .hring{width:48px;height:48px} #rings{right:7px} .hring b{font-size:12px;padding-bottom:6px} .hring small{bottom:10px;font-size:8px} }
 #hnow .hwt:empty{display:none}
 #hnow .hwt .wb{flex:1;min-width:60px;max-width:520px;height:9px;border-radius:5px;background:#2a2e36;overflow:hidden;position:relative}
 #hnow .hwt .wb i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:linear-gradient(90deg,#b8862a,var(--amber));transition:width .9s linear}
@@ -3056,6 +3088,8 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 #rep.show{display:block}
 #rep .rh{display:flex;align-items:center;gap:8px} #rep .rh b{font-size:15.5px}
 #rep .rh button{margin-left:auto;width:32px;height:32px;padding:0;border-radius:10px;flex:none}
+#rep .rh button.rmore+button{margin-left:6px}
+#rep.min .rp{display:none} #rep.min{padding-bottom:8px}
 #rep .rc{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}
 #rep .rc span{font-size:12.5px;padding:2px 9px;border-radius:99px;background:#262a31;color:#d0d7e0}
 #rep .rc .ok{background:#1f3a29;color:var(--green)} #rep .rc .bad{background:#3a2222;color:#ffb3b3}
@@ -3370,7 +3404,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
     <span class="hc" id="hel"></span><span class="hctx" id="hctx"></span></div>
     <div class="hdo" id="hdo"><span class="hact" id="hact"></span><span class="hwhim" id="hwhim"></span></div>
     <div class="hwt" id="hwt"></div>
-    <div id="gpug" title="Grafikkort"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="gpuv" cx="22" cy="22" r="18"/></svg><b id="gpup">–</b><small>GPU</small></div></div>
+    <div id="rings"><div class="hring" id="vramg" title="Grafikkortets hukommelse"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="vramv" cx="22" cy="22" r="18"/></svg><b id="vramp">–</b><small>VRAM</small></div><div class="hring" id="gpug" title="Grafikkort"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="gpuv" cx="22" cy="22" r="18"/></svg><b id="gpup">–</b><small>GPU</small></div></div></div>
   <div id="xp" class="none"><div id="xpw"><span id="xpt"></span><div id="xps"></div></div><span id="xpn"></span></div>
 </header>
 <div id="qback"></div>
@@ -3414,7 +3448,8 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
   <div class="pane" id="p-think"></div>
   <div class="pane" id="p-plan"><div id="plan"></div></div>
   <div class="pane" id="p-set"><div id="set"><div id="setstat"><span class="si">⏳</span><span>Henter indstillinger …</span></div>
-    <div id="sysc"></div><div id="push"></div><div id="spend"></div><div id="mstat"></div><div id="bench"></div><div id="speed"></div><div class="presets" id="presets"></div><div id="setform"></div><div id="setdiff"></div><button class="sreset" id="setreset">Nulstil alt til standard</button>
+    <div id="setgrp"><button data-g="run">⚙ Kørsel</button><button data-g="test">🧪 Modeller og test</button><button data-g="sys">🖥 System</button><button data-g="all">Alle</button></div>
+    <div id="sysc" data-g="sys"></div><div id="push" data-g="sys"></div><div id="spend" data-g="sys"></div><div id="mstat" data-g="sys"></div><div id="bench" data-g="test"></div><div id="speed" data-g="test"></div><div class="presets" id="presets" data-g="run"></div><div id="setform" data-g="run"></div><div id="setdiff"></div><button class="sreset" id="setreset">Nulstil alt til standard</button>
     <div id="setbar"><span class="n">Ingen ændringer</span><button id="setundo" disabled>Fortryd</button>
       <button class="pri" id="setsave" disabled>Gem</button></div></div></div>
   <button id="jump">↓ nyeste</button>
@@ -4231,7 +4266,7 @@ setInterval(() => { if (state && $("#xp").classList.contains("tst")) renderXP(st
 function renderFoot(s){
   const c = [], t = curTask(s), lines = sinceTask();
   const chip = (txt, cls, tip) => c.push(`<span class="fc ${cls || ""}"${tip ? ` title="${esc(tip)}"` : ""}>${txt}</span>`);
-  if (s.run) chip(`🧠 <b class="mdl">${esc(PLN[s.run.planner] || hcap(s.run.planner || ""))}</b> → ${s.run.cloud_only || (t && t.cloud) ? `☁ <b class="mdl">Sky</b>` : `🛠 <b class="mdl">${esc(s.run.worker || "")}</b>`}`,
+  if (s.run) chip(`🧠 <b class="mdl">${esc(PLN[s.run.planner] || hcap(s.run.planner || ""))}</b> → ${s.run.cloud_only || (t && t.cloud) ? `☁ <b class="mdl">Sky</b>` : `🖥 <b class="mdl">${esc(s.run.worker || "")}</b>`}`,
                   t && t.cloud ? "sky" : "", "planlægger → worker");
   if (s.running && t && t.started) chip(`⏱ ${dur(s.now - t.started)}`, "", "tid på opgaven");
   if (s.running && t && +t.attempts) chip(`🔁 forsøg ${t.attempts}`, +t.attempts > 1 ? "hi" : "", "forsøg på opgaven");
@@ -4268,6 +4303,20 @@ function tEnd(t, i, tasks){   // when a done task finished: field, else its ✔ 
   const nx = tasks.slice(i + 1).find(x => +x.began); return nx ? +nx.began : null;
 }
 function hhmm(ep){ const d = new Date(ep * 1000); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
+// Time line of all milestones: one bar each, as long as the work took, coloured by attempts per task.
+function msTimeline(ms, op){
+  const L = ms.filter(x => x.work > 0);
+  if (L.length < 2) return "";
+  const max = Math.max(...L.map(x => x.work));
+  const tot = L.reduce((a, x) => a + x.work, 0), usd = L.reduce((a, x) => a + (x.usd || 0), 0);
+  const rows = L.map(x => {
+    const per = x.tasks ? x.attempts / x.tasks : 0, cls = per >= 2.5 ? "max" : per >= 1.5 ? "hi" : "";
+    return `<div class="tlr"><span class="tln">M${x.number}</span><div class="tlb"><i class="${cls}" style="width:${Math.max(2, x.work / max * 100).toFixed(1)}%"></i></div>` +
+      `<span class="tlv">${dur(x.work)} · ${x.attempts}/${x.tasks} forsøg${x.usd ? " · $" + x.usd.toFixed(2) : ""}${x.failed ? " · ⚠ " + x.failed : ""}</span></div>`;
+  }).join("");
+  return `<details class="goal tl" data-id="tl"${op("tl")}><summary>📈 Tidslinje · ${L.length} milepæle · ${dur(tot)} arbejde${usd ? " · $" + usd.toFixed(2) : ""}</summary>` +
+    `<div class="why">Længden er workerens tid. Gul = over 1,5 forsøg pr. opgave, rød = over 2,5: dér gik den i ring.</div>${rows}</details>`;
+}
 function renderPlan(s){
   const m = s.milestone, el = $("#plan");
   if (!m) { el.innerHTML = `<div class="why">Ingen milepæl endnu.</div>`; return; }
@@ -4296,6 +4345,7 @@ function renderPlan(s){
         `<div class="rd ${c}"><span class="dot">${x.status === "done" ? "✓" : x.number}</span><small>M${x.number}</small></div>`;
     }).join("") + `</div>`;
   }
+  h += msTimeline(ms, op);
   if (s.goal) h += `<details class="goal" data-id="goal"${op("goal")}><summary>🎯 Projektets mål</summary><div class="why">${esc(s.goal)}</div></details>`;
   // milestone card
   const st = [];
@@ -4896,7 +4946,7 @@ function renderStats(){
       if (s.steps) ch.push(`<span>👣 ${s.steps} trin</span>`);
       if (s.usd_task) ch.push(`<span>💰 $${s.usd_task.toFixed(3)} pr. opgave</span>`);
       const last = s.last ? new Date(s.last * 1000) : null;
-      return `<div class="mst${s === best ? " best" : ""}"><div class="mn">${s.cloud ? "☁" : "🛠"} <b class="mdl" title="${esc(s.model)}">${esc(mDisp(s.model))}</b>` +
+      return `<div class="mst${s === best ? " best" : ""}"><div class="mn">${s.cloud ? "☁" : "🖥"} <b class="mdl" title="${esc(s.model)}">${esc(mDisp(s.model))}</b>` +
         `${s === best ? ` <span class="crown">bedst lokalt</span>` : ""}` +
         `<small>${last ? "sidst " + last.toLocaleDateString("da-DK", {day: "numeric", month: "short"}) : ""}</small></div>` +
         `<div class="ch">${ch.join("")}</div>` +
@@ -4991,7 +5041,7 @@ function bsortFn(a, b){
 function benchAgg(type){
   const by = {};
   for (const e of (benchData && benchData.results || []).filter(x => x.type === type)) {
-    const k = e.kind === "local" ? mDisp(e.model) : (e.kind === "claude" ? "Claude" + (e.model && e.model !== "claude" ? " · " + hcap(e.model) : "") : "☁ " + (e.model ? mDisp(e.model) : "DeepSeek"));
+    const k = e.kind === "local" ? "🖥 " + mDisp(e.model) : (e.kind === "claude" ? "🟠 Claude" + (e.model && e.model !== "claude" ? " · " + hcap(e.model) : "") : "☁ " + (e.model ? mDisp(e.model) : "DeepSeek"));
     (by[k] = by[k] || {name: k, kind: e.kind, all: [], last: {}}).all.push(e);
     by[k].last[e.case] = e;   // the newest result per test task counts
   }
@@ -5004,6 +5054,60 @@ function benchAgg(type){
   }).sort((a, b) => (bsortFn(a, b)) || b.n - a.n);
 }
 function scCls(v){ return v >= 75 ? "g" : v >= 50 ? "y" : "r"; }
+// One table with every tested model: planner score, worker score, measured speed and time per task.
+function benchBest(type){
+  const ag = benchAgg(type).filter(m => m.n > 0);
+  const full = ag.filter(m => m.n >= BCASES[type].length);
+  return (full.length ? full : ag).sort((a, b) => b.avg - a.avg || (b.tps || 0) - (a.tps || 0))[0] || null;
+}
+function benchCompareHtml(){
+  const P = benchAgg("planner"), W = benchAgg("worker"), rows = {};
+  const key = n => n.replace(/^☁ /, "");
+  for (const m of P) (rows[key(m.name)] = rows[key(m.name)] || {name: key(m.name), kind: m.kind}).p = m;
+  for (const m of W) (rows[key(m.name)] = rows[key(m.name)] || {name: key(m.name), kind: m.kind}).w = m;
+  for (const sp of (speedData && speedData.results) || []) {
+    const r = rows[mDisp(sp.model)]; if (r && sp.tps) r.tps = sp.tps;
+  }
+  const list = Object.values(rows);
+  if (!list.length) return "";
+  list.sort((a, b) => ((b.p ? b.p.avg : 0) + (b.w ? b.w.avg : 0)) - ((a.p ? a.p.avg : 0) + (a.w ? a.w.avg : 0)));
+  const bp = benchBest("planner"), bw = benchBest("worker");
+  const sc = m => m ? `<span class="${scCls(m.avg)}">${Math.round(m.avg)}</span><small>${m.n}/3</small>` : "<small>–</small>";
+  const t = m => m && m.secs ? (m.secs >= 90 ? dur(m.secs) : Math.round(m.secs) + " s") : "–";
+  return `<details class="bq bcmp"><summary>📊 Sammenligning af alle testede modeller</summary>` +
+    `<div class="bhint">Point fra modeltesten (nyeste resultat pr. opgave), tok/s fra hastighedstesten hvis den er kørt, ellers fra worker-testen. ★ = bedst i sin kategori.</div>` +
+    `<div class="bcmpw"><table><thead><tr><th>Model</th><th>🧠 Planlægger</th><th>🛠 Worker</th><th>⚡ tok/s</th><th>⏱ pr. opgave</th></tr></thead><tbody>` +
+    list.map(r => `<tr><td>${r.kind === "local" || r.kind === "claude" ? "" : "☁ "}${esc(r.name)}${r.p && r.p === bp ? " ★🧠" : ""}${r.w && r.w === bw ? " ★🛠" : ""}</td>` +
+      `<td>${sc(r.p)}</td><td>${sc(r.w)}</td><td>${r.tps || (r.w && r.w.tps) ? Math.round(r.tps || r.w.tps) : "–"}</td><td>${t(r.w)}</td></tr>`).join("") +
+    `</tbody></table></div>` +
+    (bp || bw ? `<div class="brow"><button type="button" id="bbest">✨ Brug de bedste</button><small>${bp ? "🧠 " + esc(key(bp.name)) : ""}${bp && bw ? " · " : ""}${bw ? "🛠 " + esc(key(bw.name)) : ""}</small></div>` : "") +
+    `</details>`;
+}
+function bestChanges(type, m){
+  const e = m.all[m.all.length - 1] || {}, k = e.kind, model = e.model || "";
+  if (type === "planner") {
+    if (k === "nvidia") return {planner: "nvidia", nvidia_planner_model: model};
+    if (k === "claude") return {planner: "claude", claude_model: /^(opus|sonnet|haiku)$/.test(model) ? model : ""};
+    if (k === "local") return {planner: "local", local_model: model};
+    return {planner: "deepseek", deepseek_model: model && model !== "deepseek" && model !== "cloud" ? model : ""};
+  }
+  if (k === "nvidia") return {cloud_provider: "nvidia", cloud_model: model};
+  if (k === "local") return {dsh_model: model};
+  if (k === "claude") return {};
+  return {cloud_provider: "deepseek", cloud_model: model && model !== "deepseek" && model !== "cloud" ? model : ""};
+}
+async function benchApplyBest(){
+  const bp = benchBest("planner"), bw = benchBest("worker");
+  const ch = Object.assign({}, bp ? bestChanges("planner", bp) : {}, bw ? bestChanges("worker", bw) : {});
+  if (!Object.keys(ch).length) { toast("Intet at ændre"); return; }
+  const what = [bp ? "planlægger: " + bp.name.replace(/^☁ /, "") : "", bw ? "worker: " + bw.name.replace(/^☁ /, "") : ""].filter(Boolean).join(" og ");
+  if (!confirm("Sæt " + what + " i indstillingerne for dette projekt? Det gælder fra næste start af kørslen.")) return;
+  try {
+    const j = await post("/api/settings", {changes: ch});
+    if (setData) { setData.settings = j.settings; setData.saved = Date.now() / 1000; buildSettings(); }
+    toast("✨ Gemt: " + what + " (gælder fra næste start)");
+  } catch (err) { toast("Fejl: " + err.message); }
+}
 function benchQueueHtml(opts, run){
   const q = (benchData && benchData.queue) || {items: [], cap: 300};
   const items = q.items || [], mins = Math.round((q.cap || 300) / 60);
@@ -5120,6 +5224,7 @@ function renderBench(){
   h += `<div class="bboard"><h4>🏆 Resultattavle · ${benchType === "planner" ? "planlæggere" : "workere"}</h4>` +
     (ag.length ? `<div class="bsort">Sortér efter <select id="bsortsel"><option value="score"${bsort === "score" ? " selected" : ""}>Score</option><option value="tps"${bsort === "tps" ? " selected" : ""}>Tokens pr. sekund</option><option value="secs"${bsort === "secs" ? " selected" : ""}>Tid pr. opgave</option></select> <select id="bviewsel" class="bviewsel"><option value="loc"${bview === "loc" ? " selected" : ""}>Lokale modeller</option><option value="cloud"${bview === "cloud" ? " selected" : ""}>Cloud-modeller</option></select></div><div class="bcols" data-view="${bview}">${col("🖥 Lokale modeller", ag.filter(isLoc), "loc")}${col("☁ Cloud-modeller", ag.filter(m => !isLoc(m)), "cloud")}</div>`
                : `<div class="sub">Ingen resultater endnu. Vælg en model og tryk på en testknap.</div>`) + `</div>`;
+  h += benchCompareHtml();
   if (benchHold) { benchHeld = true; return; }   // the user is scrolling the log: redraw when they let go
   if (h === benchLastH) return;                  // nothing changed: keep the page as it is
   const op = e.querySelector(".brun pre");       // keep the log's scroll position across redraws
@@ -5128,6 +5233,7 @@ function renderBench(){
   const sp = scrollParent(e), keep = sp.scrollTop;   // redrawing must not move the page you are reading
   e.innerHTML = h;
   sp.scrollTop = keep;
+  const bb = e.querySelector("#bbest"); if (bb) bb.onclick = benchApplyBest;
   const np = e.querySelector(".brun pre");
   if (np) {
     np.scrollTop = benchLog.bottom ? np.scrollHeight : benchLog.top;   // newest line, unless you scrolled up
@@ -5190,6 +5296,14 @@ function renderBench(){
 async function loadSys(){
   try { const r = await fetch("/api/system", {cache: "no-store"}); if (r.ok) { sysData = await r.json(); renderSys(); } } catch (e) {}
 }
+function setGroup(g){
+  if (!["run", "test", "sys", "all"].includes(g)) g = "run";
+  $("#set").dataset.g = g;
+  document.querySelectorAll("#setgrp button").forEach(b => b.classList.toggle("on", b.dataset.g === g));
+  try { localStorage.orchSetGroup = g; } catch (e) {}
+}
+document.querySelectorAll("#setgrp button").forEach(b => b.onclick = () => setGroup(b.dataset.g));
+setGroup((() => { try { return localStorage.orchSetGroup; } catch (e) { return ""; } })());
 function renderGpu(){
   const e = $("#gpug"); if (!e) return;
   const g = sysData && sysData.gpu, u = g && g.util != null ? Math.max(0, Math.min(100, g.util)) : null;
@@ -5197,6 +5311,15 @@ function renderGpu(){
   e.classList.toggle("hi", u != null && u >= 60 && u < 85); e.classList.toggle("max", u != null && u >= 85);
   $("#gpup").textContent = u == null ? "–" : Math.round(u) + "%";
   $("#gpuv").style.strokeDashoffset = (113.1 * (1 - (u || 0) / 100)).toFixed(1);
+  const v = $("#vramg");
+  if (v) {
+    const vp = g && g.memt ? Math.min(100, g.mem / g.memt * 100) : null;
+    v.classList.toggle("off", vp == null);
+    v.classList.toggle("hi", vp != null && vp >= 85 && vp < 97); v.classList.toggle("max", vp != null && vp >= 97);
+    $("#vramp").textContent = vp == null ? "–" : Math.round(vp) + "%";
+    $("#vramv").style.strokeDashoffset = (113.1 * (1 - (vp || 0) / 100)).toFixed(1);
+    v.title = g ? `VRAM ${gb(g.mem)} / ${gb(g.memt)} GB` : "VRAM: ingen data";
+  }
   e.title = g ? `${g.name}: ${u == null ? "?" : Math.round(u)} % belastning · VRAM ${gb(g.mem)} / ${gb(g.memt)} GB` +
     (g.temp != null ? ` · ${Math.round(g.temp)} °C` : "") + (g.w != null ? ` · ${Math.round(g.w)} W` : "") : "Grafikkort: ingen data";
 }
@@ -5542,8 +5665,9 @@ async function loadReport(){
     p.errors.slice(-2).map(x => `<div>⚠️ ${esc(x)}</div>`).join("") +
     (p.question ? `<div>❓ ${esc(p.question)}</div>` : "") + `</div>`).join("");
   const e = $("#rep");
-  e.innerHTML = `<div class="rh"><span>🌅</span><b>Siden kl. ${hhmm(r.since)}</b><button id="repx" title="Luk">✕</button></div><div class="rc">${c.join("")}</div>${ps}`;
-  e.classList.add("show");
+  e.innerHTML = `<div class="rh"><span>🌅</span><b>Siden kl. ${hhmm(r.since)}</b><button id="repmore" class="rmore" title="Vis detaljer">▾</button><button id="repx" title="Luk">✕</button></div><div class="rc">${c.join("")}</div>${ps}`;
+  e.classList.add("show", "min");
+  $("#repmore").onclick = () => { const m = e.classList.toggle("min"); $("#repmore").textContent = m ? "▾" : "▴"; };
   $("#repx").onclick = () => { localStorage.setItem("orchRepSeen", String(Date.now() / 1000)); e.classList.remove("show"); };
 }
 async function repSave(rp){
@@ -5568,7 +5692,7 @@ function tdHtml(d, wide){
   if (d.attempts) c.push(`<span>🔁 ${d.attempts} forsøg${d.fails ? ` · ${d.fails} fejlede tests` : ""}</span>`);
   if (+d.began && +d.finished) c.push(`<span>⏱ ${dur(d.finished - d.began)}</span>`);
   else if (+d.began && run && state) c.push(`<span>⏱ ${dur(state.now - d.began)}</span>`);
-  c.push(d.cloud ? `<span>☁ sky${d.escalated ? " (eskaleret)" : ""}</span>` : `<span>🛠 lokal</span>`);
+  c.push(d.cloud ? `<span>☁ sky${d.escalated ? " (eskaleret)" : ""}</span>` : `<span>🖥 lokal</span>`);
   if (+d.usd) c.push(`<span>💰 $${(+d.usd).toFixed(3)}</span>`);
   if (d.commit) c.push(`<span title="${esc(d.commit.subject)}">🔖 ${esc(d.commit.hash.slice(0, 7))}</span>`);
   const runs = (d.runs || []).length ? `<div class="tdruns" title="forsøg: grøn = lokal, blå = sky, rød = testen fejlede">` +

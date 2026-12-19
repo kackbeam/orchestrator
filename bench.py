@@ -323,21 +323,8 @@ CLOUD_RUN = False
 
 
 def probe_down(provider, model):
-    """Ask the provider one tiny question. Returns the refusal text if the model cannot be used now
-    (HTTP error, e.g. NVIDIA's 'DEGRADED function'), or None if it answers."""
-    try:
-        cfg = o.cloud_config(provider)
-        body = json.dumps({"model": model, "messages": [{"role": "user", "content": "ok"}],
-                           "max_tokens": 5}).encode()
-        req = urllib.request.Request(cfg["base_url"] + "/chat/completions", body,
-                                     {"Content-Type": "application/json",
-                                      "Authorization": "Bearer " + cfg["key"]})
-        urllib.request.urlopen(req, timeout=60).read()
-        return None
-    except urllib.error.HTTPError as e:
-        return f"HTTP {e.code}: " + e.read().decode("utf-8", "replace")[:160]
-    except Exception as e:
-        return f"{type(e).__name__}: {str(e)[:160]}"
+    """The provider's refusal text if the model cannot be used now, else None."""
+    return o.probe_cloud(provider, model)
 
 
 def run_worker_bench(args, cases, run_id):
