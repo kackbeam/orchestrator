@@ -235,7 +235,8 @@ viser alle projekter.
   hukommelsen (VRAM, gul fra 85 %, rød fra 97 %; skjult på telefonen). Hold musen over en ring
   for at se grafikkortets navn, VRAM, temperatur og watt.
 - **☀️ Skærm:** holder telefonens skærm tændt, mens siden er åben (kræver https via Tailscale).
-- **Log:** alt det, konsollen viser, med filtrene Alle, Vigtige og Fejl.
+- **Log:** alt det, konsollen viser, med filtrene Alle, Vigtige og Fejl. Værktøjskald har farvede
+  mærker (læs, ret, kør), og kontekst-% vises kun, når den ændrer sig.
 - **Live:** modellens overvejelser og handlinger, mens den skriver. På telefonen har 💭 Overvejelser
   sin egen fane, og 📋 To-do står ved siden af 🛠 Handlinger.
 - **Plan:** milepælens opgaver med status.

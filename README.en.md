@@ -238,7 +238,8 @@ running and shows all projects. The interface is in Danish.
   85 %) and one for its memory (VRAM, yellow from 85 %, red from 97 %; hidden on the phone).
   Hover a ring to see the card's name, VRAM, temperature and watts.
 - **☀️ Skærm (screen):** keeps the phone's screen on while the page is open (needs https via Tailscale).
-- **Log:** everything the console shows, with the filters All, Important and Errors.
+- **Log:** everything the console shows, with the filters All, Important and Errors. Tool calls
+  have coloured chips (read, edit, run), and the context % only shows when it changes.
 - **Live:** the model's thoughts and actions as it writes. On the phone 💭 Overvejelser has a
   tab of its own, and 📋 To-do stands beside 🛠 Handlinger.
 - **Plan:** the milestone's tasks with status.
