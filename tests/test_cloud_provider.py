@@ -89,7 +89,7 @@ class CloudConfigTest(unittest.TestCase):
         self.assertFalse(cfg["is_deepseek"])
         self.assertEqual(cfg["planner_model"], "qwen/qwen4-35b-a3b")
         self.assertEqual(cfg["cloud_model"], "qwen/qwen4-35b-a3b")
-        self.assertEqual(cfg["max_tokens"], 16384)
+        self.assertEqual(cfg["max_tokens"], 65536)
 
     def test_nvidia_accepts_nvapi_key_and_deepseek_requires_sk(self):
         self.assertEqual(run_cfg(ORCH_CLOUD_PROVIDER="nvidia",
@@ -149,10 +149,10 @@ class CloudConfigTest(unittest.TestCase):
         cfg = run_cfg(ORCH_CLOUD_PROVIDER="deepseek", DEEPSEEK_API_KEY="sk-test",
                       ORCH_DEEPSEEK_MAX_TOKENS="65536", ORCH_CLOUD_MAX_TOKENS="2048")
         self.assertEqual(cfg["max_tokens"], 2048)
-        # ORCH_DEEPSEEK_MAX_TOKENS is a DeepSeek setting; NVIDIA keeps its 16384.
+        # ORCH_DEEPSEEK_MAX_TOKENS is a DeepSeek setting; NVIDIA keeps its own 65536 default.
         cfg = run_cfg(ORCH_CLOUD_PROVIDER="nvidia", NVIDIA_API_KEY="nvapi-test",
-                      ORCH_DEEPSEEK_MAX_TOKENS="65536")
-        self.assertEqual(cfg["max_tokens"], 16384)
+                      ORCH_DEEPSEEK_MAX_TOKENS="32768")
+        self.assertEqual(cfg["max_tokens"], 65536)
 
     def test_unknown_provider_needs_explicit_base_and_key_env(self):
         cfg = run_cfg(ORCH_CLOUD_PROVIDER="openrouter")
@@ -161,7 +161,7 @@ class CloudConfigTest(unittest.TestCase):
         self.assertEqual(cfg["key"], "")
         self.assertEqual(cfg["key_env"], "")
         self.assertFalse(cfg["is_deepseek"])
-        self.assertEqual(cfg["max_tokens"], 16384)
+        self.assertEqual(cfg["max_tokens"], 65536)
         cfg = run_cfg(ORCH_CLOUD_PROVIDER="openrouter",
                       ORCH_CLOUD_BASE_URL="https://openrouter.ai/api/v1/",
                       ORCH_CLOUD_API_KEY_ENV="OPENROUTER_API_KEY",

@@ -140,7 +140,7 @@ def cloud_config():
         max_tokens = _int_env("ORCH_CLOUD_MAX_TOKENS",
                               _int_env("ORCH_DEEPSEEK_MAX_TOKENS", 131072))
     else:
-        max_tokens = _int_env("ORCH_CLOUD_MAX_TOKENS", 16384)
+        max_tokens = _int_env("ORCH_CLOUD_MAX_TOKENS", 65536)
 
     return {"provider": provider, "label": preset["label"], "base_url": base_url,
             "key": key, "key_env": key_env, "is_deepseek": is_deepseek,

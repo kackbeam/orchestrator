@@ -95,7 +95,7 @@ python orchestrator.py doctor [<projekt>]
 | `ORCH_CLOUD_API_KEY` | | Nøglen direkte i stedet for miljøvariablen i `ORCH_CLOUD_API_KEY_ENV` |
 | `ORCH_CLOUD_API_KEY_ENV` | `DEEPSEEK_API_KEY` / `NVIDIA_API_KEY` | Navnet på miljøvariablen med sky-nøglen |
 | `ORCH_CLOUD_MODEL` | efter provider | Cloud-workerens model (NVIDIA: `qwen/qwen4-35b-a3b`; DeepSeek vælges fra `/models`) |
-| `ORCH_CLOUD_MAX_TOKENS` | 131072 / 16384 | Maks. output-tokens for sky-kald (DeepSeek / andre) |
+| `ORCH_CLOUD_MAX_TOKENS` | 131072 / 65536 | Maks. output-tokens for sky-kald (DeepSeek / andre) |
 | `NVIDIA_API_KEY` | | Nøgle til NVIDIA NIM, når `ORCH_CLOUD_PROVIDER=nvidia` |
 | `ORCH_LOCAL_MODEL` | `qwen4-35b-64k:latest` | Model til `--planner local` |
 | `ORCH_CONTEXT_MAX` | fra Ollama | Kontekstvinduets størrelse i live-visningen |
@@ -352,7 +352,9 @@ faste testopgaver og se, hvordan den klarer sig mod de andre modeller, du har te
 modeller får præcis de samme opgaver, så pointene kan sammenlignes.
 
 1. Vælg **🧠 Planlægger** eller **🛠 Worker**.
-2. Vælg modellen i listen: DeepSeek, Claude (kun planlægger) eller en af dine lokale modeller.
+2. Vælg modellen i listen: sky-providerens modeller (DeepSeek eller NVIDIA NIM, fx
+   `qwen/qwen4-35b-a3b`), Claude (kun planlægger) eller en af dine lokale modeller.
+   Modellerne til sky-valgene kommer fra den valgte providers `/models`-liste.
 3. Tryk **🧪 Hurtig test** (den lette opgave) eller **🧪 Fuld test** (let, mellem og svær).
 4. Følg med i fremdriften. **⛔ Stop testen** (tryk to gange) afbryder den.
 5. Se **🏆 Resultattavlen**. Tryk på en model for at se point pr. opgave, dommerens begrundelse
@@ -365,8 +367,9 @@ prompt og skema som orchestratoren. Point (0-100):
 - **40 % automatiske tjek:** rigtige id'er, 3-8 opgaver, filer og testkommando på hver opgave,
   at testen kører en fil, som planen laver, konkret "færdig når", selvstændige beskrivelser og
   at projektets nøglekrav er med.
-- **60 % dommer:** DeepSeek giver 1-10 for dækning, opgavestørrelse, selvstændighed,
-  testbarhed og rækkefølge. Koster ca. 5 øre pr. bedømmelse.
+- **60 % dommer:** den valgte sky-provider (DeepSeek eller NVIDIA NIM) giver 1-10 for
+  dækning, opgavestørrelse, selvstændighed, testbarhed og rækkefølge. Hos DeepSeek koster
+  det ca. 5 øre pr. bedømmelse; NVIDIA-kald vises som $0,00.
 
 **Worker-testen:** Workeren (dsh) løser en lille kodeopgave i et midlertidigt git-projekt,
 i sandkassen og med test-broen, præcis som i et rigtigt projekt: romertal, rette fejl i en
@@ -379,12 +382,16 @@ kassebog og en binær rammeparser. Point (0-100):
 **Godt at vide:**
 - **Tid:** DeepSeek tager 1-3 min pr. planlægger-opgave og 2-10 min pr. worker-opgave.
   Lokale modeller tager længere, fra få minutter (qwen4) til 20+ minutter (qwen3.8-27b).
+  NVIDIA-modeller varierer meget; tænkende modeller kan bruge mange tokens på tænkning —
+  bliver svaret skåret af, så hæv `ORCH_CLOUD_MAX_TOKENS` eller vælg en anden model.
 - **Grafikkortet:** Kører et projekt med en lokal model, venter en lokal modeltest, til det
   holder pause, så de ikke slås om grafikkortet. Cloud-only-projekter tæller ikke.
 - **Kun én test ad gangen.** Resultattavlen bruger det nyeste resultat for hver opgave.
 - **Kommandolinjen:** `python bench.py planner --kind local --model qwen4-35b-64k --cases full`
-  (eller `--kind deepseek` / `claude`) og `python bench.py worker --kind cloud` (eller
-  `--kind local --model ...`).
+  (eller `--kind deepseek --model <model>` / `claude`) og
+  `python bench.py worker --kind cloud --model qwen/qwen4-35b-a3b` (eller
+  `--kind local --model ...`). `deepseek` og `cloud` bruger begge den valgte sky-provider
+  (`ORCH_CLOUD_PROVIDER`).
 - Resultater ligger i `bench\results.jsonl`, logs og testprojekter i `bench\runs\`. Mappen
   kommer ikke med på GitHub.
 
@@ -500,7 +507,8 @@ hvis et kald hænger.
 - `ORCH_CLOUD_BASE_URL` overstyrer base-URL'en, `ORCH_CLOUD_API_KEY` kan give nøglen
   direkte, og `ORCH_CLOUD_API_KEY_ENV` navngiver en anden miljøvariabel.
 - `ORCH_CLOUD_MAX_TOKENS` sætter maks. output-tokens (standard 131072 hos DeepSeek,
-  16384 hos andre).
+  65536 hos andre). Tænkende modeller bruger en del af loftet på tænkning, før de skriver
+  svaret; bliver svaret skåret af, så hæv loftet eller vælg en anden model.
 - Prisen for NVIDIA-kald er 0, medmindre du angiver `ORCH_CLOUD_PRICES` med en nøgle,
   der matcher modellen (fx `{"qwen": [0, 0, 0]}`). DeepSeek's indbyggede flash/pro-priser
   bruges kun, når provideren er DeepSeek.

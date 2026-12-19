@@ -4,11 +4,14 @@
   python bench.py planner --kind deepseek [--model deepseek-v4-flash]
   python bench.py planner --kind claude
   python bench.py worker  --kind local --model qwen4-35b-256k:latest [--cases quick|full]
-  python bench.py worker  --kind cloud
+  python bench.py worker  --kind cloud [--model <nvidia-model>]
+
+"deepseek" og "cloud" bruger den konfigurerede sky-provider (DeepSeek som standard,
+eller NVIDIA NIM med ORCH_CLOUD_PROVIDER=nvidia); --model vælger en bestemt model.
 
 Planlægger: modellen planlægger første milepæl for et opdigtet projekt (bench_cases.PLANNER_CASES)
 med præcis samme system-prompt og skema som orchestratoren. Point: 40 % automatiske tjek
-(gyldige felter, test, filer, størrelse, dækning) + 60 % en dommer (DeepSeek) med fast skala.
+(gyldige felter, test, filer, størrelse, dækning) + 60 % en dommer (samme sky-provider) med fast skala.
 
 Worker: dsh-workeren løser en lille kodeopgave (bench_cases.WORKER_CASES) i et midlertidigt
 git-projekt, i sandkassen og med test-broen, som i et rigtigt projekt. Point: synlig test
@@ -25,8 +28,10 @@ RESULTS = BENCH / "results.jsonl"
 STATUS = BENCH / "status.json"
 sys.path.insert(0, str(HERE))
 import bench_cases as bc   # noqa: E402
+import orch_common        # noqa: E402
 
 o = None   # orchestrator module, imported after the environment is set up
+CLOUD_LABEL = "DeepSeek"   # set in main from the cloud provider config
 
 
 def now():
@@ -249,7 +254,8 @@ def run_planner(args, cases, run_id):
             write_status(phase="modellen planlægger …")
         say(f"▶ {label}: modellen planlægger …")
         entry = {"id": uuid.uuid4().hex[:10], "run": run_id, "date": time.strftime("%Y-%m-%d %H:%M"),
-                 "type": "planner", "kind": args.kind, "model": args.model or args.kind, "case": case["id"],
+                 "type": "planner", "kind": args.kind, "model": args.model or args.kind,
+                 "provider": CLOUD_LABEL if args.kind == "deepseek" else "", "case": case["id"],
                  "case_title": case["title"], "level": case["level"]}
         try:
             plan, info = call_planner(args.kind, args.model, system, planner_user(case))
@@ -312,12 +318,13 @@ def run_worker_bench(args, cases, run_id):
             if CLOUD_RUN:
                 o.start_cloud(st, True)
                 if not o.CLOUD:
-                    raise SystemExit("DeepSeek-workeren kunne ikke startes (se linjen ovenfor)")
+                    raise SystemExit(f"{CLOUD_LABEL}-workeren kunne ikke startes (se linjen ovenfor)")
                 o.CLOUD_ONLY = True
             else:
                 o.start_live(st)
         entry = {"id": uuid.uuid4().hex[:10], "run": run_id, "date": time.strftime("%Y-%m-%d %H:%M"),
                  "type": "worker", "kind": args.kind, "model": o.CLOUD_MODEL if CLOUD_RUN else args.model,
+                 "provider": CLOUD_LABEL if CLOUD_RUN else "",
                  "case": case["id"], "case_title": case["title"], "level": case["level"], "attempts": 0}
         t0, usd0 = time.time(), o.CLOUD_SPENT.get("usd", 0) if hasattr(o, "CLOUD_SPENT") else 0
         base = o.git(proj, "rev-parse", "HEAD")
@@ -371,7 +378,7 @@ def save(entry):
 
 
 def main():
-    global o
+    global o, CLOUD_LABEL
     ap = argparse.ArgumentParser()
     ap.add_argument("type", choices=["planner", "worker"])
     ap.add_argument("--kind", required=True, choices=["local", "deepseek", "claude", "cloud"])
@@ -393,9 +400,13 @@ def main():
     run_dir.mkdir(parents=True, exist_ok=True)
     if args.type == "worker" and args.kind == "local":
         os.environ["ORCH_DSH_MODEL"] = args.model
+    if args.type == "worker" and args.kind == "cloud" and args.model:
+        os.environ["ORCH_CLOUD_MODEL"] = args.model   # before orchestrator reads it at import
     os.environ.setdefault("ORCH_WEB", "0")
     import orchestrator
     o = orchestrator
+    _cfg = orch_common.cloud_config()
+    CLOUD_LABEL = _cfg.get("label") or "DeepSeek"
     log = open(run_dir / "bench.log", "a", encoding="utf-8", buffering=1)
 
     class Tee:
@@ -437,9 +448,14 @@ def main():
             raise SystemExit(f"Ollama kender ikke modellen {args.model}")
     pool = bc.PLANNER_CASES if args.type == "planner" else bc.WORKER_CASES
     cases = pool[:1] if args.cases == "quick" else pool
-    label = {"local": args.model, "deepseek": args.model or "DeepSeek", "claude": "Claude",
-             "cloud": "DeepSeek (sky)"}[args.kind]
+    if args.kind == "deepseek":
+        label = f"{CLOUD_LABEL} · {args.model or _cfg.get('planner_model') or 'standard'}"
+    elif args.kind == "cloud":
+        label = f"{CLOUD_LABEL} · {args.model or _cfg.get('cloud_model') or 'standard'}"
+    else:
+        label = {"local": args.model, "claude": "Claude"}[args.kind]
     write_status(running=True, type=args.type, kind=args.kind, model=label, cases=args.cases, run=run_id,
+                 provider=CLOUD_LABEL if args.kind in ("deepseek", "cloud") else "",
                  started=time.time(), i=0, n=len(cases), case="", phase="starter …")
     say(f"Modeltest: {'planlægger' if args.type == 'planner' else 'worker'} · {label} · "
         f"{len(cases)} opgave(r)")

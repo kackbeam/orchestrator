@@ -29,6 +29,11 @@ class PageTest(unittest.TestCase):
         self.assertIn("cloud_label", wv.PAGE)
         self.assertNotIn('deepseek_model: "deepseek-flash", cloud_model: "deepseek-flash"', wv.PAGE)
 
+    def test_bench_lists_configured_cloud_provider_models(self):
+        self.assertIn('o.cloud_label || "DeepSeek"', wv.PAGE)
+        self.assertIn("☁ ${cl} (sky) · ${dflt}", wv.PAGE)
+        self.assertNotIn('[["deepseek:", "☁ DeepSeek (sky)"]', wv.PAGE)
+
     def test_javascript_syntax(self):
         node = shutil.which("node")
         if not node:

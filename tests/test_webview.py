@@ -216,6 +216,35 @@ class LineEditTest(unittest.TestCase):
                 self.assertEqual(wv.line_edit("b", "remove")["ids"], ["a", "c", "x"])
 
 
+class BenchProviderTest(unittest.TestCase):
+    def _start(self, body):
+        with tempfile.TemporaryDirectory(prefix="orch_bench_") as td, \
+             mock.patch.object(wv, "BENCH_DIR", Path(td)), \
+             mock.patch.object(wv, "pid_alive", return_value=False), \
+             mock.patch.object(wv.subprocess, "Popen") as popen:
+            popen.return_value.pid = 12345
+            code, msg = wv.bench_start(body)
+        return code, msg, (popen.call_args[0][0] if popen.called else None)
+
+    def test_cloud_models_with_slash_are_accepted_for_planner_and_worker(self):
+        code, msg, cmd = self._start({"type": "planner", "kind": "deepseek",
+                                      "model": "qwen/qwen4-35b-a3b", "cases": "quick"})
+        self.assertEqual(code, 200, msg)
+        self.assertIn("--model", cmd)
+        self.assertIn("qwen/qwen4-35b-a3b", cmd)
+        code, msg, cmd = self._start({"type": "worker", "kind": "cloud",
+                                      "model": "moonshotai/kimi-k3.1-pro", "cases": "quick"})
+        self.assertEqual(code, 200, msg)
+        self.assertIn("--model", cmd)
+        self.assertIn("moonshotai/kimi-k3.1-pro", cmd)
+
+    def test_invalid_cloud_model_name_is_rejected(self):
+        code, msg, cmd = self._start({"type": "planner", "kind": "deepseek",
+                                      "model": "bad model!", "cases": "quick"})
+        self.assertEqual(code, 400)
+        self.assertIsNone(cmd)
+
+
 class BenchResultsTest(unittest.TestCase):
     def test_detail_and_delete_parse_json(self):
         with tempfile.TemporaryDirectory(prefix="orch_bench_") as td:

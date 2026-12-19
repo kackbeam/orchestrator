@@ -933,9 +933,9 @@ def bench_start(body):
             return 503, "Ollama svarer ikke"
         if model not in names and model + ":latest" not in names:
             return 400, "ukendt model"
-    elif kind == "deepseek" and model and not re.fullmatch(r"[\w.-]{1,60}", model):
+    elif kind in ("deepseek", "cloud") and model and not re.fullmatch(r"[\w.:/@-]{1,120}", model):
         return 400, "ugyldigt modelnavn"
-    elif kind != "deepseek":
+    elif kind not in ("deepseek", "cloud"):
         model = ""
     st = read_json(BENCH_DIR / "status.json") or {}
     if st.get("running") and pid_alive(st.get("pid")):
@@ -4735,19 +4735,29 @@ async function loadBench(){
 }
 setInterval(() => { if (pane === "set" && !document.hidden) loadBench(); }, 4000);
 function benchOpts(){
-  const ol = (setData && setData.options && setData.options.ollama || []).filter(m => !/vl:|vision/i.test(m));
-  const F = (setData && setData.options && setData.options.fit) || {};
+  const o = (setData && setData.options) || {};
+  const ol = (o.ollama || []).filter(m => !/vl:|vision/i.test(m));
+  const F = o.fit || {};
   const loc = ol.map(m => { const f = F[m] || F[m + ":latest"];   // 🟢 helt på GPU · 🟡 delvist · 🔴 mest i RAM
     const g = f && f.gpu != null ? (f.gpu >= 98 ? "🟢 " : f.gpu >= 60 ? "🟡 " : "🔴 ") : "⚪ ";
     const t = !f || f.gpu == null ? "" : f.gpu >= 98 ? " · helt på GPU" : ` · ${f.measured ? "" : "~"}${f.gpu} % på GPU`;
     return [`local:${m}`, `${g}${mDisp(m)}${t}`]; });
-  return benchType === "planner" ? [["deepseek:", "☁ DeepSeek (sky)"], ["claude:", "🟠 Claude (API)"], ...loc]
-                                 : [["cloud:", "☁ DeepSeek (sky)"], ...loc];
+  const cl = o.cloud_label || "DeepSeek", cm = (o.deepseek || []).filter(Boolean), cd = o.cloud_defaults || {};
+  const dflt = (benchType === "planner" ? cd.deepseek_model : cd.cloud_model) || cm[0] || "";
+  const kind = benchType === "planner" ? "deepseek" : "cloud";
+  const cloud = [];
+  if (dflt) cloud.push([`${kind}:${dflt}`, `☁ ${cl} (sky) · ${dflt}`]);
+  // The endpoint's /models list also has embedding/vision/safety models; only chat-like ones.
+  cm.filter(m => m !== dflt && !/embed|clip|detector|pii|guard|safety|nemoretriever|rerank|riva/i.test(m))
+    .slice(0, 40).forEach(m => cloud.push([`${kind}:${m}`, `☁ ${cl} · ${m}`]));
+  if (!cloud.length) cloud.push([`${kind}:`, `☁ ${cl} (sky)`]);
+  return benchType === "planner" ? [...cloud, ["claude:", "🟠 Claude (API)"], ...loc] : [...cloud, ...loc];
 }
 function benchAgg(type){
   const by = {};
   for (const e of (benchData && benchData.results || []).filter(x => x.type === type)) {
-    const k = e.kind === "local" ? mDisp(e.model) : (e.kind === "claude" ? "Claude" : "☁ " + (e.model ? mDisp(e.model) : "DeepSeek"));
+    const k = e.kind === "local" ? mDisp(e.model) : (e.kind === "claude" ? "Claude"
+      : `☁ ${e.provider || "DeepSeek"}${e.model ? " · " + e.model : ""}`);
     (by[k] = by[k] || {name: k, kind: e.kind, all: [], last: {}}).all.push(e);
     by[k].last[e.case] = e;   // the newest result per test task counts
   }
@@ -4803,11 +4813,12 @@ function renderBench(){
   const cur = opts.some(o => o[0] === sel) ? sel : opts[0][0];
   const local = cur.startsWith("local:"), name = cur.split(":").slice(1).join(":");
   const fit = local && setData.options.fit ? (setData.options.fit[name] || setData.options.fit[name + ":latest"]) : null;
+  const cloudName = (setData.options.cloud_label || "DeepSeek");
   let hint = benchType === "planner"
-    ? "Modellen planlægger første milepæl for et opdigtet projekt (let, mellem og svær). Point: 40 % automatiske tjek + 60 % en dommer (DeepSeek, ca. 5 øre pr. bedømmelse)."
+    ? `Modellen planlægger første milepæl for et opdigtet projekt (let, mellem og svær). Point: 40 % automatiske tjek + 60 % en dommer (${cloudName}, ca. 5 øre pr. bedømmelse hos DeepSeek).`
     : "Workeren løser en lille kodeopgave i sandkassen, som i et rigtigt projekt. Point: synlig test (50 ved 1. forsøg, 30 ved 2.), skjult test den ikke ser (op til 40) og en ren ændring for vagten (10).";
   hint += local ? (benchType === "planner" ? " Lokalt tager det ca. 2-20 min pr. opgave alt efter model." : " Lokalt tager det ca. 5-30 min pr. opgave.")
-                : (benchType === "planner" ? " DeepSeek tager 1-3 min pr. opgave." : " DeepSeek tager ca. 2-10 min pr. opgave og koster nogle få øre.");
+                : (benchType === "planner" ? ` ${cloudName} tager 1-3 min pr. opgave.` : ` ${cloudName} tager ca. 2-10 min pr. opgave og kan koste penge.`);
   if (local) hint += " 🟢 helt på grafikkortet = hurtigst · 🟡 delvist · 🔴 mest i RAM = langsom · ~ = anslået ud fra størrelse og kontekst, uden ~ er målt.";
   if (fit && fit.gpu != null && fit.gpu < 98) hint += ` ⚠️ Den valgte model ligger kun ${fit.gpu} % på grafikkortet (ca. ${fit.est} GB, grafikkortet har ${setData.options.vram} GB), så den bliver langsommere.`;
   let h = `<div class="syh"><span>🧪 Modeltest</span><small>${run ? "kører" : "klar"}</small></div>` +
@@ -4821,7 +4832,9 @@ function renderBench(){
     const n = st.n || 0, i = st.i || 0, bars = [];
     for (let k = 1; k <= n; k++) bars.push(`<i class="${k < i || (!run && k <= i) ? "d" : k === i && run ? "c" : ""}"></i>`);
     const el = st.started ? Math.max(0, (run ? Date.now() / 1000 : st.ended || Date.now() / 1000) - st.started) : 0;
-    h += `<div class="brun"><div class="bt">${run ? "⏳" : "✔"} <b>${esc(st.type === "worker" ? "Worker" : "Planlægger")}: ${esc(/^(deepseek|cloud|claude)$/.test(st.model || "") ? hcap(st.model).replace(/^Deepseek/, "DeepSeek") : mDisp(st.model || ""))}</b>` +
+    const stLabel = st.provider ? `${st.provider}${st.model && st.model !== "standard" ? " · " + st.model.replace(/^.* · /, "") : ""}`
+      : (/^(deepseek|cloud|claude)$/.test(st.model || "") ? hcap(st.model).replace(/^Deepseek/, "DeepSeek") : mDisp(st.model || ""));
+    h += `<div class="brun"><div class="bt">${run ? "⏳" : "✔"} <b>${esc(st.type === "worker" ? "Worker" : "Planlægger")}: ${esc(stLabel)}</b>` +
       `<span>${n ? `opgave ${i}/${n}` : ""}</span><span class="el">⏱ ${dur(el)}</span></div>` +
       (n ? `<div class="bp">${bars.join("")}</div>` : "") +
       `<div class="ph">${esc(st.case ? st.case + " · " : "")}${esc(hcap(st.phase || ""))}</div>` +

@@ -279,11 +279,15 @@ Under ⚙ there is a **🧪 Modeltest** card. Pick 🧠 Planner or 🛠 Worker a
 gets exactly the same tasks:
 
 - **Planner:** plans the first milestone for three made-up projects with the orchestrator's own
-  prompt. Score = 40 % automatic checks (fields, test, files, size, coverage) + 60 % a DeepSeek
-  judge rating coverage, task size, self-containedness, testability and order.
+  prompt. Score = 40 % automatic checks (fields, test, files, size, coverage) + 60 % a judge
+  from the configured cloud provider (DeepSeek or NVIDIA NIM) rating coverage, task size,
+  self-containedness, testability and order.
 - **Worker:** solves three small coding tasks in a temporary git project, in the sandbox and
   with the test bridge. Score = visible test (50 on the 1st attempt, 30 on the 2nd), a hidden
   test the worker can't see (up to 40) and a clean change for the cheat guard (10).
+
+The cloud choices in the list come from the configured cloud provider (`ORCH_CLOUD_PROVIDER`):
+DeepSeek or NVIDIA NIM with the provider's models from `/models` — both as planner and worker.
 
 The **🏆 leaderboard** ranks the models by score and shows time, tokens/s and cost. Tap a model
 for the judge's reasoning and the plan itself. Tap 🗑 twice on a single test result to delete
@@ -392,7 +396,7 @@ important:
 | `ORCH_CLOUD_BASE_URL` | by provider | Override the API base URL (no trailing `/`) |
 | `ORCH_CLOUD_API_KEY_ENV` | by provider | Name of the environment variable holding the cloud key |
 | `ORCH_CLOUD_API_KEY` | | The key directly instead of the environment variable |
-| `ORCH_CLOUD_MAX_TOKENS` | 131072 / 16384 | Max output tokens (DeepSeek / others) |
+| `ORCH_CLOUD_MAX_TOKENS` | 131072 / 65536 | Max output tokens (DeepSeek / others) |
 | `ANTHROPIC_API_KEY` | | Key for `--planner claude` and Claude analysis |
 | `ORCH_DEEPSEEK_MODEL` | `deepseek-flash` | The planner's model |
 | `ORCH_CLOUD_MODEL` | by provider | The cloud worker's model (NVIDIA: `qwen/qwen4-35b-a3b`) |

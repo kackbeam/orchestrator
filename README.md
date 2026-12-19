@@ -278,10 +278,14 @@ de samme opgaver:
 
 - **Planlægger:** planlægger første milepæl for tre opdigtede projekter med orchestratorens egen
   prompt. Point = 40 % automatiske tjek (felter, test, filer, størrelse, dækning) + 60 % en
-  DeepSeek-dommer, der bedømmer dækning, opgavestørrelse, selvstændighed, testbarhed og rækkefølge.
+  dommer fra den valgte sky-provider (DeepSeek eller NVIDIA NIM), der bedømmer dækning,
+  opgavestørrelse, selvstændighed, testbarhed og rækkefølge.
 - **Worker:** løser tre små kodeopgaver i et midlertidigt git-projekt, i sandkassen og med
   test-broen. Point = synlig test (50 ved 1. forsøg, 30 ved 2.), en skjult test, som workeren
   ikke kan se (op til 40), og en ren ændring for snyd-vagten (10).
+
+Sky-valgene i listen kommer fra den valgte sky-provider (`ORCH_CLOUD_PROVIDER`): DeepSeek
+eller NVIDIA NIM med providerens modeller fra `/models` — både som planlægger og worker.
 
 **🏆 Resultattavlen** sorterer modellerne efter point og viser tid, tokens/s og pris. Tryk på en
 model for dommerens begrundelse og selve planen. Tryk 🗑 to gange på et enkelt testresultat for
@@ -390,7 +394,7 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_CLOUD_BASE_URL` | efter provider | Overstyr API'ets base-URL (uden slut-/) |
 | `ORCH_CLOUD_API_KEY_ENV` | efter provider | Navnet på miljøvariablen med sky-nøglen |
 | `ORCH_CLOUD_API_KEY` | | Nøglen direkte i stedet for miljøvariablen |
-| `ORCH_CLOUD_MAX_TOKENS` | 131072 / 16384 | Maks. output-tokens (DeepSeek / andre) |
+| `ORCH_CLOUD_MAX_TOKENS` | 131072 / 65536 | Maks. output-tokens (DeepSeek / andre) |
 | `ANTHROPIC_API_KEY` | | Nøgle til `--planner claude` og Claude-analyse |
 | `ORCH_DEEPSEEK_MODEL` | `deepseek-flash` | Planlæggerens model |
 | `ORCH_CLOUD_MODEL` | efter provider | Cloud-workerens model (NVIDIA: `qwen/qwen4-35b-a3b`) |
