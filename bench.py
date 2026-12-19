@@ -5,6 +5,7 @@
   python bench.py planner --kind claude
   python bench.py worker  --kind local --model qwen4-35b-256k:latest [--cases quick|full]
   python bench.py worker  --kind cloud
+  python bench.py worker  --kind nvidia --model minimaxai/minimax-m3.1-flash
 
 Planlægger: modellen planlægger første milepæl for et opdigtet projekt (bench_cases.PLANNER_CASES)
 med præcis samme system-prompt og skema som orchestratoren. Point: 40 % automatiske tjek
@@ -299,7 +300,7 @@ CLOUD_RUN = False
 
 def run_worker_bench(args, cases, run_id):
     global CLOUD_RUN
-    CLOUD_RUN = args.kind == "cloud"
+    CLOUD_RUN = args.kind in ("cloud", "nvidia")
     run_dir = BENCH / "runs" / run_id
     for i, case in enumerate(cases, 1):
         label = f"{case['id']} {case['title']} ({case['level']})"
@@ -374,12 +375,14 @@ def main():
     global o
     ap = argparse.ArgumentParser()
     ap.add_argument("type", choices=["planner", "worker"])
-    ap.add_argument("--kind", required=True, choices=["local", "deepseek", "claude", "cloud"])
+    ap.add_argument("--kind", required=True, choices=["local", "deepseek", "claude", "cloud", "nvidia"])
     ap.add_argument("--model", default="")
     ap.add_argument("--cases", default="quick", choices=["quick", "full"])
     args = ap.parse_args()
-    if args.type == "worker" and args.kind not in ("local", "cloud"):
-        raise SystemExit("worker-test: --kind local eller cloud")
+    if args.type == "worker" and args.kind not in ("local", "cloud", "nvidia"):
+        raise SystemExit("worker-test: --kind local, cloud eller nvidia")
+    if args.type == "worker" and args.kind == "nvidia" and not args.model:
+        raise SystemExit("worker-test: --kind nvidia kræver --model")
     if args.type == "planner" and args.kind == "cloud":
         args.kind = "deepseek"
     try:
@@ -393,6 +396,13 @@ def main():
     run_dir.mkdir(parents=True, exist_ok=True)
     if args.type == "worker" and args.kind == "local":
         os.environ["ORCH_DSH_MODEL"] = args.model
+    if args.type == "worker" and args.kind == "cloud":   # DeepSeek, whatever the page's cloud setting says
+        os.environ["ORCH_CLOUD_PROVIDER"] = "deepseek"
+        if not os.environ.get("ORCH_CLOUD_MODEL", "").lower().startswith("deepseek"):
+            os.environ.pop("ORCH_CLOUD_MODEL", None)
+    if args.type == "worker" and args.kind == "nvidia":
+        os.environ["ORCH_CLOUD_PROVIDER"] = "nvidia"
+        os.environ["ORCH_CLOUD_MODEL"] = args.model
     os.environ.setdefault("ORCH_WEB", "0")
     import orchestrator
     o = orchestrator
@@ -438,7 +448,7 @@ def main():
     pool = bc.PLANNER_CASES if args.type == "planner" else bc.WORKER_CASES
     cases = pool[:1] if args.cases == "quick" else pool
     label = {"local": args.model, "deepseek": args.model or "DeepSeek", "claude": "Claude",
-             "cloud": "DeepSeek (sky)"}[args.kind]
+             "cloud": "DeepSeek (sky)", "nvidia": args.model}[args.kind]
     write_status(running=True, type=args.type, kind=args.kind, model=label, cases=args.cases, run=run_id,
                  started=time.time(), i=0, n=len(cases), case="", phase="starter …")
     say(f"Modeltest: {'planlægger' if args.type == 'planner' else 'worker'} · {label} · "

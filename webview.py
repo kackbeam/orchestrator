@@ -894,7 +894,7 @@ def bench_start(body):
     """Start bench.py in the background. Returns (http code, message)."""
     typ, kind = str(body.get("type") or ""), str(body.get("kind") or "")
     model, cases = str(body.get("model") or "")[:120], "full" if body.get("cases") == "full" else "quick"
-    if typ not in ("planner", "worker") or kind not in (("local", "deepseek", "claude") if typ == "planner" else ("local", "cloud")):
+    if typ not in ("planner", "worker") or kind not in (("local", "deepseek", "claude") if typ == "planner" else ("local", "cloud", "nvidia")):
         return 400, "ukendt testtype"
     if kind == "local":
         try:
@@ -905,6 +905,9 @@ def bench_start(body):
             return 400, "ukendt model"
     elif kind == "deepseek" and model and not re.fullmatch(r"[\w.-]{1,60}", model):
         return 400, "ugyldigt modelnavn"
+    elif kind == "nvidia":
+        if model not in CLOUD_MODELS["nvidia"]:
+            return 400, "ukendt NVIDIA-model"
     elif kind != "deepseek":
         model = ""
     st = read_json(BENCH_DIR / "status.json") or {}
@@ -4665,7 +4668,8 @@ function benchOpts(){
     const t = !f || f.gpu == null ? "" : f.gpu >= 98 ? " · helt på GPU" : ` · ${f.measured ? "" : "~"}${f.gpu} % på GPU`;
     return [`local:${m}`, `${g}${mDisp(m)}${t}`]; });
   return benchType === "planner" ? [["deepseek:", "☁ DeepSeek (sky)"], ["claude:", "🟠 Claude (API)"], ...loc]
-                                 : [["cloud:", "☁ DeepSeek (sky)"], ...loc];
+                                 : [["cloud:", "☁ DeepSeek (sky)"],
+                                    ...(((setData.options || {}).cloud_models || {}).nvidia || []).map(m => [`nvidia:${m}`, `☁ NVIDIA · ${mDisp(m)}`]), ...loc];
 }
 function benchAgg(type){
   const by = {};
