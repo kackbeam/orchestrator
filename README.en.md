@@ -107,7 +107,7 @@ left off.
 | 🧭 **Milestone by milestone** | The planner only plans the next step and uses what actually happened. |
 | 🧪 **The test decides** | A task is only done when the orchestrator's own run of the test passes. If the worker just passed it via the test bridge and nothing changed since, that run is reused. |
 | 🔁 **Retries and escalation** | After 2 local failures, the cloud worker can take over and build on the changes. If Claude Code is installed, Claude can also take over (default after 3 failures, chosen under ⚙). |
-| ☁️ **Local, cloud or mixed** | Ollama model locally, DeepSeek in the cloud, NVIDIA NIM as cloud worker or planner, or cloud only (`--cloud-only`). |
+| ☁️ **Local, cloud or mixed** | Ollama model locally, DeepSeek in the cloud, NVIDIA NIM as cloud worker or planner, or cloud only (`--cloud-only`). If NVIDIA is down, the cloud worker switches to DeepSeek for the rest of the run. |
 | 🕵️ **Cheat guard** | Stops if test files are changed without permission or diagnostic/mock code shows up. |
 | 🔍 **Review** | A cloud model reviews new tests and every finished milestone. |
 | 📱 **Phone web view** | Log, live view of the model, plan, answering questions, pause and settings. |
@@ -118,12 +118,12 @@ left off.
 | ⏸️ **Pause and resume** | Stop after the task, after the milestone or at a set time. `run` continues where it left off. |
 | 💰 **Cost overview and budget cap** | Tokens and cost after every cloud call. With a daily budget, the rest of the day runs locally once it is spent. |
 | 📝 **Tips to the worker** | Send a message from the web view; it goes into the worker's next model call and later attempts. |
-| 🌅 **Morning report** | Push and a card on the web view with the night's result: passed, failed, cost and whether anything is waiting. |
-| 🧾 **Task details and timeline** | Commit diff, test output and review per task, and a timeline of the attempts in Plan. |
+| 🌅 **Morning report** | Push and a foldable card on the web view with the night's result: passed, failed, cost and whether anything is waiting. |
+| 🧾 **Task details and timeline** | Commit diff, test output and review per task, a timeline of the attempts and one of the milestones in Plan. |
 | ⏭️ **Project queue** | Several projects in a queue that start by themselves when the running one stops. |
 | 👆 **Answer from the push** | The question's choices (e.g. Yes / Commit) are buttons in the push, with one-time codes. |
-| 🧪 **Model test** | Give planner and worker models the same test tasks, score them and compare them on a leaderboard. During a test it warns (log, push and a short explanation) if a worker model is quiet for 3 minutes or the log shows errors. |
-| 📟 **Model status** | At the top of the page: what the worker is doing in plain words, and a bar with a clock while it waits on a job. On the right of the card, a ring with the graphics card's load. |
+| 🧪 **Model test** | Give planner and worker models the same test tasks, score them and compare them on a leaderboard. A table compares every tested model, and **Brug de bedste** (use the best) sets the best as planner and worker. During a test it warns (log, push and a short explanation) if a worker model is quiet for 3 minutes or the log shows errors. |
+| 📟 **Model status** | At the top of the page: what the worker is doing in plain words, and a bar with a clock while it waits on a job. On the right of the card, two rings: the graphics card's load and its memory (VRAM). |
 
 ## Requirements
 
@@ -234,16 +234,17 @@ running and shows all projects. The interface is in Danish.
   e.g. ⏳ 3:12 / 10:00. While a test runs outside the sandbox, it is shown at the top of the
   status card with the test's name and a clock, e.g. 🧪 … · ⏱ 3:12. When the test is done,
   ✔ Test bestod or ✘ Test fejlede (test passed / failed) is shown there for 15 seconds. On the
-  right of the card is a ring that fills up with the graphics card's load, with the percent in
-  the middle. It turns yellow from 60 % and red from 85 %. Hover it to see the card's name,
-  VRAM, temperature and watts.
+  right of the card are two rings: one for the graphics card's load (yellow from 60 %, red from
+  85 %) and one for its memory (VRAM, yellow from 85 %, red from 97 %; hidden on the phone).
+  Hover a ring to see the card's name, VRAM, temperature and watts.
 - **☀️ Skærm (screen):** keeps the phone's screen on while the page is open (needs https via Tailscale).
 - **Log:** everything the console shows, with the filters All, Important and Errors.
 - **Live:** the model's thoughts and actions as it writes. On the phone 💭 Overvejelser has a
   tab of its own, and 📋 To-do stands beside 🛠 Handlinger.
 - **Plan:** the milestone's tasks with status.
-- **⚙ Settings:** planner, worker, models, cloud, reviews, timeouts and daily budget. Changes
-  take effect from the next task. The **🧪 Model test** and **⚡ Speed test** live here too (see below).
+- **⚙ Settings:** planner, worker, models, cloud, reviews, timeouts and daily budget. The tabs
+  at the top split them into ⚙ Kørsel, 🧪 Modeller og test and 🖥 System (or Alle). Changes take
+  effect from the next task. The **🧪 Model test** and **⚡ Speed test** live here too (see below).
 - **Questions:** buttons for approval and a field for corrections.
 - **Project picker:** switch between projects, and start or pause them. Only one runs at a
   time; another can be queued.
@@ -389,6 +390,7 @@ important:
 | `ORCH_CLAUDE_MODEL` | | The planner's model with `--planner claude`, for Claude analysis and for the Claude worker on escalation: `opus`, `sonnet` or `haiku`. Empty = Claude Code's own default |
 | `ORCH_CLAUDE_ESCALATE_AFTER` | 3 | After this many failed attempts at one task, the next attempt runs on Claude Code (only with worker = dsh and if `claude` is installed). `0` = never |
 | `ORCH_CLOUD_PROVIDER` | `deepseek` | The cloud worker's API: `deepseek` or `nvidia` (NVIDIA NIM) |
+| `ORCH_NO_FALLBACK` | | `1`: the cloud worker does not switch from NVIDIA to DeepSeek when NVIDIA is down |
 | `ORCH_CLOUD_MODEL` | `deepseek-flash` | The cloud worker's model (on NVIDIA: `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
 | `ORCH_CLOUD_ONLY` | | `1`: all tasks in the cloud |
 | `ORCH_CLOUD_MAX` | 4 | ☁ tasks per milestone |

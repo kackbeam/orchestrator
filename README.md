@@ -106,7 +106,7 @@ hvor du slap.
 | 🧭 **Milepæl for milepæl** | Planlæggeren planlægger kun næste skridt og bruger det, der faktisk skete. |
 | 🧪 **Testen afgør** | En opgave er først færdig, når orchestratorens egen kørsel af testen består. Har workeren lige bestået den via test-broen, og er intet ændret siden, genbruges kørslen. |
 | 🔁 **Nye forsøg og eskalering** | Efter 2 lokale fejl kan cloud-workeren tage over og bygge videre på ændringerne. Er Claude Code installeret, kan Claude også tage over (standard efter 3 fejl, vælges under ⚙). |
-| ☁️ **Lokal, sky eller blandet** | Ollama-model lokalt, DeepSeek i skyen, NVIDIA NIM som cloud-worker eller planlægger, eller kun sky (`--cloud-only`). |
+| ☁️ **Lokal, sky eller blandet** | Ollama-model lokalt, DeepSeek i skyen, NVIDIA NIM som cloud-worker eller planlægger, eller kun sky (`--cloud-only`). Er NVIDIA nede, skifter cloud-workeren selv til DeepSeek resten af kørslen. |
 | 🕵️ **Snyd-vagt** | Stopper, hvis testfiler ændres uden lov, eller der dukker diagnose- og mock-kode op. |
 | 🔍 **Review** | En cloud-model gennemgår nye tests og hver færdig milepæl. |
 | 📱 **Webside til telefonen** | Log, live-visning af modellen, plan, svar på spørgsmål, pause og indstillinger. |
@@ -117,12 +117,12 @@ hvor du slap.
 | ⏸️ **Pause og genoptag** | Stop efter opgaven, efter milepælen eller på et klokkeslæt. `run` fortsætter, hvor den slap. |
 | 💰 **Prisoverblik og budgetloft** | Tokens og pris efter hvert cloud-kald. Med et dagsbudget kører resten af døgnet lokalt, når det er brugt. |
 | 📝 **Tip til workeren** | Send en besked fra websiden; den kommer med i workerens næste modelkald og senere forsøg. |
-| 🌅 **Morgenrapport** | Push og kort på websiden med nattens resultat: bestået, fejlet, pris og om noget venter. |
-| 🧾 **Opgavedetaljer og tidslinje** | Commit-diff, testoutput og review pr. opgave, og en tidslinje over forsøgene i Plan. |
+| 🌅 **Morgenrapport** | Push og et sammenklappeligt kort på websiden med nattens resultat: bestået, fejlet, pris og om noget venter. |
+| 🧾 **Opgavedetaljer og tidslinje** | Commit-diff, testoutput og review pr. opgave, en tidslinje over forsøgene og en over milepælene i Plan. |
 | ⏭️ **Projektkø** | Flere projekter i kø, der starter af sig selv, når det kørende stopper. |
 | 👆 **Svar fra push** | Spørgsmålets valg (fx Ja / Commit) er knapper i push-beskeden, med engangskoder. |
-| 🧪 **Modeltest** | Giv planlægger- og worker-modeller de samme testopgaver, få point og sammenlign dem på en resultattavle. Undervejs advarer den (log, push og en kort forklaring), hvis en worker-model er stille i 3 min., eller loggen viser fejl. |
-| 📟 **Modelstatus** | Øverst på siden: hvad workeren laver i almindeligt sprog, og en bjælke med ur, når den venter på et job. Til højre i kortet en ring med grafikkortets belastning. |
+| 🧪 **Modeltest** | Giv planlægger- og worker-modeller de samme testopgaver, få point og sammenlign dem på en resultattavle. En tabel sammenligner alle testede modeller, og **Brug de bedste** sætter de bedste som planlægger og worker. Undervejs advarer den (log, push og en kort forklaring), hvis en worker-model er stille i 3 min., eller loggen viser fejl. |
+| 📟 **Modelstatus** | Øverst på siden: hvad workeren laver i almindeligt sprog, og en bjælke med ur, når den venter på et job. Til højre i kortet to ringe: grafikkortets belastning og hukommelse (VRAM). |
 
 ## Krav
 
@@ -231,16 +231,17 @@ viser alle projekter.
   fyldes en bjælke op med et ur, fx ⏳ 3:12 / 10:00. Kører en test uden for sandkassen, står
   det øverst i statusrubrikken med testens navn og et ur, fx 🧪 … · ⏱ 3:12. Når testen er
   slut, står ✔ Test bestod eller ✘ Test fejlede samme sted i 15 sekunder. I højre side af kortet
-  sidder en ring, der fylder op med grafikkortets belastning, med procent i midten. Den bliver
-  gul fra 60 % og rød fra 85 %. Hold musen over ringen for at se grafikkortets navn, VRAM,
-  temperatur og watt.
+  sidder to ringe: én for grafikkortets belastning (gul fra 60 %, rød fra 85 %) og én for
+  hukommelsen (VRAM, gul fra 85 %, rød fra 97 %; skjult på telefonen). Hold musen over en ring
+  for at se grafikkortets navn, VRAM, temperatur og watt.
 - **☀️ Skærm:** holder telefonens skærm tændt, mens siden er åben (kræver https via Tailscale).
 - **Log:** alt det, konsollen viser, med filtrene Alle, Vigtige og Fejl.
 - **Live:** modellens overvejelser og handlinger, mens den skriver. På telefonen har 💭 Overvejelser
   sin egen fane, og 📋 To-do står ved siden af 🛠 Handlinger.
 - **Plan:** milepælens opgaver med status.
 - **⚙ Indstillinger:** planlægger, worker, modeller, cloud, reviews, timeouts og dagsbudget.
-  Ændringer slår igennem fra næste opgave. Her ligger også **🧪 Modeltest** (se nedenfor) og **⚡ Hastighedstest**.
+  Fanerne øverst deler dem i ⚙ Kørsel, 🧪 Modeller og test og 🖥 System (eller Alle). Ændringer
+  slår igennem fra næste opgave. Her ligger også **🧪 Modeltest** (se nedenfor) og **⚡ Hastighedstest**.
 - **Spørgsmål:** knapper til godkendelse og et felt til rettelser.
 - **Projektvælger:** skift mellem projekter, og start eller sæt dem på pause. Der kører kun ét
   ad gangen; et nyt kan sættes i kø.
@@ -386,6 +387,7 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_CLAUDE_MODEL` | | Planlæggerens model med `--planner claude`, Claude-analyse og Claude-worker ved eskalering: `opus`, `sonnet` eller `haiku`. Tom = Claude Codes egen standard |
 | `ORCH_CLAUDE_ESCALATE_AFTER` | 3 | Efter så mange fejlede forsøg på én opgave kører næste forsøg på Claude Code (kun med worker = dsh, og hvis `claude` er installeret). `0` = aldrig |
 | `ORCH_CLOUD_PROVIDER` | `deepseek` | Cloud-workerens API: `deepseek` eller `nvidia` (NVIDIA NIM) |
+| `ORCH_NO_FALLBACK` | | `1`: cloud-workeren skifter ikke fra NVIDIA til DeepSeek, når NVIDIA er nede |
 | `ORCH_CLOUD_MODEL` | `deepseek-flash` | Cloud-workerens model (ved NVIDIA: `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
 | `ORCH_CLOUD_ONLY` | | `1`: alle opgaver i skyen |
 | `ORCH_CLOUD_MAX` | 4 | ☁-opgaver pr. milepæl |
