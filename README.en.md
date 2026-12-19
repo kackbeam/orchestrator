@@ -103,8 +103,8 @@ left off.
 |---|---|
 | 🧭 **Milestone by milestone** | The planner only plans the next step and uses what actually happened. |
 | 🧪 **The test decides** | A task is only done when the orchestrator's own run of the test passes. |
-| 🔁 **Retries and escalation** | After 2 local failures, DeepSeek can take over and build on the changes. |
-| ☁️ **Local, cloud or mixed** | Ollama model locally, DeepSeek in the cloud, or cloud only (`--cloud-only`). |
+| 🔁 **Retries and escalation** | After 2 local failures, the cloud worker can take over and build on the changes. |
+| ☁️ **Local, cloud or mixed** | Ollama model locally, DeepSeek in the cloud (the cloud worker can also run on NVIDIA NIM), or cloud only (`--cloud-only`). |
 | 🕵️ **Cheat guard** | Stops if test files are changed without permission or diagnostic/mock code shows up. |
 | 🔍 **Review** | A cloud model reviews new tests and every finished milestone. |
 | 📱 **Phone web view** | Log, live view of the model, plan, answering questions, pause and settings. |
@@ -136,6 +136,7 @@ left off.
   - Claude, via `ANTHROPIC_API_KEY` or Claude Code
   - a local model in Ollama (`--planner local`; free, but weaker)
 - **Optional:**
+  - `NVIDIA_API_KEY` if the cloud worker should run on NVIDIA NIM instead of DeepSeek
   - [Ollama](https://ollama.com) for local worker models and the vision model
   - [ntfy](https://ntfy.sh) for push notifications
   - [Tailscale](https://tailscale.com) to use the web view away from home (see [Remote access](#remote-access-tailscale))
@@ -201,7 +202,7 @@ python orchestrator.py web    [<project>] [--port N] [--wait] [--stop]
 python orchestrator.py notify
 
 python bench.py planner --kind deepseek|claude|local [--model M] [--cases quick|full]
-python bench.py worker  --kind cloud|local [--model M] [--cases quick|full]
+python bench.py worker  --kind cloud|nvidia|local [--model M] [--cases quick|full]
 ```
 
 | Command | Does |
@@ -333,8 +334,9 @@ a short reason, never code.
   planner wrote, and no other commands.
 - **Secrets stay out of git:** `web-token.txt`, `notify.txt`, `projects.json` and everything
   under `.orch/logs/`.
-- **Cloud means sharing.** In cloud tasks, the project's code is sent to DeepSeek. Use
-  `--no-cloud` if the code must not leave the machine.
+- **Cloud means sharing.** In cloud tasks, the project's code is sent to the cloud worker
+  (DeepSeek or NVIDIA NIM); the planner and reviews use DeepSeek. Use `--no-cloud` if the code
+  must not leave the machine.
 
 ## Where things live
 
@@ -360,10 +362,12 @@ important:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DEEPSEEK_API_KEY` | | Key for DeepSeek (planner, cloud worker, review) |
+| `DEEPSEEK_API_KEY` | | Key for DeepSeek (planner, review and the cloud worker on DeepSeek) |
+| `NVIDIA_API_KEY` | | Key for the cloud worker on NVIDIA NIM |
 | `ANTHROPIC_API_KEY` | | Key for `--planner claude` and Claude analysis |
 | `ORCH_DEEPSEEK_MODEL` | `deepseek-flash` | The planner's model |
-| `ORCH_CLOUD_MODEL` | `deepseek-flash` | The cloud worker's model |
+| `ORCH_CLOUD_PROVIDER` | `deepseek` | The cloud worker's API: `deepseek` or `nvidia` (NVIDIA NIM) |
+| `ORCH_CLOUD_MODEL` | `deepseek-flash` | The cloud worker's model (on NVIDIA: `minimaxai/minimax-m3.1-flash`) |
 | `ORCH_CLOUD_ONLY` | | `1`: all tasks in the cloud |
 | `ORCH_CLOUD_MAX` | 4 | ☁ tasks per milestone |
 | `ORCH_CLOUD_EFFORT` | `high` | Thinking level: `off`, `low`, `high`, `max` |
@@ -385,7 +389,8 @@ With DeepSeek it's cheap:
 - a cloud task a few cents
 
 A whole milestone with every task in the cloud typically costs between $0.20 and $1.
-The cost is shown after every call and logged in `.orch/logs/cloud-usage.jsonl`.
+The cost is shown after every call and logged in `.orch/logs/cloud-usage.jsonl`. With NVIDIA
+NIM as the cloud worker no cost is shown (it is unknown).
 
 ## Limitations
 

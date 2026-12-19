@@ -103,8 +103,8 @@ hvor du slap.
 |---|---|
 | 🧭 **Milepæl for milepæl** | Planlæggeren planlægger kun næste skridt og bruger det, der faktisk skete. |
 | 🧪 **Testen afgør** | En opgave er først færdig, når orchestratorens egen kørsel af testen består. |
-| 🔁 **Nye forsøg og eskalering** | Efter 2 lokale fejl kan DeepSeek tage over og bygge videre på ændringerne. |
-| ☁️ **Lokal, sky eller blandet** | Ollama-model lokalt, DeepSeek i skyen, eller kun sky (`--cloud-only`). |
+| 🔁 **Nye forsøg og eskalering** | Efter 2 lokale fejl kan cloud-workeren tage over og bygge videre på ændringerne. |
+| ☁️ **Lokal, sky eller blandet** | Ollama-model lokalt, DeepSeek i skyen (cloud-workeren kan også køre på NVIDIA NIM), eller kun sky (`--cloud-only`). |
 | 🕵️ **Snyd-vagt** | Stopper, hvis testfiler ændres uden lov, eller der dukker diagnose- og mock-kode op. |
 | 🔍 **Review** | En cloud-model gennemgår nye tests og hver færdig milepæl. |
 | 📱 **Webside til telefonen** | Log, live-visning af modellen, plan, svar på spørgsmål, pause og indstillinger. |
@@ -136,6 +136,7 @@ hvor du slap.
   - Claude, via `ANTHROPIC_API_KEY` eller Claude Code
   - en lokal model i Ollama (`--planner local`; gratis, men svagere)
 - **Valgfrit:**
+  - `NVIDIA_API_KEY` hvis cloud-workeren skal køre på NVIDIA NIM i stedet for DeepSeek
   - [Ollama](https://ollama.com) til lokale worker-modeller og billedmodellen
   - [ntfy](https://ntfy.sh) til push-beskeder
   - [Tailscale](https://tailscale.com) til at bruge websiden uden for huset (se [Adgang hjemmefra](#adgang-hjemmefra-tailscale))
@@ -200,7 +201,7 @@ python orchestrator.py web    [<projekt>] [--port N] [--wait] [--stop]
 python orchestrator.py notify
 
 python bench.py planner --kind deepseek|claude|local [--model M] [--cases quick|full]
-python bench.py worker  --kind cloud|local [--model M] [--cases quick|full]
+python bench.py worker  --kind cloud|nvidia|local [--model M] [--cases quick|full]
 ```
 
 | Kommando | Gør |
@@ -332,8 +333,9 @@ kort grund, aldrig kode.
   planlæggeren har skrevet, og ingen andre kommandoer.
 - **Hemmeligheder holdes ude af git:** `web-token.txt`, `notify.txt`, `projects.json` og alt
   under `.orch/logs/`.
-- **Cloud betyder deling.** I cloud-opgaver bliver projektets kode sendt til DeepSeek. Brug
-  `--no-cloud`, hvis koden ikke må forlade maskinen.
+- **Cloud betyder deling.** I cloud-opgaver bliver projektets kode sendt til cloud-workeren
+  (DeepSeek eller NVIDIA NIM); planlægger og reviews bruger DeepSeek. Brug `--no-cloud`, hvis
+  koden ikke må forlade maskinen.
 
 ## Hvor ligger tingene
 
@@ -358,10 +360,12 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 
 | Variabel | Standard | Betydning |
 |---|---|---|
-| `DEEPSEEK_API_KEY` | | Nøgle til DeepSeek (planlægger, cloud-worker, review) |
+| `DEEPSEEK_API_KEY` | | Nøgle til DeepSeek (planlægger, review og cloud-worker med DeepSeek) |
+| `NVIDIA_API_KEY` | | Nøgle til cloud-workeren på NVIDIA NIM |
 | `ANTHROPIC_API_KEY` | | Nøgle til `--planner claude` og Claude-analyse |
 | `ORCH_DEEPSEEK_MODEL` | `deepseek-flash` | Planlæggerens model |
-| `ORCH_CLOUD_MODEL` | `deepseek-flash` | Cloud-workerens model |
+| `ORCH_CLOUD_PROVIDER` | `deepseek` | Cloud-workerens API: `deepseek` eller `nvidia` (NVIDIA NIM) |
+| `ORCH_CLOUD_MODEL` | `deepseek-flash` | Cloud-workerens model (ved NVIDIA: `minimaxai/minimax-m3.1-flash`) |
 | `ORCH_CLOUD_ONLY` | | `1`: alle opgaver i skyen |
 | `ORCH_CLOUD_MAX` | 4 | ☁-opgaver pr. milepæl |
 | `ORCH_CLOUD_EFFORT` | `high` | Tænkeniveau: `off`, `low`, `high`, `max` |
@@ -383,7 +387,8 @@ Med DeepSeek er det billigt:
 - en cloud-opgave få cent
 
 En hel milepæl, hvor alle opgaver kører i skyen, koster typisk mellem $0,20 og $1.
-Prisen vises efter hvert kald og logges i `.orch/logs/cloud-usage.jsonl`.
+Prisen vises efter hvert kald og logges i `.orch/logs/cloud-usage.jsonl`. Med NVIDIA NIM som
+cloud-worker vises ingen pris (den er ukendt).
 
 ## Begrænsninger
 
