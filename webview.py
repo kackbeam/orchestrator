@@ -2545,22 +2545,24 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 .mtl .tlb i{display:block;height:100%;border-radius:5px;background:var(--green)}
 .mtl .tlb i.hi{background:var(--amber)} .mtl .tlb i.max{background:var(--red)}
 .mtl .tlv{color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums;font-size:12px}
-#hnow{position:relative;padding-right:210px}
+#hnow{position:relative;padding-right:330px}
 #hnow .hctx{display:none}
 #rings{position:absolute;right:10px;top:50%;transform:translateY(-50%);display:flex;gap:8px}
-.hring{position:relative;width:58px;height:58px}
+.hring{position:relative;width:56px;height:56px}
 .hring svg{width:100%;height:100%;transform:rotate(-90deg)}
 .hring circle{fill:none;stroke-width:5}
 .hring .gt{stroke:#2a2e36}
 .hring .gv{stroke:var(--green);stroke-linecap:round;stroke-dasharray:113.1;stroke-dashoffset:113.1;transition:stroke-dashoffset .8s ease,stroke .4s}
 .hring.hi .gv{stroke:var(--amber)} .hring.max .gv{stroke:var(--red)}
 #ctxg .gv{stroke:#b49cff} #ctxg.hi .gv{stroke:var(--amber)} #ctxg.max .gv{stroke:var(--red)} #ctxg small{font-size:7.5px;letter-spacing:.02em}
+#ramg .gv{stroke:#5fd4c4} #ramg.hi .gv{stroke:var(--amber)} #ramg.max .gv{stroke:var(--red)}
+#tmpg .gv{stroke:#ff9f6b} #tmpg.hi .gv{stroke:var(--amber)} #tmpg.max .gv{stroke:var(--red)}
 #vramg .gv{stroke:#7fb4ff} #vramg.hi .gv{stroke:var(--amber)} #vramg.max .gv{stroke:var(--red)}
 .hring b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:700 14px ui-monospace,Consolas,monospace;
   color:var(--text);font-variant-numeric:tabular-nums;padding-bottom:7px}
 .hring small{position:absolute;left:0;right:0;bottom:13px;text-align:center;font-size:9px;letter-spacing:.06em;color:var(--dim)}
 .hring.off{opacity:.35}
-@media (max-width:640px){ #hnow{padding-right:112px} #ctxg small{font-size:6.5px} #vramg{display:none} .hring{width:48px;height:48px} #rings{right:7px} .hring b{font-size:12px;padding-bottom:6px} .hring small{bottom:10px;font-size:8px} }
+@media (max-width:640px){ #hnow{padding-right:112px} #ramg,#tmpg{display:none} #ctxg small{font-size:6.5px} #vramg{display:none} .hring{width:48px;height:48px} #rings{right:7px} .hring b{font-size:12px;padding-bottom:6px} .hring small{bottom:10px;font-size:8px} }
 #hnow .hwt:empty{display:none}
 #hnow .hwt .wb{flex:1;min-width:60px;max-width:520px;height:9px;border-radius:5px;background:#2a2e36;overflow:hidden;position:relative}
 #hnow .hwt .wb i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:linear-gradient(90deg,#b8862a,var(--amber));transition:width .9s linear}
@@ -3469,7 +3471,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
     <span class="hc" id="hel"></span><span class="hctx" id="hctx"></span></div>
     <div class="hdo" id="hdo"><span class="hact" id="hact"></span><span class="hwhim" id="hwhim"></span></div>
     <div class="hwt" id="hwt"></div>
-    <div id="rings"><div class="hring off" id="ctxg" title="Workerens kontekst"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="ctxv" cx="22" cy="22" r="18"/></svg><b id="ctxp">–</b><small>KONTEKST</small></div><div class="hring" id="vramg" title="Grafikkortets hukommelse"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="vramv" cx="22" cy="22" r="18"/></svg><b id="vramp">–</b><small>VRAM</small></div><div class="hring" id="gpug" title="Grafikkort"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="gpuv" cx="22" cy="22" r="18"/></svg><b id="gpup">–</b><small>GPU</small></div></div></div>
+    <div id="rings"><div class="hring off" id="ctxg" title="Workerens kontekst"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="ctxv" cx="22" cy="22" r="18"/></svg><b id="ctxp">–</b><small>KONTEKST</small></div><div class="hring" id="vramg" title="Grafikkortets hukommelse"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="vramv" cx="22" cy="22" r="18"/></svg><b id="vramp">–</b><small>VRAM</small></div><div class="hring" id="ramg" title="Arbejdshukommelse (RAM)"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="ramv" cx="22" cy="22" r="18"/></svg><b id="ramp">–</b><small>RAM</small></div><div class="hring" id="gpug" title="Grafikkort"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="gpuv" cx="22" cy="22" r="18"/></svg><b id="gpup">–</b><small>GPU</small></div><div class="hring" id="tmpg" title="Grafikkortets temperatur"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="tmpv" cx="22" cy="22" r="18"/></svg><b id="tmpp">–</b><small>TEMP</small></div></div></div>
   <div id="xp" class="none"><div id="xpw"><span id="xpt"></span><div id="xps"></div></div><span id="xpn"></span></div>
 </header>
 <div id="qback"></div>
@@ -5478,6 +5480,18 @@ function renderGpu(){
     $("#vramv").style.strokeDashoffset = (113.1 * (1 - (vp || 0) / 100)).toFixed(1);
     v.title = g ? `VRAM ${gb(g.mem)} / ${gb(g.memt)} GB` : "VRAM: ingen data";
   }
+  { const r = sysData && sysData.ram, rg = $("#ramg");   // system RAM, incl. the part of the model that did not fit in VRAM
+    if (rg) { const rp = r && r.total ? Math.min(100, r.used / r.total * 100) : null;
+      rg.classList.toggle("off", rp == null); rg.classList.toggle("hi", rp != null && rp >= 80 && rp < 92); rg.classList.toggle("max", rp != null && rp >= 92);
+      $("#ramp").textContent = rp == null ? "–" : Math.round(rp) + "%";
+      $("#ramv").style.strokeDashoffset = (113.1 * (1 - (rp || 0) / 100)).toFixed(1);
+      const off = ((sysData && sysData.ollama) || []).reduce((a, m) => a + Math.max(0, (m.gb || 0) - (m.vram || 0)), 0);
+      rg.title = r ? `RAM ${gb(r.used)} / ${gb(r.total)} GB` + (off > 0.2 ? ` · heraf ca. ${gb(off)} GB model, der ikke kunne være i VRAM (delt)` : "") : "RAM: ingen data"; } }
+  { const tg = $("#tmpg"), t = g && g.temp != null ? +g.temp : null;   // GPU temperature, ring full at 100 °C
+    if (tg) { tg.classList.toggle("off", t == null); tg.classList.toggle("hi", t != null && t >= 70 && t < 83); tg.classList.toggle("max", t != null && t >= 83);
+      $("#tmpp").textContent = t == null ? "–" : Math.round(t) + "°";
+      $("#tmpv").style.strokeDashoffset = (113.1 * (1 - Math.min(100, t || 0) / 100)).toFixed(1);
+      tg.title = t == null ? "Temperatur: ingen data" : `Grafikkort ${Math.round(t)} °C` + (g.w != null ? ` · ${Math.round(g.w)} W` : ""); } }
   e.title = g ? `${g.name}: ${u == null ? "?" : Math.round(u)} % belastning · VRAM ${gb(g.mem)} / ${gb(g.memt)} GB` +
     (g.temp != null ? ` · ${Math.round(g.temp)} °C` : "") + (g.w != null ? ` · ${Math.round(g.w)} W` : "") : "Grafikkort: ingen data";
 }
