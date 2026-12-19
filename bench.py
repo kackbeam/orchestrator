@@ -265,6 +265,10 @@ def run_planner(args, cases, run_id):
             if info.get("model"):
                 entry["model"] = info["model"]
             say(f"  plan: {len(plan.get('tasks') or [])} opgaver på {info['secs']:.0f} s")
+            say(f"  plan-titel: {plan.get('title', '')}")
+            for i, t in enumerate(plan.get("tasks") or [], 1):
+                tt = t.get("title", "") if isinstance(t, dict) else str(t)
+                say(f"    {i}. {str(tt)[:160]}")
             a, checks = auto_score(plan, case)
             say(f"  automatiske tjek: {a}/100")
             write_status(phase="dommeren bedømmer planen …")
@@ -330,6 +334,7 @@ def run_worker_bench(args, cases, run_id):
         t0, usd0 = time.time(), o.CLOUD_SPENT.get("usd", 0) if hasattr(o, "CLOUD_SPENT") else 0
         base = o.git(proj, "rev-parse", "HEAD")
         note, passed_at, test_out = "", 0, ""
+        tok_total, gen_secs = 0, 0.0   # worker speed: tokens streamed by the model while run_worker ran
         try:
             for attempt in (1, 2):
                 if not CLOUD_RUN:
@@ -337,7 +342,17 @@ def run_worker_bench(args, cases, run_id):
                 task["attempts"] = attempt
                 write_status(phase=f"workeren arbejder (forsøg {attempt}) …")
                 say(f"▶ {label}: forsøg {attempt}")
-                result = o.run_worker(st, task, note)
+                # cloud: output tokens as the API reported them (CLOUD_SPENT["out"]); local: the proxy's count
+                def _tok_count():
+                    if CLOUD_RUN:
+                        return o.CLOUD_SPENT.get("out", 0)
+                    return o.LIVE.total_tokens if o.LIVE else 0
+                tk0, tw0 = _tok_count(), time.time()
+                try:
+                    result = o.run_worker(st, task, note)
+                finally:
+                    tok_total += _tok_count() - tk0
+                    gen_secs += time.time() - tw0
                 ok, test_out = o.run_test(st, task)
                 say(f"  synlig test: {'bestået' if ok else 'fejlede'}")
                 entry["attempts"] = attempt
@@ -365,6 +380,8 @@ def run_worker_bench(args, cases, run_id):
             entry.update(error=str(e)[:500], score=0)
             traceback.print_exc()
         entry["secs"] = round(time.time() - t0)
+        entry["tokens"] = tok_total
+        entry["tps"] = round(tok_total / gen_secs, 1) if gen_secs and tok_total else None
         if CLOUD_RUN:
             entry["usd"] = round(o.CLOUD_SPENT.get("usd", 0) - usd0, 4)
         save(entry)

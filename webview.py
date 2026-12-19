@@ -1975,6 +1975,25 @@ def _route_post(self):
                 return self._send(409, {"error": "Orchestratoren kører ikke"})
             err = stop_set(orch, mode, str(body.get("at") or ""))
             return self._send(400, {"error": err}) if err else self._send(200, {"ok": True})
+        if u.path == "/api/kill":   # emergency stop: ends the run now, the current task is not finished
+            if not project_running(orch.parent):
+                return self._send(409, {"error": "Orchestratoren kører ikke"})
+            pid = int((read_json(orch / "RUN.json") or {}).get("pid") or 0)
+            tmp = orch / "STOPPED.tmp"
+            tmp.write_text(json.dumps({"reason": "Nødstop: stoppet med det samme fra websiden (opgaven er ikke færdig)",
+                                       "at": time.strftime("%H:%M:%S")}, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, orch / "STOPPED.json")
+            if pid and pid_alive(pid):
+                if os.name == "nt":
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
+                else:
+                    os.kill(pid, 9)
+            for f in ("RUN.json", "RUN.lock"):
+                try:
+                    (orch / f).unlink()
+                except OSError:
+                    pass
+            return self._send(200, {"ok": True})
         if u.path == "/api/report-prefs":
             at = str(body.get("at") or "07:00")
             if not TIME_RE.match(at):
@@ -3199,7 +3218,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
       <button class="pri" id="setsave" disabled>Gem</button></div></div></div>
   <button id="jump">↓ nyeste</button>
 </main>
-<footer><div id="foot">–</div><span class="sp"></span><button id="tipb" title="Send en besked til workeren">📝 Tip</button><button class="warn" id="pause">⏸ Pause</button></footer>
+<footer><div id="foot">–</div><span class="sp"></span><button id="tipb" title="Send en besked til workeren">📝 Tip</button><button class="warn" id="pause">⏸ Pause</button><button class="warn" id="kill" style="display:none">⛔ Nødstop</button></footer>
 <div id="toast"></div>
 <div id="mback"></div>
 <div id="gsheet"><span class="qgrab"></span><div class="mh"><b id="gtitle"></b><button id="gclose">✕</button></div><div id="gbody"></div></div>
@@ -3440,6 +3459,7 @@ function hnow(){
     ph = "test"; label = "🧪 " + xt.label + (el != null ? ` · ⏱ ${Math.floor(el / 60)}:${String(el % 60).padStart(2, "0")}` : "");
     act = "Kører uden sandkasse";
   }
+  else if (xpDone()) { const r = xpDone(); ph = "test"; label = r.ok ? "✔ Test bestod" : "✘ Test fejlede"; act = "Test uden for sandkassen er slut"; }
   else if (lg && lphase === "idle") { [ph, label, tip] = lg; act = ph === "test" ? "Tester uden for sandkassen" : "Planlægger næste skridt"; }
   else {
     ph = lphase; label = LPH[lphase] || "⏳ venter";
@@ -3928,6 +3948,7 @@ function render(s){
   renderXP(s); renderFoot(s);
   setStat();
   const pb = $("#pause"), sp = s.stop || {};
+  $("#kill").style.display = s.running ? "" : "none";
   const canStart = !s.running && !!s.pid;
   if (s.running) startClicked = 0;
   const starting = canStart && Date.now() - startClicked < 45000;
@@ -3988,6 +4009,20 @@ function xpTest(){
     if (/^\[[\d:]+\]\s+test: /.test(l)) return i === logLines.length - 1 || logLines.slice(i + 1).every(x => /worker arbejder \.\.\.|^\s*$/.test(x))
       ? {label: "Kører testen uden for sandkassen", t0: hms(l)} : null;
     if (/^\[[\d:]+\]\s+(▸|»|☁|✔|✘)/.test(l)) return null;
+  }
+  return null;
+}
+// The result of the last sandbox-less test ("⇄ testen bestod/fejlede"), shown for 15 s after it ended.
+function xpDone(){
+  const nowS = (() => { const d = new Date(); return d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds(); })();
+  for (let i = logLines.length - 1; i >= 0 && i > logLines.length - 400; i--) {
+    const l = logLines[i];
+    if (/^\[[\d:]+\]\s*▶ /.test(l)) return null;
+    const m = /⇄ testen (bestod|fejlede)/.exec(l);
+    if (m) {
+      const t = hms(l); let el = t == null ? 999 : nowS - t; if (el < 0) el += 86400;
+      return el <= 15 ? {ok: m[1] === "bestod"} : null;
+    }
   }
   return null;
 }
@@ -4350,6 +4385,15 @@ async function loadDiff(staged, asked){
   } catch (e) {}
 }
 let startClicked = 0;
+let killArmed = 0;
+$("#kill").onclick = async () => {
+  const kb = $("#kill");
+  if (Date.now() - killArmed > 4000) { killArmed = Date.now(); kb.textContent = "Tryk igen for nødstop"; setTimeout(() => { if (Date.now() - killArmed >= 4000) kb.textContent = "⛔ Nødstop"; }, 4100); return; }
+  killArmed = 0; kb.textContent = "⛔ Nødstop"; kb.disabled = true;
+  try { await post("/api/kill", {}); toast("⛔ Kørslen er stoppet med det samme"); setTimeout(poll, 300); }
+  catch (err) { toast("Fejl: " + err.message); }
+  finally { kb.disabled = false; }
+};
 $("#pause").onclick = async () => {
   if (!state) return;
   if (!$("#pause").dataset.start) return stopMenu(state);

@@ -1,3 +1,4 @@
+import re
 """Live view of what the worker model writes, while it writes it.
 
 dsh headless only reports a step when the model has finished it, which can take
@@ -28,6 +29,15 @@ LOOP_WINDOW, LOOP_EVERY, LOOP_HITS = 400, 1000, 2
 # and the proxy closes the call to Ollama, so the model stops working on an answer
 # nobody is waiting for (otherwise the retry queues behind it).
 KEEPALIVE_S = 30
+
+
+# The worker harness has one shell tool, named "pwsh". Some models call it by their own name
+# ("shell", "bash", "powershell"); the harness then answers UNKNOWN_TOOL. Rename those calls in the stream.
+_TOOL_ALIAS = re.compile(rb'"name":\s*"(shell|bash|powershell|run_shell|execute_command)"')
+
+
+def fix_tool_names(chunk):
+    return _TOOL_ALIAS.sub(b'"name":"pwsh"', chunk) if b'"name"' in chunk else chunk
 
 
 class LiveProxy:
@@ -282,7 +292,7 @@ class LiveProxy:
                         errbuf += val
                         continue
                     try:
-                        h.wfile.write(val)
+                        h.wfile.write(fix_tool_names(val) if is_chat else val)
                         h.wfile.flush()
                     except OSError:
                         aborted = True    # dsh hung up
