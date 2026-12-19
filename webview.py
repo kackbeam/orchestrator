@@ -2897,7 +2897,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 #xpt{display:none}
 #xp.tst #xps{height:20px}
 #xp.tst #xps i{opacity:.55}
-#xp.tst #xpt{display:flex;align-items:center;justify-content:center;gap:7px;position:relative;margin-bottom:4px;
+#xp.tst #xpt{display:none;align-items:center;justify-content:center;gap:7px;position:relative;margin-bottom:4px;
   font:700 12px system-ui,sans-serif;color:#fff3c4;text-shadow:0 1px 2px #000,0 0 6px #000;white-space:nowrap;overflow:hidden;letter-spacing:.2px}
 #xp.tst #xpt small{font:600 11.5px ui-monospace,Consolas,monospace;color:#ffd977}
 #xp.tst #xps i.c b{background:repeating-linear-gradient(-45deg,#e0b23c 0 5px,#b88a22 5px 10px);background-size:14px 14px}
@@ -3402,6 +3402,12 @@ function hnow(){
   let ph, label, act = "", tip = "", fun = true;
   if (s.question) { ph = "ask"; label = "❓ venter på dig"; act = $("#qtt") ? $("#qtt").textContent : ""; fun = false; }
   else if (!run) { ph = "stop"; label = "⏹ stoppet"; act = "Orchestratoren kører ikke · " + (s.stop_reason || "ingen årsag registreret"); fun = false; }
+  else if (xpTest()) {   // the worker's or the orchestrator's own sandbox-less test: shown in the header, with elapsed time
+    const xt = xpTest(), d = new Date(), now = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
+    let el = xt.t0 == null ? null : now - xt.t0; if (el != null && el < 0) el += 86400;
+    ph = "test"; label = "🧪 " + xt.label + (el != null ? ` · ⏱ ${Math.floor(el / 60)}:${String(el % 60).padStart(2, "0")}` : "");
+    act = "Kører uden sandkasse";
+  }
   else if (lg && lphase === "idle") { [ph, label, tip] = lg; act = ph === "test" ? "Tester uden for sandkassen" : "Planlægger næste skridt"; }
   else {
     ph = lphase; label = LPH[lphase] || "⏳ venter";
@@ -3937,13 +3943,7 @@ function renderXP(s){   // a slim XP bar: one segment per task, the running one 
     if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
   }
   lastDone = done;
-  const ts = s.running ? xpTest() : null;
-  $("#xp").classList.toggle("tst", !!ts);
-  if (ts) {
-    const d = new Date(), now = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
-    let el = ts.t0 == null ? null : now - ts.t0; if (el != null && el < 0) el += 86400;
-    $("#xpt").innerHTML = `🧪 ${ts.label}` + (el != null ? ` <small>⏱ ${Math.floor(el / 60)}:${String(el % 60).padStart(2, "0")}</small>` : "");
-  }
+  $("#xp").classList.toggle("tst", !!s.running && !!xpTest());   // the label itself is in the header (#hnow)
 }
 // Is a test running right now? The worker's request through the test bridge (until "⇄ testen …"), or the
 // orchestrator's own test after the worker is done (the "test:" line until the next line that is not a heartbeat).
