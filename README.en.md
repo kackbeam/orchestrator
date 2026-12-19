@@ -236,7 +236,8 @@ running and shows all projects. The interface is in Danish.
   ✔ Test bestod or ✘ Test fejlede (test passed / failed) is shown there for 15 seconds. At the
   top, next to the project name, two small pills show the planner and the worker on the current
   task, e.g. 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B. Tap a pill to switch planner or
-  worker; the choice is saved at once and used from the next task. On the
+  worker; the choice is saved at once and used from the next task. The worker pill also shows
+  the worker's speed on its last model call, e.g. ⚡ 42 tok/s. On the
   right of the card are five rings that fill like a gauge: the filled part runs green →
   yellow → red along the ring. That goes for the worker's context (faded out when no model
   is running), the graphics card's load, its memory (VRAM), system RAM and the graphics

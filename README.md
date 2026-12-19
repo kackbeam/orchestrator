@@ -233,7 +233,8 @@ viser alle projekter.
   slut, står ✔ Test bestod eller ✘ Test fejlede samme sted i 15 sekunder. Øverst ved siden af
   projektnavnet viser to små mærker planlæggeren og den worker, der kører den aktuelle opgave,
   fx 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B. Tryk på et mærke for at skifte planlægger eller
-  worker; valget gemmes med det samme og bruges fra næste opgave. I højre side af kortet
+  worker; valget gemmes med det samme og bruges fra næste opgave. Worker-mærket viser også
+  workerens hastighed på det seneste modelkald, fx ⚡ 42 tok/s. I højre side af kortet
   sidder fem ringe, der fyldes som en måler: den udfyldte del skifter grøn → gul → rød langs
   ringen. Det gælder workerens kontekst (dæmpet når ingen model kører), grafikkortets
   belastning, hukommelsen (VRAM), systemets RAM og grafikkortets temperatur (hele ringen ved
