@@ -2760,6 +2760,7 @@ footer #pause{white-space:nowrap;flex:none}
   #lrow{width:100%;max-width:1240px;margin:0 auto;box-sizing:border-box;border-left:1px solid var(--line);border-right:1px solid var(--line)}
   nav{justify-content:center} nav button{flex:0 1 210px}
 }
+@media (min-width:1200px) and (hover:hover) and (pointer:fine){ nav button[data-p="todo"],nav button[data-p="think"]{display:none!important} }
 /* computer (wide screen + mouse): Live is three equal, fixed columns side by side –
    💭 Overvejelser | 🛠 Handlinger | 📋 To-do. No drag bars: only the text scrolls.
    Phones keep the stacked layout with its drag bars. */
@@ -2781,6 +2782,27 @@ footer #pause{white-space:nowrap;flex:none}
   #lsplit .grip{display:none}
   #lb-act{grid-column:2;grid-row:2;border-top:0!important;border-radius:0 0 12px 12px}
 }
+/* phone: the boxes are placed by placeBoxes() (PHONE_SWAP), so the same CSS works both ways */
+@media not all and (min-width:1200px) and (hover:hover) and (pointer:fine){
+  #lvsplit{display:none!important}
+  #lsplit{cursor:default;touch-action:auto;padding:7px 10px;border-top:0;border-bottom:1px solid var(--line)}
+  #lsplit .grip{display:none}
+  body:not(.phone-swap) #lcol{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  body:not(.phone-swap) #lb-think{grid-column:1;grid-row:1 / 3;height:auto;flex:none;border-right:1px solid var(--line)}
+  body:not(.phone-swap) #lsplit{grid-column:2;grid-row:1}
+  body:not(.phone-swap) #lb-act{grid-column:2;grid-row:2;flex:none;height:auto;min-height:0}
+  #p-todo #lb-todo{width:auto!important;flex:none;height:auto;overflow:visible;background:var(--bg)}
+  body.phone-swap #lrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+  body.phone-swap #lcol{grid-column:2;grid-row:1;border-left:1px solid var(--line);min-width:0}
+  body.phone-swap #lb-todo{grid-column:1;grid-row:1}
+  body.phone-swap #lb-act{flex:1}
+  body.phone-swap #lb-todo{width:auto!important;flex:none;min-width:0;height:auto;background:#16181d}
+  #p-think{overflow:hidden}
+  #p-think #lb-think{height:100%;flex:none;background:var(--bg)}
+}
+nav button[data-p="think"]{display:none}
+body.phone-swap nav button[data-p="think"]{display:block}
+body.phone-swap nav button[data-p="todo"]{display:none}
 /* generic bottom sheet (stop menu, tips, task detail on the phone) */
 #gsheet{position:fixed;left:0;right:0;bottom:0;z-index:51;max-height:86vh;display:flex;flex-direction:column;
   padding:8px 0 env(safe-area-inset-bottom);border-radius:22px 22px 0 0;background:#1b1e24;border:1px solid var(--line);border-bottom:0;
@@ -3146,7 +3168,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
   <div id="qsent"><span class="spin"></span><span id="qsentt">Sendt</span></div></div>
 </div>
 <div id="rep"></div>
-<nav><button data-p="log" class="on">Log</button><button data-p="live">Live</button><button data-p="plan">Plan</button><button data-p="set">⚙</button></nav>
+<nav><button data-p="log" class="on">Log</button><button data-p="live">Live</button><button data-p="todo">📋 To-do</button><button data-p="think">💭 Overvejelser</button><button data-p="plan">Plan</button><button data-p="set">⚙</button></nav>
 <main>
   <div class="pane on" id="p-log"><div id="logbar"><button data-f="all">Alle</button><button data-f="imp">Vigtige</button>
     <button data-f="err">Fejl</button><input id="lq" placeholder="Søg i loggen …" autocomplete="off" enterkeyhint="search">
@@ -3160,6 +3182,8 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
     </div><div id="lvsplit" title="Træk til venstre/højre · tryk = vis/skjul"><span class="vg"></span><span class="vb" id="tdvb">📋 to-do</span></div>
     <div class="lbox" id="lb-todo"><div class="lhead"><span>📋 To-do</span><span id="tdn"></span></div><div id="todo"></div></div></div>
   </div>
+  <div class="pane" id="p-todo"></div>
+  <div class="pane" id="p-think"></div>
   <div class="pane" id="p-plan"><div id="plan"></div></div>
   <div class="pane" id="p-set"><div id="set"><div id="setstat"><span class="si">⏳</span><span>Henter indstillinger …</span></div>
     <div id="sysc"></div><div id="push"></div><div id="spend"></div><div id="mstat"></div><div id="bench"></div><div class="presets" id="presets"></div><div id="setform"></div><div id="setdiff"></div><button class="sreset" id="setreset">Nulstil alt til standard</button>
@@ -4340,7 +4364,8 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   pane = b.dataset.p;
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
   document.querySelectorAll(".pane").forEach(x => x.classList.toggle("on", x.id === "p-"+pane));
-  if (pane === "live") { lscroll(); todoLoad(true); }
+  if (pane === "live") lscroll();
+  if (pane === "live" || pane === "todo") todoLoad(true);
   if (pane === "set") { loadSettings(setLoaded && !Object.keys(setChanges()).length); loadSys(); loadStats(); loadSpend(); loadPush(); loadBench(); }
   else if (follow[pane]) { const box = $("#p-"+pane); box.scrollTop = box.scrollHeight; }
   updJump();
@@ -4354,51 +4379,20 @@ function updJump(){
 ["log"].forEach(id => $("#p-"+id).addEventListener("scroll", e => {
   const b = e.target; follow[id] = b.scrollHeight - b.scrollTop - b.clientHeight < 40; updJump();
 }));
-// Drag the bar between the two live boxes to give one of them more room (remembered).
-(function(){
-  const sp = $("#lsplit"), th = $("#lb-think"), box = $("#lcol");
-  const cols = matchMedia("(min-width:1200px) and (hover:hover) and (pointer:fine)");   // three columns: no up/down split
-  const apply = r => { th.style.height = (r * 100).toFixed(1) + "%"; };
-  const maxR = () => box.clientHeight ? 1 - sp.offsetHeight / box.clientHeight : 0.9;
-  let saved = parseFloat(localStorage.getItem("orchSplit"));
-  if (saved >= 0 && saved <= 1) apply(saved);
-  let drag = null;
-  sp.addEventListener("pointerdown", e => {
-    if (cols.matches) return;
-    drag = {y: e.clientY, h: th.offsetHeight}; sp.setPointerCapture(e.pointerId);
-    sp.classList.add("drag"); e.preventDefault(); });
-  sp.addEventListener("pointermove", e => {
-    if (!drag || !box.clientHeight) return;
-    const r = Math.max(0, Math.min(maxR(), (drag.h + e.clientY - drag.y) / box.clientHeight));
-    apply(r); saved = r; });
-  const end = () => { if (!drag) return; drag = null; sp.classList.remove("drag");
-    if (saved >= 0) localStorage.setItem("orchSplit", saved.toFixed(3)); lscroll(); };
-  sp.addEventListener("pointerup", end); sp.addEventListener("pointercancel", end);
-  sp.addEventListener("dblclick", () => { if (cols.matches) return; saved = 0.33; apply(saved); localStorage.setItem("orchSplit", "0.33"); lscroll(); });
-})();
-// Drag the bar between the live boxes and the 📋 to-do sideways (right half at most; tap = show/hide).
-(function(){
-  const row = $("#lrow"), sp = $("#lvsplit"), pn = $("#lb-todo"), MAXR = 0.5, SNAP = 64;
-  let r = parseFloat(localStorage.getItem("orchVSplit"));
-  if (!(r >= 0 && r <= MAXR)) r = innerWidth < 600 ? 0.42 : 0.32;
-  let last = r > 0 ? r : 0.42, drag = null;
-  const apply = () => { pn.style.width = (r * 100).toFixed(1) + "%"; row.classList.toggle("tdclosed", r === 0); };
-  apply();
-  sp.addEventListener("pointerdown", e => {
-    drag = {x: e.clientX, w: r ? pn.offsetWidth : 0, moved: false}; sp.setPointerCapture(e.pointerId); e.preventDefault(); });
-  sp.addEventListener("pointermove", e => {
-    if (!drag || !row.clientWidth) return;
-    const dx = drag.x - e.clientX;
-    if (!drag.moved && Math.abs(dx) < 6) return;
-    if (!drag.moved) { drag.moved = true; sp.classList.add("drag"); row.classList.remove("tdclosed"); }
-    const w = Math.max(0, Math.min(row.clientWidth * MAXR, drag.w + dx));
-    pn.style.width = w + "px"; r = w < SNAP ? 0 : w / row.clientWidth; });
-  const end = () => { if (!drag) return;
-    if (!drag.moved) r = r > 0 ? 0 : last; else if (r > 0) last = r;
-    drag = null; sp.classList.remove("drag"); apply();
-    localStorage.setItem("orchVSplit", r.toFixed(3)); lscroll(); if (r) todoLoad(true); };
-  sp.addEventListener("pointerup", end); sp.addEventListener("pointercancel", end);
-})();
+// Phone layout. PHONE_SWAP true: 💭 Overvejelser gets its own tab, and 📋 To-do sits in Live beside 🛠 Handlinger.
+// PHONE_SWAP false: the other way round (📋 To-do tab, 💭 Overvejelser in Live). The computer is not affected.
+const PHONE_SWAP = true;
+const PHONE_MQ = matchMedia("not all and (min-width:1200px) and (hover:hover) and (pointer:fine)");
+function placeBoxes(){
+  const phone = PHONE_MQ.matches, swap = phone && PHONE_SWAP, lrow = $("#lrow"), lcol = $("#lcol");
+  document.body.classList.toggle("phone-swap", swap);
+  const think = $("#lb-think"), todo = $("#lb-todo");
+  if (swap) { if (think.parentElement !== $("#p-think")) $("#p-think").appendChild(think); }
+  else if (think.parentElement !== lcol) lcol.insertBefore(think, lcol.firstChild);
+  const todoHome = !phone || swap ? lrow : $("#p-todo");
+  if (todo.parentElement !== todoHome) todoHome.appendChild(todo);
+}
+PHONE_MQ.addEventListener("change", placeBoxes); placeBoxes();
 // ---------------------------------------------------------------- 📋 to-do (from the worker's todo_write and its thinking)
 let todoT = 0, todoDirty = true, todoJ = "", todoBusy = false, todoMoreSteps = false;
 const todoOpen = {};   // section / item key -> user's open state
