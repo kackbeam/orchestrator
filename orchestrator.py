@@ -1482,6 +1482,7 @@ class DeepSeekPlanner:
     """DeepSeek's OpenAI-compatible API (key in DEEPSEEK_API_KEY)."""
     name = "deepseek"
     URL = "https://api.deepseek.com"
+    TIMEOUT = 1800   # seconds per planner call
 
     def __init__(self):
         load_user_env("DEEPSEEK_API_KEY")
@@ -1496,7 +1497,7 @@ class DeepSeekPlanner:
                                      {"Authorization": f"Bearer {self.key}",
                                       "Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=1800) as r:
+            with urllib.request.urlopen(req, timeout=self.TIMEOUT) as r:
                 return json.loads(r.read())
         except urllib.error.HTTPError as e:
             raise RuntimeError(f"DeepSeek API {e.code}: {e.read().decode(errors='replace')[:300]}") from e
@@ -1516,7 +1517,7 @@ class DeepSeekPlanner:
         content, usage, finish, phase, n = [], {}, None, None, 0
         t0 = last = time.time()
         try:
-            with urllib.request.urlopen(req, timeout=1800) as r, \
+            with urllib.request.urlopen(req, timeout=self.TIMEOUT) as r, \
                  open(path, "w", encoding="utf-8") as f:
                 f.write(f"Live: {label} ({self.model}) kl. {now()}\n")
                 for raw in r:
@@ -1606,6 +1607,7 @@ class NvidiaPlanner(DeepSeekPlanner):
     """The planner on NVIDIA NIM (same OpenAI-style JSON call as DeepSeek). Reviews stay on DeepSeek."""
     name = "nvidia"
     DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    TIMEOUT = 300   # NVIDIA's free endpoints can hang; fail after 5 min instead of 30
 
     def __init__(self):
         cfg = cloud_config("nvidia")
