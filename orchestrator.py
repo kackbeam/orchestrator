@@ -2941,6 +2941,14 @@ def cmd_run(st, planner):
                 return
             git(st.proj, "add", "-A")
             git(st.proj, "commit", "-m", "Manuelle ændringer før orchestrator-opgave")
+            # You approved these changes by committing them: a task already under way now
+            # starts from this commit, so its guard and reviews do not flag them again.
+            head = git(st.proj, "rev-parse", "HEAD", check=False)
+            for t in m["tasks"]:
+                if t["status"] == "pending" and t.get("base"):
+                    t["base"] = head
+                    say(f"  {t['id']}: de committede ændringer tæller som godkendt udgangspunkt")
+            st.save()
         if not m.get("base") and all(t["status"] == "pending" for t in m["tasks"]):
             m["base"] = git(st.proj, "rev-parse", "HEAD", check=False)
             st.save()
