@@ -5,7 +5,7 @@
   python bench.py planner --kind claude
   python bench.py worker  --kind local --model qwen4-35b-256k:latest [--cases quick|full]
   python bench.py worker  --kind cloud
-  python bench.py worker  --kind nvidia --model minimaxai/minimax-m3.1-flash
+  python bench.py worker  --kind nvidia --model nvidia/nemotron-3.5-super-vl-120b-a12b
 
 Planlægger: modellen planlægger første milepæl for et opdigtet projekt (bench_cases.PLANNER_CASES)
 med præcis samme system-prompt og skema som orchestratoren. Point: 40 % automatiske tjek

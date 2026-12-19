@@ -26,12 +26,12 @@ CLOUD_PRESETS = {
     "deepseek": {"base_url": "https://api.deepseek.com", "key_env": "DEEPSEEK_API_KEY",
                  "label": "DeepSeek", "model": ""},
     "nvidia": {"base_url": "https://integrate.api.nvidia.com/v1", "key_env": "NVIDIA_API_KEY",
-               "label": "NVIDIA", "model": "minimaxai/minimax-m3.1-flash"},
+               "label": "NVIDIA", "model": "nvidia/nemotron-3.5-super-vl-120b-a12b"},
 }
 # Model ids offered in the web page for the cloud worker (NVIDIA: the free endpoints).
 CLOUD_MODELS = {
     "deepseek": ["deepseek-flash", "deepseek-v4-pro"],
-    "nvidia": ["minimaxai/minimax-m3.1-flash", "z-ai/glm-5.3-flash", "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "nvidia": ["z-ai/glm-5.3-flash", "nvidia/nemotron-3.5-super-vl-120b-a12b",
               "nvidia/nemotron-3-ultra-550b-a55b", "poolside/laguna-xs-2.1",
               "moonshotai/kimi-k3.1-pro", "qwen/qwen4-35b-a3b", "stepfun-ai/step-5-preview",
               "thinkingmachines/inkling-2-mini", "thinkingmachines/inkling-2-small"],

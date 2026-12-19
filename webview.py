@@ -5255,7 +5255,7 @@ const PRESETS = [
     review_milestone: "1", review_tests: "1"}],
 ];
 const MDESC = {"deepseek-flash": "hurtig og billig", "deepseek-v4-pro": "stærkest · dyrere",
-  "minimaxai/minimax-m3.1-flash": "NVIDIA · gratis endpoint · kode og agent", "z-ai/glm-5.3-flash": "NVIDIA · gratis endpoint · multimodal"};
+  "z-ai/glm-5.3-flash": "NVIDIA · gratis endpoint · multimodal"};
 const PLN = {deepseek: "DeepSeek", nvidia: "NVIDIA", claude: "Claude", local: "Lokal"};
 function mName(v){ return String(v || "").replace(/:latest$/, ""); }
 function mDisp(v){ return v ? niceModel(v) : ""; }   // shown to the user: "qwen4-35b-64k" -> "Qwen4 35B · 64k"
@@ -5286,7 +5286,7 @@ function cloudProvider(){   // the provider picked in the form (not necessarily 
 }
 function mDefault(k){
   const o = setData.options || {};
-  if (k === "cloud_model") return cloudProvider() === "nvidia" ? "minimaxai/minimax-m3.1-flash" : "deepseek-flash";
+  if (k === "cloud_model") return cloudProvider() === "nvidia" ? "nvidia/nemotron-3.5-super-vl-120b-a12b" : "deepseek-flash";
   return {dsh_model: o.dsh_default, deepseek_model: "deepseek-flash", nvidia_planner_model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
           local_model: "qwen4-35b-64k"}[k] || "";
 }

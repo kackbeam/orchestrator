@@ -54,12 +54,12 @@ class CloudConfigTest(unittest.TestCase):
         self.assertEqual(cfg["key_env"], "NVIDIA_API_KEY")
         self.assertEqual(cfg["key"], "nvapi-x")
         self.assertFalse(cfg["is_deepseek"])
-        self.assertEqual(cfg["cloud_model"], "minimaxai/minimax-m3.1-flash")
+        self.assertEqual(cfg["cloud_model"], "nvidia/nemotron-3.5-super-vl-120b-a12b")
 
     def test_stale_deepseek_model_name_is_ignored_for_nvidia(self):
         with env(NVIDIA_API_KEY="nvapi-x", ORCH_CLOUD_MODEL="deepseek-flash", ORCH_DEEPSEEK_MODEL="deepseek-v4-pro"):
             cfg = common.cloud_config("nvidia")
-        self.assertEqual(cfg["cloud_model"], "minimaxai/minimax-m3.1-flash")
+        self.assertEqual(cfg["cloud_model"], "nvidia/nemotron-3.5-super-vl-120b-a12b")
 
     def test_glm_can_be_chosen_for_nvidia(self):
         with env(NVIDIA_API_KEY="nvapi-x", ORCH_CLOUD_MODEL="z-ai/glm-5.3-flash"):
@@ -113,7 +113,8 @@ class SettingsTest(unittest.TestCase):
 
     def test_page_offers_both_providers_with_their_models(self):
         models = webview.CLOUD_MODELS
-        self.assertIn("minimaxai/minimax-m3.1-flash", models["nvidia"])
+        self.assertIn("nvidia/nemotron-3.5-super-vl-120b-a12b", models["nvidia"])
+        self.assertNotIn("minimaxai/minimax-m3.1-flash", models["nvidia"])
         self.assertIn("z-ai/glm-5.3-flash", models["nvidia"])
         self.assertIn("deepseek-flash", models["deepseek"])
 
