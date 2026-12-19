@@ -280,7 +280,8 @@ gets exactly the same tasks:
 The **🏆 leaderboard** shows score, time, tokens/s and cost, and you can sort it by score,
 tokens per second or time per task. It has two
 columns – local models on the left and cloud models on the right – with 6 per column and a
-**Vis flere** (show more) button if there are more. Tap a model for the judge's reasoning and
+**Vis flere** (show more) button if there are more. On the phone only one column shows at a
+time, picked in a dropdown (local or cloud models). Tap a model for the judge's reasoning and
 the plan itself. Tap 🗑 twice on a single test result to delete
 it. A local test waits while a project is using the GPU. Under **☑ Sæt flere i kø** (put
 several in the queue) you can queue several models; they are tested one after another, and a

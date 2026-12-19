@@ -278,7 +278,8 @@ de samme opgaver:
 **🏆 Resultattavlen** viser point, tid, tokens/s og pris. Vælg selv, om den skal sortere efter
 point, tokens pr. sekund eller tid pr. opgave. Den står i
 to kolonner – lokale modeller til venstre og cloud-modeller til højre – med 6 pr. kolonne og
-en **Vis flere**-knap, hvis der er flere. Tryk på en model for dommerens begrundelse og selve
+en **Vis flere**-knap, hvis der er flere. På telefonen vises kun én kolonne ad gangen, valgt i
+en rullemenu (lokale eller cloud-modeller). Tryk på en model for dommerens begrundelse og selve
 planen. Tryk 🗑 to gange på et enkelt testresultat for
 at slette det. En lokal test venter, hvis et projekt bruger grafikkortet. Under **☑ Sæt flere i
 kø** kan du sætte flere modeller i kø; de testes efter hinanden, og en model, der går over
