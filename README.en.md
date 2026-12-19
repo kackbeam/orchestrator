@@ -382,7 +382,7 @@ important:
 | `ORCH_NVIDIA_PLANNER_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | The planner's model with `--planner nvidia` |
 | `ORCH_CLAUDE_MODEL` | | The planner's model with `--planner claude` and for Claude analysis: `opus`, `sonnet` or `haiku`. Empty = Claude Code's own default |
 | `ORCH_CLOUD_PROVIDER` | `deepseek` | The cloud worker's API: `deepseek` or `nvidia` (NVIDIA NIM) |
-| `ORCH_CLOUD_MODEL` | `deepseek-flash` | The cloud worker's model (on NVIDIA: `minimaxai/minimax-m3.1-flash`) |
+| `ORCH_CLOUD_MODEL` | `deepseek-flash` | The cloud worker's model (on NVIDIA: `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
 | `ORCH_CLOUD_ONLY` | | `1`: all tasks in the cloud |
 | `ORCH_CLOUD_MAX` | 4 | ☁ tasks per milestone |
 | `ORCH_CLOUD_EFFORT` | `high` | Thinking level: `off`, `low`, `high`, `max` |
