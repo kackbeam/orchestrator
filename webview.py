@@ -14,6 +14,7 @@ import hmac, importlib, json, os, re, secrets, socket, subprocess, sys, threadin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+from orch_common import CLOUD_MODELS
 
 HERE = Path(__file__).resolve().parent
 TOKEN_FILE = HERE / "web-token.txt"
@@ -702,6 +703,7 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "planner": ("choice", ["", "deepseek", "claude", "local"]),
     "worker": ("choice", ["", "dsh", "hermes"]),
     "cloud": ("choice", ["", "auto", "off", "only"]),
+    "cloud_provider": ("choice", ["", "deepseek", "nvidia"]),
     "dsh_model": ("model", None), "hermes_model": ("model", None), "local_model": ("model", None),
     "deepseek_model": ("model", None), "cloud_model": ("model", None),
     "cloud_effort": ("choice", ["", "off", "low", "high", "max"]),
@@ -1421,7 +1423,9 @@ def settings_options():
     g = (system_info() or {}).get("gpu") or {}
     fit = model_fit(tags, g.get("memt") or 0) if tags else {}
     dsh, dsh_default = _dsh_models()
-    return {"ollama": ollama, "dsh": dsh, "dsh_default": dsh_default, "deepseek": _deepseek_ids(),
+    ds = _deepseek_ids()
+    return {"ollama": ollama, "dsh": dsh, "dsh_default": dsh_default, "deepseek": ds,
+            "cloud_models": {"deepseek": ds or CLOUD_MODELS["deepseek"], "nvidia": CLOUD_MODELS["nvidia"]},
             "info": info, "loaded": loaded, "fit": fit, "vram": round(g.get("memt") or 0, 1)}
 
 
@@ -4473,7 +4477,8 @@ const SET = [
   ["hermes_model", "🪶", "Lokal model til Hermes", "ollama", null, ""],
   ["deepseek_model", "🧠", "Planlægger-model (DeepSeek)", "deepseek", null, "Standard: DeepSeek Flash."],
   ["local_model", "🏠", "Planlægger-model (lokal)", "ollama", null, "Kun med planlægger = Lokal. Standard: Qwen4 35B · 64k."],
-  ["cloud_model", "☁️", "Cloud-worker-model", "deepseek", null, "Standard: DeepSeek Flash."],
+  ["cloud_provider", "☁️", "Cloud-worker-leverandør", "seg", [["deepseek","DeepSeek"],["nvidia","NVIDIA"]], "Hvilken API workeren bruger. Planlæggeren og reviews bliver altid ved DeepSeek."],
+  ["cloud_model", "☁️", "Cloud-worker-model", "cloudm", null, "Standard: DeepSeek Flash, ved NVIDIA MiniMax M3.1 Flash."],
   ["cloud_effort", "💭", "Cloud-tænkning", "seg", [["off","Fra"],["low","Lav"],["high","Høj"],["max","Maks"]], "Standard: Høj."],
   ["cloud_max", "🔢", "Højst ☁-opgaver pr. milepæl", "int", [0, 50, 1], "Standard: 4."],
   ["budget_day", "💰", "Dagsbudget for DeepSeek ($)", "num", [0, 1000, 0.5], "Når det er brugt, kører resten af døgnet lokalt: ingen ☁-opgaver, ingen eskalering og ingen reviews (med »Kun sky« stopper kørslen). Tæller alle projekter. Tom = intet loft."],
@@ -4888,7 +4893,8 @@ const PRESETS = [
    {planner: "deepseek", cloud: "auto", cloud_effort: "max", deepseek_model: "deepseek-v4-pro", cloud_model: "deepseek-v4-pro",
     review_milestone: "1", review_tests: "1"}],
 ];
-const MDESC = {"deepseek-flash": "hurtig og billig", "deepseek-v4-pro": "stærkest · dyrere"};
+const MDESC = {"deepseek-flash": "hurtig og billig", "deepseek-v4-pro": "stærkest · dyrere",
+  "minimaxai/minimax-m3.1-flash": "NVIDIA · gratis endpoint · kode og agent", "z-ai/glm-5.3-flash": "NVIDIA · gratis endpoint · multimodal"};
 const PLN = {deepseek: "DeepSeek", claude: "Claude", local: "Lokal"};
 function mName(v){ return String(v || "").replace(/:latest$/, ""); }
 function mDisp(v){ return v ? niceModel(v) : ""; }   // shown to the user: "qwen4-35b-64k" -> "Qwen4 35B · 64k"
@@ -4913,9 +4919,14 @@ function mMeta(kind, v){
   if (kind === "dsh" && !(o.ollama || []).some(x => x === v || x === v + ":latest")) t.push(`<span class="miss">ikke hentet</span>`);
   return t.join("");
 }
+function cloudProvider(){   // the provider picked in the form (not necessarily saved yet)
+  const f = $("#setform"), inp = f && f.querySelector('[data-k="cloud_provider"]');
+  return (inp && inp.value) || (setData.settings || {}).cloud_provider || "deepseek";
+}
 function mDefault(k){
   const o = setData.options || {};
-  return {dsh_model: o.dsh_default, deepseek_model: "deepseek-flash", cloud_model: "deepseek-flash",
+  if (k === "cloud_model") return cloudProvider() === "nvidia" ? "minimaxai/minimax-m3.1-flash" : "deepseek-flash";
+  return {dsh_model: o.dsh_default, deepseek_model: "deepseek-flash",
           local_model: "qwen4-35b-64k"}[k] || "";
 }
 function pickHTML(k, kind, v){
@@ -4928,7 +4939,8 @@ let pickKey = null;
 function openPick(btn){
   const k = btn.dataset.pick, kind = btn.dataset.kind, o = setData.options || {};
   const inp = $("#setform").querySelector(`[data-k="${k}"]`), cur = inp.value;
-  let list = kind === "dsh" ? (o.dsh || []) : kind === "deepseek" ? (o.deepseek || []) : (o.ollama || []);
+  let list = kind === "dsh" ? (o.dsh || []) : kind === "deepseek" ? (o.deepseek || []) :
+    kind === "cloudm" ? ((o.cloud_models || {})[cloudProvider()] || []) : (o.ollama || []);
   if (cur && !list.includes(cur)) list = list.concat([cur]);
   pickKey = k;
   $("#mtitle").textContent = btn.closest(".srow").querySelector(".slab span:nth-child(2)").textContent;
@@ -5006,7 +5018,7 @@ function markSet(){
     if (v === "" || v == null) return "standard";
     const row = SET.find(r => r[0] === k);
     if (row && row[3] === "seg") { const o = row[4].find(x => x[0] === v); return o ? o[1] : v; }
-    if (row && /^(dsh|ollama|deepseek)$/.test(row[3])) return mDisp(v);
+    if (row && /^(dsh|ollama|deepseek|cloudm)$/.test(row[3])) return mDisp(v);
     return v;
   };
   const ch = Object.keys(cur).filter(k => cur[k] !== String(saved[k] ?? ""));

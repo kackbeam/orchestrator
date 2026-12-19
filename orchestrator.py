@@ -15,6 +15,8 @@ Usage:
 """
 import base64, argparse, datetime, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, urllib.error, urllib.request
 from pathlib import Path
+import urllib.parse
+from orch_common import cloud_config
 
 # ---------------------------------------------------------------- settings from the web page
 # The phone page's ⚙ tab saves <project>/.orch/settings.json. The `run` child reads it here,
@@ -25,6 +27,7 @@ SETTINGS_ENV = {
     "dsh_model": "ORCH_DSH_MODEL", "hermes_model": "ORCH_HERMES_MODEL",
     "local_model": "ORCH_LOCAL_MODEL", "deepseek_model": "ORCH_DEEPSEEK_MODEL",
     "cloud_model": "ORCH_CLOUD_MODEL", "cloud_effort": "ORCH_CLOUD_EFFORT",
+    "cloud_provider": "ORCH_CLOUD_PROVIDER",
     "cloud_max": "ORCH_CLOUD_MAX", "review_milestone": "ORCH_REVIEW_MILESTONE",
     "review_tests": "ORCH_REVIEW_TESTS", "worker_timeout_min": "ORCH_WORKER_TIMEOUT_MIN",
     "notify_hours": "ORCH_NOTIFY_HOURS", "vision_model": "ORCH_VISION_MODEL",
@@ -151,6 +154,8 @@ CLOUD_MAX = int(os.environ.get("ORCH_CLOUD_MAX", "4"))
 CLOUD_ONLY = os.environ.get("ORCH_CLOUD_ONLY", "").lower() in ("1", "true", "ja", "yes")
 CLOUD_CONTEXT = int(os.environ.get("ORCH_CLOUD_CONTEXT_K", "256")) * 1024
 CLOUD_EFFORT = os.environ.get("ORCH_CLOUD_EFFORT", "high")   # off | low | high | max
+CLOUD_LABEL = "DeepSeek"      # the cloud worker's provider name, set by start_cloud
+CLOUD_PROVIDER = "deepseek"   # deepseek | nvidia (the cloud worker only; planner and reviews stay on DeepSeek)
 CLOUD_PATCH = None
 LIVE_CLOUD = None
 # Reviews by the cloud model (plain API calls; the reviewer cannot change the project):
@@ -509,8 +514,11 @@ def ledger(entry):
         pass
 
 
-def cloud_price(model, tin, tcache, tout):
-    """Estimated USD for one attempt (tin = uncached input tokens)."""
+def cloud_price(model, tin, tcache, tout, provider="deepseek"):
+    """Estimated USD for one attempt (tin = uncached input tokens). Prices are only known
+    for DeepSeek; other providers count as 0 here (see the API's own usage page)."""
+    if provider != "deepseek":
+        return 0.0
     hit, miss, out = next((v for k, v in CLOUD_PRICES.items() if k in model), CLOUD_PRICES["flash"])
     u = datetime.datetime.now(datetime.timezone.utc)
     if not (u.weekday() < 5 and (1 <= u.hour < 4 or 6 <= u.hour < 10)):
@@ -519,19 +527,22 @@ def cloud_price(model, tin, tcache, tout):
 
 
 def start_cloud(st, enabled):
-    """Check the key, pick the model, start a live proxy to DeepSeek, write the overlay."""
-    global CLOUD, CLOUD_MODEL, CLOUD_PATCH, LIVE_CLOUD
+    """Check the key, pick the model, start a live proxy to the cloud API, write the overlay."""
+    global CLOUD, CLOUD_MODEL, CLOUD_PATCH, LIVE_CLOUD, CLOUD_LABEL, CLOUD_PROVIDER
     if not enabled or WORKER != "dsh":
         say("Cloud-worker: slået fra")
         return
-    load_user_env("DEEPSEEK_API_KEY")
-    key = os.environ.get("DEEPSEEK_API_KEY", "")
-    if not key.startswith("sk-"):
-        say("Cloud-worker: slået fra (DEEPSEEK_API_KEY mangler)")
+    cfg = cloud_config()
+    CLOUD_LABEL, CLOUD_PROVIDER = cfg["label"], cfg["provider"]
+    key = cfg["key"]
+    if not key:
+        say(f"Cloud-worker: slået fra ({cfg['key_env'] or 'API-nøglen'} mangler)")
         return
     try:
         if not CLOUD_MODEL:
-            req = urllib.request.Request("https://api.deepseek.com/models",
+            CLOUD_MODEL = cfg["cloud_model"]
+        if not CLOUD_MODEL:
+            req = urllib.request.Request(cfg["base_url"] + "/models",
                                          headers={"Authorization": f"Bearer {key}"})
             with urllib.request.urlopen(req, timeout=30) as r:
                 ids = [m["id"] for m in json.loads(r.read()).get("data", [])]
@@ -540,13 +551,18 @@ def start_cloud(st, enabled):
         import liveproxy
         home = Path(os.environ.get("DSH_HOME") or Path.home() / ".dsh")
         user_patch = read(home / "profiles" / "headless" / "cordis.patch.yml")
-        base = "https://api.deepseek.com"
+        base = cfg["base_url"]
         if not os.environ.get("ORCH_NO_LIVE"):
             LIVE_CLOUD = liveproxy.LiveProxy(base)
             LIVE_CLOUD.inject = live_tip
-            base = LIVE_CLOUD.url
+            # Keep the API path prefix (NVIDIA NIM needs /v1/chat/completions) behind the proxy.
+            base = LIVE_CLOUD.url + urllib.parse.urlsplit(cfg["base_url"]).path.rstrip("/")
         tmo = float(os.environ.get("ORCH_DSH_MODEL_TIMEOUT_MIN", "60"))
-        text = liveproxy.make_cloud_patch(user_patch, base, CLOUD_MODEL, tmo, CLOUD_CONTEXT, CLOUD_EFFORT)
+        # dsh rejects reasoningEffort unless the model declares it; only DeepSeek uses the setting.
+        effort = CLOUD_EFFORT if cfg["is_deepseek"] else "off"
+        text = liveproxy.make_cloud_patch(user_patch, base, CLOUD_MODEL, tmo, CLOUD_CONTEXT, effort,
+                                          key_env=cfg["key_env"], display_name=cfg["label"],
+                                          max_tokens=cfg["max_tokens"])
         if not text:
             say("Cloud-worker: slået fra (fandt ikke llm-pi-ai i dsh's headless-patch)")
             return
@@ -556,10 +572,10 @@ def start_cloud(st, enabled):
         CLOUD = True
         global REVIEWER
         if REVIEW_MILESTONE or REVIEW_TESTS:
-            REVIEWER = CloudReviewer(CLOUD_MODEL)
+            REVIEWER = CloudReviewer(None)   # reviews always use the DeepSeek planner model
             say("Cloud-review: " + ", ".join(n for n, on in (("milepæle", REVIEW_MILESTONE),
                                                               ("nye/ændrede tests", REVIEW_TESTS)) if on))
-        say(f"Cloud-worker: {CLOUD_MODEL} (tænkning: {CLOUD_EFFORT}) via DeepSeek API (højst {CLOUD_MAX} ☁-opgaver pr. "
+        say(f"Cloud-worker: {CLOUD_MODEL} (tænkning: {CLOUD_EFFORT if CLOUD_PROVIDER == 'deepseek' else 'fra'}) via {CLOUD_LABEL} API (højst {CLOUD_MAX} ☁-opgaver pr. "
             "milepæl + eskalering efter 2 lokale fejl; --no-cloud slår det fra)")
     except Exception as e:
         CLOUD = False
@@ -1587,13 +1603,13 @@ class DeepSeekPlanner:
 
 
 class CloudReviewer(DeepSeekPlanner):
-    """Same API as the DeepSeek planner, on the cloud worker's model, for reviews."""
+    """Reviews through the DeepSeek API (same as the planner), whatever the cloud worker is."""
     name = "deepseek-review"
 
     def __init__(self, model):
         load_user_env("DEEPSEEK_API_KEY")
         self.key = os.environ.get("DEEPSEEK_API_KEY", "")
-        self.model = model
+        self.model = model or os.environ.get("ORCH_DEEPSEEK_MODEL") or "deepseek-flash"
         self.last_usage = {}
 
     def review(self, st, what, system, user, schema):
@@ -1919,11 +1935,11 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
         LIVE, CLOUD_ACTIVE = saved_live, False
         if cloud:
             ti, tc, to = final.get("tok_in", 0), final.get("tok_cache", 0), final.get("tok_out", 0)
-            usd = cloud_price(CLOUD_MODEL, ti, tc, to)
+            usd = cloud_price(CLOUD_MODEL, ti, tc, to, CLOUD_PROVIDER)
             for k, v in (("in", ti), ("cache", tc), ("out", to)):
                 CLOUD_SPENT[k] += v
             spend(usd, task)
-            say(f"    ☁ DeepSeek: {ti + tc:,} input-tokens ({tc:,} fra cache), {to:,} output-tokens, "
+            say(f"    ☁ {CLOUD_LABEL}: {ti + tc:,} input-tokens ({tc:,} fra cache), {to:,} output-tokens, "
                 f"ca. ${usd:.3f} (i alt i denne kørsel ca. ${CLOUD_SPENT['usd']:.3f})".replace(",", "."))
             with open(st.logs / "cloud-usage.jsonl", "a", encoding="utf-8") as f:
                 f.write(json.dumps({"time": datetime.datetime.now().isoformat(timespec="seconds"),
@@ -2443,12 +2459,12 @@ def plan_milestone(st, planner, feedback=""):
     if CLOUD and CLOUD_ONLY:
         system += f"""
 
-CLOUD WORKER: every task in this run is done by the cloud model (DeepSeek {CLOUD_MODEL})
+CLOUD WORKER: every task in this run is done by the cloud model ({CLOUD_LABEL} {CLOUD_MODEL})
 with the same tools, sandbox and task-size limits. Set "worker": "cloud" on all tasks."""
     elif CLOUD:
         system += f"""
 
-CLOUD WORKER: besides the local model there is a much stronger cloud model (DeepSeek
+CLOUD WORKER: besides the local model there is a much stronger cloud model ({CLOUD_LABEL}
 {CLOUD_MODEL}) that costs the user money per task. Set "worker": "cloud" on at most
 {CLOUD_MAX} task(s) in this milestone, and only on the hardest or most critical ones:
 debugging across many files or layers, subtle binary/format/protocol reasoning, or a
@@ -2962,7 +2978,7 @@ def main():
     start_cloud(st, not a.no_cloud)
     if CLOUD_ONLY:
         if not CLOUD:
-            say("Cloud-only kræver DeepSeek-workeren, men den kunne ikke startes (se linjen ovenfor). Stopper.")
+            say("Cloud-only kræver cloud-workeren, men den kunne ikke startes (se linjen ovenfor). Stopper.")
             sys.exit(1)
         say(f"Cloud-only: alle opgaver kører på {CLOUD_MODEL}; den lokale model bruges ikke.")
     planner = {"claude": ClaudePlanner, "deepseek": DeepSeekPlanner, "local": LocalPlanner}[a.planner]()
