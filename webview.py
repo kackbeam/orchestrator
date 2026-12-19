@@ -954,14 +954,14 @@ def bench_delete(eid):
     return 200, "Resultatet er slettet"
 
 
-def bench_stop():
+def bench_stop(reason="stoppet af dig"):
     st = read_json(BENCH_DIR / "status.json") or {}
     pid = st.get("pid")
     if not (st.get("running") and pid_alive(pid)):
         return 409, "Der kører ingen modeltest"
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(int(pid))], capture_output=True,
                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    st.update(running=False, phase="stoppet af dig", ended=time.time())
+    st.update(running=False, phase=reason, ended=time.time())
     (BENCH_DIR / "status.json").write_text(json.dumps(st), encoding="utf-8")
     return 200, "Modeltesten er stoppet"
 
@@ -1029,7 +1029,7 @@ def bench_queue_loop():
                 busy = bool(st.get("running")) and pid_alive(st.get("pid"))
                 if busy:
                     if q.get("started") and time.time() - q["started"] > q["cap"]:
-                        bench_stop()
+                        bench_stop(f"tidsgrænse nået ({int(q['cap'] // 60)} min)")
                         q["started"] = None
                         queue_write(q)
                     continue
@@ -4917,7 +4917,8 @@ function renderBench(){
     const n = st.n || 0, i = st.i || 0, bars = [];
     for (let k = 1; k <= n; k++) bars.push(`<i class="${k < i || (!run && k <= i) ? "d" : k === i && run ? "c" : ""}"></i>`);
     const el = st.started ? Math.max(0, (run ? Date.now() / 1000 : st.ended || Date.now() / 1000) - st.started) : 0;
-    h += `<div class="brun"><div class="bt">${run ? "⏳" : "✔"} <b>${esc(st.type === "worker" ? "Worker" : "Planlægger")}: ${esc(/^(deepseek|cloud|claude)$/.test(st.model || "") ? hcap(st.model).replace(/^Deepseek/, "DeepSeek") : mDisp(st.model || ""))}</b>` +
+    const timedOut = !run && /tidsgrænse/.test(st.phase || "");
+    h += `<div class="brun"><div class="bt">${run ? "⏳" : timedOut ? "⏱" : "✔"} <b>${esc(st.type === "worker" ? "Worker" : "Planlægger")}: ${esc(/^(deepseek|cloud|claude)$/.test(st.model || "") ? hcap(st.model).replace(/^Deepseek/, "DeepSeek") : mDisp(st.model || ""))}</b>` +
       `<span>${n ? `opgave ${i}/${n}` : ""}</span><span class="el">⏱ ${dur(el)}</span></div>` +
       (n ? `<div class="bp">${bars.join("")}</div>` : "") +
       `<div class="ph">${esc(st.case ? st.case + " · " : "")}${esc(hcap(st.phase || ""))}</div>` +
