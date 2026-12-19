@@ -123,7 +123,7 @@ left off.
 | ⏭️ **Project queue** | Several projects in a queue that start by themselves when the running one stops. |
 | 👆 **Answer from the push** | The question's choices (e.g. Yes / Commit) are buttons in the push, with one-time codes. |
 | 🧪 **Model test** | Give planner and worker models the same test tasks, score them and compare them on a leaderboard. A table compares every tested model, and **Brug de bedste** (use the best) sets the best as planner and worker. During a test it warns (log, push and a short explanation) if a worker model is quiet for 3 minutes or the log shows errors. |
-| 📟 **Model status** | At the top of the page: what the worker is doing in plain words, and a bar with a clock while it waits on a job. On the right of the card, three rings: the worker's context, the graphics card's load and its memory (VRAM). |
+| 📟 **Model status** | At the top of the page: what the worker is doing in plain words, and a bar with a clock while it waits on a job. On the right of the card, five rings: the worker's context, the graphics card's load, temperature and memory (VRAM and RAM). |
 
 ## Requirements
 
@@ -237,11 +237,13 @@ running and shows all projects. The interface is in Danish.
   top, next to the project name, two small pills show the planner and the worker on the current
   task, e.g. 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B. Tap a pill to switch planner or
   worker; the choice is saved at once and used from the next task. On the
-  right of the card are three rings: the worker's context (purple, yellow from 70 %, red from
+  right of the card are five rings: the worker's context (purple, yellow from 70 %, red from
   85 %; faded out when no model is running), the graphics card's load (yellow from 60 %, red
-  from 85 %) and its memory (VRAM, yellow from 85 %, red from 97 %; hidden on the phone).
-  Hover a ring to see the context's tokens and tok/s, or the card's name, VRAM, temperature and
-  watts.
+  from 85 %), its memory (VRAM, yellow from 85 %, red from 97 %), system RAM (yellow from
+  80 %, red from 92 %) and the graphics card's temperature (yellow from 70 °C, red from
+  83 °C; the ring is full at 100 °C). VRAM, RAM and temperature are hidden on the phone.
+  Hover a ring to see the context's tokens and tok/s, the card's name, VRAM, temperature and
+  watts, or RAM used – including how many GB of the model that could not fit in VRAM.
 - **☀️ Skærm (screen):** keeps the phone's screen on while the page is open (needs https via Tailscale).
 - **Log:** everything the console shows, with the filters All, Important and Errors. Tool calls
   have coloured chips (read, edit, run), and the context % only shows when it changes.

@@ -122,7 +122,7 @@ hvor du slap.
 | ⏭️ **Projektkø** | Flere projekter i kø, der starter af sig selv, når det kørende stopper. |
 | 👆 **Svar fra push** | Spørgsmålets valg (fx Ja / Commit) er knapper i push-beskeden, med engangskoder. |
 | 🧪 **Modeltest** | Giv planlægger- og worker-modeller de samme testopgaver, få point og sammenlign dem på en resultattavle. En tabel sammenligner alle testede modeller, og **Brug de bedste** sætter de bedste som planlægger og worker. Undervejs advarer den (log, push og en kort forklaring), hvis en worker-model er stille i 3 min., eller loggen viser fejl. |
-| 📟 **Modelstatus** | Øverst på siden: hvad workeren laver i almindeligt sprog, og en bjælke med ur, når den venter på et job. Til højre i kortet tre ringe: workerens kontekst, grafikkortets belastning og hukommelse (VRAM). |
+| 📟 **Modelstatus** | Øverst på siden: hvad workeren laver i almindeligt sprog, og en bjælke med ur, når den venter på et job. Til højre i kortet fem ringe: workerens kontekst, grafikkortets belastning, temperatur og hukommelse (VRAM og RAM). |
 
 ## Krav
 
@@ -234,10 +234,13 @@ viser alle projekter.
   projektnavnet viser to små mærker planlæggeren og den worker, der kører den aktuelle opgave,
   fx 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B. Tryk på et mærke for at skifte planlægger eller
   worker; valget gemmes med det samme og bruges fra næste opgave. I højre side af kortet
-  sidder tre ringe: workerens kontekst (lilla, gul fra 70 %, rød fra 85 %; dæmpet når ingen
-  model kører), grafikkortets belastning (gul fra 60 %, rød fra 85 %) og hukommelsen (VRAM, gul
-  fra 85 %, rød fra 97 %; skjult på telefonen). Hold musen over en ring for at se kontekstens
-  tokens og tok/s, eller grafikkortets navn, VRAM, temperatur og watt.
+  sidder fem ringe: workerens kontekst (lilla, gul fra 70 %, rød fra 85 %; dæmpet når ingen
+  model kører), grafikkortets belastning (gul fra 60 %, rød fra 85 %), hukommelsen (VRAM, gul
+  fra 85 %, rød fra 97 %), systemets RAM (gul fra 80 %, rød fra 92 %) og grafikkortets
+  temperatur (gul fra 70 °C, rød fra 83 °C; hele ringen ved 100 °C). VRAM, RAM og temperatur er
+  skjult på telefonen. Hold musen over en ring for at se kontekstens tokens og tok/s,
+  grafikkortets navn, VRAM, temperatur og watt, eller RAM-forbruget – også hvor mange GB af
+  modellen der ikke kunne være i VRAM.
 - **☀️ Skærm:** holder telefonens skærm tændt, mens siden er åben (kræver https via Tailscale).
 - **Log:** alt det, konsollen viser, med filtrene Alle, Vigtige og Fejl. Værktøjskald har farvede
   mærker (læs, ret, kør), og kontekst-% vises kun, når den ændrer sig.
