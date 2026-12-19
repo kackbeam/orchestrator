@@ -240,6 +240,8 @@ viser alle projekter.
 - **Live:** modellens overvejelser og handlinger, mens den skriver. Værktøjskald har farvede
   mærker, og svar i JSON (fx reviews og planer) vises som dæmpet kode med fremhævede feltnavne.
   På telefonen har 💭 Overvejelser sin egen fane, og 📋 To-do står ved siden af 🛠 Handlinger.
+  Hver tankerunde er et kort, der kan foldes sammen; foldet viser overskriften begyndelsen af
+  den første tanke.
 - **Plan:** milepælens opgaver med status.
 - **⚙ Indstillinger:** planlægger, worker, modeller, cloud, reviews, timeouts og dagsbudget.
   Fanerne øverst deler dem i ⚙ Kørsel, 🧪 Modeller og test og 🖥 System (eller Alle). Ændringer

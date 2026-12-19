@@ -243,7 +243,8 @@ running and shows all projects. The interface is in Danish.
 - **Live:** the model's thoughts and actions as it writes. Tool calls have coloured chips, and
   a JSON answer (e.g. a review or a plan) is shown as quiet code with the field names
   highlighted. On the phone 💭 Overvejelser has a tab of its own, and 📋 To-do stands beside
-  🛠 Handlinger.
+  🛠 Handlinger. Each thinking round is a card that folds; folded, its header shows the start
+  of the first thought.
 - **Plan:** the milestone's tasks with status.
 - **⚙ Settings:** planner, worker, models, cloud, reviews, timeouts and daily budget. The tabs
   at the top split them into ⚙ Kørsel, 🧪 Modeller og test and 🖥 System (or Alle). Changes take
