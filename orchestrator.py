@@ -1517,181 +1517,6 @@ def json_object(text):
     raise ValueError("intet JSON-objekt i svaret")
 
 
-class DeepSeekPlanner:
-    """The cloud planner: an OpenAI-compatible chat completions API. DeepSeek is the
-    default; ORCH_CLOUD_PROVIDER=nvidia selects NVIDIA NIM (key in NVIDIA_API_KEY)."""
-    name = "deepseek"
-
-    def __init__(self):
-        cfg = cloud_config()
-        self.URL = cfg["base_url"]
-        self.key = cfg["key"]
-        self.key_env = cfg["key_env"]
-        self.label = cfg["label"]
-        self.is_deepseek = cfg["is_deepseek"]
-        self.max_tokens = cfg["max_tokens"]
-        if not self.key:
-            sys.exit(f"{self.key_env or 'API-nøglen'} mangler. Se BRUG.md.")
-        self.model = cfg["planner_model"] or self.pick_model()
-        say(f"{self.label}-planner bruger modellen {self.model}")
-
-    def _req(self, path, body=None):
-        data = json.dumps(body).encode() if body else None
-        headers = {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"}
-
-        def once():
-            req = urllib.request.Request(self.URL + path, data, headers)
-            with urllib.request.urlopen(req, timeout=1800) as r:
-                return json.loads(r.read())
-        return _http_retry(once, self.label)
-
-    def _chat(self, body):
-        """Chat completion; streamed into a live file when the live view is on."""
-        if not PLANNER_LIVE_DIR or os.environ.get("ORCH_NO_LIVE"):
-            return self._req("/chat/completions", body)
-        body = dict(body, stream=True)
-        if self.is_deepseek:
-            body["stream_options"] = {"include_usage": True}
-        label = PLANNER_LABEL
-        PLANNER_LIVE_DIR.mkdir(parents=True, exist_ok=True)
-        path = PLANNER_LIVE_DIR / f"planner-{datetime.datetime.now():%Y%m%d-%H%M%S}.live.txt"
-        data = json.dumps(body).encode()
-        headers = {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json",
-                   "Accept-Encoding": "identity"}
-
-        def once():
-            req = urllib.request.Request(self.URL + "/chat/completions", data, headers)
-            content, usage, finish, phase, n = [], {}, None, None, 0
-            t0 = last = time.time()
-            with urllib.request.urlopen(req, timeout=1800) as r, \
-                 open(path, "w", encoding="utf-8") as f:
-                f.write(f"Live: {label} ({self.model}) kl. {now()}\n")
-                for raw in r:
-                    line = raw.decode("utf-8", errors="replace").strip()
-                    if not line.startswith("data:"):
-                        continue
-                    data_line = line[5:].strip()
-                    if data_line == "[DONE]":
-                        break
-                    try:
-                        ev = json.loads(data_line)
-                    except ValueError:
-                        continue
-                    if ev.get("usage"):
-                        usage = ev["usage"]
-                    for ch in ev.get("choices") or []:
-                        d = ch.get("delta") or {}
-                        # DeepSeek says reasoning_content; some OpenAI-compatible
-                        # providers use reasoning. Both are thinking, not the answer.
-                        think = d.get("reasoning_content") or d.get("reasoning") or ""
-                        for kind, txt in (("tænker", think), ("skriver", d.get("content"))):
-                            if txt:
-                                if kind != phase:
-                                    f.write(f"\n\n--- {kind} ---\n")
-                                    phase = kind
-                                f.write(txt)
-                                f.flush()
-                                n += 1
-                                if kind == "skriver":
-                                    content.append(txt)
-                        finish = ch.get("finish_reason") or finish
-                    if time.time() - last >= 60:
-                        say(f"  {label} ... {(time.time() - t0) / 60:.0f} min · {phase or 'venter'} · "
-                            f"{n:,} tokens".replace(",", "."))
-                        last = time.time()
-                f.write(f"\n\n===== slut: {n} tokens på {(time.time() - t0) / 60:.1f} min =====\n")
-            return {"choices": [{"message": {"content": "".join(content)}, "finish_reason": finish}],
-                    "usage": usage}
-        return _http_retry(once, self.label)
-
-    def pick_model(self):
-        ids = [m["id"] for m in self._req("/models").get("data", [])]
-        for want in ("flash", "pro", "chat"):
-            for i in ids:
-                if want in i:
-                    return i
-        return ids[0]
-
-    def call(self, system, user, schema, effort=None):
-        sys_msg = (system + "\n\nAnswer with one JSON object only (no markdown), matching "
-                   "this JSON schema exactly:\n" + json.dumps(schema))
-        for attempt in range(2):
-            body = {"model": self.model, "max_tokens": self.max_tokens,
-                    "messages": [{"role": "system", "content": sys_msg},
-                                 {"role": "user", "content": user}]}
-            if self.is_deepseek:
-                body["response_format"] = {"type": "json_object"}
-            out = self._chat(body)
-            u = out.get("usage", {}) or {}
-            self.last_usage = u
-            cost = ""
-            if type(self) is DeepSeekPlanner:   # reviews add their own cost
-                hit = u.get("prompt_cache_hit_tokens", 0)
-                miss = u.get("prompt_cache_miss_tokens", max(0, (u.get("prompt_tokens") or 0) - hit))
-                usd = cloud_price(self.model, miss, hit, u.get("completion_tokens") or 0)
-                spend(usd)
-                ledger({"task": "plan", "model": self.model, "in": miss,
-                        "cache": hit, "out": u.get("completion_tokens") or 0, "usd": round(usd, 4)})
-                cost = f", ca. ${usd:.4f}"
-            say(f"  {self.label.lower()}: {u.get('prompt_tokens')} ind / {u.get('completion_tokens')} ud tokens{cost}")
-            if (out.get("choices") or [{}])[0].get("finish_reason") == "length":
-                hint = "ORCH_DEEPSEEK_MAX_TOKENS" if self.is_deepseek else "ORCH_CLOUD_MAX_TOKENS"
-                say(f"  {self.label} ramte loftet på {self.max_tokens} output-tokens; svaret er skåret af "
-                    f"(sæt {hint} højere)")
-            try:
-                data = json_object(out["choices"][0]["message"]["content"])
-                if not isinstance(data, dict):
-                    raise ValueError("svaret er ikke et JSON-objekt")
-                missing = [k for k in schema["required"] if k not in data]
-                if not missing:
-                    return data
-                err = f"mangler felter: {missing}"
-            except (ValueError, KeyError, TypeError) as e:
-                err = str(e)
-            say(f"  ugyldigt svar fra {self.label} ({err}), prøver igen")
-        raise RuntimeError(f"{self.label} gav ikke gyldig JSON")
-
-
-class CloudReviewer(DeepSeekPlanner):
-    """Same API as the cloud planner, on the cloud worker's model, for reviews."""
-    name = "deepseek-review"
-
-    def __init__(self, model):
-        cfg = cloud_config()
-        self.URL = cfg["base_url"]
-        self.key = cfg["key"]
-        self.key_env = cfg["key_env"]
-        self.label = cfg["label"]
-        self.is_deepseek = cfg["is_deepseek"]
-        self.max_tokens = cfg["max_tokens"]
-        self.model = model or cfg["cloud_model"] or cfg["planner_model"]
-        self.last_usage = {}
-
-    def review(self, st, what, system, user, schema):
-        if over_budget():
-            say(f"  review ({what}) sprunget over: dagsbudgettet er brugt")
-            return None
-        say(f"  ☁ review ({what}) med {self.model} ...")
-        try:
-            data = pcall(self, f"review ({what})", system, user, schema)
-        except Exception as e:
-            say(f"  review sprunget over: {e}")
-            return None
-        data = norm_findings(data)
-        u = self.last_usage or {}
-        hit = u.get("prompt_cache_hit_tokens", 0)
-        miss = u.get("prompt_cache_miss_tokens", max(0, (u.get("prompt_tokens") or 0) - hit))
-        out = u.get("completion_tokens") or 0
-        usd = cloud_price(self.model, miss, hit, out)
-        spend(usd, CURRENT_TASK if CURRENT_TASK and CURRENT_TASK.get("id", "?") in what else None)
-        say(f"    review kostede ca. ${usd:.4f} (i alt i denne kørsel ca. ${CLOUD_SPENT['usd']:.3f})")
-        with open(st.logs / "cloud-usage.jsonl", "a", encoding="utf-8") as f:
-            f.write(json.dumps({"time": datetime.datetime.now().isoformat(timespec="seconds"),
-                                "task": f"review:{what}", "model": self.model, "in": miss,
-                                "cache": hit, "out": out, "usd": round(usd, 4)}) + "\n")
-        return data
-
-
 class LocalPlanner:
     name = "local"
 
@@ -1816,6 +1641,17 @@ WORKER_RULES = """REGLER:
 RESULT_KEYS = ("summary", "files", "test", "problems")
 
 
+def unwrap_plan_object(data, required):
+    """Some models wrap the answer in one extra object, e.g. {"plan": {...}}.
+    If the required fields are missing but exactly one value is an object that has them, use that."""
+    if not isinstance(data, dict) or all(k in data for k in required):
+        return data
+    inner = [v for v in data.values() if isinstance(v, dict)]
+    if len(data) == 1 and inner and all(k in inner[0] for k in required):
+        return inner[0]
+    return data
+
+
 class DeepSeekPlanner:
     """DeepSeek's OpenAI-compatible API (key in DEEPSEEK_API_KEY)."""
     name = "deepseek"
@@ -1936,10 +1772,11 @@ class DeepSeekPlanner:
                 data = json_object(out["choices"][0]["message"]["content"])
                 if not isinstance(data, dict):
                     raise ValueError("svaret er ikke et JSON-objekt")
+                data = unwrap_plan_object(data, schema["required"])
                 missing = [k for k in schema["required"] if k not in data]
                 if not missing:
                     return data
-                err = f"mangler felter: {missing}"
+                err = f"mangler felter: {missing}; svaret har nøglerne {list(data)[:12]}"
             except (ValueError, KeyError, TypeError) as e:
                 err = str(e)
             say(f"  ugyldigt svar fra {self.label} ({err}), prøver igen")
