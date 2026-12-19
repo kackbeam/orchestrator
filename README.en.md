@@ -277,8 +277,10 @@ gets exactly the same tasks:
   with the test bridge. Score = visible test (50 on the 1st attempt, 30 on the 2nd), a hidden
   test the worker can't see (up to 40) and a clean change for the cheat guard (10).
 
-The **🏆 leaderboard** ranks the models by score and shows time, tokens/s and cost. Tap a model
-for the judge's reasoning and the plan itself. Tap 🗑 twice on a single test result to delete
+The **🏆 leaderboard** ranks the models by score and shows time, tokens/s and cost. It has two
+columns – local models on the left and cloud models on the right – with 6 per column and a
+**Vis flere** (show more) button if there are more. Tap a model for the judge's reasoning and
+the plan itself. Tap 🗑 twice on a single test result to delete
 it. A local test waits while a project is using the GPU. Under **☑ Sæt flere i kø** (put
 several in the queue) you can queue several models; they are tested one after another, and a
 model that goes over the time limit (1–30 min per model) is stopped so the next one starts.

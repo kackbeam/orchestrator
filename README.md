@@ -275,8 +275,10 @@ de samme opgaver:
   test-broen. Point = synlig test (50 ved 1. forsøg, 30 ved 2.), en skjult test, som workeren
   ikke kan se (op til 40), og en ren ændring for snyd-vagten (10).
 
-**🏆 Resultattavlen** sorterer modellerne efter point og viser tid, tokens/s og pris. Tryk på en
-model for dommerens begrundelse og selve planen. Tryk 🗑 to gange på et enkelt testresultat for
+**🏆 Resultattavlen** sorterer modellerne efter point og viser tid, tokens/s og pris. Den står i
+to kolonner – lokale modeller til venstre og cloud-modeller til højre – med 6 pr. kolonne og
+en **Vis flere**-knap, hvis der er flere. Tryk på en model for dommerens begrundelse og selve
+planen. Tryk 🗑 to gange på et enkelt testresultat for
 at slette det. En lokal test venter, hvis et projekt bruger grafikkortet. Under **☑ Sæt flere i
 kø** kan du sætte flere modeller i kø; de testes efter hinanden, og en model, der går over
 tidsgrænsen (1–30 min pr. model), stoppes, så den næste starter. Det samme kan køres fra
