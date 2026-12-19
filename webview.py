@@ -4103,8 +4103,8 @@ function logPlace(el, line){
       if (!p.matches(".ok,.fail")) { const again = curSec.id === id; p.classList.add(again ? "retry" : "stop");
         p.querySelector(".tsm .st").textContent = again ? "↻ sendt tilbage" : "⏹ afbrudt";
         if (again) p.querySelector("summary .ic").textContent = "↩️"; } }
-    const wm = body.match(/\s(☁|🛠)\s*(\S.*)$/), wk = wm ? wm[2].match(/^(dsh|hermes)\s*·\s*/i) : null;
-    const wnm = niceModel(wk ? wm[2].slice(wk[0].length) : wm[2] || "");
+    const wm = body.match(/\s(☁|🛠|🟠)\s*(\S.*)$/), wk = wm ? wm[2].match(/^(dsh|hermes)\s*·\s*/i) : null;
+    const wnm = niceModel(wk ? wm[2].slice(wk[0].length) : wm ? wm[2] : "");
     const wnh = `<b>${esc(wnm)}</b>`;
     const wl = wm ? `<span class="wm" title="${esc(wm[2])}">${wm[1]} Worker ${wnh}` +
       `${wk && wk[1].toLowerCase() !== "dsh" ? ` · ${esc(wk[1])}` : ""}</span>` : "";
@@ -4515,13 +4515,16 @@ async function poll(){
     const s = await r.json();
     if (s.ver && s.ver !== PAGE_VER) verReload();
     if (s.pid && PAGE_PID.length === 10 && s.pid !== PAGE_PID) { location.reload(); return; }
-    logFeed(s.log.text, s.log.reset); logPos = s.log.pos;
+    // one bad line in a feed must not stop the status updates ("ingen forbindelse")
+    try { logFeed(s.log.text, s.log.reset); } catch (e) { console.error("logFeed", e); }
+    logPos = s.log.pos;
     if (s.live) {
       if (s.live.name !== liveName) { liveName = s.live.name; s.live.reset = true; }
-      liveFeed(s.live.reset ? `##### ${s.live.name} #####\n` + s.live.text : s.live.text, s.live.reset);
+      try { liveFeed(s.live.reset ? `##### ${s.live.name} #####\n` + s.live.text : s.live.text, s.live.reset); }
+      catch (e) { console.error("liveFeed", e); }
       livePos = s.live.pos;
     }
-    todoTick(s.live);
+    try { todoTick(s.live); } catch (e) { console.error("todoTick", e); }
     render(s); fails = 0;
   } catch (e) {
     fails++;
