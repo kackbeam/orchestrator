@@ -103,8 +103,9 @@ hvor du slap.
 |---|---|
 | 🧭 **Milepæl for milepæl** | Planlæggeren planlægger kun næste skridt og bruger det, der faktisk skete. |
 | 🧪 **Testen afgør** | En opgave er først færdig, når orchestratorens egen kørsel af testen består. |
-| 🔁 **Nye forsøg og eskalering** | Efter 2 lokale fejl kan DeepSeek tage over og bygge videre på ændringerne. |
-| ☁️ **Lokal, sky eller blandet** | Ollama-model lokalt, DeepSeek i skyen, eller kun sky (`--cloud-only`). |
+| 🔁 **Nye forsøg og eskalering** | Efter 2 lokale fejl kan sky-modellen tage over og bygge videre på ændringerne. |
+| ☁️ **Lokal, sky eller blandet** | Ollama-model lokalt, sky-model (DeepSeek eller NVIDIA NIM), eller kun sky (`--cloud-only`). |
+| 🌐 **Valgfri sky-provider** | DeepSeek er standard; med `ORCH_CLOUD_PROVIDER=nvidia` bruger planlægger, cloud-worker og reviews NVIDIA NIM — eller en anden OpenAI-kompatibel API via `ORCH_CLOUD_BASE_URL`. |
 | 🕵️ **Snyd-vagt** | Stopper, hvis testfiler ændres uden lov, eller der dukker diagnose- og mock-kode op. |
 | 🔍 **Review** | En cloud-model gennemgår nye tests og hver færdig milepæl. |
 | 📱 **Webside til telefonen** | Log, live-visning af modellen, plan, svar på spørgsmål, pause og indstillinger. |
@@ -113,14 +114,15 @@ hvor du slap.
 | 🌉 **Test-bro** | Workeren kører i en sandkasse, men kan få opgavens egen test kørt uden for den, fx til browsertests. |
 | 👁️ **Billedværktøj** | Workeren kan få et screenshot beskrevet af en lille billedmodel. |
 | ⏸️ **Pause og genoptag** | Stop efter opgaven, efter milepælen eller på et klokkeslæt. `run` fortsætter, hvor den slap. |
-| 💰 **Prisoverblik og budgetloft** | Tokens og pris efter hvert cloud-kald. Med et dagsbudget kører resten af døgnet lokalt, når det er brugt. |
+| 💰 **Prisoverblik og budgetloft** | Tokens og pris efter hvert cloud-kald (DeepSeek-priser; NVIDIA vises som $0,00 uden priskonfiguration). Med et dagsbudget kører resten af døgnet lokalt, når det er brugt. |
 | 📝 **Tip til workeren** | Send en besked fra websiden; den kommer med i workerens næste modelkald og senere forsøg. |
 | 🌅 **Morgenrapport** | Push og kort på websiden med nattens resultat: bestået, fejlet, pris og om noget venter. |
 | 🧾 **Opgavedetaljer og tidslinje** | Commit-diff, testoutput og review pr. opgave, og en tidslinje over forsøgene i Plan. |
 | ⏭️ **Projektkø** | Flere projekter i kø, der starter af sig selv, når det kørende stopper. |
 | 👆 **Svar fra push** | Spørgsmålets valg (fx Ja / Commit) er knapper i push-beskeden, med engangskoder. |
 | 🧪 **Modeltest** | Giv planlægger- og worker-modeller de samme testopgaver, få point og sammenlign dem på en resultattavle. |
-| 📟 **Modelstatus** | Øverst på siden: hvad workeren laver i almindeligt sprog, og en bjælke med ur, når den venter på et job. |
+| 📟 **Modelstatus** | Øverst på siden: hvad workeren laver i almindeligt sprog (også testkørsler og en igangværende test uden for sandkassen), og en bjælke med ur, når den venter på et job. |
+| 🛑 **Stop-årsag** | Når kørslen stopper, viser statuskortet hvorfor og hvornår — fx »Du satte pause efter opgaven«, en planlagt pause eller en fejl. |
 | 🧭 **Stående instrukser** | Skriv regler under ⚙, som planlæggeren følger ved hver milepæl. |
 
 ## Krav
@@ -246,6 +248,9 @@ viser alle projekter.
 - **Projektvælger:** skift mellem projekter, og start eller sæt dem på pause. Der kører kun ét
   ad gangen; et nyt kan sættes i kø.
 - **▶ Start:** når det viste projekt er stoppet, bliver **⏸ Pause** nederst på siden til **▶ Start**.
+- **Forbindelse:** pillen ved projektnavnet viser "kører", "stoppet", "venter på dig" … eller
+  "ingen forbindelse", hvis siden to gange i træk ikke kan nå webside-processen. Den fælles
+  webside logger til `web-service.log`, så det kan ses, hvorfor den stoppede eller ikke kom op.
 
 Siden følger med, mens modellen arbejder, og opdaterer sig selv, når `webview.py` ændres.
 Den er bygget til telefonen først, men fungerer også på en stor skærm. På en bred skærm står
@@ -370,6 +375,9 @@ I hvert projekt:
     └── logs/            # prompts, svar, tests, reviews, priser (ikke i git)
 ```
 
+I orchestrator-mappen ligger desuden `web-service.pid` (pid på den fælles webside) og
+`web-service.log` (dens udskrift; den indeholder linket med nøglen, så hold den for dig selv).
+
 ## Indstillinger
 
 Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vigtigste:
@@ -433,8 +441,8 @@ gemt (fx `deepseek-flash`), så vælg den nye model der.
 |---|---|
 | `orchestrator.py` | Selve orchestratoren: kommandoer, planlægning, worker, test, vagt, review og commit. |
 | `webview.py` | Websiden (ét Python-modul med HTML, CSS og JS indbygget). |
-| `orch_common.py` | Fælles hjælpere til push og ntfy, brugt af både orchestratoren og websiden (så de to kopier ikke driver fra hinanden). |
-| `liveproxy.py` | Proxy mellem worker og Ollama, så live-visningen kan se modellen skrive. |
+| `orch_common.py` | Fælles hjælpere til push, ntfy og sky-providerens konfiguration (DeepSeek/NVIDIA), brugt af både orchestratoren og websiden (så de to kopier ikke driver fra hinanden). |
+| `liveproxy.py` | Proxy mellem worker og Ollama eller sky-API'en, så live-visningen kan se modellen skrive. |
 | `kontekst.mjs` | Viser, hvor meget kontekst workeren har brugt. |
 | `bench.py` / `bench_cases.py` | Modeltesten og dens faste testopgaver. |
 | `autostart.ps1` | Lægger den fælles webside i Windows' Startup-mappe. |

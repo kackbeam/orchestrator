@@ -103,8 +103,9 @@ left off.
 |---|---|
 | 🧭 **Milestone by milestone** | The planner only plans the next step and uses what actually happened. |
 | 🧪 **The test decides** | A task is only done when the orchestrator's own run of the test passes. |
-| 🔁 **Retries and escalation** | After 2 local failures, DeepSeek can take over and build on the changes. |
-| ☁️ **Local, cloud or mixed** | Ollama model locally, DeepSeek in the cloud, or cloud only (`--cloud-only`). |
+| 🔁 **Retries and escalation** | After 2 local failures, the cloud model can take over and build on the changes. |
+| ☁️ **Local, cloud or mixed** | Ollama model locally, a cloud model (DeepSeek or NVIDIA NIM), or cloud only (`--cloud-only`). |
+| 🌐 **Optional cloud provider** | DeepSeek is the default; with `ORCH_CLOUD_PROVIDER=nvidia`, planner, cloud worker and reviews use NVIDIA NIM — or another OpenAI-compatible API via `ORCH_CLOUD_BASE_URL`. |
 | 🕵️ **Cheat guard** | Stops if test files are changed without permission or diagnostic/mock code shows up. |
 | 🔍 **Review** | A cloud model reviews new tests and every finished milestone. |
 | 📱 **Phone web view** | Log, live view of the model, plan, answering questions, pause and settings. |
@@ -113,14 +114,15 @@ left off.
 | 🌉 **Test bridge** | The worker runs in a sandbox but can get the task's own test run outside it, e.g. for browser tests. |
 | 👁️ **Image tool** | The worker can get a screenshot described by a small vision model. |
 | ⏸️ **Pause and resume** | Stop after the task, after the milestone or at a set time. `run` continues where it left off. |
-| 💰 **Cost overview and budget cap** | Tokens and cost after every cloud call. With a daily budget, the rest of the day runs locally once it is spent. |
+| 💰 **Cost overview and budget cap** | Tokens and cost after every cloud call (DeepSeek prices; NVIDIA shows $0.00 unless configured). With a daily budget, the rest of the day runs locally once it is spent. |
 | 📝 **Tips to the worker** | Send a message from the web view; it goes into the worker's next model call and later attempts. |
 | 🌅 **Morning report** | Push and a card on the web view with the night's result: passed, failed, cost and whether anything is waiting. |
 | 🧾 **Task details and timeline** | Commit diff, test output and review per task, and a timeline of the attempts in Plan. |
 | ⏭️ **Project queue** | Several projects in a queue that start by themselves when the running one stops. |
 | 👆 **Answer from the push** | The question's choices (e.g. Yes / Commit) are buttons in the push, with one-time codes. |
 | 🧪 **Model test** | Give planner and worker models the same test tasks, score them and compare them on a leaderboard. |
-| 📟 **Model status** | At the top of the page: what the worker is doing in plain words, and a bar with a clock while it waits on a job. |
+| 📟 **Model status** | At the top of the page: what the worker is doing in plain words (including test runs and a test running outside the sandbox), and a bar with a clock while it waits on a job. |
+| 🛑 **Stop reason** | When the run stops, the status card shows why and when — e.g. "Du satte pause efter opgaven", a scheduled pause or an error. |
 | 🧭 **Standing instructions** | Write rules under ⚙ that the planner follows at every milestone. |
 
 ## Requirements
@@ -248,6 +250,9 @@ running and shows all projects. The interface is in Danish.
 - **Project picker:** switch between projects, and start or pause them. Only one runs at a
   time; another can be queued.
 - **▶ Start:** when the project shown is stopped, **⏸ Pause** at the bottom becomes **▶ Start**.
+- **Connection:** the pill next to the project name shows "kører", "stoppet", "venter på dig" … or
+  "ingen forbindelse" if the page fails twice in a row to reach the web server. The shared web
+  page logs to `web-service.log`, so you can see why it stopped or did not start.
 
 The page follows along while the model works, and reloads itself when `webview.py` changes.
 It is built phone-first but also works on a big screen. On a wide screen all tabs share one
@@ -371,6 +376,9 @@ In each project:
     └── logs/            # prompts, replies, tests, reviews, costs (not in git)
 ```
 
+In the orchestrator folder there are also `web-service.pid` (the shared web page's pid) and
+`web-service.log` (its output; it contains the link with the key, so keep it to yourself).
+
 ## Settings
 
 The full list is in [BRUG.md](BRUG.md#indstillinger-miljøvariabler) (Danish). The most
@@ -437,8 +445,8 @@ already saved (e.g. `deepseek-flash`), pick the new model there.
 |---|---|
 | `orchestrator.py` | The orchestrator itself: commands, planning, worker, test, guard, review and commit. |
 | `webview.py` | The web view (one Python module with HTML, CSS and JS built in). |
-| `orch_common.py` | Shared helpers for push and ntfy, used by both the orchestrator and the web view (so the two copies do not drift apart). |
-| `liveproxy.py` | Proxy between worker and Ollama, so the live view can watch the model write. |
+| `orch_common.py` | Shared helpers for push, ntfy and the cloud provider configuration (DeepSeek/NVIDIA), used by both the orchestrator and the web view (so the two copies do not drift apart). |
+| `liveproxy.py` | Proxy between worker and Ollama or the cloud API, so the live view can watch the model write. |
 | `kontekst.mjs` | Shows how much context the worker has used. |
 | `bench.py` / `bench_cases.py` | The model test and its fixed test tasks. |
 | `autostart.ps1` | Puts the shared web page in Windows' Startup folder. |

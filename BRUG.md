@@ -195,6 +195,17 @@ Når orchestratoren er stoppet, bliver knappen til en grøn **▶ Start**, som s
 igen i et nyt vindue på pc'en med projektets gemte indstillinger. Kører et andet projekt,
 spørger den først, om det skal holde pause. Når den kører, bliver knappen til ⏸ Pause igen.
 
+- **Statuskortet øverst** viser, hvad workeren laver lige nu i almindeligt sprog — også når
+  den kører tests eller venter på en test uden for sandkassen (med ur). Er orchestratoren
+  stoppet, står der `kl. HH:MM · <årsag>` ud fra `.orch/STOPPED.json`: fx »Du satte pause
+  efter opgaven (PAUSE-filen)«, »Milepælen … er færdig, og du valgte at stoppe her«,
+  »Dagsbudgettet for DeepSeek er brugt, og kun sky er valgt« eller en fejl (rød tekst).
+  Kørsler uden registreret årsag (fx startet før funktionen fandtes) viser blot
+  »Orchestratoren kører ikke«.
+- **"ingen forbindelse"** ved projektnavnet betyder, at siden to gange i træk ikke kunne nå
+  webside-processen (resten af kortet er den sidste kendte tilstand). Den skifter selv
+  tilbage til »kører«/»stoppet«, når forbindelsen er der igen. Bliver den stående, se
+  afsnittet om den fælles webside nedenfor og `web-service.log`.
 - **Live** er delt i to: øverst (ca. 1/3) **💭 Overvejelser**, modellens tænkning; nederst
   (ca. 2/3) **🛠 Gør**: det, den skriver, værktøjskald (filer den læser/skriver, kommandoer)
   og markeringerne for hvert modelkald. Hver boks ruller for sig; "● tænker nu"/"● skriver
@@ -254,6 +265,22 @@ Websiden kører i baggrunden (`pythonw.exe`, intet vindue) og viser alle projekt
 | `powershell -File autostart.ps1 -Remove` | fjerner genvejen igen |
 
 Den kører kun én ad gangen (`web-service.pid`). Siden kan starte programmer på pc'en, men kun `orchestrator.py run` på projekter fra listen, og kun med nøglen.
+
+- **Genbrugt pid:** Windows kan give et gammelt pid-nummer til et helt andet program (fx
+  Chrome). Orchestratoren tjekker derfor, at pid'en faktisk er en python-proces **og** at
+  port 8765 lytter; ellers regnes tjenesten som stoppet, og `web --wait` starter en ny i
+  stedet for at sige »kører allerede«. `web --stop` dræber kun en ægte webside.
+- **Log:** den fælles webside kører uden konsolvindue (pythonw) og skriver sin udskrift til
+  `web-service.log` i orchestrator-mappen: opstartslinjer, links og eventuelle fejl.
+  Loggen indeholder linket med nøglen (`?k=…`), så del den ikke.
+- **Hvis siden ikke kan nås:** stop og start den fælles webside igen:
+  ```powershell
+  python orchestrator.py web --stop
+  python orchestrator.py web --wait
+  ```
+  (eller dobbeltklik genvejen »Orchestrator webside« i Startup-mappen, hvis du vil have den
+  uden et terminalvindue). Kører en `run` allerede siden, kan den også selv vise siden, indtil
+  den fælles tjeneste tager over. Kig i `web-service.log`, hvis den stopper igen.
 
 ### Tailscale: websiden overalt
 
@@ -416,18 +443,21 @@ tomt eller forkert ud.
 - **Afbrudt forsøg:** Stopper orchestratoren midt i et forsøg (Ctrl+C, lukket vindue, dræbt
   proces), tæller forsøget ikke med, når du starter igen.
 
-## Cloud-worker: DeepSeek tager de sværeste opgaver
+## Cloud-worker: sky-modellen tager de sværeste opgaver
 
-De fleste opgaver kører på den lokale model. To slags opgaver kører i stedet på DeepSeek's
-API (`deepseek-flash` med tænkning slået til), i samme dsh-sandkasse og med samme regler:
+De fleste opgaver kører på den lokale model. To slags opgaver kører i stedet på
+sky-provideren (standard DeepSeek `deepseek-flash` med tænkning slået til; med
+`ORCH_CLOUD_PROVIDER=nvidia` NVIDIA NIM, som standard `qwen/qwen4-35b-a3b`), i samme
+dsh-sandkasse og med samme regler:
 - **☁-opgaver:** Planlæggeren markerer højst 4 opgaver pr. milepæl som de sværeste eller
   vigtigste. De står med ☁, når du godkender milepælen; skriv fx "M5.T2 lokalt" som rettelse,
   hvis du vil ændre det.
-- **Eskalering:** Har den lokale model fejlet en opgave 2 gange, tager DeepSeek over (højst 2
+- **Eskalering:** Har den lokale model fejlet en opgave 2 gange, tager sky-modellen over (højst 2
   forsøg) og bygger videre på de ucommittede ændringer.
 
 Efter hvert cloud-forsøg skriver orchestratoren antal tokens og en anslået pris i dollar
-(ud fra DeepSeek's prisside, inkl. billigere off-peak-tider). Alle forsøg logges i
+(ud fra DeepSeek's prisside, inkl. billigere off-peak-tider; andre providere viser $0,00,
+medmindre du sætter `ORCH_CLOUD_PRICES`). Alle forsøg logges i
 `.orch\logs\cloud-usage.jsonl`. Live-visningen virker også for cloud-opgaver.
 
 Projektets kode sendes til sky-provideren i de opgaver, der kører i skyen. Som standard er
@@ -438,9 +468,9 @@ dsh-konfiguration ændres ikke: orchestratoren skriver sin egen
 
 - `--no-cloud` kører alt lokalt.
 - `ORCH_CLOUD_MAX` (standard 4) er antal ☁-opgaver pr. milepæl.
-- `--cloud-only` (eller `ORCH_CLOUD_ONLY=1`): alle opgaver kører på DeepSeek, og den lokale model bruges ikke af workeren. Planlæggeren markerer alle opgaver med ☁, og der er ingen eskalering. Kan DeepSeek-workeren ikke startes (fx ingen API-nøgle), stopper den i stedet for at falde tilbage til den lokale model.
+- `--cloud-only` (eller `ORCH_CLOUD_ONLY=1`): alle opgaver kører på sky-modellen, og den lokale model bruges ikke af workeren. Planlæggeren markerer alle opgaver med ☁, og der er ingen eskalering. Kan cloud-workeren ikke startes (fx ingen API-nøgle), stopper den i stedet for at falde tilbage til den lokale model.
 - `ORCH_CLOUD_EFFORT` er tænkeniveau: `off`, `low`, `high` (standard) eller `max`.
-- `ORCH_CLOUD_MODEL` vælger en anden model (fx `deepseek-v4-pro`, dyrere).
+- `ORCH_CLOUD_MODEL` vælger en anden model (fx `deepseek-v4-pro` hos DeepSeek, dyrere).
 - `ORCH_CLOUD_CONTEXT_K` (standard 256) er den kontekst, dsh planlægger efter; modellen kan 1M,
   men grænsen holder prisen nede.
 
@@ -479,7 +509,7 @@ hvis et kald hænger.
 
 ## Cloud-review af tests og milepæle
 
-Når cloud-workeren er slået til, laver DeepSeek også to slags review. Det er almindelige
+Når cloud-workeren er slået til, laver sky-modellen også to slags review. Det er almindelige
 API-kald, så reviewet kan ikke ændre noget i projektet:
 - **Test-review:** Skriver eller ændrer en opgave en test (testkommandoens script, eller
   `test_*`, `selftest_*`, `check_*`, `tests/`), gennemgås testen før commit: tester den virkelig
