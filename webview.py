@@ -2717,12 +2717,27 @@ b.mdl{font-weight:600}
 .k-tool .dir{color:var(--dim)} .k-tool b{color:#e3ecf5;font-weight:600}
 /* tidier tool rows: one calm monospace size, coloured tool chips, the file name a little brighter */
 #log .lr .tt{font:400 13.5px/1.5 ui-monospace,"Cascadia Mono",Consolas,monospace;color:#b9c6d4}
-#log .k-tool b{font-weight:600;color:#e6eef7}
-#log .k-tool .tag{min-width:3.6em;font-weight:600;letter-spacing:.02em}
-#log .k-tool .tag.t-read{background:#1c2a3b;color:#8fc1ff}
-#log .k-tool .tag.t-edit{background:#33290f;color:#f0c66b}
-#log .k-tool .tag.t-run{background:#15302f;color:#7fe0d2}
-#log .k-tool .tag.t-oth{background:#2a2e36;color:#b9c1cc}
+#log .k-tool b,#lact .k-tool b{font-weight:600;color:#e6eef7}
+#log .k-tool .tag,#lact .k-tool .tag{min-width:3.6em;font-weight:600;letter-spacing:.02em}
+.k-tool .tag.t-read{background:#1c2a3b;color:#8fc1ff}
+.k-tool .tag.t-edit{background:#33290f;color:#f0c66b}
+.k-tool .tag.t-run{background:#15302f;color:#7fe0d2}
+.k-tool .tag.t-oth{background:#2a2e36;color:#b9c1cc}
+/* Live tab: calmer rows, a soft card per box, a quiet hover */
+#lact .lr.mono .tx{font-size:13px;color:#b9c6d4}
+#lact .lr,#lthink .lr{border-radius:7px;padding:2px 4px;margin:0 -2px}
+#lact .lr:hover{background:#1c2027}
+#lact .lr .tm,#lthink .lr .tm{opacity:.6;font-size:11px}
+#lact .k-tool .cmd{display:block;margin-top:1px;font:12.5px/1.45 ui-monospace,"Cascadia Mono",Consolas,monospace;color:#8b97a5;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lact .k-tool.k-pend .tag{animation:pulse 1.6s ease-in-out infinite}
+#lthink .k-think{border-left-color:#5b4b85}
+#lact .k-say .tx{color:#bfe7cb}
+#lact .k-json .tx{font:12px/1.5 ui-monospace,"Cascadia Mono",Consolas,monospace;color:#8f9daa}
+#lact .k-json .jk{color:#c4a7ff}
+#lthink .k-think .tx{line-height:1.55}
+.lhead{letter-spacing:.01em}
+.lhead>span:first-child{font-weight:700}
 #log .lr{border-radius:7px;padding:2px 4px;margin:0 -4px}
 #log .lr:not(.k-task):hover{background:#1c2027}
 #log .lr .tm{opacity:.65;font-size:11.5px}
@@ -2936,6 +2951,12 @@ details.ti>summary::-webkit-details-marker{display:none} details.ti>summary::bef
 .ti.skip .tx2{text-decoration:line-through;color:#6c7480} .ti.skip .ck{border-style:dashed}
 .ti .nn{flex:none;min-width:1.1em;margin-top:1px;font:600 12px/1.5 ui-monospace,Consolas,monospace;color:#6c7480}
 .ti .tx2{flex:1;min-width:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+/* the plan read from the thinking can be long: two calm lines per point, numbers as small badges */
+.ti.plain .tx2{-webkit-line-clamp:2;font-size:13.5px;color:#c9d1db}
+.ti.plain .nn{display:inline-grid;place-items:center;min-width:1.6em;height:1.6em;border-radius:6px;background:#241f33;
+  color:#c4a7ff;font-size:11px;line-height:1}
+.ti.plain:hover{background:#1c2027}
+.ti .tx2 code{font-size:12px;padding:0 4px;border-radius:4px;background:#ffffff0f}
 .ti.full .tx2,details.ti[open] .tx2{-webkit-line-clamp:unset} div.ti{cursor:pointer}
 .ti .tx2 b{font-weight:700}
 .ti code{font:12px ui-monospace,"Cascadia Mono",Consolas,monospace;background:#262a31;border-radius:5px;padding:0 4px;color:#cfd6df}
@@ -3539,12 +3560,12 @@ function toolRow0(line, id){
       let s = 0; while (s < O.length - p && s < N.length - p && O[O.length - 1 - s] === N[N.length - 1 - s]) s++;
       ex += `<span class="dl">−${O.length - p - s}</span> <span class="ad">+${N.length - p - s}</span>`; }
     else if (a.content != null) ex += `${nlines(a.content)} linjer`;
-    return tdet(lrow("k-tool mono" + (id ? " k-pend" : ""), "", ic, `<span class="tag">${esc(name)}</span><span class="dir">${escPath(pm[1] || "")}</span>` +
+    return tdet(lrow("k-tool mono" + (id ? " k-pend" : ""), "", ic, `<span class="tag ${toolCls(name)}">${esc(name)}</span><span class="dir">${escPath(pm[1] || "")}</span>` +
       `<b>${esc(pm[2] || fp)}</b>${ex ? ` <span class="ex">${ex}</span>` : ""}`, id), a, id);
   } else txt = relp(m[2]);
   if (a && a.command && a.description) return tdet(lrow("k-tool" + (id ? " k-pend" : ""), "", ic,
-    `<span class="tag">${esc(name)}</span>${esc(a.description)}<span class="cmd">${esc(String(a.command).split("\n")[0])}</span>`, id), a, id);
-  return tdet(lrow("k-tool mono" + (id ? " k-pend" : ""), "", ic, `<span class="tag">${esc(name)}</span>${esc(txt)}`, id), a, id);
+    `<span class="tag ${toolCls(name)}">${esc(name)}</span>${esc(a.description)}<span class="cmd">${esc(String(a.command).split("\n")[0])}</span>`, id), a, id);
+  return tdet(lrow("k-tool mono" + (id ? " k-pend" : ""), "", ic, `<span class="tag ${toolCls(name)}">${esc(name)}</span>${esc(txt)}`, id), a, id);
 }
 function clip(s, n){ const L = String(s).split("\n"); return [L.slice(0, n), L.length - n]; }
 function tdet(row, a, id){   // tap a finished tool call to see what it did
@@ -3582,6 +3603,12 @@ function lline(line, mode, id){   // one text line in the current section
   const t = toolRow(line.trim(), id); if (t) return t;
   if (/⚠/.test(line)) return lrow("k-warn", "", "⚠️", esc(line.replace(/^\s*⚠\uFE0F?\s?/, "")), id);
   const ic = lsay && !id ? "💬" : ""; if (!id) lsay = false;
+  // a model answering in JSON (plans, reviews): show it as quiet code, and lift out the readable fields
+  if (/^\s*[\[{]|"\s*:\s*["\[{\d]|^\s*"[\w ]+"\s*:|^\s*[}\]],?\s*$/.test(line)) {
+    const hl = esc(line).replace(/(?:&quot;|")(severity|file|problem|fix|title|summary|id|test|goal_complete|rationale)(?:&quot;|")\s*:/g,
+      '<span class="jk">$1</span>: ').replace(/\},\s*\{/g, '},<br>{');
+    return lrow("k-say k-json", "", ic, hl, id);
+  }
   return lrow("k-say", "", ic, esc(line), id);
 }
 let lturn = null, lthk = null, lphase = "idle", lt0 = "", lstat = {}, lwait0 = null;   // lwait0: when the tool started   // current call's card / thinking group
