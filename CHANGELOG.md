@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (since 1.1)
+## What's new in 1.2
 
 - **Header gauges:** five round gauges at the top: context, VRAM, RAM (with the part of the model that did not fit in VRAM), GPU load and GPU temperature. Each ring runs green, then yellow, then red along its length, like a real gauge. Hover for details.
 - **Planner → Worker in the header**, next to the project name. Click either one to pick another planner or worker; the choice is saved now and used from the next task.
