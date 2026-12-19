@@ -1452,6 +1452,12 @@ class ClaudePlanner:
         self.cost = 0.0
 
     def call(self, system, user, schema, effort="high"):
+        # First the Claude Code CLI (the user's subscription, no API credit needed), then the API key
+        try:
+            say("  claude: via Claude Code (abonnement)")
+            return claude_cli_call(system, user, schema)
+        except Exception as e:
+            say(f"  claude CLI kunne ikke svare ({str(e)[:160]}), prøver API-nøglen")
         try:
             with self.client.beta.messages.stream(
                 model=CLAUDE_MODEL, max_tokens=32000, system=system,
