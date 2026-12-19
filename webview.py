@@ -910,6 +910,9 @@ def bench_start(body):
     elif kind == "nvidia":
         if model not in CLOUD_MODELS["nvidia"]:
             return 400, "ukendt NVIDIA-model"
+    elif kind == "claude":
+        if model not in ("", "opus", "sonnet", "haiku"):
+            return 400, "ukendt Claude-model"
     elif kind != "deepseek":
         model = ""
     st = read_json(BENCH_DIR / "status.json") or {}
@@ -4816,7 +4819,7 @@ function benchOpts(){
   const role = benchType === "planner" ? "planlægger" : "worker";
   const tag = (lbl) => `${lbl} · ${role}`;
   const locR = loc.map(([k, l]) => [k, tag(l)]);
-  return benchType === "planner" ? [["deepseek:", tag("☁ DeepSeek (sky)")], ...nv.map(m => [`nvidia:${m}`, tag(`☁ NVIDIA · ${mDisp(m)}`)]), ["claude:", tag("🟠 Claude (API)")], ...locR]
+  return benchType === "planner" ? [["deepseek:", tag("☁ DeepSeek (sky)")], ...nv.map(m => [`nvidia:${m}`, tag(`☁ NVIDIA · ${mDisp(m)}`)]), ["claude:", tag("🟠 Claude · standard")], ["claude:opus", tag("🟠 Claude · Opus")], ["claude:sonnet", tag("🟠 Claude · Sonnet")], ["claude:haiku", tag("🟠 Claude · Haiku")], ...locR]
                                  : [["cloud:", tag("☁ DeepSeek (sky)")],
                                     ...nv.map(m => [`nvidia:${m}`, tag(`☁ NVIDIA · ${mDisp(m)}`)]), ...locR];
 }
@@ -4829,7 +4832,7 @@ function bsortFn(a, b){
 function benchAgg(type){
   const by = {};
   for (const e of (benchData && benchData.results || []).filter(x => x.type === type)) {
-    const k = e.kind === "local" ? mDisp(e.model) : (e.kind === "claude" ? "Claude" : "☁ " + (e.model ? mDisp(e.model) : "DeepSeek"));
+    const k = e.kind === "local" ? mDisp(e.model) : (e.kind === "claude" ? "Claude" + (e.model && e.model !== "claude" ? " · " + hcap(e.model) : "") : "☁ " + (e.model ? mDisp(e.model) : "DeepSeek"));
     (by[k] = by[k] || {name: k, kind: e.kind, all: [], last: {}}).all.push(e);
     by[k].last[e.case] = e;   // the newest result per test task counts
   }

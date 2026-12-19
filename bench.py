@@ -172,6 +172,8 @@ def call_planner(kind, model, system, user):
         return plan, {"secs": round(secs, 1), "tokens": None, "tps": None, "usd": 0, "model": p.model}
     if kind == "claude":
         p = o.ClaudePlanner()
+        if model:   # opus, sonnet or haiku; "" = Claude Code's own default
+            p.model = model
         plan = p.call(system, user, o.PLAN_SCHEMA, effort="high")
         return plan, {"secs": round(time.time() - t0, 1), "tokens": None, "tps": None, "usd": round(p.cost, 4)}
     raise SystemExit(f"ukendt planlægger: {kind}")
@@ -511,7 +513,7 @@ def main():
             raise SystemExit(f"Ollama kender ikke modellen {args.model}")
     pool = bc.PLANNER_CASES if args.type == "planner" else bc.WORKER_CASES
     cases = pool[:1] if args.cases == "quick" else pool
-    label = {"local": args.model, "deepseek": args.model or "DeepSeek", "claude": "Claude",
+    label = {"local": args.model, "deepseek": args.model or "DeepSeek", "claude": "Claude" + (f" {args.model}" if args.model else ""),
              "cloud": "DeepSeek (sky)", "nvidia": args.model}[args.kind]
     write_status(running=True, type=args.type, kind=args.kind, model=label, cases=args.cases, run=run_id,
                  started=time.time(), i=0, n=len(cases), case="", phase="starter …")
