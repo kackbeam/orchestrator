@@ -423,6 +423,7 @@ orchestratoren skriver sin egen `.orch\logs\dsh-cloud.patch.yml`.
 
 - `--no-cloud` kører alt lokalt.
 - `ORCH_CLOUD_MAX` (standard 4) er antal ☁-opgaver pr. milepæl.
+- **Claude Code som worker:** Når en opgave er eskaleret til Claude (🟠), bliver Claudes session gemt. Loggen skriver `🟠 Claude-session: <id>`, og du kan åbne hele samtalen bagefter med `claude --resume <id>` i en terminal i projektmappen.
 - `--cloud-only` (eller `ORCH_CLOUD_ONLY=1`): alle opgaver kører på DeepSeek, og den lokale model bruges ikke af workeren. Planlæggeren markerer alle opgaver med ☁, og der er ingen eskalering. Kan DeepSeek-workeren ikke startes (fx ingen API-nøgle), stopper den i stedet for at falde tilbage til den lokale model.
 - `ORCH_CLOUD_EFFORT` er tænkeniveau: `off`, `low`, `high` (standard) eller `max`.
 - `ORCH_CLOUD_MODEL` vælger en anden model (fx `deepseek-v4-pro`, dyrere).

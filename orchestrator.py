@@ -2289,8 +2289,10 @@ def run_claude_worker(st, task, prompt, log):
     model = os.environ.get("ORCH_CLAUDE_MODEL", "").strip()
     say(f"    🟠 eskalering: forsøg {n} kører på Claude Code"
         f"{' (' + model + ')' if model else ''} efter {n - 1} fejlede forsøg (dit abonnement)")
+    # The session is saved (no --no-session-persistence) so the user can open it afterwards
+    # with `claude --resume <id>` in the project folder; the id is written to the log.
     cmd = [shutil.which("claude"), "-p", "--output-format", "stream-json", "--verbose",
-           "--no-session-persistence", "--permission-mode", "acceptEdits",
+           "--permission-mode", "acceptEdits",
            "--allowedTools", "Read", "Edit", "Write", "Glob", "Grep", "Bash", "PowerShell", "TodoWrite",
            "--disallowedTools", "WebFetch", "WebSearch", "Bash(git commit:*)", "Bash(git push:*)",
            "Bash(git reset:*)", "Bash(git rebase:*)", "Bash(git checkout:*)"]
@@ -2322,6 +2324,11 @@ def run_claude_worker(st, task, prompt, log):
                         elif c.get("type") == "text" and c.get("text"):
                             with open(live_f, "a", encoding="utf-8") as lf:
                                 lf.write(c["text"] + "\n")
+                elif e.get("type") == "system" and e.get("subtype") == "init" and e.get("session_id"):
+                    sid = e["session_id"]
+                    say(f"    🟠 Claude-session: {sid} (åbn bagefter med: claude --resume {sid})")
+                    with open(live_f, "a", encoding="utf-8") as lf:
+                        lf.write(f"(Claude-session {sid}; åbn bagefter med: claude --resume {sid})\n")
                 elif e.get("type") == "result":
                     final.update(e)
         th = threading.Thread(target=reader, daemon=True)
