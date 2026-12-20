@@ -3305,6 +3305,7 @@ def execute_task(st, planner, m, task):
             for t in rv["new_tasks"]:
                 t.update(status="pending", attempts=0)
             task["status"], task["ended_at"] = "failed", time.time()
+            task["split_into"] = [t.get("id") for t in rv["new_tasks"]]   # the page shows it as "delt op"
             m["tasks"][i + 1:i + 1] = rv["new_tasks"]
             st.save()
             say(f"  opgaven er delt op i {len(rv['new_tasks'])} mindre opgaver")

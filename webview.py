@@ -367,8 +367,9 @@ def project_state(orch):
     cur = next((m for m in ms if m.get("status") != "done"), None) or (ms[-1] if ms else None)
     tasks = []
     if cur:
-        for t in cur.get("tasks") or []:
-            tasks.append({"id": t.get("id"), "title": t.get("title"), "status": t.get("status"),
+        ctasks = cur.get("tasks") or []
+        for ti, t in enumerate(ctasks):
+            tasks.append({"id": t.get("id"), "title": t.get("title"), "status": task_status(ctasks, ti),
                           "cloud": t.get("worker") == "cloud", "done_when": t.get("done_when", ""),
                           "attempts": t.get("attempts") or 0, "test": t.get("test") or "",
                           "files": [str(f) for f in (t.get("files") or [])][:20],
@@ -402,8 +403,8 @@ def project_state(orch):
         "milestones": [{"number": i + 1 + int(plan.get("offset") or 0), "title": m.get("title"),
                         "status": m.get("status"), "tasks": len(m.get("tasks") or []),
                         **_ms_stats(m),
-                        "list": [{"id": t.get("id"), "title": t.get("title"), "status": t.get("status"),
-                                  "cloud": t.get("worker") == "cloud"} for t in (m.get("tasks") or [])]}
+                        "list": [{"id": t.get("id"), "title": t.get("title"), "status": task_status(m.get("tasks") or [], ti),
+                                  "cloud": t.get("worker") == "cloud"} for ti, t in enumerate(m.get("tasks") or [])]}
                        for i, m in enumerate(ms)],
         "goal": str(plan.get("goal") or "")[:20000],
         "user_note": user_note(orch).strip(),
@@ -494,7 +495,8 @@ def task_detail(orch, tid):
     notes = [{"sev": n.get("severity", ""), "file": n.get("file", ""),
               "problem": str(n.get("problem") or "")[:600], "fix": str(n.get("fix") or "")[:400]}
              for n in (t.get("review_notes") or []) if isinstance(n, dict)][:12]
-    return {"id": tid, "title": t.get("title", ""), "status": t.get("status", ""), "milestone": num,
+    mt = m.get("tasks") or []
+    return {"id": tid, "title": t.get("title", ""), "status": task_status(mt, mt.index(t)) if t in mt else t.get("status", ""), "milestone": num,
             "milestone_title": m.get("title", ""), "attempts": t.get("attempts") or 0, "fails": t.get("fails") or 0,
             "cloud": t.get("worker") == "cloud", "escalated": bool(t.get("escalated")),
             "began": t.get("started_at"), "finished": t.get("finished_at") or t.get("ended_at"),
@@ -1048,6 +1050,20 @@ def speed_stop():
         with open(SPEED_LOG, "a", encoding="utf-8") as f:
             f.write("\n⏹ Stoppet fra websiden\n")
     return 200, "Hastighedstesten er stoppet"
+
+
+def task_status(tasks, i):
+    """A task's status for the page. A failed task that the orchestrator split into smaller tasks
+    (flag "split_into", or the next task's id is its id plus a letter, M35.T1 -> M35.T1a) is shown
+    as "split": it was replaced, not given up."""
+    t = tasks[i]
+    st = t.get("status")
+    if st == "failed":
+        nxt = tasks[i + 1].get("id", "") if i + 1 < len(tasks) else ""
+        tid = str(t.get("id", ""))
+        if t.get("split_into") or (tid and re.fullmatch(re.escape(tid) + r"[a-z]", str(nxt))):
+            return "split"
+    return st
 
 
 def bench_info():
@@ -2975,7 +2991,7 @@ b.mdl{font-weight:600}
 .segs{display:flex;gap:3px;margin-top:12px;height:22px}
 .sg{min-width:24px;border-radius:5px;background:#2a2e36;display:grid;place-items:center;font:600 10.5px system-ui,sans-serif;color:var(--dim);cursor:pointer;overflow:hidden}
 .sg.done{background:#2f6b45;color:#d6f5df} .sg.cur{background:var(--blue);color:#0e1a2a;animation:pulse 2s ease-in-out infinite}
-.sg.failed{background:#6a2c2c;color:#ffd6d6} .sg.skipped{background:repeating-linear-gradient(45deg,#2a2e36 0 4px,#23262c 4px 8px)}
+.sg.failed{background:#6a2c2c;color:#ffd6d6} .sg.split{background:repeating-linear-gradient(45deg,#3f4857 0 4px,#343b47 4px 8px);color:#c9d3e0} .sg.skipped{background:repeating-linear-gradient(45deg,#2a2e36 0 4px,#23262c 4px 8px)}
 .seglg{display:flex;justify-content:space-between;margin-top:5px;font-size:11.5px;color:var(--dim)}
 details.tcard>summary{margin:0;color:inherit;font-size:inherit;display:block;list-style:none}
 details.tcard>summary::before{content:none!important}
@@ -2998,7 +3014,7 @@ details summary::before{content:"▸ ";} details[open] summary::before{content:"
 .sect small{font-weight:400;font-size:13px;color:var(--dim)}
 .tcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px 12px;margin-bottom:8px}
 .tcard.cur{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue) inset}
-.tcard.done{opacity:.9} .tcard.failed{border-color:#6a2c2c}
+.tcard.done{opacity:.9} .tcard.failed{border-color:#6a2c2c} .tcard.split{opacity:.75;border-style:dashed}
 .trow{display:flex;gap:9px;align-items:baseline}
 .tic{flex:none;width:1.4em;text-align:center}
 .tid{flex:none;font:600 12.5px ui-monospace,Consolas,monospace;color:var(--dim)}
@@ -3380,6 +3396,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 #xps i.d{background:linear-gradient(90deg,#4fb072,#8fe0a8);box-shadow:0 0 6px #6fd08c55}
 #xps i.s{background:repeating-linear-gradient(45deg,#3a3f48 0 3px,#2a2f37 3px 6px)}
 #xps i.f{background:#a34848}
+#xps i.p{background:repeating-linear-gradient(45deg,#4a5566 0 4px,#3a4250 4px 8px)}
 #xps i.c{background:#22344a;box-shadow:0 0 0 1px #6cb4ff66}
 #xps i.c b{position:absolute;left:0;top:0;bottom:0;background:repeating-linear-gradient(-45deg,#6cb4ff 0 5px,#4d8fd6 5px 10px);
   background-size:14px 14px;animation:xpmove 1s linear infinite;transition:width 1.2s ease;min-width:4px}
@@ -4460,7 +4477,7 @@ function render(s){
   else { pill.className="pill run"; pill.textContent="kører"; }
   const m = s.milestone;
   let sub = m ? `M${m.number}: ${m.title}` : "Ingen milepæl endnu";
-  if (m) { const cur = m.tasks.find(t => !["done","failed","skipped"].includes(t.status));
+  if (m) { const cur = m.tasks.find(t => !["done","failed","skipped","split"].includes(t.status));
     const done = m.tasks.filter(t => t.status==="done").length;
     sub = (cur ? `${cur.id} ${cur.title}` : sub) + ` · ${done}/${m.tasks.length} opgaver`; }
   hsub = sub; hnow();
@@ -4512,7 +4529,7 @@ function render(s){
 }
 
 let planKey = "", lastDone = null;
-function curTask(s){ const m = s.milestone; return m && m.tasks.find(t => !["done","failed","skipped"].includes(t.status)); }
+function curTask(s){ const m = s.milestone; return m && m.tasks.find(t => !["done","failed","skipped","split"].includes(t.status)); }
 function sinceTask(){   // log lines of the current attempt (after the last "▶ M.. " line)
   let i = logLines.length - 1; while (i >= 0 && !/^\[[\d:]+\]\s*▶ /.test(logLines[i])) i--;
   return logLines.slice(Math.max(0, i));
@@ -4522,13 +4539,13 @@ function renderXP(s){   // a slim XP bar: one segment per task, the running one 
   const m = s.milestone, n = m ? m.tasks.length : 0, xp = $("#xp");
   if (!n) { xp.classList.add("none"); return; }
   xp.classList.remove("none");
-  const done = m.tasks.filter(t => ["done","skipped"].includes(t.status)).length, t = curTask(s);
+  const done = m.tasks.filter(t => ["done","skipped","split"].includes(t.status)).length, t = curTask(s);
   const cur = s.running ? t : null;
   const key = m.number + ":" + m.tasks.map(x => x === cur ? "c" : x.status[0]).join("");
   if (key !== xpKey) {
     xpKey = key;
     $("#xps").innerHTML = m.tasks.map(x => x === cur ? `<i class="c" title="${esc(x.id)}"><b></b></i>` :
-      `<i class="${{done: "d", skipped: "s", failed: "f"}[x.status] || ""}" title="${esc(x.id)}"></i>`).join("");
+      `<i class="${{done: "d", skipped: "s", failed: "f", split: "p"}[x.status] || ""}" title="${esc(x.id)}${x.status === "split" ? " · delt op i mindre opgaver" : ""}"></i>`).join("");
   }
   const b = $("#xps i.c b");
   if (b) { const p = t && +(t.started || t.began) ? Math.min(0.95, (s.now - +(t.started || t.began)) / 60 / (s.timeout_min || 150)) : 0;
@@ -4632,7 +4649,7 @@ function renderPlan(s){
   if (!m) { el.innerHTML = `<div class="why">Ingen milepæl endnu.</div>`; return; }
   const open = new Set([...el.querySelectorAll("details[open]")].map(d => d.dataset.id));
   const op = id => open.has(id) ? " open" : "";
-  const firstOpen = m.tasks.find(t => !["done","failed","skipped"].includes(t.status));
+  const firstOpen = m.tasks.find(t => !["done","failed","skipped","split"].includes(t.status));
   const done = m.tasks.filter(t => t.status === "done").length, n = m.tasks.length;
   const clouds = m.tasks.filter(t => t.cloud).length;
   const usd = m.tasks.reduce((a, t) => a + (+t.usd || 0), 0) +
@@ -4643,7 +4660,7 @@ function renderPlan(s){
   const durs = {}; m.tasks.forEach((t, i) => { if (t.status === "done" && +t.began) { const e = tEnd(t, i, m.tasks); if (e && e > +t.began) durs[t.id] = e - +t.began; } });
   const dl = Object.values(durs), avg = dl.length ? dl.reduce((a, x) => a + x, 0) / dl.length : 0;
   const spent = dl.reduce((a, x) => a + x, 0) + curEl;
-  const left = m.tasks.filter(t => !["done", "failed", "skipped"].includes(t.status)).length;
+  const left = m.tasks.filter(t => !["done", "failed", "skipped", "split"].includes(t.status)).length;
   const eta = avg && left ? Math.max(avg * 0.15, avg * left - (cur0 ? Math.min(curEl, avg * 0.9) : 0)) : 0;
   const ms = s.milestones || [];
   let h = "";
@@ -4672,7 +4689,7 @@ function renderPlan(s){
     (left ? `<div class="tile eta"><b>${eta ? "≈ " + dur(eta) : "?"}</b><small>⏳ ${s.running && eta ? "færdig ca. " + hhmm(s.now + eta) : "tilbage"}</small></div>` : "") +
     `<div class="tile${tries - done > 1 ? " warn" : ""}"><b>${tries}</b><small>🔁 forsøg</small></div>` +
     `<div class="tile usd"><b>$${usd.toFixed(usd < 0.1 ? 3 : 2)}</b><small>💰 sky</small></div></div>` +
-    `<div class="segs">` + m.tasks.map(t => { const c = t === cur0 ? "cur" : ["done", "failed", "skipped"].includes(t.status) ? t.status : "";
+    `<div class="segs">` + m.tasks.map(t => { const c = t === cur0 ? "cur" : ["done", "failed", "skipped", "split"].includes(t.status) ? t.status : "";
       const w = durs[t.id] || (t === cur0 ? Math.max(curEl, avg || 1) : avg || 1);
       return `<a class="sg ${c}" data-t="${esc(t.id)}" style="flex:${Math.max(0.35, w / (avg || 1)).toFixed(2)}">${esc(String(t.id).replace(/^M\d+\./, ""))}</a>`; }).join("") +
     `</div>` + (avg ? `<div class="seglg"><span>bredde = tid pr. opgave</span><span>gns. ${dur(avg)}</span></div>` : "") +
@@ -4683,7 +4700,7 @@ function renderPlan(s){
   const nxt = m.tasks.find(t => t.status === "pending" && t !== cur0);
   for (const t of m.tasks) {
     const cur = t === firstOpen && s.running;
-    const node = {done: "✓", failed: "✕", skipped: "↷"}[t.status] || (cur ? `<span class="pulse">▶</span>` : "");
+    const node = {done: "✓", failed: "✕", skipped: "↷", split: "↳"}[t.status] || (cur ? `<span class="pulse">▶</span>` : "");
     const chips = [];
     if (cur && t.started) chips.push(`<span class="chip live">⏱ i gang · ${dur(s.now - t.started)}</span>`);
     else if (durs[t.id]) chips.push(`<span class="chip">⏱ ${dur(durs[t.id])}</span>`);
@@ -6107,7 +6124,7 @@ function diffFiles(d){
     `</details>`).join("") + (d.truncated ? `<div class="gnote">… resten er skåret fra</div>` : "");
 }
 function tdHtml(d, wide){
-  const ST = {done: ["✓ bestået", "ok"], failed: ["✕ fejlet", "bad"], skipped: ["⏭ sprunget over", "bad"], pending: ["venter", ""]};
+  const ST = {done: ["✓ bestået", "ok"], failed: ["✕ fejlet", "bad"], skipped: ["⏭ sprunget over", "bad"], split: ["↳ delt op i mindre opgaver", ""], pending: ["venter", ""]};
   const run = !ST[d.status] || (state && state.running && curTask(state) && curTask(state).id === d.id);
   const st = run ? ["▶ i gang", "run"] : ST[d.status] || [d.status, ""];
   const c = [`<span class="${st[1]}">${st[0]}</span>`];
@@ -6174,7 +6191,7 @@ function gantt(m, s, op){
     if ((t.runs || []).length) return t.runs.map((r, i) => ({a: +r.t0, b: r.t1 != null ? +r.t1 : (t === cur && i === t.runs.length - 1 ? now : +r.t0 + 60),
       cls: (r.t1 == null && t === cur ? "now" + (r.cloud ? "" : " lo") : r.ok === false ? "bad" : r.cloud ? "cl" : ""), tip: `forsøg ${i + 1}${r.cloud ? " ☁" : ""}${r.ok === false ? " · testen fejlede" : r.ok ? " · bestået" : ""}`}));
     const a = +t.began, b = +t.finished || (t === cur ? now : a + 60);
-    return [{a, b, cls: t === cur ? "now" + (t.cloud ? "" : " lo") : t.status === "done" ? (t.cloud ? "cl" : "") : t.status === "skipped" ? "skip" : t.status === "failed" ? "bad" : "", tip: ""}];
+    return [{a, b, cls: t === cur ? "now" + (t.cloud ? "" : " lo") : t.status === "done" ? (t.cloud ? "cl" : "") : t.status === "skipped" || t.status === "split" ? "skip" : t.status === "failed" ? "bad" : "", tip: ""}];
   };
   const all = ts.flatMap(spans), t0 = Math.min(...all.map(x => x.a)), t1 = Math.max(now - (s.running ? 0 : 0), ...all.map(x => x.b));
   const W = Math.max(60, t1 - t0), pc = x => ((x - t0) / W * 100).toFixed(2);
