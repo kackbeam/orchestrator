@@ -309,12 +309,16 @@ gets exactly the same tasks:
 - **Planner:** plans the first milestone for three made-up projects with the orchestrator's own
   prompt. Score = 40 % automatic checks (fields, test, files, size, coverage) + 60 % a DeepSeek
   judge rating coverage, task size, self-containedness, testability and order.
-- **Worker:** solves three small coding tasks in a temporary git project, in the sandbox and
-  with the test bridge. Score = visible test (50 on the 1st attempt, 30 on the 2nd), a hidden
-  test the worker can't see (up to 40) and a clean change for the cheat guard (10).
+- **Worker:** solves three coding tasks in a temporary git project, in the sandbox and with
+  the test bridge (W4 bugs across modules, W5 template engine, W6 log statistics). Score =
+  visible test (25 on the 1st attempt, 12 on the 2nd), hidden tests the worker can't see (up
+  to 45), code quality judged by DeepSeek (15), only the necessary files changed (5), few
+  tool calls (5) and a clean change for the cheat guard (5). The old, easy tasks (W1–W3,
+  called v1) can still be chosen and show separately.
 
 The **🏆 leaderboard** shows score, time, tokens/s and cost, and you can sort it by score,
-tokens per second or time per task. It has two
+tokens per second or time per task. For the worker test a dropdown picks the task set,
+**Testsæt v2 (W4–W6)** or **Gamle v1 (W1–W3, lette)**. It has two
 columns – local models on the left and cloud models on the right – with 6 per column and a
 **Vis flere** (show more) button if there are more. On the phone only one column shows at a
 time, picked in a dropdown (local or cloud models). Tap a model for the judge's reasoning and

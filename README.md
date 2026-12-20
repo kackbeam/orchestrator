@@ -305,12 +305,16 @@ de samme opgaver:
 - **Planlægger:** planlægger første milepæl for tre opdigtede projekter med orchestratorens egen
   prompt. Point = 40 % automatiske tjek (felter, test, filer, størrelse, dækning) + 60 % en
   DeepSeek-dommer, der bedømmer dækning, opgavestørrelse, selvstændighed, testbarhed og rækkefølge.
-- **Worker:** løser tre små kodeopgaver i et midlertidigt git-projekt, i sandkassen og med
-  test-broen. Point = synlig test (50 ved 1. forsøg, 30 ved 2.), en skjult test, som workeren
-  ikke kan se (op til 40), og en ren ændring for snyd-vagten (10).
+- **Worker:** løser tre kodeopgaver i et midlertidigt git-projekt, i sandkassen og med
+  test-broen (W4 fejl på tværs af moduler, W5 skabelonmotor, W6 logstatistik). Point = synlig
+  test (25 ved 1. forsøg, 12 ved 2.), skjulte tests, som workeren ikke kan se (op til 45),
+  kodekvalitet bedømt af DeepSeek (15), kun de nødvendige filer ændret (5), få værktøjskald (5)
+  og en ren ændring for snyd-vagten (5). De gamle, lette opgaver (W1–W3, kaldet v1) kan stadig
+  vælges og vises hver for sig.
 
 **🏆 Resultattavlen** viser point, tid, tokens/s og pris. Vælg selv, om den skal sortere efter
-point, tokens pr. sekund eller tid pr. opgave. Den står i
+point, tokens pr. sekund eller tid pr. opgave. For worker-test vælger en rullemenu **Testsæt v2
+(W4–W6)** eller **Gamle v1 (W1–W3, lette)**. Den står i
 to kolonner – lokale modeller til venstre og cloud-modeller til højre – med 6 pr. kolonne og
 en **Vis flere**-knap, hvis der er flere. På telefonen vises kun én kolonne ad gangen, valgt i
 en rullemenu (lokale eller cloud-modeller). Tryk på en model for dommerens begrundelse og selve
