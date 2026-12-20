@@ -300,7 +300,9 @@ to kolonner – lokale modeller til venstre og cloud-modeller til højre – med
 en **Vis flere**-knap, hvis der er flere. På telefonen vises kun én kolonne ad gangen, valgt i
 en rullemenu (lokale eller cloud-modeller). Tryk på en model for dommerens begrundelse og selve
 planen. Tryk 🗑 to gange på et enkelt testresultat for
-at slette det. En lokal test venter, hvis et projekt bruger grafikkortet. Under **☑ Sæt flere i
+at slette det. Hold musen over mærkerne på et testresultat for en kort forklaring (synlig og
+skjult test, vagt, tid, tok/s, pris og point). En lokal test venter, hvis et projekt bruger
+grafikkortet. Under **☑ Sæt flere i
 kø** kan du sætte flere modeller i kø; de testes efter hinanden, og en model, der går over
 tidsgrænsen (1–30 min pr. opgave), stoppes, så den næste starter. Tryk ↻ på en model for at
 sætte samme test i køen igen. Det samme kan køres fra kommandolinjen med `bench.py` (se

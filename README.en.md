@@ -304,7 +304,8 @@ columns – local models on the left and cloud models on the right – with 6 pe
 **Vis flere** (show more) button if there are more. On the phone only one column shows at a
 time, picked in a dropdown (local or cloud models). Tap a model for the judge's reasoning and
 the plan itself. Tap 🗑 twice on a single test result to delete
-it. A local test waits while a project is using the GPU. Under **☑ Sæt flere i kø** (put
+it. Hover the badges on a test result for a short explanation (visible and hidden test,
+guard, time, tok/s, cost and score). A local test waits while a project is using the GPU. Under **☑ Sæt flere i kø** (put
 several in the queue) you can queue several models; they are tested one after another, and a
 model that goes over the time limit (1–30 min per task) is stopped so the next one starts.
 Tap ↻ on a model to queue a full test again. The same runs from the command line with
