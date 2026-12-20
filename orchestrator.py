@@ -763,7 +763,7 @@ def claude_cli_call(system, user, schema, timeout=600, model=None):
                                 "--strict-mcp-config", "--json-schema", json.dumps(schema), "--system-prompt", system]
                                + (["--model", model] if model else []),
                                input=user, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                               cwd=tmp, timeout=timeout)
+                               cwd=tmp, timeout=timeout, env=claude_cli_env())
         except subprocess.TimeoutExpired:
             raise RuntimeError(f"Claude Code svarede ikke inden for {timeout // 60} min") from None
     try:
@@ -2384,6 +2384,15 @@ def _claude_tool_line(name, inp):
     return f"{name.lower()}: {_short(str(v), 150)}" if v else name.lower()
 
 
+def claude_cli_env():
+    """Environment for `claude -p`: without ANTHROPIC_API_KEY, which the orchestrator loads for its
+    API fallback. With the key set, Claude Code bills the API account instead of the user's
+    subscription (and fails with "Credit balance is too low" when that account has no credits)."""
+    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
+
 def run_claude_worker(st, task, prompt, log):
     """One attempt on Claude Code (claude -p, stream-json): live tool lines in the log, the
     final answer as the worker's result. Runs on the user's subscription: no API cost."""
@@ -2410,7 +2419,7 @@ def run_claude_worker(st, task, prompt, log):
          open(log(".events.jsonl"), "w", encoding="utf-8") as ev:
         p = subprocess.Popen(cmd, cwd=st.proj, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,
                              text=True, encoding="utf-8", errors="replace",
-                             env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+                             env=claude_cli_env())
         p.stdin.write(prompt)
         p.stdin.close()
 
