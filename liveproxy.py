@@ -79,7 +79,8 @@ class LiveProxy:
             self.calls = 0
             self.active = False
             self.phase = None
-            self.tokens = 0          # streamed chunks in the current call (~ tokens)
+            self.tokens = 0          # tokens in the current call, estimated from the text length
+            self.usage_tokens = None  # the model's own count (usage.completion_tokens), when it sends one
             self.total_tokens = 0
             self.call_start = None
             self.first_token = None
@@ -108,8 +109,13 @@ class LiveProxy:
             if self.first_token is None:
                 self.first_token = now
             self.last_token = now
-            self.tokens += 1
-            self.total_tokens += 1
+            # One streamed piece is not one token: cloud APIs (NVIDIA, DeepSeek) often send
+            # several tokens per piece, and tool-call arguments in big bursts. Counting pieces
+            # made tok/s far too low there. About 4 characters per token, at least 1 per piece
+            # (Ollama sends about one token per piece).
+            est = max(1, len(text) // 4)
+            self.tokens += est
+            self.total_tokens += est
             if kind != self.phase:
                 self.phase = kind
                 self._write(f"\n\n--- {PHASE_NAMES.get(kind, kind)} ---\n")
@@ -174,6 +180,10 @@ class LiveProxy:
                 continue
             try:
                 ev = json.loads(data)
+                usage = ev.get("usage")
+                if isinstance(usage, dict) and usage.get("completion_tokens"):
+                    with self.lock:
+                        self.usage_tokens = int(usage["completion_tokens"])
                 for ch in ev.get("choices") or []:
                     d = ch.get("delta") or {}
                     self._piece("thinking", d.get("reasoning_content") or d.get("reasoning") or "")
@@ -209,6 +219,7 @@ class LiveProxy:
                 self.active = True
                 self.phase = None
                 self.tokens = 0
+                self.usage_tokens = None
                 self.calltext = ""
                 self.loop_checked = 0
                 self.loop_warned = False
@@ -332,6 +343,9 @@ class LiveProxy:
                     self.active = False
                     dur = time.time() - (self.call_start or time.time())
                     toks = self.tokens
+                    if self.usage_tokens:   # the model's own count beats the estimate
+                        self.total_tokens += self.usage_tokens - self.tokens
+                        toks = self.tokens = self.usage_tokens
                     gen = (self.last_token or 0) - (self.first_token or 0)   # generation time, from first to last token
                     rate = toks / gen if toks > 1 and gen > 0.5 else 0
                     if aborted:
