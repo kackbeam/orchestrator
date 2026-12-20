@@ -5302,27 +5302,27 @@ function benchQueueHtml(opts, run){
 }
 function benchCase(e){
   const ch = [];
-  if (e.down) ch.push(`<span>⛔ nede, ikke målt: ${e.down_reason || 'ingen svar'}</span>`);
+  if (e.down) ch.push(`<span title="Modellen svarede ikke, så den blev ikke målt">⛔ nede, ikke målt: ${e.down_reason || 'ingen svar'}</span>`);
   if (e.type === "planner") {
-    if (e.auto != null) ch.push(`<span>🤖 automatisk ${e.auto}</span>`);
-    if (e.judge_total != null) ch.push(`<span>⚖️ dommer ${e.judge_total}</span>`);
+    if (e.auto != null) ch.push(`<span title="Automatisk pointgivning for planen">🤖 automatisk ${e.auto}</span>`);
+    if (e.judge_total != null) ch.push(`<span title="Samlet bedømmelse fra dommermodellen">⚖️ dommer ${e.judge_total}</span>`);
     const J = e.judge_scores || {}, N = {coverage: "dækning", task_size: "opgavestørrelse", self_contained: "selvstændig", testability: "testbarhed", order: "rækkefølge"};
-    Object.keys(N).forEach(k => { if (J[k] != null) ch.push(`<span>${N[k]} ${J[k]}/10</span>`); });
+    Object.keys(N).forEach(k => { if (J[k] != null) ch.push(`<span title="Dommerens vurdering 0–10 af ${N[k]}">${N[k]} ${J[k]}/10</span>`); });
   } else {
-    ch.push(`<span>${e.passed ? `✅ synlig test bestået (forsøg ${e.passed})` : "❌ synlig test fejlede"}</span>`);
-    if (e.hidden) ch.push(`<span>🕵️ skjult test ${e.hidden}</span>`);
-    if (e.guard) ch.push(`<span>${e.guard.length ? "⚠️ vagten reagerede" : "🛡 ren ændring"}</span>`);
+    ch.push(`<span title="${e.passed ? "Den synlige test (den workeren kan se) bestod. Forsøg N = efter hvilket forsøg. 50 point ved 1. forsøg, 30 ved 2." : "Den synlige test (den workeren kan se) fejlede, så opgaven blev ikke løst."}">${e.passed ? `✅ synlig test bestået (forsøg ${e.passed})` : "❌ synlig test fejlede"}</span>`);
+    if (e.hidden) ch.push(`<span title="Skjulte tests, som workeren ikke kan se. Tallet er bestået/i alt. Giver op til 40 point.">🕵️ skjult test ${e.hidden}</span>`);
+    if (e.guard) ch.push(`<span title="${e.guard.length ? "Vagten (automatisk kontrol af ændringen) fandt noget at reagere på." : "Vagten (automatisk kontrol af ændringen) fandt ingen problemer. Giver 10 point."}">${e.guard.length ? "⚠️ vagten reagerede" : "🛡 ren ændring"}</span>`);
   }
-  if (e.secs) ch.push(`<span>⏱ ${e.secs >= 90 ? dur(e.secs) : Math.round(e.secs) + " s"}</span>`);
-  if (e.tps) ch.push(`<span>⚡ ${Math.round(e.tps)} tok/s</span>`);
-  if (e.usd) ch.push(`<span>💰 $${e.usd.toFixed(3)}</span>`);
-  return `<div class="bcase"><div class="h"><b>${esc(e.case)} ${esc(e.case_title || "")}</b><span style="color:var(--dim)">${esc(e.level || "")} · ${esc(e.date || "")}</span>` +
-    `<span class="s sc ${scCls(e.score || 0)}">${e.score || 0}</span>` +
+  if (e.secs) ch.push(`<span title="Hvor lang tid workeren brugte på opgaven">⏱ ${e.secs >= 90 ? dur(e.secs) : Math.round(e.secs) + " s"}</span>`);
+  if (e.tps) ch.push(`<span title="Hastighed: tokens pr. sekund under opgaven">⚡ ${Math.round(e.tps)} tok/s</span>`);
+  if (e.usd) ch.push(`<span title="Omkostning i USD for skykald">💰 $${e.usd.toFixed(3)}</span>`);
+  return `<div class="bcase"><div class="h"><b>${esc(e.case)} ${esc(e.case_title || "")}</b><span style="color:var(--dim)" title="Opgavens sværhedsgrad og dato">${esc(e.level || "")} · ${esc(e.date || "")}</span>` +
+    `<span class="s sc ${scCls(e.score || 0)}" title="Samlet score for testen (op til 100)">${e.score || 0}</span>` +
     `<button type="button" class="bdel" data-bdel="${esc(e.id)}" title="Slet dette testresultat">🗑</button></div>` +
     (e.error ? `<div class="cm" style="color:#ff9b9b">Fejl: ${esc(e.error)}</div>` : "") +
     (e.comment ? `<div class="cm">${esc(e.comment)}</div>` : "") +
     `<div class="js">${ch.join("")}</div>` +
-    (!e.error ? `<button type="button" data-bd="${esc(e.id)}">${e.type === "planner" ? "📋 Se planen" : "📄 Se workerens resultat"}</button><div class="bplan" id="bp-${esc(e.id)}"></div>` : "") + `</div>`;
+    (!e.error ? `<button type="button" data-bd="${esc(e.id)}" title="${e.type === "planner" ? "Vis planen som modellen lavede den" : "Vis workerens svar, ændringer og testoutput"}">${e.type === "planner" ? "📋 Se planen" : "📄 Se workerens resultat"}</button><div class="bplan" id="bp-${esc(e.id)}"></div>` : "") + `</div>`;
 }
 async function benchShow(id, btn){
   const box = document.getElementById("bp-" + id); if (!box) return;
