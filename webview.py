@@ -328,6 +328,7 @@ def project_state(orch):
         "pause_pending": any(orch.glob("PAUSE*")),
         "stop": read_json(orch / "STOP.json") or None,
         "tips": tips_state(orch),
+        "wishes": wishes_state(orch),
         "milestone": cur and {"title": cur.get("title"), "status": cur.get("status"),
                               "rationale": cur.get("rationale", ""), "tasks": tasks,
                               "number": ms.index(cur) + 1 + int(plan.get("offset") or 0),
@@ -663,6 +664,52 @@ def tip_add(orch, text, remove=None):
     tmp = orch / "TIPS.tmp"
     tmp.write_text(json.dumps(lst[-50:], ensure_ascii=False, indent=1), encoding="utf-8")
     os.replace(tmp, orch / "TIPS.json")
+
+
+def wishes_state(orch):
+    lst = read_json(orch / "WISHES.json")
+    lst = lst if isinstance(lst, list) else []
+    return [{k: x.get(k) for k in ("id", "text", "at", "status", "milestone", "note", "done_at")} for x in lst[-40:]
+            if isinstance(x, dict)]
+
+
+def wish_edit(orch, body):
+    """Add a wish, or change/remove/retry one that has not been planned yet. Returns an error or None."""
+    with _WISH_LOCK:
+        lst = read_json(orch / "WISHES.json")
+        lst = lst if isinstance(lst, list) else []
+        wid, text = str(body.get("id") or "")[:16], " ".join(str(body.get("text") or "").split())[:2000]
+        act = str(body.get("action") or "add")
+        if act == "add":
+            if not text:
+                return "tomt ønske"
+            lst.append({"id": secrets.token_hex(4), "text": text, "at": time.time(), "status": "waiting"})
+        else:
+            x = next((x for x in lst if x.get("id") == wid), None)
+            if x is None:
+                return "ønsket findes ikke"
+            if act == "remove":
+                if x.get("status") == "planned":
+                    return "ønsket er planlagt og kan ikke slettes nu"
+                lst.remove(x)
+            elif act in ("edit", "retry"):
+                if x.get("status") not in ("waiting", "deferred"):
+                    return "kun ventende eller udsatte ønsker kan rettes"
+                if act == "edit":
+                    if not text:
+                        return "tomt ønske"
+                    x["text"] = text
+                x.update(status="waiting", note="")
+            else:
+                return "ukendt handling"
+        _exclude(orch.parent, ".orch/WISHES*")
+        tmp = orch / "WISHES.tmp"
+        tmp.write_text(json.dumps(lst[-200:], ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, orch / "WISHES.json")
+    return None
+
+
+_WISH_LOCK = threading.Lock()
 
 
 def stop_set(orch, mode, at=""):
@@ -2148,6 +2195,9 @@ def _route_post(self):
                 return self._send(400, {"error": "tom besked"})
             tip_add(orch, text, remove=rm or None)
             return self._send(200, {"ok": True, "tips": tips_state(orch)})
+        if u.path == "/api/wish":
+            err = wish_edit(orch, body if isinstance(body, dict) else {})
+            return self._send(400, {"error": err}) if err else self._send(200, {"ok": True, "wishes": wishes_state(orch)})
         if u.path == "/api/stop":
             mode = str(body.get("mode") or "")
             if mode not in ("task", "milestone", "time", "cancel"):
@@ -3140,7 +3190,7 @@ body.phone-swap nav button[data-p="todo"]{display:none}
 .gopt .gt{display:flex;gap:8px;align-items:center;margin-top:8px}
 .gopt input[type=time]{font:inherit;font-size:15px;padding:6px 9px;border-radius:9px;border:1px solid var(--line);background:#14161a;color:var(--text);color-scheme:dark}
 .gnote{font-size:12.5px;color:var(--dim);margin:6px 2px 10px}
-#tipt{width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);
+#tipt,#wisht{width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);
   background:var(--bg);color:var(--text);resize:vertical;min-height:78px}
 .gbtn{width:100%;padding:11px;border-radius:12px;font-size:15px;font-weight:600}
 #tipl h4,.gsec{margin:14px 2px 6px;font-size:13px;color:var(--dim);font-weight:600}
@@ -3149,7 +3199,13 @@ body.phone-swap nav button[data-p="todo"]{display:none}
 .tipr .ts{display:block;font-size:12px;color:var(--dim);margin-top:3px}
 .tipr .ts.seen{color:var(--green)} .tipr .ts.wait{color:var(--amber)}
 .tipr button{flex:none;padding:3px 9px;border-radius:8px;font-size:12px}
-footer #tipb{flex:none;white-space:nowrap;position:relative}
+footer #tipb,footer #wishb{flex:none;white-space:nowrap;position:relative}
+footer #wishb .bd{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;border-radius:9px;background:#e7c84a;color:#1b1e24;
+  font:700 11px/17px system-ui,sans-serif;text-align:center;padding:0 4px}
+@media (max-width:480px){footer #wishb .wl{display:none}}
+.wishr .ts.plan{color:#8cc4ff} .wishr .ts.done{color:var(--green)} .wishr .ts.def{color:#ffb38a}
+.wishr .wb{display:flex;flex-direction:column;gap:5px;flex:none}
+#gbody h4.wh{margin:14px 0 7px}
 footer #tipb .bd{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;border-radius:9px;background:var(--amber);color:#1b1e24;
   font-size:11px;font-weight:700;line-height:17px;text-align:center;padding:0 3px;box-sizing:border-box}
 footer #pause.set{background:#3d3418;border-color:#6b5720;color:var(--amber)}
@@ -3532,7 +3588,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
       <button class="pri" id="setsave" disabled>Gem</button></div></div></div>
   <button id="jump">↓ nyeste</button>
 </main>
-<footer><div id="foot">–</div><span class="sp"></span><button id="tipb" title="Send en besked til workeren">📝 Tip</button><button class="warn" id="pause">⏸ Pause</button><button class="warn" id="kill" style="display:none">⛔ Nødstop</button></footer>
+<footer><div id="foot">–</div><span class="sp"></span><button id="wishb" title="Ønsk en ny funktion: planlæggeren tager den med i næste milepæl">💡 Ønske</button><button id="tipb" title="Send en besked til workeren">📝 Tip</button><button class="warn" id="pause">⏸ Pause</button><button class="warn" id="kill" style="display:none">⛔ Nødstop</button></footer>
 <div id="toast"></div>
 <div id="mback"></div>
 <div id="gsheet"><span class="qgrab"></span><div class="mh"><b id="gtitle"></b><button id="gclose">✕</button></div><div id="gbody"></div></div>
@@ -4368,7 +4424,10 @@ function render(s){
   pb.disabled = starting || (!s.running && !canStart && !s.pause_pending && !sp.mode);
   const wt = (s.tips || []).filter(t => !t.seen).length;
   $("#tipb").innerHTML = "📝 Tip" + (wt ? `<span class="bd">${wt}</span>` : "");
+  const ww = (s.wishes || []).filter(x => x.status === "waiting").length;
+  $("#wishb").innerHTML = `💡<span class="wl"> Ønske</span>` + (ww ? `<span class="bd">${ww}</span>` : "");
   if (gKind === "tip") tipList(s);
+  if (gKind === "wish") wishList(s);
   if (gKind === "stop") stopMenu(s, true);
   tdAuto(s);
 }
@@ -5847,6 +5906,45 @@ function tipList(s){
       (!t.seen ? `<button data-rm="${esc(t.id)}">Fortryd</button>` : "") + `</div>`; }).join("") : "";
   e.querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => {
     try { const r = await post("/api/tip", {remove: b.dataset.rm}); state.tips = r.tips; tipList(state); } catch (err) { toast("Fejl: " + err.message); } });
+}
+// ---------------------------------------------------------------- 💡 feature wishes for the planner
+let wishEdit = null;   // id of the wish being changed
+$("#wishb").onclick = () => { if (!state) return;
+  wishEdit = null;
+  openG("wish", "💡 Ønsk en ny funktion", `<textarea id="wisht" maxlength="2000" placeholder="Fx: Mulighed for at udskrive loggen som PDF, eller en indstilling i ⚙ for hvor ofte radaren måler"></textarea>` +
+    `<div class="gnote">Planlæggeren tager ønsket med, når den planlægger næste milepæl, og laver opgaver med kode, test og ` +
+    `dokumentation til det. Du godkender milepælen som altid. Planlagte ønsker skrives ind i projektets mål, så de bliver ved med at virke.</div>` +
+    `<button class="pri gbtn" id="wishs">Send ønsket</button><div id="wishl"></div>`);
+  wishList(state);
+  $("#wishs").onclick = async () => {
+    const t = $("#wisht").value.trim(); if (!t) return $("#wisht").focus();
+    $("#wishs").disabled = true;
+    try { const r = await post("/api/wish", wishEdit ? {action: "edit", id: wishEdit, text: t} : {text: t});
+      $("#wisht").value = ""; state.wishes = r.wishes; toast(wishEdit ? "💡 Ønsket er rettet" : "💡 Sendt – kommer med i næste milepæl");
+      wishEdit = null; $("#wishs").textContent = "Send ønsket"; wishList(state); }
+    catch (e) { toast("Fejl: " + e.message); }
+    $("#wishs").disabled = false;
+  };
+};
+function wishList(s){
+  const e = $("#wishl"); if (!e) return;
+  if (document.activeElement && e.contains(document.activeElement)) return;
+  const lst = (s.wishes || []).slice().reverse(), ord = {waiting: 0, deferred: 1, planned: 2, done: 3};
+  lst.sort((a, b) => (ord[a.status] ?? 4) - (ord[b.status] ?? 4));
+  const label = x => x.status === "planned" ? [`📋 planlagt i ${esc(x.milestone || "")}`, "plan"]
+    : x.status === "done" ? [`✅ færdig i ${esc(x.milestone || "")}${x.done_at ? " · " + hhmm(x.done_at) : ""}`, "done"]
+    : x.status === "deferred" ? [`❔ udsat: ${esc(x.note || "")}`, "def"] : ["⏳ venter på næste planlægning", "wait"];
+  e.innerHTML = lst.length ? `<h4 class="wh">Dine ønsker</h4>` + lst.map(x => { const [t, c] = label(x);
+    const can = x.status === "waiting" || x.status === "deferred";
+    return `<div class="tipr wishr"><span class="tx3">${esc(x.text)}<span class="ts ${c}">${t} · skrevet ${hhmm(x.at)}</span></span>` +
+      (can || x.status === "done" ? `<span class="wb">` + (can ? `<button data-we="${esc(x.id)}">Ret</button>` : "") +
+        (x.status === "deferred" ? `<button data-wr="${esc(x.id)}">Prøv igen</button>` : "") +
+        `<button data-wd="${esc(x.id)}">${x.status === "done" ? "Fjern" : "Slet"}</button></span>` : "") + `</div>`; }).join("") : "";
+  const act = async (body, msg) => { try { const r = await post("/api/wish", body); state.wishes = r.wishes; toast(msg); wishList(state); } catch (err) { toast("Fejl: " + err.message); } };
+  e.querySelectorAll("[data-wd]").forEach(b => b.onclick = () => act({action: "remove", id: b.dataset.wd}, "Ønsket er fjernet"));
+  e.querySelectorAll("[data-wr]").forEach(b => b.onclick = () => act({action: "retry", id: b.dataset.wr}, "💡 Ønsket kommer med igen ved næste planlægning"));
+  e.querySelectorAll("[data-we]").forEach(b => b.onclick = () => { const x = (s.wishes || []).find(w => w.id === b.dataset.we); if (!x) return;
+    wishEdit = x.id; $("#wisht").value = x.text; $("#wishs").textContent = "Gem rettelsen"; $("#wisht").focus(); });
 }
 // ---------------------------------------------------------------- 🌅 morning card
 async function loadReport(){

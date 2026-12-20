@@ -287,6 +287,24 @@ at Windows Firewall tillader port 8765. `serve`-adressen er nemmest og bruger ht
 - **Forkert side eller gammel udgave:** `tailscale serve status` skal pege på port 8765.
   Kør `netstat -ano | findstr :8765` for at se, hvilken proces der lytter.
 
+## Ønsk en ny funktion (💡 Ønske)
+
+Knappen **💡 Ønske** nederst på websiden sender et ønske til *planlæggeren* (📝 Tip går til
+*workeren*). Skriv med dine egne ord, f.eks. "Mulighed for at udskrive loggen som PDF".
+
+- **Næste planlægning:** Planlæggeren får alle ventende ønsker og laver opgaver med kode, test og
+  dokumentation til dem. Du godkender milepælen som altid. Store ønsker kan fordeles over flere
+  milepæle.
+- **Status i listen:** ⏳ venter, 📋 planlagt i M.., ✅ færdig, ❔ udsat (med planlæggerens
+  begrundelse). Ventende og udsatte ønsker kan rettes eller slettes. **Prøv igen** sender et
+  udsat ønske med ved næste planlægning.
+- **Målet:** Planlagte ønsker skrives ind i projektets mål under "Ønsker tilføjet undervejs", så
+  senere milepæle holder funktionen i live.
+- **Push:** Der kommer en besked, når et ønske er planlagt, og når det er bygget færdigt.
+- **Ventende ønsker** betyder, at målet ikke er nået, så planlæggeren stopper ikke før de er med.
+- **Kommandolinjen:** `python orchestrator.py ønske <projekt> "tekst"` gemmer et ønske; uden
+  tekst viser den listen. Ønskerne ligger i `<projekt>\.orch\WISHES.json` (ikke i git).
+
 ## Modeltest: hvilken model er bedst?
 
 Under ⚙ Indstillinger på websiden ligger kortet **🧪 Modeltest**. Her kan du give en model

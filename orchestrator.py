@@ -1210,7 +1210,7 @@ def exclude_pause_file(st):
         return
     have = read(ex)
     add = [p for p in (".orch/PAUSE*", ".orch/SVAR*", ".orch/QUESTION*", ".orch/RUN.*", ".orch/settings*",
-                       ".orch/TIPS*", ".orch/STOP*") if p not in have]
+                       ".orch/TIPS*", ".orch/STOP*", ".orch/WISHES*") if p not in have]
     if add:
         with open(ex, "a", encoding="utf-8") as f:
             f.write("\n" + "\n".join(add) + "\n")
@@ -1475,8 +1475,12 @@ PLAN_SCHEMA = {
         "title": {"type": "string"},
         "rationale": {"type": "string"},
         "tasks": {"type": "array", "items": TASK_SCHEMA},
+        "wishes": {"type": "array", "items": {
+            "type": "object",
+            "properties": {"id": {"type": "string"}, "planned": {"type": "boolean"}, "reason": {"type": "string"}},
+            "required": ["id", "planned", "reason"], "additionalProperties": False}},
     },
-    "required": ["goal_complete", "title", "rationale", "tasks"],
+    "required": ["goal_complete", "title", "rationale", "tasks", "wishes"],
     "additionalProperties": False,
 }
 REVIEW_SCHEMA = {
@@ -1658,7 +1662,9 @@ project (made with os.makedirs), never tempfile.mkdtemp/TemporaryDirectory or %T
 mkdtemp creates an owner-only ACL that the sandboxed worker cannot enter.
 Order tasks so each builds on committed results of the earlier ones.
 Ids look like "M3.T1". Write titles, rationale and prompts in Danish.
-Set goal_complete=true (and tasks=[]) only when the overall goal is achieved."""
+Set goal_complete=true (and tasks=[]) only when the overall goal is achieved.
+"wishes": one entry per wish listed under "FEATURE WISHES FROM THE USER" (empty list if there is
+none): planned=true if this milestone has tasks for it, else false with the reason in Danish."""
 
 REVIEW_SYSTEM = """You review a failed task in an orchestrated project. The worker is a
 local 35B model with {USABLE} usable context and a fresh context per attempt.
@@ -1938,7 +1944,103 @@ def project_context(st, limit=60000):
 
         # task history
         {chr(10).join(done[-40:]) or '(none yet)'}
-        """) + user_note(st) + last_review(st)
+        """) + user_note(st) + last_review(st) + wishes_context()
+
+
+# Feature wishes from the user (web page 💡 / `ønske` command): .orch/WISHES.json, a list of
+# {id, text, at, status, milestone, note}. status: waiting -> planned (milestone approved) -> done
+# (milestone finished); "deferred" when the planner could not fit it in (the reason is in note).
+WISHES_FILE = None   # set in main
+
+
+def wishes_load():
+    try:
+        d = json.loads(WISHES_FILE.read_text(encoding="utf-8")) if WISHES_FILE else []
+        return d if isinstance(d, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def wishes_save(lst):
+    if not WISHES_FILE:
+        return
+    try:
+        tmp = WISHES_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(lst[-200:], ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, WISHES_FILE)
+    except OSError:
+        pass
+
+
+def wishes_context():
+    w = [x for x in wishes_load() if x.get("status") == "waiting" and x.get("text")]
+    if not w:
+        return ""
+    return ("\n# FEATURE WISHES FROM THE USER: add these to the project in this milestone\n"
+            "The user wants these features added (written in their own words, usually Danish). For each wish,\n"
+            "plan real tasks that build it, test it in the task's test, and update all documentation the\n"
+            "project has for it (README, analyse.md, HANDOVER.md, user manual, help texts). Keep the normal\n"
+            "task sizes: a big wish may take several tasks, and if the milestone gets too big, plan the\n"
+            "rest of the wishes in a later milestone (planned=false, reason). Set planned=false with a reason\n"
+            "only if a wish cannot be done (needs hardware or access the worker lacks, or conflicts with the\n"
+            "goal). Waiting wishes mean the goal is NOT complete.\n"
+            + "\n".join(f"- id {x['id']}: {' '.join(str(x['text']).split())[:1500]}" for x in w) + "\n")
+
+
+def wishes_proposed(m, plan_wishes):
+    """Store the planner's answer for the waiting wishes on the proposed milestone."""
+    ids = {x["id"] for x in wishes_load() if x.get("status") == "waiting"}
+    m["wishes"] = [{"id": str(w.get("id")), "planned": bool(w.get("planned")), "reason": str(w.get("reason") or "")[:400]}
+                   for w in (plan_wishes or []) if str(w.get("id")) in ids]
+
+
+def milestone_label(st, m):
+    ms = st.data["milestones"]
+    return f"M{ms.index(m) + 1 + int(st.data.get('offset') or 0)}" if m in ms else "?"
+
+
+def wishes_approved(st, m):
+    """The milestone was approved: its wishes become planned, the others deferred, and the planned
+    ones are written into the goal so later milestones keep the feature alive."""
+    ans = {w["id"]: w for w in m.get("wishes") or []}
+    if not ans:
+        return
+    lst, label, added = wishes_load(), milestone_label(st, m), []
+    for x in lst:
+        a = ans.get(x.get("id"))
+        if not a or x.get("status") != "waiting":
+            continue
+        if a["planned"]:
+            x.update(status="planned", milestone=label, note="")
+            added.append(x)
+        else:
+            x.update(status="deferred", note=a["reason"] or "planlæggeren fik ikke plads til det")
+    wishes_save(lst)
+    if added:
+        head = "## Ønsker tilføjet undervejs"
+        goal = st.data.get("goal") or ""
+        if head not in goal:
+            goal = goal.rstrip() + f"\n\n{head}\n(Funktioner brugeren har bedt om under arbejdet. De skal blive ved med at virke.)\n"
+        for x in added:
+            goal = goal.rstrip() + f"\n- {' '.join(str(x['text']).split())[:600]} (planlagt i {label})"
+        st.data["goal"] = goal + "\n"
+        st.save()
+        say(f"💡 {len(added)} ønske(r) planlagt i {label} og skrevet ind i målet")
+        notify(f"💡 {len(added)} ønske(r) er planlagt i {label}", 3, "info")
+    deferred = [x for x in lst if x.get("status") == "deferred" and ans.get(x.get("id"))]
+    for x in deferred:
+        say(f"💡 ønske udsat: {x['text'][:80]} – {x['note'][:160]}")
+
+
+def wishes_done(st, m):
+    label, lst, n = milestone_label(st, m), wishes_load(), 0
+    for x in lst:
+        if x.get("status") == "planned" and x.get("milestone") == label:
+            x["status"] = "done"; x["done_at"] = time.time(); n += 1
+    if n:
+        wishes_save(lst)
+        say(f"💡 {n} ønske(r) er færdige med {label}")
+        notify(f"✅ {n} ønske(r) er bygget færdig i {label}", 3, "done")
 
 
 def user_note(st):
@@ -2817,7 +2919,7 @@ design that the later tasks build on. Everything else gets "worker": "local". Th
 worker has the same tools, sandbox and task-size limits. Tasks the local model fails
 twice are moved to the cloud automatically, so do not mark tasks "cloud" just in case."""
     plan = pcall(planner, "planlægning af næste milepæl", system, user, PLAN_SCHEMA, effort="high")
-    if plan["goal_complete"]:
+    if plan["goal_complete"] and not any(x.get("status") == "waiting" for x in wishes_load()):
         return None
     clouds = 0
     for t in plan["tasks"]:
@@ -2828,8 +2930,9 @@ twice are moved to the cloud automatically, so do not mark tasks "cloud" just in
         if t.get("worker") == "cloud" and (not CLOUD or clouds >= CLOUD_MAX):
             t["worker"] = "local"
         clouds += t.get("worker") == "cloud"
-    return {"title": plan["title"], "rationale": plan["rationale"],
-            "tasks": plan["tasks"], "status": "proposed"}
+    m = {"title": plan["title"], "rationale": plan["rationale"], "tasks": plan["tasks"], "status": "proposed"}
+    wishes_proposed(m, plan.get("wishes"))
+    return m
 
 
 def show_milestone(m):
@@ -2839,6 +2942,10 @@ def show_milestone(m):
         cl = " ☁" if is_cloud(t) or t.get("worker") == "cloud" else ""
         print(f" [{mark}] {t['id']}  {t['title']}{cl}")
         print(f"        færdig når: {t['done_when']}")
+    wt = {x["id"]: x["text"] for x in wishes_load()}
+    for w in m.get("wishes") or []:
+        print(f" 💡 {'med' if w['planned'] else 'udsat'}: {' '.join(str(wt.get(w['id'], w['id'])).split())[:90]}"
+              + ("" if w["planned"] else f" ({w['reason'][:120]})"))
     if not CLOUD_ONLY and any(t.get("worker") == "cloud" for t in m["tasks"]):
         print(" ☁ = køres af DeepSeek i skyen (koster credits). Skriv fx \"M5.T2 lokalt\" for at ændre.")
     print()
@@ -3094,6 +3201,7 @@ def summarize_milestone(st, planner, m):
     m["status"] = "done"
     m["finished_at"] = time.time()
     st.save()
+    wishes_done(st, m)
     git(st.proj, "add", "-A")
     git(st.proj, "commit", "-m", f"{m['title']}: dokumentation (analyse.md + HANDOVER.md)")
     say("✔ milepæl dokumenteret og committet")
@@ -3129,6 +3237,7 @@ def cmd_run(st, planner):
                 continue
             m["status"] = "approved"
             st.save()
+            wishes_approved(st, m)
         if dirty(st.proj):
             print("\n".join(dirty(st.proj)))
             a = ask("Der er ucommittede ændringer. [c] commit dem / [q] stop: ")
@@ -3245,7 +3354,11 @@ def main():
     wb.add_argument("--wait", action="store_true", help="vent på, at porten bliver fri (fx når en run slutter)")
     wb.add_argument("--stop", action="store_true", help="stop den fælles webside, der kører i baggrunden")
     sub.add_parser("notify", help="opsæt og test push-beskeder (ntfy)")
+    ws = sub.add_parser("ønske", aliases=["onske", "wish"], help="ønsk en ny funktion; planlæggeren tager den med i næste milepæl")
+    ws.add_argument("project"); ws.add_argument("tekst", nargs="*")
     a = ap.parse_args()
+    if a.cmd in ("onske", "wish"):
+        a.cmd = "ønske"
     if a.cmd == "notify":
         cmd_notify()
         return
@@ -3254,7 +3367,7 @@ def main():
         return
 
     st = State(a.project)
-    global PROJECT_NAME
+    global PROJECT_NAME, WISHES_FILE
     PROJECT_NAME = st.proj.name
     if a.cmd == "init":
         st.dir.mkdir(exist_ok=True)
@@ -3279,6 +3392,18 @@ def main():
         exclude_pause_file(st)
         (st.dir / "PAUSE").write_text("", encoding="utf-8")
         say(f"PAUSE-fil lagt i {st.dir}. Orchestratoren stopper, når den aktuelle opgave er færdig.")
+        return
+    if a.cmd == "ønske":
+        exclude_pause_file(st)
+        WISHES_FILE = st.dir / "WISHES.json"
+        lst, text = wishes_load(), " ".join(" ".join(a.tekst).split())[:2000]
+        if text:
+            lst.append({"id": os.urandom(4).hex(), "text": text, "at": time.time(), "status": "waiting"})
+            wishes_save(lst)
+            say("💡 Ønsket er gemt. Planlæggeren tager det med, når den planlægger næste milepæl.")
+        for x in lst:
+            print(f"  [{x.get('status')}{' ' + x['milestone'] if x.get('milestone') else ''}] {x['text'][:100]}"
+                  + (f"  ({x['note'][:100]})" if x.get("note") else ""))
         return
     if a.cmd == "svar":
         exclude_pause_file(st)
@@ -3336,6 +3461,7 @@ def main():
     global PLANNER_LIVE_DIR, SPENT_FILE, TIPS_FILE
     PLANNER_LIVE_DIR = st.logs
     TIPS_FILE = st.dir / "TIPS.json"
+    WISHES_FILE = st.dir / "WISHES.json"
     SPENT_FILE = st.logs / "cloud-spent.json"
     spend(0)   # the page shows this run's total from the start
     global CLOUD_ONLY
