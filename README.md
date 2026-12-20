@@ -117,6 +117,7 @@ hvor du slap.
 | ⏸️ **Pause og genoptag** | Stop efter opgaven, efter milepælen eller på et klokkeslæt. `run` fortsætter, hvor den slap. |
 | 💰 **Prisoverblik og budgetloft** | Tokens og pris efter hvert cloud-kald. Med et dagsbudget kører resten af døgnet lokalt, når det er brugt. |
 | 📝 **Tip til workeren** | Send en besked fra websiden; den kommer med i workerens næste modelkald og senere forsøg. |
+| 💡 **Ønske** | Bed om en ny funktion fra websiden eller med `ønske`. Planlæggeren tager den med i næste milepæl med kode, test og dokumentation; et planlagt ønske skrives ind i målet. |
 | 🌅 **Morgenrapport** | Push og et sammenklappeligt kort på websiden med nattens resultat: bestået, fejlet, pris og om noget venter. |
 | 🧾 **Opgavedetaljer og tidslinje** | Commit-diff, testoutput og review pr. opgave, en tidslinje over forsøgene og en over milepælene i Plan. |
 | ⏭️ **Projektkø** | Flere projekter i kø, der starter af sig selv, når det kørende stopper. |
@@ -200,6 +201,7 @@ python orchestrator.py run    <projekt> [--planner deepseek|claude|local] [--wor
 python orchestrator.py status <projekt>
 python orchestrator.py pause  <projekt>
 python orchestrator.py svar   <projekt> <tekst>
+python orchestrator.py ønske <projekt> <tekst>
 python orchestrator.py live   <projekt>
 python orchestrator.py web    [<projekt>] [--port N] [--wait] [--stop]
 python orchestrator.py notify
@@ -215,6 +217,7 @@ python bench.py worker  --kind cloud|nvidia|local [--model M] [--cases quick|ful
 | `status` | Viser milepæl, opgaver og status. |
 | `pause` | Stopper efter den opgave, der kører nu. |
 | `svar` | Besvarer et ventende spørgsmål fra et andet vindue. |
+| `ønske` | Ønsk en ny funktion; planlæggeren tager den med i næste milepæl. Uden tekst vises listen over ønsker. |
 | `live` | Viser modellens tekst og tænkning i terminalen, mens den skriver. |
 | `web` | Starter websiden. Uden projekt: den fælles side for alle projekter. |
 | `notify` | Opsætter og tester push-beskeder. |
@@ -386,6 +389,7 @@ I hvert projekt:
     ├── settings.json    # indstillinger fra websiden (ikke i git)
     ├── RUN.json         # kører den? (ikke i git)
     ├── QUESTION.json    # spørgsmål, der venter på svar (ikke i git)
+    ├── WISHES.json      # ønsker om nye funktioner (ikke i git)
     └── logs/            # prompts, svar, tests, reviews, priser (ikke i git)
 ```
 

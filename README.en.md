@@ -118,6 +118,7 @@ left off.
 | ⏸️ **Pause and resume** | Stop after the task, after the milestone or at a set time. `run` continues where it left off. |
 | 💰 **Cost overview and budget cap** | Tokens and cost after every cloud call. With a daily budget, the rest of the day runs locally once it is spent. |
 | 📝 **Tips to the worker** | Send a message from the web view; it goes into the worker's next model call and later attempts. |
+| 💡 **Feature wish** | Ask for a new feature from the web view or with `ønske`. The planner takes it into the next milestone with code, test and documentation; a planned wish is written into the goal. |
 | 🌅 **Morning report** | Push and a foldable card on the web view with the night's result: passed, failed, cost and whether anything is waiting. |
 | 🧾 **Task details and timeline** | Commit diff, test output and review per task, a timeline of the attempts and one of the milestones in Plan. |
 | ⏭️ **Project queue** | Several projects in a queue that start by themselves when the running one stops. |
@@ -202,6 +203,7 @@ python orchestrator.py run    <project> [--planner deepseek|nvidia|claude|local]
 python orchestrator.py status <project>
 python orchestrator.py pause  <project>
 python orchestrator.py svar   <project> <text>
+python orchestrator.py ønske <project> <text>
 python orchestrator.py live   <project>
 python orchestrator.py web    [<project>] [--port N] [--wait] [--stop]
 python orchestrator.py notify
@@ -217,6 +219,7 @@ python bench.py worker  --kind cloud|nvidia|local [--model M] [--cases quick|ful
 | `status` | Shows milestone, tasks and status. |
 | `pause` | Stops after the task that is running now. |
 | `svar` ("answer") | Answers a pending question from another window. |
+| `ønske` ("wish") | Ask for a new feature; the planner takes it into the next milestone. Without text it shows the list of wishes. |
 | `live` | Shows the model's text and thinking in the terminal as it writes. |
 | `web` | Starts the web view. Without a project: the shared page for all projects. |
 | `notify` | Sets up and tests push notifications. |
@@ -389,6 +392,7 @@ In each project:
     ├── settings.json    # settings from the web view (not in git)
     ├── RUN.json         # is it running? (not in git)
     ├── QUESTION.json    # question waiting for an answer (not in git)
+    ├── WISHES.json      # feature wishes from you (not in git)
     └── logs/            # prompts, replies, tests, reviews, costs (not in git)
 ```
 
