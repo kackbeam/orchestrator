@@ -11,9 +11,11 @@ Planlægger: modellen planlægger første milepæl for et opdigtet projekt (benc
 med præcis samme system-prompt og skema som orchestratoren. Point: 40 % automatiske tjek
 (gyldige felter, test, filer, størrelse, dækning) + 60 % en dommer (DeepSeek) med fast skala.
 
-Worker: dsh-workeren løser en lille kodeopgave (bench_cases.WORKER_CASES) i et midlertidigt
-git-projekt, i sandkassen og med test-broen, som i et rigtigt projekt. Point: synlig test
-bestået (50 ved 1. forsøg, 30 ved 2.), skjult test (op til 40) og en ren ændring for vagten (10).
+Worker: dsh-workeren løser en kodeopgave (bench_cases.WORKER_CASES = version 2, W4-W6) i et
+midlertidigt git-projekt, i sandkassen og med test-broen, som i et rigtigt projekt. Point (v2):
+synlig test bestået (25 ved 1. forsøg, 12 ved 2.), skjult test (op til 45), kodekvalitet bedømt af
+DeepSeek (op til 15), kun de nødvendige filer ændret (5), få værktøjskald (5) og ren for vagten (5).
+Version 1 (W1-W3, lette; 50/30 + 40 + 10) findes stadig som bench_cases.WORKER_CASES_V1.
 
 Resultater: bench/results.jsonl. Status mens den kører: bench/status.json. Logs: bench/runs/.
 """
@@ -320,6 +322,54 @@ def make_project(case, run_dir):
 
 
 CLOUD_RUN = False
+TOOL_CALLS = 0   # the worker's tool calls, counted from the "▸ " lines it prints
+
+
+QUALITY_SCHEMA = {
+    "type": "object",
+    "properties": {"readability": {"type": "integer"}, "robustness": {"type": "integer"},
+                   "simplicity": {"type": "integer"}, "comment": {"type": "string"}},
+    "required": ["readability", "robustness", "simplicity", "comment"],
+    "additionalProperties": False,
+}
+QUALITY_SYSTEM = """Du er en erfaren Python-udvikler og bedømmer en AI-workers løsning på en kodeopgave.
+Du får opgaven og ændringen (git diff). Om testene bestod er allerede målt; bedøm kun koden.
+Vær streng og konsekvent og brug hele skalaen 1-10 (5 = middel, 8 = rigtig god, 10 = kan ikke
+gøres bedre).
+- readability: klare navne, fornuftig opdeling, let at læse og vedligeholde.
+- robustness: håndterer den kanttilfælde, ugyldigt input og fejl som opgaven beskriver, uden at
+  skjule fejl (fx bare except) eller tilpasse sig testene i stedet for opgaven?
+- simplicity: løser den opgaven direkte uden unødige omveje, kopieret kode eller ændringer, som
+  opgaven ikke bad om?
+comment: 2-3 sætninger på dansk til en ikke-programmør: det bedste og det svageste ved koden."""
+
+
+def quality_judge(task, diff):
+    """DeepSeek's 1-10 marks for the code (readability, robustness, simplicity)."""
+    p = Quiet()
+    user = f"OPGAVEN:\n{task['prompt']}\n\nÆNDRINGEN (git diff):\n{diff[:24000]}"
+    r = p.call(QUALITY_SYSTEM, user, QUALITY_SCHEMA)
+    u = p.last_usage or {}
+    hit = u.get("prompt_cache_hit_tokens", 0)
+    usd = o.cloud_price(p.model, u.get("prompt_cache_miss_tokens", max(0, (u.get("prompt_tokens") or 0) - hit)),
+                        hit, u.get("completion_tokens") or 0)
+    keys = ["readability", "robustness", "simplicity"]
+    sc = {k: max(1, min(10, int(r.get(k) or 1))) for k in keys}
+    return {"scores": sc, "total": round(sum(sc.values()) / len(keys) * 10), "comment": r.get("comment", ""),
+            "model": p.model, "usd": round(usd, 4)}
+
+
+def score_v2(passed_at, hx, hn, quality, extra_files, steps, par, guard):
+    """Version 2 points (0-100) and the parts they came from."""
+    parts = {
+        "first": {1: 25, 2: 12}.get(passed_at, 0),
+        "hidden": round(45 * hx / hn, 1) if hn else 0,
+        "quality": round(15 * quality / 100, 1) if quality is not None else 0,
+        "scope": 5 if passed_at and not extra_files else 0,
+        "steps": (5 if steps <= par else round(max(0.0, 5 * (1 - (steps - par) / (2 * par))), 1)) if passed_at else 0,
+        "guard": 5 if passed_at and not guard else 0,
+    }
+    return round(sum(parts.values())), parts
 
 
 def probe_down(provider, model):
@@ -350,6 +400,10 @@ def run_worker_bench(args, cases, run_id):
                  "type": "worker", "kind": args.kind, "model": o.CLOUD_MODEL if CLOUD_RUN else args.model,
                  "case": case["id"], "case_title": case["title"], "level": case["level"], "attempts": 0}
         t0, usd0 = time.time(), o.CLOUD_SPENT.get("usd", 0) if hasattr(o, "CLOUD_SPENT") else 0
+        calls0 = TOOL_CALLS
+        v2 = case.get("suite") == bc.WORKER_SUITE
+        if v2:
+            entry["suite"] = case["suite"]
         base = o.git(proj, "rev-parse", "HEAD")
         note, passed_at, test_out = "", 0, ""
         tok_total, gen_secs = 0, 0.0   # worker speed: tokens streamed by the model while run_worker ran
@@ -388,8 +442,28 @@ def run_worker_bench(args, cases, run_id):
                                encoding="utf-8", errors="replace", timeout=300)
             m = re.search(r"HIDDEN (\d+)/(\d+)", h.stdout)
             hx, hn = (int(m.group(1)), int(m.group(2))) if m else (0, 1)
-            vis = {1: 50, 2: 30}.get(passed_at, 0)
-            score = round(vis + 40 * hx / hn + (10 if passed_at and not found else 0))
+            if v2:
+                steps = TOOL_CALLS - calls0
+                changed = [f for f in o.git(proj, "diff", "--cached", "--name-only", base).splitlines() if f.strip()]
+                extra = [f for f in changed if f not in case["task"]["files"]
+                         and not f.startswith((".orch/", ".tmp/")) and "__pycache__" not in f]
+                q = None
+                if passed_at:   # only a solution that works is worth judging
+                    write_status(phase="DeepSeek bedømmer koden …")
+                    try:
+                        q = quality_judge(case["task"], o.git(proj, "diff", "--cached", base))
+                        entry["quality"] = q
+                        say(f"  kodekvalitet: {q['total']}/100 ({q['comment'][:160]})")
+                    except Exception as qe:
+                        say(f"  kodekvalitet: kunne ikke bedømmes ({qe})")
+                score, parts = score_v2(passed_at, hx, hn, q["total"] if q else None, extra, steps,
+                                        case.get("par_steps", 25), found)
+                entry.update(steps=steps, par_steps=case.get("par_steps", 25), extra_files=extra, parts=parts)
+                say(f"  værktøjskald: {steps} (rimeligt: {case.get('par_steps', 25)}) · "
+                    f"ekstra filer: {', '.join(extra) if extra else 'ingen'}")
+            else:
+                vis = {1: 50, 2: 30}.get(passed_at, 0)
+                score = round(vis + 40 * hx / hn + (10 if passed_at and not found else 0))
             entry.update(passed=passed_at, hidden=f"{hx}/{hn}", guard=found, score=score,
                          result=o.tail(result, 15, 2000), test_tail=o.tail(test_out, 15, 1500))
             say(f"  skjult test: {hx}/{hn} · vagt: {'ren' if not found else '; '.join(found)[:200]}")
@@ -465,6 +539,8 @@ def main():
             self.s = s
 
         def write(self, x):
+            global TOOL_CALLS
+            TOOL_CALLS += x.count("▸ ")
             try:
                 self.s.write(x)
             except Exception:

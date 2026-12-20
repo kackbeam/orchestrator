@@ -5277,7 +5277,10 @@ let benchDelArm = {}, benchLog = {top: 0, bottom: true}, benchLastH = "", benchH
 let bqSel = new Set();
 let bvisMore = {};
 let benchData = null, benchType = localStorage.orchBenchType || "planner", benchOpen = {}, benchPlans = {}, benchArm = 0;
-const BCASES = {planner: ["P1", "P2", "P3"], worker: ["W1", "W2", "W3"]};
+// Worker tests come in two sets: v2 (W4-W6, harder; the default) and v1 (W1-W3, the old easy ones).
+let bsuite = localStorage.orchBenchSuite || "v2";
+const BCASES = {planner: ["P1", "P2", "P3"], get worker(){ return bsuite === "v1" ? ["W1", "W2", "W3"] : ["W4", "W5", "W6"]; }};
+const suiteOf = e => e.suite || "v1";
 let speedData = null, speedSel = null, speedOpen = false;
 async function loadSpeed(){
   try { const r = await fetch("/api/speed", {cache: "no-store"}); if (r.ok) { speedData = await r.json(); renderSpeed(); } } catch (e) {}
@@ -5355,7 +5358,7 @@ function bsortFn(a, b){
 }
 function benchAgg(type){
   const by = {};
-  for (const e of (benchData && benchData.results || []).filter(x => x.type === type)) {
+  for (const e of (benchData && benchData.results || []).filter(x => x.type === type && (type !== "worker" || suiteOf(x) === bsuite))) {
     const k = e.kind === "local" ? "🖥 " + mDisp(e.model) : (e.kind === "claude" ? "🟠 Claude" + (e.model && e.model !== "claude" ? " · " + hcap(e.model) : "") : "☁ " + (e.model ? mDisp(e.model) : "DeepSeek"));
     (by[k] = by[k] || {name: k, kind: e.kind, all: [], last: {}}).all.push(e);
     by[k].last[e.case] = e;   // the newest result per test task counts
@@ -5446,6 +5449,16 @@ function benchCase(e){
     if (e.judge_total != null) ch.push(`<span title="Samlet bedømmelse fra dommermodellen">⚖️ dommer ${e.judge_total}</span>`);
     const J = e.judge_scores || {}, N = {coverage: "dækning", task_size: "opgavestørrelse", self_contained: "selvstændig", testability: "testbarhed", order: "rækkefølge"};
     Object.keys(N).forEach(k => { if (J[k] != null) ch.push(`<span title="Dommerens vurdering 0–10 af ${N[k]}">${N[k]} ${J[k]}/10</span>`); });
+  } else if (e.parts) {
+    const P = e.parts, pt = v => `${Math.round(v * 10) / 10} p`;
+    ch.push(`<span title="Den synlige test (den workeren kan se). 25 point ved 1. forsøg, 12 ved 2.">${e.passed ? `✅ synlig test (forsøg ${e.passed}) · ${pt(P.first)}` : "❌ synlig test fejlede · 0 p"}</span>`);
+    if (e.hidden) ch.push(`<span title="Skjulte tests, som workeren ikke kan se: bestået/i alt. Op til 45 point.">🕵️ skjult ${e.hidden} · ${pt(P.hidden)}</span>`);
+    const q = e.quality;
+    ch.push(`<span title="DeepSeek bedømmer koden 1-10 for læsbarhed, robusthed og enkelhed. Op til 15 point. Kun når testen bestod.">🧑‍💻 kodekvalitet ${q ? q.total + "/100" : "–"} · ${pt(P.quality)}</span>`);
+    if (q && q.scores) ch.push(`<span title="Læsbarhed, robusthed og enkelhed (1-10)">læsbar ${q.scores.readability} · robust ${q.scores.robustness} · enkel ${q.scores.simplicity}</span>`);
+    ch.push(`<span title="5 point når workeren kun ændrede de filer, opgaven handler om.">${(e.extra_files || []).length ? "📁 ekstra filer: " + esc(e.extra_files.join(", ")) : "📁 kun de nødvendige filer"} · ${pt(P.scope)}</span>`);
+    if (e.steps != null) ch.push(`<span title="Antal værktøjskald. 5 point ved højst det rimelige antal, færre jo flere der bruges.">🔧 ${e.steps} værktøjskald (rimeligt ${e.par_steps}) · ${pt(P.steps)}</span>`);
+    ch.push(`<span title="Vagten (automatisk kontrol af ændringen). 5 point når den ikke reagerer.">${(e.guard || []).length ? "⚠️ vagten reagerede" : "🛡 ren ændring"} · ${pt(P.guard)}</span>`);
   } else {
     ch.push(`<span title="${e.passed ? "Den synlige test (den workeren kan se) bestod. Forsøg N = efter hvilket forsøg. 50 point ved 1. forsøg, 30 ved 2." : "Den synlige test (den workeren kan se) fejlede, så opgaven blev ikke løst."}">${e.passed ? `✅ synlig test bestået (forsøg ${e.passed})` : "❌ synlig test fejlede"}</span>`);
     if (e.hidden) ch.push(`<span title="Skjulte tests, som workeren ikke kan se. Tallet er bestået/i alt. Giver op til 40 point.">🕵️ skjult test ${e.hidden}</span>`);
@@ -5459,6 +5472,7 @@ function benchCase(e){
     `<button type="button" class="bdel" data-bdel="${esc(e.id)}" title="Slet dette testresultat">🗑</button></div>` +
     (e.error ? `<div class="cm" style="color:#ff9b9b">Fejl: ${esc(e.error)}</div>` : "") +
     (e.comment ? `<div class="cm">${esc(e.comment)}</div>` : "") +
+    (e.quality && e.quality.comment ? `<div class="cm">🧑‍💻 ${esc(e.quality.comment)}</div>` : "") +
     `<div class="js">${ch.join("")}</div>` +
     (!e.error ? `<button type="button" data-bd="${esc(e.id)}" title="${e.type === "planner" ? "Vis planen som modellen lavede den" : "Vis workerens svar, ændringer og testoutput"}">${e.type === "planner" ? "📋 Se planen" : "📄 Se workerens resultat"}</button><div class="bplan" id="bp-${esc(e.id)}"></div>` : "") + `</div>`;
 }
@@ -5491,7 +5505,7 @@ function renderBench(){
   const fit = local && setData.options.fit ? (setData.options.fit[name] || setData.options.fit[name + ":latest"]) : null;
   let hint = benchType === "planner"
     ? "Modellen planlægger første milepæl for et opdigtet projekt (let, mellem og svær). Point: 40 % automatiske tjek + 60 % en dommer (DeepSeek, ca. 5 øre pr. bedømmelse)."
-    : "Workeren løser en lille kodeopgave i sandkassen, som i et rigtigt projekt. Point: synlig test (50 ved 1. forsøg, 30 ved 2.), skjult test den ikke ser (op til 40) og en ren ændring for vagten (10).";
+    : "Workeren løser en kodeopgave i sandkassen, som i et rigtigt projekt: W4 find fejl på tværs af moduler, W5 udvid en skabelonmotor, W6 hurtig og præcis logstatistik. Point: synlig test (25 ved 1. forsøg, 12 ved 2.), skjulte tests den ikke ser (op til 45), kodekvalitet bedømt af DeepSeek (15), kun de nødvendige filer ændret (5), få værktøjskald (5) og ren for vagten (5).";
   hint += local ? (benchType === "planner" ? " Lokalt tager det ca. 2-20 min pr. opgave alt efter model." : " Lokalt tager det ca. 5-30 min pr. opgave.")
                 : (benchType === "planner" ? " DeepSeek tager 1-3 min pr. opgave." : " DeepSeek tager ca. 2-10 min pr. opgave og koster nogle få øre.");
   if (local) hint += " 🟢 helt på grafikkortet = hurtigst · 🟡 delvist · 🔴 mest i RAM = langsom · ~ = anslået ud fra størrelse og kontekst, uden ~ er målt.";
@@ -5502,7 +5516,7 @@ function renderBench(){
     `<button type="button" data-bt="worker" class="${benchType === "worker" ? "on" : ""}">🛠 Worker</button></div>` +
     `<div class="brow"><select id="bsel">${opts.map(o => `<option value="${esc(o[0])}"${o[0] === cur ? " selected" : ""}>${esc(o[1])}</option>`).join("")}</select>` +
     `<button type="button" data-bc="quick"${run ? " disabled" : ""}>🧪 Hurtig test</button><button type="button" class="full" data-bc="full"${run ? " disabled" : ""}>🧪 Fuld test</button></div>` +
-    `<div class="bhint">${esc(hint)} Hurtig = den lette opgave, fuld = alle tre.</div>`;
+    `<div class="bhint">${esc(hint)} ${benchType === "planner" ? "Hurtig = den lette opgave" : "Hurtig = den første opgave (W4)"}, fuld = alle tre.</div>`;
   h += benchQueueHtml(opts, run);
   if (run || (st.phase && st.ended && Date.now() / 1000 - st.ended < 600)) {
     const n = st.n || 0, i = st.i || 0, bars = [];
@@ -5539,8 +5553,9 @@ function renderBench(){
       (list.length > BTOP ? `<button type="button" class="bmore" data-bmore="${key}">${bvisMore[key] ? "Vis færre" : "Vis flere (" + (list.length - BTOP) + ")"}</button>` : "") + `</div>`;
   };
   h += `<div class="bboard"><h4>🏆 Resultattavle · ${benchType === "planner" ? "planlæggere" : "workere"}</h4>` +
-    (ag.length ? `<div class="bsort">Sortér efter <select id="bsortsel"><option value="score"${bsort === "score" ? " selected" : ""}>Score</option><option value="tps"${bsort === "tps" ? " selected" : ""}>Tokens pr. sekund</option><option value="secs"${bsort === "secs" ? " selected" : ""}>Tid pr. opgave</option></select> <select id="bviewsel" class="bviewsel"><option value="loc"${bview === "loc" ? " selected" : ""}>Lokale modeller</option><option value="cloud"${bview === "cloud" ? " selected" : ""}>Cloud-modeller</option></select></div><div class="bcols" data-view="${bview}">${col("🖥 Lokale modeller", ag.filter(isLoc), "loc")}${col("☁ Cloud-modeller", ag.filter(m => !isLoc(m)), "cloud")}</div>`
-               : `<div class="sub">Ingen resultater endnu. Vælg en model og tryk på en testknap.</div>`) + `</div>`;
+    (ag.length ? `<div class="bsort">Sortér efter <select id="bsortsel"><option value="score"${bsort === "score" ? " selected" : ""}>Score</option><option value="tps"${bsort === "tps" ? " selected" : ""}>Tokens pr. sekund</option><option value="secs"${bsort === "secs" ? " selected" : ""}>Tid pr. opgave</option></select> ${benchType === "worker" ? `<select id="bsuitesel" title="Testsæt: v2 er de nye, sværere opgaver. v1 er de gamle, lette opgaver, hvor de fleste fik 100."><option value="v2"${bsuite === "v2" ? " selected" : ""}>Testsæt v2 (W4–W6)</option><option value="v1"${bsuite === "v1" ? " selected" : ""}>Gamle v1 (W1–W3, lette)</option></select> ` : ""}<select id="bviewsel" class="bviewsel"><option value="loc"${bview === "loc" ? " selected" : ""}>Lokale modeller</option><option value="cloud"${bview === "cloud" ? " selected" : ""}>Cloud-modeller</option></select></div><div class="bcols" data-view="${bview}">${col("🖥 Lokale modeller", ag.filter(isLoc), "loc")}${col("☁ Cloud-modeller", ag.filter(m => !isLoc(m)), "cloud")}</div>`
+               : (benchType === "worker" ? `<div class="bsort"><select id="bsuitesel"><option value="v2"${bsuite === "v2" ? " selected" : ""}>Testsæt v2 (W4–W6)</option><option value="v1"${bsuite === "v1" ? " selected" : ""}>Gamle v1 (W1–W3, lette)</option></select></div>` : "") +
+                 `<div class="sub">Ingen resultater endnu${benchType === "worker" && bsuite === "v2" ? " med de nye, sværere opgaver (v2). De gamle resultater kan ses under \"Gamle v1\"" : ""}. Vælg en model og tryk på en testknap.</div>`) + `</div>`;
   h += benchCompareHtml();
   if (benchHold) { benchHeld = true; return; }   // the user is scrolling the log: redraw when they let go
   if (h === benchLastH) return;                  // nothing changed: keep the page as it is
@@ -5599,6 +5614,8 @@ function renderBench(){
   e.querySelectorAll("details.bent").forEach(d => d.ontoggle = () => { benchOpen[d.dataset.bk] = d.open; });
   const bvs = $("#bviewsel");
   if (bvs) bvs.onchange = () => { bview = bvs.value; localStorage.orchBenchView = bview; benchLastH = ""; renderBench(); };
+  const bsu = $("#bsuitesel");
+  if (bsu) bsu.onchange = () => { bsuite = bsu.value; localStorage.orchBenchSuite = bsuite; benchLastH = ""; renderBench(); };
   const bss = $("#bsortsel");
   if (bss) bss.onchange = () => { bsort = bss.value; localStorage.orchBenchSort = bsort; benchLastH = ""; renderBench(); };
   e.querySelectorAll("[data-bmore]").forEach(b => b.onclick = () => { bvisMore[b.dataset.bmore] = !bvisMore[b.dataset.bmore]; benchLastH = ""; renderBench(); });

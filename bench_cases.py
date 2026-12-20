@@ -302,7 +302,8 @@ check(left < 4096)                                                      # buffer
 print(f"HIDDEN {ok}/{tot}")
 '''
 
-WORKER_CASES = [
+# Version 1 (lette opgaver). De gamle resultater er mærket v1; nye tests bruger version 2.
+WORKER_CASES_V1 = [
     {
         "id": "W1", "level": "let", "title": "Romertal med CLI",
         "seed": {"README.md": "# Romertal\n\nLille værktøj til romertal.\n",
@@ -373,3 +374,6 @@ Krav:
         "hidden": _FRAMES_HIDDEN,
     },
 ]
+
+# Worker-opgaverne, der testes med nu: version 2 (W4-W6, sværere), se bench_cases_v2.py.
+from bench_cases_v2 import CASES as WORKER_CASES, SUITE as WORKER_SUITE   # noqa: E402

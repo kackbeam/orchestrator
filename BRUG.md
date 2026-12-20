@@ -328,13 +328,22 @@ prompt og skema som orchestratoren. Point (0-100):
 - **60 % dommer:** DeepSeek giver 1-10 for dækning, opgavestørrelse, selvstændighed,
   testbarhed og rækkefølge. Koster ca. 5 øre pr. bedømmelse.
 
-**Worker-testen:** Workeren (dsh) løser en lille kodeopgave i et midlertidigt git-projekt,
-i sandkassen og med test-broen, præcis som i et rigtigt projekt: romertal, rette fejl i en
-kassebog og en binær rammeparser. Point (0-100):
-- **Synlig test bestået:** 50 ved 1. forsøg, 30 ved 2. forsøg.
-- **Skjult test** (som workeren ikke kan se): op til 40. Den fanger løsninger, der kun er
+**Worker-testen (testsæt v2):** Workeren (dsh) løser en kodeopgave i et midlertidigt git-projekt,
+i sandkassen og med test-broen, præcis som i et rigtigt projekt:
+- **W4 Find fejl på tværs af moduler:** et lille ordre- og lagersystem med fejlrapporter fra brugerne.
+- **W5 Udvid en skabelonmotor:** filtre, if/for, HTML-escaping og fejl med linjenummer, uden at de
+  gamle tests går i stykker.
+- **W6 Hurtig og præcis logstatistik:** præcis specifikation med mange kanttilfælde og 300.000 linjer.
+
+Point (0-100):
+- **Synlig test bestået:** 25 ved 1. forsøg, 12 ved 2. forsøg.
+- **Skjulte tests** (som workeren ikke kan se): op til 45. De fanger løsninger, der kun er
   skrevet til at få den synlige test til at bestå.
-- **Ren ændring for snyd-vagten:** 10.
+- **Kodekvalitet:** DeepSeek giver 1-10 for læsbarhed, robusthed og enkelhed: op til 15.
+- **Kun de nødvendige filer ændret:** 5. **Få værktøjskald:** 5. **Ren for snyd-vagten:** 5.
+
+De gamle, lette opgaver (v1: romertal, kassebog og rammeparser) gav de fleste modeller 100.
+Deres resultater kan stadig ses under "Gamle v1" på resultattavlen.
 
 **Godt at vide:**
 - **Tid:** DeepSeek tager 1-3 min pr. planlægger-opgave og 2-10 min pr. worker-opgave.
