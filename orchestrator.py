@@ -683,6 +683,19 @@ def task_base(st, task):
     return task["base"]
 
 
+def foreign_commits_note(st, base):
+    """Commits made between the task's base and HEAD came from outside the orchestrator (it only
+    commits after the guard; workers are told not to commit). Name them in the log and return
+    "HEAD", the base the guard and the test review compare the staged change with."""
+    if base:
+        lines = git(st.proj, "log", "--oneline", "--no-decorate", f"{base}..HEAD", check=False).splitlines()
+        if lines:
+            say(f"  ℹ {len(lines)} commit(s) lavet uden om orkestratoren under opgaven; vagten ser bort "
+                f"fra dem og tjekker kun det, der committes nu: " + "; ".join(l[:70] for l in lines[:5])
+                + (" …" if len(lines) > 5 else ""))
+    return "HEAD"
+
+
 def guard_check(st, task, base):
     """Staged changes since base that look like the test was weakened. Returns text lines."""
     if not base:
@@ -786,7 +799,7 @@ def guard_analyse(st, task, found, base):
             f"FÆRDIG NÅR: {task.get('done_when', '')}\nTEST: {task.get('test', '')}\n"
             f"OPGAVENS FILER: {', '.join(task.get('files', []))}\n\n"
             "VAGTEN REAGEREDE PÅ:\n" + "\n".join("- " + f for f in found) +
-            f"\n\nÆNDREDE FILER:\n{stat}\n\nDIFF (staged, i forhold til opgavens start):\n{diff}")
+            f"\n\nÆNDREDE FILER:\n{stat}\n\nDIFF (staged, det der committes nu):\n{diff}")
     say(f"  ◆ Claude analyserer ændringen ({len(diff) // 1000}k tegn diff) …")
     r, errs = None, []
     try:   # the Claude subscription first (Claude Code), then the API key
@@ -2964,9 +2977,13 @@ def execute_task(st, planner, m, task):
                 continue
         if ok:
             git(st.proj, "add", "-A")
-            found = guard_check(st, task, base)
+            # The guard and the test review look at what is committed now (staged vs HEAD), not at
+            # everything since the task's base: commits made outside the orchestrator while the task
+            # ran (by the user, another session) are not the worker's work and must not be sent back.
+            gbase = foreign_commits_note(st, base)
+            found = guard_check(st, task, gbase)
             if found:
-                act, gnote = guard_prompt(st, task, found, base)
+                act, gnote = guard_prompt(st, task, found, gbase)
                 if act == "retry":
                     git(st.proj, "reset", "-q", check=False)
                     note = gnote
@@ -2977,7 +2994,7 @@ def execute_task(st, planner, m, task):
                     say("Stoppet. Ændringerne ligger ucommittet. Svar ikke 'c' ved næste start, "
                         "før du har set dem igennem (git diff).")
                     sys.exit(0)
-            important = review_test(st, task, base)
+            important = review_test(st, task, gbase)
             if important and not task.get("test_review_retry"):
                 task["test_review_retry"] = True
                 git(st.proj, "reset", "-q", check=False)
