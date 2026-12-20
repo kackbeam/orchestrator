@@ -83,7 +83,9 @@ flowchart TD
 
 1. **Planlægning.** Planlæggeren læser målet, `HANDOVER.md`, `analyse.md`, git-loggen og
    tidligere forløb. Den foreslår **én milepæl ad gangen** med 2-8 små opgaver. Hver opgave
-   har en prompt, de filer den må røre, en testkommando og et "færdig når".
+   har en prompt, de filer den må røre, en testkommando og et "færdig når". Dine stående
+   instrukser (**🧭 Stående instrukser** under ⚙ › Kørsel, gemt i `.orch/USER_NOTE.txt`) kommer
+   med hver gang.
 2. **Godkendelse.** Du svarer ja, stop eller skriver rettelser, og så planlægger den igen.
 3. **Udførelse.** Hver opgave kører i en ny worker-session med tom kontekst.
 4. **Test.** Orchestratoren kører selv testen. Består den, bliver ændringerne gennemgået og
@@ -92,9 +94,13 @@ flowchart TD
    cloud-model tage over, eller planlæggeren deler opgaven op, springer den over eller
    spørger dig. Er Claude Code installeret, kan Claude også tage over efter et antal fejl
    (standard 3).
-6. **Dokumentation.** Når en milepæl er færdig, bliver dens diff gennemgået. Planlæggeren
-   skriver så et afsnit i `analyse.md` og en ny `HANDOVER.md`, før næste milepæl
-   planlægges.
+6. **Dokumentation.** Når en milepæl er færdig, bliver dens diff gennemgået. Commits lavet
+   uden om orchestratoren undervejs (af dig eller en anden session) tæller ikke som milepælens
+   arbejde: revieweren får at vide, at de er dine og uden for scope, og filer kun de har ændret,
+   er udeladt. Planlæggeren skriver så milepælens afsnit i `analyse.md` (et eksisterende afsnit
+   for samme milepæl erstattes, så der ikke kommer dubletter) og en ny `HANDOVER.md`. Bagefter
+   køres milepælens dokumentationstests igen; bryder den nye tekst dem, lægges den gamle
+   tilbage, og det står i commit-beskeden og sendes som push. Så planlægges næste milepæl.
 
 Al tilstand ligger i `<projekt>/.orch/`. Du kan stoppe når som helst og fortsætte senere,
 hvor du slap.
@@ -257,6 +263,8 @@ viser alle projekter.
 - **⚙ Indstillinger:** planlægger, worker, modeller, cloud, reviews, timeouts og dagsbudget.
   Fanerne øverst deler dem i ⚙ Kørsel, 🧪 Modeller og test og 🖥 System (eller Alle). Ændringer
   slår igennem fra næste opgave. Her ligger også **🧪 Modeltest** (se nedenfor) og **⚡ Hastighedstest**.
+  Under ⚙ Kørsel ligger **🧭 Stående instrukser**: faste regler til planlæggeren (fx "commit efter
+  hver milepæl"), som også milepæls-reviewet skal respektere.
 - **Spørgsmål:** knapper til godkendelse og et felt til rettelser.
 - **Projektvælger:** skift mellem projekter, og start eller sæt dem på pause. Der kører kun ét
   ad gangen; et nyt kan sættes i kø.
@@ -366,7 +374,8 @@ kort grund, aldrig kode.
   analysere den. Vagten ser kun på det, der committes nu (staged mod HEAD), så commits
   lavet uden om orchestratoren, mens opgaven kørte, nævnes i loggen og stoppes ikke.
 - **Test-review og milepæls-review** med en cloud-model. Vigtige fund sender opgaven
-  tilbage til workeren én gang.
+  tilbage til workeren én gang. Milepæls-reviewet bebrejder ikke milepælen commits, du selv
+  har lavet undervejs.
 - **Sandkasse.** dsh-workeren kører i en sandkasse. Test-broen kører kun den test,
   planlæggeren har skrevet, og ingen andre kommandoer.
 - **Hemmeligheder holdes ude af git:** `web-token.txt`, `notify.txt`, `projects.json` og alt
@@ -390,6 +399,7 @@ I hvert projekt:
     ├── RUN.json         # kører den? (ikke i git)
     ├── QUESTION.json    # spørgsmål, der venter på svar (ikke i git)
     ├── WISHES.json      # ønsker om nye funktioner (ikke i git)
+    ├── USER_NOTE.txt    # stående instrukser til planlæggeren (ikke i git)
     └── logs/            # prompts, svar, tests, reviews, priser (ikke i git)
 ```
 
@@ -416,6 +426,7 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_LOOP_ABORT` | 8 | Stopper workeren, når den kalder det samme værktøj med de samme argumenter så mange gange i træk. `0` = aldrig |
 | `ORCH_REVIEW_TESTS` | 1 | `0` slår test-review fra |
 | `ORCH_REVIEW_MILESTONE` | 1 | `0` slår milepæls-review fra |
+| `ORCH_DOC_GATE` | 1 | `0` slår genkørslen af milepælens dokumentationstests efter dokumentationstrinnet fra |
 | `ORCH_WEB_PORT` | 8765 | Websidens port |
 | `ORCH_WEB_HOST` | `0.0.0.0` | `127.0.0.1` gør siden usynlig på hjemmenettet |
 | `ORCH_NTFY` | | ntfy-emne eller -adresse i stedet for `notify.txt` |

@@ -291,6 +291,27 @@ def stop_reason_of(orch):
     return None
 
 
+def user_note(orch):
+    """Standing instructions to the planner (.orch/USER_NOTE.txt), written from the ⚙ tab."""
+    try:
+        return (orch / "USER_NOTE.txt").read_text(encoding="utf-8-sig", errors="replace")[:4000]
+    except OSError:
+        return ""
+
+
+def user_note_save(orch, text):
+    """Save (or, when empty, remove) .orch/USER_NOTE.txt; kept out of the project's git."""
+    text = str(text or "").strip()[:4000]
+    _exclude(orch.parent, ".orch/USER_NOTE*")
+    if text:
+        tmp = orch / "USER_NOTE.tmp"
+        tmp.write_text(text + "\n", encoding="utf-8")
+        os.replace(tmp, orch / "USER_NOTE.txt")
+    else:
+        (orch / "USER_NOTE.txt").unlink(missing_ok=True)
+    return text
+
+
 def project_state(orch):
     plan = read_json(orch / "plan.json") or {}
     run = read_json(orch / "RUN.json") or {}
@@ -341,6 +362,7 @@ def project_state(orch):
                                   "cloud": t.get("worker") == "cloud"} for t in (m.get("tasks") or [])]}
                        for i, m in enumerate(ms)],
         "goal": str(plan.get("goal") or "")[:20000],
+        "user_note": user_note(orch).strip(),
         "cloud_usd": spent.get("usd"),
         "task_spent": {"id": spent.get("task_id"), "usd": spent.get("task_usd")},
         "timeout_min": _timeout_min(orch, run),
@@ -2195,6 +2217,12 @@ def _route_post(self):
                 return self._send(400, {"error": "tom besked"})
             tip_add(orch, text, remove=rm or None)
             return self._send(200, {"ok": True, "tips": tips_state(orch)})
+        if u.path == "/api/user_note":
+            try:
+                text = user_note_save(orch, body.get("text") if isinstance(body, dict) else "")
+            except OSError as e:
+                return self._send(500, {"error": str(e)})
+            return self._send(200, {"ok": True, "user_note": text})
         if u.path == "/api/wish":
             err = wish_edit(orch, body if isinstance(body, dict) else {})
             return self._send(400, {"error": err}) if err else self._send(200, {"ok": True, "wishes": wishes_state(orch)})
@@ -3316,6 +3344,11 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 #xpn{flex:none;font:700 11.5px ui-monospace,Consolas,monospace;color:var(--green);letter-spacing:.3px}
 #xpn small{color:var(--dim);font-weight:400}
 #xp:empty,#xp.none{display:none}
+#notec{margin-top:12px;padding:12px;border-radius:14px;background:var(--panel);border:1px solid var(--line)}
+#notec:empty{display:none}
+#notec .syh{display:flex;justify-content:space-between;align-items:baseline;font:700 14px system-ui,sans-serif;margin-bottom:4px}
+#notec .syh small{font-weight:400;font-size:11.5px;color:var(--dim)}
+#notec textarea{box-sizing:border-box;width:100%;min-height:96px;margin-top:6px;background:#14161a;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px;font:inherit;resize:vertical}
 #push{margin-top:12px;padding:12px;border-radius:14px;background:var(--panel);border:1px solid var(--line)}
 #push:empty{display:none}
 #push .syh{display:flex;justify-content:space-between;align-items:baseline;font:700 14px system-ui,sans-serif;margin-bottom:8px}
@@ -3583,7 +3616,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
   <div class="pane" id="p-plan"><div id="plan"></div></div>
   <div class="pane" id="p-set"><div id="set"><div id="setstat"><span class="si">⏳</span><span>Henter indstillinger …</span></div>
     <div id="setgrp"><button data-g="run">⚙ Kørsel</button><button data-g="test">🧪 Modeller og test</button><button data-g="sys">🖥 System</button><button data-g="all">Alle</button></div>
-    <div id="sysc" data-g="sys"></div><div id="push" data-g="sys"></div><div id="spend" data-g="sys"></div><div id="mstat" data-g="sys"></div><div id="bench" data-g="test"></div><div id="speed" data-g="test"></div><div class="presets" id="presets" data-g="run"></div><div id="setform" data-g="run"></div><div id="setdiff"></div><button class="sreset" id="setreset">Nulstil alt til standard</button>
+    <div id="sysc" data-g="sys"></div><div id="push" data-g="sys"></div><div id="spend" data-g="sys"></div><div id="mstat" data-g="sys"></div><div id="bench" data-g="test"></div><div id="speed" data-g="test"></div><div class="presets" id="presets" data-g="run"></div><div id="setform" data-g="run"></div><div id="notec" data-g="run"></div><div id="setdiff"></div><button class="sreset" id="setreset">Nulstil alt til standard</button>
     <div id="setbar"><span class="n">Ingen ændringer</span><button id="setundo" disabled>Fortryd</button>
       <button class="pri" id="setsave" disabled>Gem</button></div></div></div>
   <button id="jump">↓ nyeste</button>
@@ -4411,6 +4444,7 @@ function render(s){
   // footer
   renderXP(s); renderFoot(s);
   setStat();
+  if (pane === "set") renderNote();
   const pb = $("#pause"), sp = s.stop || {};
   $("#kill").style.display = s.running ? "" : "none";
   const canStart = !s.running && !!s.pid;
@@ -4911,7 +4945,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".pane").forEach(x => x.classList.toggle("on", x.id === "p-"+pane));
   if (pane === "live") lscroll();
   if (pane === "live" || pane === "todo") todoLoad(true);
-  if (pane === "set") { loadSettings(setLoaded && !Object.keys(setChanges()).length); loadSys(); loadStats(); loadSpend(); loadPush(); loadBench(); }
+  if (pane === "set") { loadSettings(setLoaded && !Object.keys(setChanges()).length); loadSys(); loadStats(); loadSpend(); loadPush(); loadBench(); renderNote(); }
   else if (follow[pane]) { const box = $("#p-"+pane); box.scrollTop = box.scrollHeight; }
   updJump();
 });
@@ -5807,6 +5841,31 @@ function markSet(){
     const p = PRESETS[+el.dataset.x][3];
     el.classList.toggle("on", Object.keys(cur).every(k => (cur[k] || "") === (p[k] || ""))); });
   setStat();
+}
+function renderNote(){
+  if (!state) return;
+  const v = state.user_note || "", e = $("#notec");
+  if (!e || e.dataset.v === v) return;
+  if (document.activeElement && document.activeElement.id === "notet") return;  // do not overwrite while typing
+  e.dataset.v = v;
+  e.innerHTML = `<div class="syh"><span>🧭 Stående instrukser</span><small>til planlæggeren</small></div>` +
+    `<div class="gnote" style="margin:0">Faste regler, som planlæggeren får med ved hver ny milepæl (og milepæls-reviewet skal respektere). Gemmes i .orch/USER_NOTE.txt. Tom = ingen.</div>` +
+    `<textarea id="notet" maxlength="4000" placeholder="Fx: Lav altid git commit efter hver milepæl. Brug kun standardbiblioteket."></textarea>` +
+    `<button class="pri gbtn" id="notesave" style="margin-top:8px">Gem instrukser</button>`;
+  const ta = $("#notet"); ta.value = v;
+  ta.addEventListener("input", () => { $("#notesave").disabled = ta.value.trim() === v; });
+  $("#notesave").disabled = true;
+  $("#notesave").onclick = async () => {
+    const t = ta.value.trim();
+    try {
+      const r = await post("/api/user_note", {text: t});
+      state.user_note = r.user_note || "";
+      delete e.dataset.v;   // redraw with the saved text
+      ta.blur();
+      toast(t ? "🧭 Stående instrukser gemt" : "🧭 Stående instrukser ryddet");
+      renderNote();
+    } catch (err) { toast("Ikke gemt: " + err.message); }
+  };
 }
 function setStat(){
   const e = $("#setstat"); if (!e || !setLoaded) return;

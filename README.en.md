@@ -84,7 +84,9 @@ flowchart TD
 
 1. **Planning.** The planner reads the goal, `HANDOVER.md`, `analyse.md`, the git log and
    earlier runs. It proposes **one milestone at a time** with 2-8 small tasks. Each task has
-   a prompt, the files it may touch, a test command and a "done when".
+   a prompt, the files it may touch, a test command and a "done when". Your standing
+   instructions (**🧭 Stående instrukser** under ⚙ › Kørsel, saved in `.orch/USER_NOTE.txt`) are
+   included every time.
 2. **Approval.** You answer yes, stop, or write corrections, and it plans again.
 3. **Execution.** Each task runs in a new worker session with an empty context.
 4. **Test.** The orchestrator runs the test itself. If it passes, the changes are reviewed
@@ -93,9 +95,14 @@ flowchart TD
    stronger cloud model can take over, or the planner splits the task, skips it or asks you.
    If Claude Code is installed, Claude can also take over after a number of failures
    (default 3).
-6. **Documentation.** When a milestone is done, its diff is reviewed. The planner then
-   writes a section in `analyse.md` and a new `HANDOVER.md` before planning the next
-   milestone.
+6. **Documentation.** When a milestone is done, its diff is reviewed. Commits made outside
+   the orchestrator meanwhile (by you or another session) do not count as the milestone's
+   work: the reviewer is told they are yours and out of scope, and files only they changed
+   are left out. The planner then writes the milestone's section in `analyse.md` (an existing
+   section for the same milestone is replaced, so there are no duplicates) and a new
+   `HANDOVER.md`. Afterwards the milestone's documentation tests run again; if the new text
+   breaks them, the old text is put back, and that is noted in the commit message and sent as
+   a push. Then the next milestone is planned.
 
 All state lives in `<project>/.orch/`. You can stop at any time and continue later where you
 left off.
@@ -261,6 +268,8 @@ running and shows all projects. The interface is in Danish.
 - **⚙ Settings:** planner, worker, models, cloud, reviews, timeouts and daily budget. The tabs
   at the top split them into ⚙ Kørsel, 🧪 Modeller og test and 🖥 System (or Alle). Changes take
   effect from the next task. The **🧪 Model test** and **⚡ Speed test** live here too (see below).
+  Under ⚙ Kørsel are the **🧭 Stående instrukser** (standing instructions): fixed rules for the
+  planner (e.g. "commit after every milestone") that the milestone review must respect too.
 - **Questions:** buttons for approval and a field for corrections.
 - **Project picker:** switch between projects, and start or pause them. Only one runs at a
   time; another can be queued.
@@ -369,7 +378,8 @@ a short reason, never code.
   guard only looks at what is committed now (staged vs HEAD), so commits made outside
   the orchestrator while the task ran are named in the log and not stopped.
 - **Test review and milestone review** with a cloud model. Important findings send the task
-  back to the worker once.
+  back to the worker once. The milestone review does not blame the milestone for commits you
+  made yourself meanwhile.
 - **Sandbox.** The dsh worker runs in a sandbox. The test bridge only runs the test the
   planner wrote, and no other commands.
 - **Secrets stay out of git:** `web-token.txt`, `notify.txt`, `projects.json` and everything
@@ -393,6 +403,7 @@ In each project:
     ├── RUN.json         # is it running? (not in git)
     ├── QUESTION.json    # question waiting for an answer (not in git)
     ├── WISHES.json      # feature wishes from you (not in git)
+    ├── USER_NOTE.txt    # standing instructions for the planner (not in git)
     └── logs/            # prompts, replies, tests, reviews, costs (not in git)
 ```
 
@@ -420,6 +431,7 @@ important:
 | `ORCH_LOOP_ABORT` | 8 | Stops the worker when it calls the same tool with the same arguments that many times in a row. `0` = never |
 | `ORCH_REVIEW_TESTS` | 1 | `0` turns test review off |
 | `ORCH_REVIEW_MILESTONE` | 1 | `0` turns milestone review off |
+| `ORCH_DOC_GATE` | 1 | `0` turns off re-running the milestone's documentation tests after the documentation step |
 | `ORCH_WEB_PORT` | 8765 | The web view's port |
 | `ORCH_WEB_HOST` | `0.0.0.0` | `127.0.0.1` hides the page from the home network |
 | `ORCH_NTFY` | | ntfy topic or address instead of `notify.txt` |
