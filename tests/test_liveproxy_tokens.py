@@ -107,6 +107,34 @@ class EndToEndTest(unittest.TestCase):
                 fake.server_close()
         self.assertIn("slut: 777 tokens", text)
         self.assertEqual(p.total_tokens, 777)
+        # The stream lasted under MIN_RATE_S: no tok/s, rather than a far too high one.
+        self.assertNotIn("tok/s", text.split("slut:")[-1])
+
+
+class RateThresholdTest(unittest.TestCase):
+    """tok/s only after MIN_RATE_S seconds of generation."""
+
+    def setUp(self):
+        self.p = liveproxy.LiveProxy("http://127.0.0.1:9")
+        self.p.calls, self.p.active = 1, True
+
+    def tearDown(self):
+        self.p.server.shutdown()
+        self.p.server.server_close()
+
+    def test_short_generation_shows_no_rate(self):
+        import time
+        now = time.time()
+        self.p.tokens, self.p.first_token, self.p.last_token = 300, now - 0.8, now
+        line = self.p.status()
+        self.assertIn("300 tokens", line)
+        self.assertNotIn("tok/s", line)
+
+    def test_long_generation_shows_rate(self):
+        import time
+        now = time.time()
+        self.p.tokens, self.p.first_token, self.p.last_token = 2000, now - 10, now
+        self.assertIn("(200 tok/s)", self.p.status())
 
 
 if __name__ == "__main__":

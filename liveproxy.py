@@ -29,6 +29,10 @@ LOOP_WINDOW, LOOP_EVERY, LOOP_HITS = 400, 1000, 2
 # and the proxy closes the call to Ollama, so the model stops working on an answer
 # nobody is waiting for (otherwise the retry queues behind it).
 KEEPALIVE_S = 30
+# tok/s is shown only once the model has generated for at least this long. In a short call much of
+# the output (a tool call, unstreamed thinking) arrives as one burst at the end, so the time from
+# first to last piece is far too short and tok/s far too high (500 tok/s against 190 in the test).
+MIN_RATE_S = 3.0
 
 
 # The worker harness has one shell tool, named "pwsh". Some models call it by their own name
@@ -151,7 +155,7 @@ class LiveProxy:
                 waited = now - (self.call_start or now)
                 return f"modellen læser prompten ({waited/60:.0f} min, intet output endnu)"
             dur = max(1e-6, (self.last_token or now) - self.first_token)
-            rate = self.tokens / dur if self.tokens > 1 else 0
+            rate = self.tokens / dur if self.tokens > 1 and dur >= MIN_RATE_S else 0
             tail = " ".join(self.tail.split())[-70:]
             quiet = now - (self.last_token or now)
             if quiet > 90:
@@ -159,8 +163,9 @@ class LiveProxy:
                         if self.phase == "tool" else "intet nyt fra modellen")
                 return (f"{PHASE_NAMES.get(self.phase, '?')} · {self.tokens:,} tokens · stille i "
                         f"{quiet/60:.0f} min: {what}").replace(",", ".")
-            return (f"{PHASE_NAMES.get(self.phase, '?')} · {self.tokens:,} tokens ({rate:.0f} tok/s)"
-                    .replace(",", ".") + (f' · "…{tail}"' if tail else ""))
+            return (f"{PHASE_NAMES.get(self.phase, '?')} · {self.tokens:,} tokens"
+                    + (f" ({rate:.0f} tok/s)" if rate else "")
+                    ).replace(",", ".") + (f' · "…{tail}"' if tail else "")
 
     def pop_events(self):
         with self.lock:
@@ -347,7 +352,7 @@ class LiveProxy:
                         self.total_tokens += self.usage_tokens - self.tokens
                         toks = self.tokens = self.usage_tokens
                     gen = (self.last_token or 0) - (self.first_token or 0)   # generation time, from first to last token
-                    rate = toks / gen if toks > 1 and gen > 0.5 else 0
+                    rate = toks / gen if toks > 1 and gen >= MIN_RATE_S else 0
                     if aborted:
                         self.events.append(f"modelkald #{self.calls} blev afbrudt af dsh efter "
                                            f"{dur/60:.1f} min ({toks} tokens)")
