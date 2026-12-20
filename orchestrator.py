@@ -2705,6 +2705,34 @@ _PS_WRAPPER = re.compile(
     re.IGNORECASE | re.DOTALL)
 
 
+# A test command is code, but planners sometimes write prose into it ("python x.py -> exit 0;
+# findings/x.txt slutter med OK"). PowerShell then runs every piece: a bare file name opens that
+# file in its program (Notepad for .txt), and the test always fails. Keep only the real commands.
+_TEST_PROSE = re.compile(r"\s->\s|\bslutter med\b|\bgiver exit\b|\bprinter\b|\bog exit\b", re.I)
+_TEST_CMD = re.compile(r"^\s*(?:&\s*)?(?:python3?|py|pytest|node|npm|npx|pwsh|powershell|dotnet|gradle|"
+                       r"\.[\\/]gradlew(?:\.bat)?|cmd|git|go|cargo|java|Test-Path|Select-String|Get-Content|"
+                       r"if\b|exit\b|\$|\.[\\/]\S+\.(?:ps1|bat|cmd|exe))", re.I)
+
+
+def clean_test(test):
+    """(command to run, what was dropped) for a test command with prose in it; unchanged otherwise."""
+    if not test or not _TEST_PROSE.search(test):
+        return test, []
+    keep, dropped = [], []
+    for part in re.split(r";|\n", test):
+        # "python koer_test.py -> python tests\x.py -> exit 0": the bridge script only works inside
+        # the worker's sandbox, so the real test is the next command in the chain.
+        segs = [x.strip() for x in re.split(r"\s->\s", part)]
+        cmd = next((x for x in segs if _TEST_CMD.match(x) and "koer_test" not in x), "")
+        if cmd and not _TEST_PROSE.search(cmd):
+            keep.append(cmd)
+        elif part.strip():
+            dropped.append(part.strip())
+    if not keep:
+        return test, []
+    return "; if ($LASTEXITCODE -ne 0) { exit 1 }; ".join(keep), dropped
+
+
 def test_script(test):
     """Turn a task's test command into a .ps1 body.
 
@@ -2768,6 +2796,15 @@ def exec_test(st, task, tag):
     """Run the task's test outside the sandbox; logs go to <id>-<n>.<tag>.*"""
     # A UTF-8 (BOM) .ps1 file keeps æøå intact; a command-line argument does not.
     base = f"{task['id']}-{task.get('attempts', 0)}.{tag}"
+    fixed, dropped = clean_test(task.get("test", ""))
+    if dropped:
+        say(f"  ⚠ testkommandoen indeholdt tekst, der ikke er kommandoer; kører kun: {fixed}")
+        say(f"    sprunget over: {_short('; '.join(dropped), 200)}")
+        task["test"] = fixed
+        try:
+            st.save()
+        except Exception:
+            pass
     ps1 = st.logs / f"{base}.ps1"
     ps1.write_text(test_script(task["test"]), encoding="utf-8-sig")
     try:
