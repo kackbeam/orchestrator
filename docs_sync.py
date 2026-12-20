@@ -121,6 +121,8 @@ You get the new commits (messages and diff) and the current docs:
   in one is made in the other, in its language.
 - wiki/*.md: the English wiki. The program's interface is Danish; the wiki gives Danish labels with an
   English explanation, e.g. **⏸ Pause**, *Venter på et baggrundsjob* (waiting on a background job).
+- wiki/*-da.md: the same wiki pages in Danish (Page.md and Page-da.md). Keep them mirrored: a change
+  in one page is made in its other-language page too, in its language. A new page needs both versions.
 
 Decide which user-visible behaviour the commits add or change, and update the docs to match:
 - Only document what the diff really shows. Never guess or invent features, options or numbers.
