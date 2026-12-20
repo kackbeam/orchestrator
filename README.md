@@ -360,7 +360,8 @@ kort grund, aldrig kode.
   - nye linjer ligner midlertidig diagnose, mock eller fake
 
   Du kan committe alligevel, sende ændringen tilbage, stoppe, eller få Claude til at
-  analysere den.
+  analysere den. Vagten ser kun på det, der committes nu (staged mod HEAD), så commits
+  lavet uden om orchestratoren, mens opgaven kørte, nævnes i loggen og stoppes ikke.
 - **Test-review og milepæls-review** med en cloud-model. Vigtige fund sender opgaven
   tilbage til workeren én gang.
 - **Sandkasse.** dsh-workeren kører i en sandkasse. Test-broen kører kun den test,

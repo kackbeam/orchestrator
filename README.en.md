@@ -362,7 +362,9 @@ a short reason, never code.
   - a test file was changed without being listed in the task's files
   - new lines look like temporary diagnostics, mocks or fakes
 
-  You can commit anyway, send the change back, stop, or have Claude analyse it.
+  You can commit anyway, send the change back, stop, or have Claude analyse it. The
+  guard only looks at what is committed now (staged vs HEAD), so commits made outside
+  the orchestrator while the task ran are named in the log and not stopped.
 - **Test review and milestone review** with a cloud model. Important findings send the task
   back to the worker once.
 - **Sandbox.** The dsh worker runs in a sandbox. The test bridge only runs the test the
