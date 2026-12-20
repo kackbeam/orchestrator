@@ -2122,6 +2122,11 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
     errtxt = read(log(".err.txt"))
     if final.get("error"):
         result += f"\n(worker-fejl: {final['error']})"
+    if final.get("loop_abort"):
+        call, rep = final["loop_abort"]
+        result += (f"\n(Forsøget blev stoppet: workeren kaldte det samme værktøj med de samme "
+                   f"argumenter {rep} gange i træk: {call}. Kør ikke samme kommando igen og igen; "
+                   f"brug resultatet du fik, eller prøv en anden fremgangsmåde.)")
     if not result.strip():
         result = "(intet svar fra worker)\n" + tail(errtxt, 15, 1500)
     return result
@@ -2249,6 +2254,13 @@ def _drive_worker(cmd, prompt, live, final, log, st):
                 if mins > worker_timeout_min():
                     kill_tree(p.pid)
                     say(f"  worker stoppet efter {worker_timeout_min()} min (timeout)")
+                    break
+                if final.get("loop_abort"):
+                    kill_tree(p.pid)
+                    call, rep = final["loop_abort"]
+                    say(f"  ⛔ worker stoppet: samme værktøjskald {rep} gange i træk ({_short(call, 120)})")
+                    notify(f"{CURRENT_TASK['id'] if CURRENT_TASK else '?'}: worker stoppet efter "
+                           f"{rep} ens værktøjskald i træk", 3, "loop")
                     break
                 if LIVE:
                     for e in LIVE.pop_events():
@@ -2382,6 +2394,14 @@ def model_context_size():
     return 65536
 
 
+def loop_abort_after():
+    """Stop the worker after this many identical tool calls in a row (ORCH_LOOP_ABORT, 0 = never)."""
+    try:
+        return max(0, int(os.environ.get("ORCH_LOOP_ABORT", "8") or 0))
+    except ValueError:
+        return 8
+
+
 def follow_events(stream, path, final):
     """Read dsh --json events, keep them in a log, print a short live view.
 
@@ -2424,6 +2444,11 @@ def follow_events(stream, path, final):
                 if final["_rep"] == 3:
                     loop_alert(final, f"workeren har kaldt {name} med præcis de samme argumenter "
                                       "3 gange i træk")
+                limit = loop_abort_after()
+                if limit and final["_rep"] >= limit and not final.get("loop_abort"):
+                    # _drive_worker sees this and stops the worker (it would otherwise run
+                    # in circles until the timeout).
+                    final["loop_abort"] = (f"{name} {_args_summary(args)[:160]}", final["_rep"])
             elif t == "tool_result":
                 bad = ev.get("error") or ev.get("status") not in (None, "completed")
                 if bad:
