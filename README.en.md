@@ -100,9 +100,9 @@ flowchart TD
    work: the reviewer is told they are yours and out of scope, and files only they changed
    are left out. The planner then writes the milestone's section in `analyse.md` (an existing
    section for the same milestone is replaced, so there are no duplicates) and a new
-   `HANDOVER.md`. Afterwards the milestone's documentation tests run again; if the new text
-   breaks them, the old text is put back, and that is noted in the commit message and sent as
-   a push. Then the next milestone is planned.
+   `HANDOVER.md`, where other milestones' sections are put back word for word. Afterwards the
+   milestone's whole gate runs again; if the new text breaks it, the old text is put back, and
+   that is noted in the commit message and sent as a push. Then the next milestone is planned.
 
 All state lives in `<project>/.orch/`. You can stop at any time and continue later where you
 left off.
@@ -276,7 +276,10 @@ running and shows all projects. The interface is in Danish.
 - **▶ Start:** when the project shown is stopped, **⏸ Pause** at the bottom becomes **▶ Start**.
 - **⛔ Nødstop** (emergency stop): stops the run at once (tap twice) without finishing the
   current task. The second tap must come 1–5 seconds after the first, and the button turns
-  red while it waits for it. **⏸ Pause** finishes the task first.
+  red while it waits for it. **⏸ Pause** finishes the task first. The web page checks that the
+  process in `.orch/RUN.json` is still the orchestrator that wrote the file (its start time),
+  so a pid Windows gave to another program after a run is neither shown as running nor
+  killed. `RUN.json` is removed when the run ends.
 
 The page follows along while the model works, and reloads itself when `webview.py` changes.
 It is built phone-first but also works on a big screen. On a wide screen all tabs share one
@@ -431,7 +434,7 @@ important:
 | `ORCH_LOOP_ABORT` | 8 | Stops the worker when it calls the same tool with the same arguments that many times in a row. `0` = never |
 | `ORCH_REVIEW_TESTS` | 1 | `0` turns test review off |
 | `ORCH_REVIEW_MILESTONE` | 1 | `0` turns milestone review off |
-| `ORCH_DOC_GATE` | 1 | `0` turns off re-running the milestone's documentation tests after the documentation step |
+| `ORCH_DOC_GATE` | 1 | `0` turns off re-running the milestone's gate after the documentation step |
 | `ORCH_WEB_PORT` | 8765 | The web view's port |
 | `ORCH_WEB_HOST` | `0.0.0.0` | `127.0.0.1` hides the page from the home network |
 | `ORCH_NTFY` | | ntfy topic or address instead of `notify.txt` |

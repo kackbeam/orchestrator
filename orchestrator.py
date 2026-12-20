@@ -1202,9 +1202,28 @@ def supervise(st):
             except KeyboardInterrupt:
                 continue   # the child got Ctrl+C too; let it finish and save
         if rc != RELOAD_EXIT:
+            clear_run_file(st, p.pid)
             after_run(st, hosting)
             sys.exit(rc)
         reloaded = True
+
+
+def clear_run_file(st, pid):
+    """The run has ended: remove .orch/RUN.json if it is still the child's. Left behind, it
+    points at a pid Windows may give to an unrelated process, which then looks like a run
+    (and the web page's nødstop would kill it)."""
+    f = st.dir / "RUN.json"
+    try:
+        info = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        info = None
+    if isinstance(info, dict) and info.get("pid") not in (None, pid):
+        return   # another run wrote it meanwhile
+    for n in ("RUN.json", "RUN.lock"):
+        try:
+            (st.dir / n).unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def after_run(st, hosting):
@@ -1751,7 +1770,10 @@ SECTION, often written by the milestone's own documentation task): keep every st
 fact and the exact wording of its key terms, since the milestone's own tests may check
 them, and extend it rather than rewrite it. handover_md: the COMPLETE new HANDOVER.md,
 keeping all still-valid facts and key terms from the old one, updating status, adding the
-milestone, and ending with "Næste 3 skridt". Be factual: only claim what task results and
+milestone, and ending with "Næste 3 skridt". Copy text about earlier milestones, sections the
+user wrote and the introduction unchanged unless a fact in it is no longer true; sections for
+other milestones ("## M<n> – ...") are put back word for word anyway. Never reword existing
+text to get around a test's forbidden words. Be factual: only claim what task results and
 tests show. Commits listed as made by the user outside the orchestrator are not the
 milestone's work: do not credit them to it."""
 
@@ -3330,15 +3352,18 @@ def fix_section_heading(m, section):
 
 
 def doc_gate_tasks(m):
-    """The milestone's tests that guard its documentation: done tasks that wrote analyse.md or
-    HANDOVER.md, plus the last done task (usually the milestone's combined gate)."""
+    """The milestone's whole gate, to run again after the documentation step: the tests of all
+    done tasks, those that wrote analyse.md or HANDOVER.md first (they fail fastest on a doc
+    change) and the last done task (usually the combined gate, with older milestones'
+    regression gates) last. A test command shared by several tasks runs once."""
     done = [t for t in m.get("tasks", []) if t.get("status") == "done" and str(t.get("test") or "").strip()]
-    pick = [t for t in done
+    if not done:
+        return []
+    docs = [t for t in done[:-1]
             if any(norm_path(f).split("/")[-1].lower() in DOC_FILES for f in t.get("files", []))]
-    if done:
-        pick.append(done[-1])
+    rest = [t for t in done[:-1] if t not in docs]
     seen, out = set(), []
-    for t in pick:
+    for t in docs + rest + [done[-1]]:
         if t["test"] not in seen:
             seen.add(t["test"])
             out.append(t)
@@ -3346,15 +3371,33 @@ def doc_gate_tasks(m):
 
 
 def run_doc_gate(st, m, tag):
-    """Run the milestone's documentation tests again; returns the ids of those that failed."""
-    failed = []
+    """Run the milestone's gate again; stops at the first red test and returns its id (in a
+    list), or [] when everything passed."""
     for t in doc_gate_tasks(m):
         ok, out = exec_test(st, t, tag)
-        say(f"  doc-gate {t['id']}: {'bestået' if ok else 'FEJLEDE'}")
+        say(f"  gate {t['id']}: {'bestået' if ok else 'FEJLEDE'}")
         if not ok:
-            failed.append(t["id"])
             say(tail(out, 8, 800))
-    return failed
+            return [t["id"]]
+    return []
+
+
+def keep_other_sections(old, new, m):
+    """HANDOVER.md: put the old text of every other milestone's section ("## M<n> – ...") back
+    word for word, so the documentation step only changes the current milestone's part."""
+    me = milestone_key(m)
+    keys = []
+    for l in old.splitlines():
+        mt = re.match(r"##\s+(M\d+)(?![\w.])", l)
+        if mt and mt.group(1) != me and mt.group(1) not in keys:
+            keys.append(mt.group(1))
+    lines = old.splitlines(keepends=True)
+    for k in keys:
+        other = {"title": k}
+        if milestone_sections(new, other):
+            text = "".join("".join(lines[a:b]) for a, b in milestone_sections(old, other))
+            new = replace_milestone_section(new, other, text)
+    return new
 
 
 def summarize_milestone(st, planner, m):
@@ -3395,39 +3438,41 @@ def summarize_milestone(st, planner, m):
     s = pcall(planner, "dokumentation af milepælen", SUMMARY_SYSTEM, user, SUMMARY_SCHEMA, effort="medium")
     section = fix_section_heading(m, str(s.get("analyse_section") or ""))
     new_analyse = replace_milestone_section(old_analyse, m, section)
-    new_handover = str(s.get("handover_md") or "").strip() + "\n"
+    new_handover = keep_other_sections(old_handover, str(s.get("handover_md") or "").strip() + "\n", m)
     analyse_p.write_text(new_analyse, encoding="utf-8")
     handover_p.write_text(new_handover, encoding="utf-8")
-    # The milestone's gate passed before this step: run its documentation tests again, and
+    # The milestone's gate passed before this step: run its tests again (the whole gate), and
     # undo what breaks them rather than commit a red gate.
     gate_note, red = "", False
     if DOC_GATE and doc_gate_tasks(m):
-        say("  kører milepælens doc-gate igen efter dokumentationen ...")
+        say("  kører milepælens gate igen efter dokumentationen ...")
         failed = run_doc_gate(st, m, "doktjek")
         if failed:
-            analyse_p.write_text(old_analyse, encoding="utf-8")
-            say("  ⚠ dokumentationen brød doc-gaten: prøver med det gamle analyse.md-afsnit")
-            failed2 = run_doc_gate(st, m, "doktjek2")
-            if not failed2:
-                gate_note = "analyse.md urørt: det nye afsnit brød " + ", ".join(failed)
-            else:
-                handover_p.write_text(old_handover, encoding="utf-8")
-                say("  ⚠ stadig rød: prøver også med det gamle HANDOVER.md")
-                failed3 = run_doc_gate(st, m, "doktjek3")
-                if not failed3:
-                    gate_note = "analyse.md og HANDOVER.md urørt: de nye versioner brød " + ", ".join(failed)
-                else:   # red without the new text too: not the documentation's fault
-                    red = True
-                    analyse_p.write_text(new_analyse, encoding="utf-8")
-                    handover_p.write_text(new_handover, encoding="utf-8")
-                    gate_note = ("doc-gaten fejler også uden den nye dokumentation ("
-                                 + ", ".join(failed3) + "); se testloggen")
+            say("  ⚠ dokumentationen brød milepælens gate: prøver at lægge den gamle tekst tilbage")
+            # Undo as little as possible: first each file on its own, then both.
+            tries = [("analyse.md urørt", old_analyse, new_handover),
+                     ("HANDOVER.md urørt", new_analyse, old_handover),
+                     ("analyse.md og HANDOVER.md urørt", old_analyse, old_handover)]
+            last = failed
+            for i, (what, a_txt, h_txt) in enumerate(tries, 2):
+                analyse_p.write_text(a_txt, encoding="utf-8")
+                handover_p.write_text(h_txt, encoding="utf-8")
+                last = run_doc_gate(st, m, f"doktjek{i}")
+                if not last:
+                    gate_note = f"{what}: den nye tekst brød " + ", ".join(failed)
+                    break
+            else:   # red without the new text too: not the documentation's fault
+                red = True
+                analyse_p.write_text(new_analyse, encoding="utf-8")
+                handover_p.write_text(new_handover, encoding="utf-8")
+                gate_note = ("gaten fejler også uden den nye dokumentation ("
+                             + ", ".join(last) + "); se testloggen")
         m["doc_gate"] = {"ok": not red, "failed": failed, "note": gate_note}
         if gate_note:
             say(f"  ⚠ {gate_note}")
             notify(f"⚠ {m['title'][:60]}: {gate_note}", 4, "error")
         else:
-            say("  ✔ doc-gaten er stadig grøn efter dokumentationen")
+            say("  ✔ milepælens gate er stadig grøn efter dokumentationen")
     m["status"] = "done"
     m["finished_at"] = time.time()
     st.save()

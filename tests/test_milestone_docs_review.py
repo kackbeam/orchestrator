@@ -274,7 +274,36 @@ class SummarizeDocGateTest(unittest.TestCase):
                        {"id": "B", "status": "done", "test": "b", "files": ["analyse.md"]},
                        {"id": "C", "status": "skipped", "test": "c", "files": ["HANDOVER.md"]},
                        {"id": "D", "status": "done", "test": "d", "files": ["tests/t.py"]}]}
-        self.assertEqual([t["id"] for t in orchestrator.doc_gate_tasks(m)], ["B", "D"])
+        # The whole gate: doc tasks first, the last task (combined gate) last, skipped ones out.
+        self.assertEqual([t["id"] for t in orchestrator.doc_gate_tasks(m)], ["B", "A", "D"])
+
+    def test_other_milestones_handover_sections_are_kept_word_for_word(self):
+        old = ("# Handover\n\n## M0 – Før (2026-12-19)\nIngen medicinske påstande.\n\n"
+               "## M1 – Test (2026-12-20)\ngammel\n")
+        (self.root / "HANDOVER.md").write_text(old, encoding="utf-8")
+        reworded = ("# Handover\n\n## M0 – Før (2026-12-19)\nIngen affirmative påstande.\n\n"
+                    "## M1 – Test (2026-12-20)\nny status\n")
+        self.run_summary("## M1 – Test (2026-12-20)\nrækkefølge og mere\n", handover=reworded)
+        text = (self.root / "HANDOVER.md").read_text(encoding="utf-8")
+        self.assertIn("Ingen medicinske påstande.", text)
+        self.assertNotIn("affirmative", text)
+        self.assertIn("ny status", text)          # the current milestone's part may change
+
+    def test_whole_gate_runs_after_the_doc_step(self):
+        # A non-doc task's test guards an older text in HANDOVER.md outside any milestone section.
+        (self.root / "check_intro.py").write_text(
+            'import sys\nsys.exit(0 if "Ingen medicinske" in open("HANDOVER.md", encoding="utf-8").read() else 1)\n',
+            encoding="utf-8")
+        (self.root / "HANDOVER.md").write_text("# Handover\nIngen medicinske påstande.\n", encoding="utf-8")
+        exe = sys.executable.replace("'", "''")
+        self.m["tasks"].append({"id": "M1.T2", "status": "done", "title": "gate", "done_when": "x",
+                                "test": f"& '{exe}' check_intro.py", "files": ["check_intro.py"]})
+        self.run_summary("## M1 – Test (2026-12-20)\nrækkefølge og mere\n",
+                         handover="# Handover\nIngen affirmative påstande.\n")
+        self.assertIn("Ingen medicinske", (self.root / "HANDOVER.md").read_text(encoding="utf-8"))
+        self.assertIn("rækkefølge og mere", (self.root / "analyse.md").read_text(encoding="utf-8"))
+        self.assertEqual(self.m["doc_gate"]["failed"], ["M1.T2"])
+        self.assertIn("HANDOVER.md urørt", self.m["doc_gate"]["note"])
 
 
 if __name__ == "__main__":

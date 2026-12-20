@@ -63,6 +63,50 @@ def pid_alive(pid):
     return bool(ok) and code.value == 259 and is_py    # STILL_ACTIVE and a Python process
 
 
+def process_started(pid):
+    """When the process with this pid was created (epoch seconds), or None if unknown."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return None
+    if os.name != "nt":
+        try:   # Linux: field 22 of /proc/<pid>/stat is the start time in clock ticks after boot
+            stat = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+            boot = next(float(l.split()[1]) for l in Path("/proc/stat").read_text().splitlines()
+                        if l.startswith("btime "))
+            return boot + int(stat[19]) / os.sysconf("SC_CLK_TCK")
+        except (OSError, ValueError, IndexError, StopIteration, AttributeError):
+            return None
+    import ctypes
+    k = ctypes.windll.kernel32
+    h = k.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return None
+    try:
+        t = [ctypes.c_ulonglong() for _ in range(4)]   # creation, exit, kernel, user (FILETIME)
+        if not k.GetProcessTimes(h, *[ctypes.byref(x) for x in t]):
+            return None
+        return t[0].value / 1e7 - 11644473600          # 100 ns since 1601 -> Unix epoch
+    finally:
+        k.CloseHandle(h)
+
+
+def run_alive(run):
+    """True if RUN.json's process is still the orchestrator that wrote it. Windows reuses pids:
+    a stale RUN.json (a run that ended without removing it) may point at an unrelated process,
+    even a Python one. The orchestrator writes "started" after it starts, so a process created
+    later than that is someone else."""
+    run = run or {}
+    if not pid_alive(run.get("pid")):
+        return False
+    try:
+        started = float(run.get("started"))
+    except (TypeError, ValueError):
+        return True    # an old RUN.json without "started": the pid check is all we have
+    created = process_started(run.get("pid"))
+    return created is None or created <= started + 2
+
+
 def read_json(p):
     try:
         return json.loads(p.read_text(encoding="utf-8-sig"))
@@ -315,7 +359,7 @@ def user_note_save(orch, text):
 def project_state(orch):
     plan = read_json(orch / "plan.json") or {}
     run = read_json(orch / "RUN.json") or {}
-    running = pid_alive(run.get("pid"))
+    running = run_alive(run)
     q = read_json(orch / "QUESTION.json") if running else None
     if q and not pid_alive(q.get("pid")):
         q = None
@@ -1776,7 +1820,7 @@ def projects(extra=None):
 
 
 def project_running(proj):
-    return pid_alive((read_json(Path(proj) / ".orch" / "RUN.json") or {}).get("pid"))
+    return run_alive(read_json(Path(proj) / ".orch" / "RUN.json"))
 
 
 def pick_orch(handler):
@@ -2237,12 +2281,13 @@ def _route_post(self):
         if u.path == "/api/kill":   # emergency stop: ends the run now, the current task is not finished
             if not project_running(orch.parent):
                 return self._send(409, {"error": "Orchestratoren kører ikke"})
-            pid = int((read_json(orch / "RUN.json") or {}).get("pid") or 0)
+            run = read_json(orch / "RUN.json") or {}
+            pid = int(run.get("pid") or 0)
             tmp = orch / "STOPPED.tmp"
             tmp.write_text(json.dumps({"reason": "Nødstop: stoppet med det samme fra websiden (opgaven er ikke færdig)",
                                        "at": time.strftime("%H:%M:%S")}, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, orch / "STOPPED.json")
-            if pid and pid_alive(pid):
+            if pid and run_alive(run):   # never kill a process that only reuses the pid
                 if os.name == "nt":
                     subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
                 else:

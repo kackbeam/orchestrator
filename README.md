@@ -98,9 +98,10 @@ flowchart TD
    uden om orchestratoren undervejs (af dig eller en anden session) tæller ikke som milepælens
    arbejde: revieweren får at vide, at de er dine og uden for scope, og filer kun de har ændret,
    er udeladt. Planlæggeren skriver så milepælens afsnit i `analyse.md` (et eksisterende afsnit
-   for samme milepæl erstattes, så der ikke kommer dubletter) og en ny `HANDOVER.md`. Bagefter
-   køres milepælens dokumentationstests igen; bryder den nye tekst dem, lægges den gamle
-   tilbage, og det står i commit-beskeden og sendes som push. Så planlægges næste milepæl.
+   for samme milepæl erstattes, så der ikke kommer dubletter) og en ny `HANDOVER.md`, hvor
+   andre milepæles afsnit lægges tilbage ord for ord. Bagefter køres hele milepælens gate
+   igen; bryder den nye tekst den, lægges den gamle tilbage, og det står i commit-beskeden og
+   sendes som push. Så planlægges næste milepæl.
 
 Al tilstand ligger i `<projekt>/.orch/`. Du kan stoppe når som helst og fortsætte senere,
 hvor du slap.
@@ -271,7 +272,10 @@ viser alle projekter.
 - **▶ Start:** når det viste projekt er stoppet, bliver **⏸ Pause** nederst på siden til **▶ Start**.
 - **⛔ Nødstop:** stopper kørslen med det samme (tryk to gange), uden at gøre den aktuelle
   opgave færdig. Det andet tryk skal komme 1–5 sek. efter det første, og knappen bliver rød,
-  mens den venter på det. **⏸ Pause** gør opgaven færdig først.
+  mens den venter på det. **⏸ Pause** gør opgaven færdig først. Websiden tjekker, at processen
+  i `.orch/RUN.json` stadig er den orchestrator, der skrev filen (dens starttid), så et pid,
+  Windows har givet til et andet program efter en kørsel, hverken vises som "kører" eller
+  bliver dræbt. `RUN.json` fjernes, når kørslen slutter.
 
 Siden følger med, mens modellen arbejder, og opdaterer sig selv, når `webview.py` ændres.
 Den er bygget til telefonen først, men fungerer også på en stor skærm. På en bred skærm står
@@ -426,7 +430,7 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_LOOP_ABORT` | 8 | Stopper workeren, når den kalder det samme værktøj med de samme argumenter så mange gange i træk. `0` = aldrig |
 | `ORCH_REVIEW_TESTS` | 1 | `0` slår test-review fra |
 | `ORCH_REVIEW_MILESTONE` | 1 | `0` slår milepæls-review fra |
-| `ORCH_DOC_GATE` | 1 | `0` slår genkørslen af milepælens dokumentationstests efter dokumentationstrinnet fra |
+| `ORCH_DOC_GATE` | 1 | `0` slår genkørslen af milepælens gate efter dokumentationstrinnet fra |
 | `ORCH_WEB_PORT` | 8765 | Websidens port |
 | `ORCH_WEB_HOST` | `0.0.0.0` | `127.0.0.1` gør siden usynlig på hjemmenettet |
 | `ORCH_NTFY` | | ntfy-emne eller -adresse i stedet for `notify.txt` |
