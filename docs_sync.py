@@ -1,4 +1,4 @@
-"""Keep README.md, README.en.md and the GitHub wiki in step with the code.
+"""Keep README.md, README.da.md and the GitHub wiki in step with the code.
 
 Runs after every commit in this repo (git post-commit hook, see --install). It waits a minute so a
 burst of commits is handled in one go, reads the new commits, and asks DeepSeek which parts of the
@@ -23,8 +23,8 @@ LAST = GITDIR / "docs-sync-last"
 LOCK = GITDIR / "docs-sync.lock"
 WIKI = ROOT / ".wiki-cache"
 WIKI_URL = "https://github.com/kackbeam/orchestrator.wiki.git"
-READMES = ["README.md", "README.en.md"]
-DOC_ONLY = re.compile(r"^(README(\.en)?\.md|BRUG\.md|docs/|examples/|\.gitignore$|.*\.md$)")
+READMES = ["README.md", "README.da.md"]
+DOC_ONLY = re.compile(r"^(README(\.da)?\.md|BRUG\.md|docs/|examples/|\.gitignore$|.*\.md$)")
 DIFF_MAX = 90_000
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -117,7 +117,7 @@ SYSTEM = """You keep the documentation of "Orchestrator" (a Python tool that pla
 hands small tasks to AI coding agents, with a web view) in step with its code.
 
 You get the new commits (messages and diff) and the current docs:
-- README.md: Danish overview. README.en.md: the same overview in English. Keep them mirrored: a change
+- README.md: English overview. README.da.md: the same overview in Danish. Keep them mirrored: a change
   in one is made in the other, in its language.
 - wiki/*.md: the English wiki. The program's interface is Danish; the wiki gives Danish labels with an
   English explanation, e.g. **⏸ Pause**, *Venter på et baggrundsjob* (waiting on a background job).
@@ -135,7 +135,7 @@ Decide which user-visible behaviour the commits add or change, and update the do
   addresses or host names. Write <project> or similar instead.
 
 Each edit is an exact find/replace in one file:
-- "file": "README.md", "README.en.md" or "wiki/<Page>.md" (an existing page).
+- "file": "README.md", "README.da.md" or "wiki/<Page>.md" (an existing page).
 - "find": text copied EXACTLY from the current file (one or more whole lines), unique in that file.
 - "replace": the new text. To insert, repeat the found text and add yours before or after it.
 "new_pages": {"name": "Page-Name", "content": "# Title ..."} for a new wiki page (name without .md).

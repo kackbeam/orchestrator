@@ -26,7 +26,7 @@ runs the task's test, reviews the result and commits it. A web page shows it all
 | `bench.py`, `bench_cases.py` | Model test (planner P1–P3, worker W1–W3), results in `bench\results.jsonl`, queue in `bench\queue.json`. |
 | `speed_test.py` | Tokens-per-second test; results in `bench\speed_results.jsonl`. |
 | `watch.py` | Watcher during a model test (warns on silence / error lines, push to phone). |
-| `docs_sync.py` | Post-commit hook: writes README/README.en/wiki updates and pushes "Docs:" commits by itself. |
+| `docs_sync.py` | Post-commit hook: writes README/README.da/wiki updates and pushes "Docs:" commits by itself. |
 | `CHANGELOG.md` | "What's new in x.y" per release. Releases are git tags `Version_1.0`, `Version_1.1`, `Version_1.2`. |
 | `tests\` | `python -m unittest discover tests` |
 

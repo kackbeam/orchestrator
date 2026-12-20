@@ -1,0 +1,481 @@
+# Orchestrator <a href="README.md"><img src="docs/flags/gb.svg" align="right" height="22" alt="English" title="English"></a> <a href="README.da.md"><img src="docs/flags/dk.svg" align="right" height="22" alt="Dansk" title="Dansk"></a>
+
+**En "slavepisker" til AI-kodeagenter.** Du skriver et mål for et projekt. Orchestratoren
+deler målet op i milepæle og små opgaver og giver hver opgave til en kodeagent med en
+frisk, tom kontekst. Derefter kører den selv opgavens test, committer i git, når testen
+består, og spørger dig ved hver milepæl.
+
+Den er lavet til at køre i mange timer uden opsyn, fx om natten, på en lokal model
+(Ollama), i skyen (DeepSeek) eller en blanding. Du følger med og svarer fra telefonen.
+
+> Ændringer: [CHANGELOG.md](CHANGELOG.md) (Hvad er nyt i 1.1).
+> Brugerfladen og dokumentationen er på dansk. Den fulde manual står i [BRUG.md](BRUG.md).
+> *[Read this in English](README.md).* · 📖 [Wiki (engelsk)](https://github.com/kackbeam/orchestrator/wiki)
+
+![Websiden på en computer: milepælens fremskridt, tid, pris og opgaver](docs/screenshots/desktop-plan.png)
+
+<p align="center">
+  <img src="docs/screenshots/phone-plan.png" width="32%" alt="Plan på telefonen">
+  <img src="docs/screenshots/phone-live.png" width="32%" alt="Live-visning med to-do på telefonen">
+  <img src="docs/screenshots/phone-plan-tasks.png" width="32%" alt="Opgaver i milepælen på telefonen">
+</p>
+
+---
+
+## Indhold
+
+- [Hvorfor](#hvorfor)
+- [Sådan virker den](#sådan-virker-den)
+- [Funktioner](#funktioner)
+- [Krav](#krav)
+- [Installation](#installation)
+- [Kom i gang](#kom-i-gang)
+- [Målfilen](#målfilen)
+- [Kommandoer](#kommandoer)
+- [Websiden](#websiden)
+- [Adgang hjemmefra (Tailscale)](#adgang-hjemmefra-tailscale)
+- [Push-beskeder (ntfy)](#push-beskeder-ntfy)
+- [Sikkerhed og kontrol](#sikkerhed-og-kontrol)
+- [Hvor ligger tingene](#hvor-ligger-tingene)
+- [Indstillinger](#indstillinger)
+- [Pris](#pris)
+- [Begrænsninger](#begrænsninger)
+- [Filer i repoet](#filer-i-repoet)
+
+---
+
+## Hvorfor
+
+Kodeagenter er gode til små, afgrænsede opgaver, men de får problemer med store projekter:
+- konteksten løber fuld
+- de glemmer målet
+- de erklærer opgaven løst uden at den er det
+- de svækker testen, så den består
+
+Orchestratoren løser det ved at dele arbejdet op:
+
+- **Planlæggeren** kender hele målet, men skriver ikke kode. Hvert kald starter forfra
+  fra filerne, så den løber aldrig tør for kontekst.
+- **Workeren** får én lille opgave ad gangen med en tom kontekst.
+- **Scriptet selv** kører testen og afgør, om opgaven er bestået. Det er ikke modellen,
+  der afgør det.
+- **Du** godkender hver milepæl og bliver spurgt, når noget ser mistænkeligt ud.
+
+## Sådan virker den
+
+```mermaid
+flowchart TD
+    G[Målfil: mål.md] --> P[Planlægger<br/>DeepSeek / NVIDIA / Claude / lokal]
+    P -->|én milepæl med 2-8 opgaver| A{Du godkender<br/>eller retter}
+    A -->|rettelser| P
+    A -->|ja| W[Worker<br/>dsh eller Hermes, frisk kontekst]
+    W --> T[Orchestratoren kører opgavens test]
+    T -->|fejler| R[Nyt forsøg med fejlen<br/>eller eskalering til skyen]
+    R --> W
+    T -->|består| V[Test-review + snyd-vagt]
+    V -->|ok| C[git commit]
+    V -->|mistænkeligt| A2{Du afgør}
+    A2 --> C
+    C -->|næste opgave| W
+    C -->|milepæl færdig| M[Milepæls-review,<br/>analyse.md + HANDOVER.md]
+    M --> P
+```
+
+1. **Planlægning.** Planlæggeren læser målet, `HANDOVER.md`, `analyse.md`, git-loggen og
+   tidligere forløb. Den foreslår **én milepæl ad gangen** med 2-8 små opgaver. Hver opgave
+   har en prompt, de filer den må røre, en testkommando og et "færdig når". Dine stående
+   instrukser (**🧭 Stående instrukser** under ⚙ › Kørsel, gemt i `.orch/USER_NOTE.txt`) kommer
+   med hver gang.
+2. **Godkendelse.** Du svarer ja, stop eller skriver rettelser, og så planlægger den igen.
+3. **Udførelse.** Hver opgave kører i en ny worker-session med tom kontekst.
+4. **Test.** Orchestratoren kører selv testen. Består den, bliver ændringerne gennemgået og
+   committet.
+5. **Fejl.** Workeren får et nyt forsøg med testfejlen. Fejler den igen, kan en stærkere
+   cloud-model tage over, eller planlæggeren deler opgaven op, springer den over eller
+   spørger dig. Er Claude Code installeret, kan Claude også tage over efter et antal fejl
+   (standard 3).
+6. **Dokumentation.** Når en milepæl er færdig, bliver dens diff gennemgået. Commits lavet
+   uden om orchestratoren undervejs (af dig eller en anden session) tæller ikke som milepælens
+   arbejde: revieweren får at vide, at de er dine og uden for scope, og filer kun de har ændret,
+   er udeladt. Planlæggeren skriver så milepælens afsnit i `analyse.md` (et eksisterende afsnit
+   for samme milepæl erstattes, så der ikke kommer dubletter) og en ny `HANDOVER.md`, hvor
+   andre milepæles afsnit lægges tilbage ord for ord. Bagefter køres hele milepælens gate
+   igen; bryder den nye tekst den, lægges den gamle tilbage, og det står i commit-beskeden og
+   sendes som push. Så planlægges næste milepæl.
+
+Al tilstand ligger i `<projekt>/.orch/`. Du kan stoppe når som helst og fortsætte senere,
+hvor du slap.
+
+## Funktioner
+
+| | |
+|---|---|
+| 🧭 **Milepæl for milepæl** | Planlæggeren planlægger kun næste skridt og bruger det, der faktisk skete. |
+| 🧪 **Testen afgør** | En opgave er først færdig, når orchestratorens egen kørsel af testen består. Har workeren lige bestået den via test-broen, og er intet ændret siden, genbruges kørslen. |
+| 🔁 **Nye forsøg og eskalering** | Efter 2 lokale fejl kan cloud-workeren tage over og bygge videre på ændringerne. Er Claude Code installeret, kan Claude også tage over (standard efter 3 fejl, vælges under ⚙). |
+| ☁️ **Lokal, sky eller blandet** | Ollama-model lokalt, DeepSeek i skyen, NVIDIA NIM som cloud-worker eller planlægger, eller kun sky (`--cloud-only`). Er NVIDIA nede, skifter cloud-workeren selv til DeepSeek resten af kørslen. |
+| 🕵️ **Snyd-vagt** | Stopper, hvis testfiler ændres uden lov, eller der dukker diagnose- og mock-kode op. |
+| 🔍 **Review** | En cloud-model gennemgår nye tests og hver færdig milepæl. |
+| 📱 **Webside til telefonen** | Log, live-visning af modellen, plan, svar på spørgsmål, pause og indstillinger. |
+| 🔔 **Push-beskeder** | Besked via ntfy, når den stopper, spørger om noget eller sidder fast. |
+| 🗂️ **Flere projekter** | Én fælles webside til alle projekter. Start og pause fra telefonen. |
+| 🌉 **Test-bro** | Workeren kører i en sandkasse, men kan få opgavens egen test kørt uden for den, fx til browsertests. |
+| 👁️ **Billedværktøj** | Workeren kan få et screenshot beskrevet af en lille billedmodel. |
+| ⏸️ **Pause og genoptag** | Stop efter opgaven, efter milepælen eller på et klokkeslæt. `run` fortsætter, hvor den slap. |
+| 💰 **Prisoverblik og budgetloft** | Tokens og pris efter hvert cloud-kald. Med et dagsbudget kører resten af døgnet lokalt, når det er brugt. |
+| 📝 **Tip til workeren** | Send en besked fra websiden; den kommer med i workerens næste modelkald og senere forsøg. |
+| 💡 **Ønske** | Bed om en ny funktion fra websiden eller med `ønske`. Planlæggeren tager den med i næste milepæl med kode, test og dokumentation; et planlagt ønske skrives ind i målet. |
+| 🌅 **Morgenrapport** | Push og et sammenklappeligt kort på websiden med nattens resultat: bestået, fejlet, pris og om noget venter. |
+| 🧾 **Opgavedetaljer og tidslinje** | Commit-diff, testoutput og review pr. opgave, en tidslinje over forsøgene og en over milepælene i Plan. |
+| ⏭️ **Projektkø** | Flere projekter i kø, der starter af sig selv, når det kørende stopper. |
+| 👆 **Svar fra push** | Spørgsmålets valg (fx Ja / Commit) er knapper i push-beskeden, med engangskoder. |
+| 🧪 **Modeltest** | Giv planlægger- og worker-modeller de samme testopgaver, få point og sammenlign dem på en resultattavle. En tabel sammenligner alle testede modeller, og **Brug de bedste** sætter de bedste som planlægger og worker. Undervejs advarer den (log, push og en kort forklaring), hvis en worker-model er stille i 3 min., eller loggen viser fejl. |
+| 📟 **Modelstatus** | Øverst på siden: hvad workeren laver i almindeligt sprog, og en bjælke med ur, når den venter på et job. Til højre i kortet fem ringe: workerens kontekst, grafikkortets belastning, temperatur og hukommelse (VRAM og RAM). |
+
+## Krav
+
+- **Windows 10/11.** Den er udviklet og testet på Windows med PowerShell. Det meste er
+  ren Python, men stier og hjælpescripts går ud fra Windows.
+- **Python 3.12+.** Kun standardbiblioteket; der er ingen `pip install`.
+- **Git** i PATH. Projektet skal være et git-repo, eller blive det ved `init`.
+- **En worker:**
+  - DeepSeek Harness (`dsh`) med en `headless`-profil (standard), eller
+  - Hermes Agent (`hermes -z`), valgt med `--worker hermes`.
+- **En planlægger** (mindst én):
+  - DeepSeek API, med `DEEPSEEK_API_KEY` (standard; billig)
+  - NVIDIA NIM, med `NVIDIA_API_KEY` (`--planner nvidia`; standard Nemotron 3.5 Super)
+  - Claude: Claude Code CLI (abonnement) først, ellers `ANTHROPIC_API_KEY`
+  - en lokal model i Ollama (`--planner local`; gratis, men svagere)
+- **Valgfrit:**
+  - `NVIDIA_API_KEY` hvis cloud-workeren eller planlæggeren skal køre på NVIDIA NIM i stedet for DeepSeek
+  - Claude Code CLI (`claude`) hvis Claude skal kunne tage over som worker ved eskalering
+  - [Ollama](https://ollama.com) til lokale worker-modeller og billedmodellen
+  - [ntfy](https://ntfy.sh) til push-beskeder
+  - [Tailscale](https://tailscale.com) til at bruge websiden uden for huset (se [Adgang hjemmefra](#adgang-hjemmefra-tailscale))
+  - Node.js til `kontekst.mjs`
+
+## Installation
+
+```powershell
+git clone https://github.com/kackbeam/orchestrator.git
+cd orchestrator
+
+# API-nøgle til planlæggeren (og cloud-workeren)
+setx DEEPSEEK_API_KEY "din-nøgle"
+
+# Valgfrit: den fælles webside starter automatisk ved login
+.\autostart.ps1
+```
+
+Åbn en ny terminal efter `setx`, så nøglen er tilgængelig.
+
+## Kom i gang
+
+1. **Skriv en målfil** til dit projekt, fx `mål.md` (se [Målfilen](#målfilen)).
+2. **Initialisér projektet:**
+   ```powershell
+   python orchestrator.py init C:\sti\til\projekt --goal-file C:\sti\til\projekt\mål.md
+   ```
+3. **Start:**
+   ```powershell
+   python orchestrator.py run C:\sti\til\projekt
+   ```
+4. **Godkend** den første milepæl i terminalen eller på websiden (linket bliver skrevet ved
+   start).
+5. **Følg med** fra telefonen, og svar, når den spørger.
+
+Stop pænt med `python orchestrator.py pause C:\sti\til\projekt`. Den gør den aktuelle opgave
+færdig, committer og stopper. `run` fortsætter bagefter.
+
+## Målfilen
+
+Målfilen er det vigtigste input. Jo klarere rammer, jo bedre planer. Et godt mål har:
+
+- **Mål:** hvad projektet skal kunne, i et par sætninger.
+- **Faste rammer:** sprog, framework, hvad der ikke må ændres, hvad der kræver brugerens ja.
+- **Mappestruktur:** hvor tingene skal ligge.
+- **Faser:** den grove rækkefølge. Planlæggeren laver milepæle ud fra dem.
+- **Test-miljø og begrænsninger:** hvad der kan testes automatisk, og hvad der ikke kan.
+- **Brugerens regler:** fx "commit pr. trin", "dokumentér i analyse.md", "ingen downloads".
+
+Der er et kort eksempel i [examples/mål-eksempel.md](examples/mål-eksempel.md).
+
+## Kommandoer
+
+```powershell
+python orchestrator.py init   <projekt> --goal-file mål.md [--offset N]
+python orchestrator.py run    <projekt> [--planner deepseek|claude|local] [--worker dsh|hermes] [--no-cloud | --cloud-only]
+python orchestrator.py status <projekt>
+python orchestrator.py pause  <projekt>
+python orchestrator.py svar   <projekt> <tekst>
+python orchestrator.py ønske <projekt> <tekst>
+python orchestrator.py live   <projekt>
+python orchestrator.py web    [<projekt>] [--port N] [--wait] [--stop]
+python orchestrator.py notify
+
+python bench.py planner --kind deepseek|claude|nvidia|local [--model M] [--cases quick|full]
+python bench.py worker  --kind cloud|nvidia|local [--model M] [--cases quick|full]
+```
+
+| Kommando | Gør |
+|---|---|
+| `init` | Opretter `.orch/` med målet. `--offset N` hvis N milepæle allerede er lavet uden orchestratoren. |
+| `run` | Planlægger, udfører, tester og committer, til du stopper den, eller den spørger dig. |
+| `status` | Viser milepæl, opgaver og status. |
+| `pause` | Stopper efter den opgave, der kører nu. |
+| `svar` | Besvarer et ventende spørgsmål fra et andet vindue. |
+| `ønske` | Ønsk en ny funktion; planlæggeren tager den med i næste milepæl. Uden tekst vises listen over ønsker. |
+| `live` | Viser modellens tekst og tænkning i terminalen, mens den skriver. |
+| `web` | Starter websiden. Uden projekt: den fælles side for alle projekter. |
+| `notify` | Opsætter og tester push-beskeder. |
+| `bench.py` | Modeltest af en planlægger- eller worker-model; resultaterne vises under ⚙ på websiden. |
+
+## Websiden
+
+`run` starter selv en webside på port 8765. Der er også en fælles side, der kører altid og
+viser alle projekter.
+
+- **Modelstatus (top-kortet):** hvad workeren laver lige nu i almindeligt sprog ("Retter kode",
+  "Kører tests", "Venter på et baggrundsjob" …) med et lille sjovt ord ved siden af, tid,
+  kontekstforbrug og milepælens fremskridt. Venter workeren på et værktøj med en tidsgrænse,
+  fyldes en bjælke op med et ur, fx ⏳ 3:12 / 10:00. Kører en test uden for sandkassen, står
+  det øverst i statusrubrikken med testens navn og et ur, fx 🧪 … · ⏱ 3:12. Når testen er
+  slut, står ✔ Test bestod eller ✘ Test fejlede samme sted i 15 sekunder. Øverst ved siden af
+  projektnavnet viser to små mærker planlæggeren og den worker, der kører den aktuelle opgave,
+  fx 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B. Tryk på et mærke for at skifte planlægger eller
+  worker; valget gemmes med det samme og bruges fra næste opgave. Worker-mærket viser også
+  workerens hastighed på det seneste modelkald, fx ⚡ 42 tok/s – med ≈ foran, når den er
+  omtrentlig. I højre side af kortet
+  sidder fem ringe, der fyldes som en måler: den udfyldte del skifter grøn → gul → rød langs
+  ringen. Det gælder workerens kontekst (dæmpet når ingen model kører), grafikkortets
+  belastning, hukommelsen (VRAM), systemets RAM og grafikkortets temperatur (hele ringen ved
+  100 °C). VRAM, RAM og temperatur er skjult på telefonen. Hold musen over en ring for at se
+  kontekstens tokens og tok/s, grafikkortets navn, VRAM, temperatur og watt, eller
+  RAM-forbruget – også hvor mange GB af modellen der ikke kunne være i VRAM.
+- **☀️ Skærm:** holder telefonens skærm tændt, mens siden er åben (kræver https via Tailscale).
+- **Log:** alt det, konsollen viser, med filtrene Alle, Vigtige og Fejl. Værktøjskald har farvede
+  mærker (læs, ret, kør), og kontekst-% vises kun, når den ændrer sig.
+- **Live:** modellens overvejelser og handlinger, mens den skriver. Værktøjskald har farvede
+  mærker, og svar i JSON (fx reviews og planer) vises som dæmpet kode med fremhævede feltnavne.
+  På telefonen har 💭 Overvejelser sin egen fane, og 📋 To-do står ved siden af 🛠 Handlinger.
+  Hver tankerunde er et kort, der kan foldes sammen; foldet viser overskriften begyndelsen af
+  den første tanke.
+- **Plan:** milepælens opgaver med status.
+- **⚙ Indstillinger:** planlægger, worker, modeller, cloud, reviews, timeouts og dagsbudget.
+  Fanerne øverst deler dem i ⚙ Kørsel, 🧪 Modeller og test og 🖥 System (eller Alle). Ændringer
+  slår igennem fra næste opgave. Her ligger også **🧪 Modeltest** (se nedenfor) og **⚡ Hastighedstest**.
+  Under ⚙ Kørsel ligger **🧭 Stående instrukser**: faste regler til planlæggeren (fx "commit efter
+  hver milepæl"), som også milepæls-reviewet skal respektere.
+- **Spørgsmål:** knapper til godkendelse og et felt til rettelser.
+- **Projektvælger:** skift mellem projekter, og start eller sæt dem på pause. Der kører kun ét
+  ad gangen; et nyt kan sættes i kø.
+- **▶ Start:** når det viste projekt er stoppet, bliver **⏸ Pause** nederst på siden til **▶ Start**.
+- **⛔ Nødstop:** stopper kørslen med det samme (tryk to gange), uden at gøre den aktuelle
+  opgave færdig. Det andet tryk skal komme 1–5 sek. efter det første, og knappen bliver rød,
+  mens den venter på det. **⏸ Pause** gør opgaven færdig først. Websiden tjekker, at processen
+  i `.orch/RUN.json` stadig er den orchestrator, der skrev filen (dens starttid), så et pid,
+  Windows har givet til et andet program efter en kørsel, hverken vises som "kører" eller
+  bliver dræbt. `RUN.json` fjernes, når kørslen slutter.
+
+Siden følger med, mens modellen arbejder, og opdaterer sig selv, når `webview.py` ændres.
+Den er bygget til telefonen først, men fungerer også på en stor skærm. På en bred skærm står
+alle faner i én fælles kolonne på midten, og Live viser sine tre vinduer side om side.
+
+| Plan | Live | Indstillinger |
+|---|---|---|
+| ![Plan](docs/screenshots/phone-plan.png) | ![Live](docs/screenshots/phone-live.png) | ![Indstillinger](docs/screenshots/phone-settings.png) |
+
+**Live** viser modellens overvejelser, dens handlinger (læs, ret, kør) og en to-do-liste. På
+computeren står de som tre lige store vinduer side om side. På telefonen står 📋 To-do ved
+siden af 🛠 Handlinger, og 💭 Overvejelser har sin egen fane.
+
+![Live-visning på en computer](docs/screenshots/desktop-live.png)
+
+**Log** samler hver opgave i en sektion med status, forsøg, antal værktøjskald og tid.
+
+![Log på en computer](docs/screenshots/desktop-log.png)
+
+### Modeltest
+
+Under ⚙ ligger kortet **🧪 Modeltest**. Vælg 🧠 Planlægger eller 🛠 Worker og en model (hver
+model på listen står med *planlægger* eller *worker*), og tryk
+**Hurtig test** (én opgave) eller **Fuld test** (let, mellem og svær). Alle modeller får præcis
+de samme opgaver:
+
+- **Planlægger:** planlægger første milepæl for tre opdigtede projekter med orchestratorens egen
+  prompt. Point = 40 % automatiske tjek (felter, test, filer, størrelse, dækning) + 60 % en
+  DeepSeek-dommer, der bedømmer dækning, opgavestørrelse, selvstændighed, testbarhed og rækkefølge.
+- **Worker:** løser tre kodeopgaver i et midlertidigt git-projekt, i sandkassen og med
+  test-broen (W4 fejl på tværs af moduler, W5 skabelonmotor, W6 logstatistik). Point = synlig
+  test (25 ved 1. forsøg, 12 ved 2.), skjulte tests, som workeren ikke kan se (op til 45),
+  kodekvalitet bedømt af DeepSeek (15), kun de nødvendige filer ændret (5), få værktøjskald (5)
+  og en ren ændring for snyd-vagten (5). De gamle, lette opgaver (W1–W3, kaldet v1) kan stadig
+  vælges og vises hver for sig.
+
+**🏆 Resultattavlen** viser point, tid, tokens/s og pris. Vælg selv, om den skal sortere efter
+point, tokens pr. sekund eller tid pr. opgave. For worker-test vælger en rullemenu **Testsæt v2
+(W4–W6)** eller **Gamle v1 (W1–W3, lette)**. Den står i
+to kolonner – lokale modeller til venstre og cloud-modeller til højre – med 6 pr. kolonne og
+en **Vis flere**-knap, hvis der er flere. På telefonen vises kun én kolonne ad gangen, valgt i
+en rullemenu (lokale eller cloud-modeller). Tryk på en model for dommerens begrundelse og selve
+planen. Tryk 🗑 to gange på et enkelt testresultat for
+at slette det. Hold musen over mærkerne på et testresultat for en kort forklaring (synlig og
+skjult test, vagt, tid, tok/s, pris og point). En lokal test venter, hvis et projekt bruger
+grafikkortet. Under **☑ Sæt flere i
+kø** kan du sætte flere modeller i kø; de testes efter hinanden, og en model, der går over
+tidsgrænsen (1–30 min pr. opgave), stoppes, så den næste starter. Tryk ↻ på en model for at
+sætte samme test i køen igen. Det samme kan køres fra kommandolinjen med `bench.py` (se
+Kommandoer).
+
+**Adgang** kræver en hemmelig nøgle. Første gang åbner du linket med `?k=…`, og derefter
+husker browseren den. Åbn aldrig porten i routeren; brug Tailscale (se nedenfor).
+
+## Adgang hjemmefra (Tailscale)
+
+Med [Tailscale](https://tailscale.com) kan du nå websiden fra telefonen overalt, uden at
+åbne noget i routeren. Installer Tailscale på PC'en og telefonen, log ind med samme konto,
+og kør på PC'en:
+
+```powershell
+tailscale serve --bg 8765
+```
+
+Siden ligger så på `https://<pc-navn>.<dit-tailnet>.ts.net`, med et rigtigt https-certifikat,
+og kan kun nås fra dine egne enheder. Orchestratoren finder selv adressen og bruger den i
+push-beskederne, så et tryk på en besked åbner siden.
+
+**Bruger telefonen en anden VPN (fx Mullvad)?** Android tillader kun én VPN ad gangen, så
+Tailscale og Mullvad kan ikke køre samtidig. Så kan du bruge **Tailscale Funnel** i stedet:
+
+```powershell
+tailscale funnel --bg 8765
+```
+
+Det gør samme adresse tilgængelig fra hele internettet, så telefonen kan nå den gennem
+Mullvad. Siden er stadig beskyttet af den hemmelige nøgle (uden den får man kun "Ingen
+adgang"), og ændringer som svar og pause kræver desuden cookien. Slå det fra igen med
+`tailscale funnel --https=443 off` og derefter `tailscale serve --bg 8765`.
+
+Hjemme på samme Wi-Fi kan du også slå *Lokal netværksdeling* til i Mullvad og bruge
+`http://<pc-ens-ip>:8765` direkte.
+
+## Push-beskeder (ntfy)
+
+```powershell
+python orchestrator.py notify   # opretter et tilfældigt emne i notify.txt
+# abonnér på emnet i ntfy-appen
+python orchestrator.py notify   # sender en testbesked
+```
+
+Du får besked, når orchestratoren stopper, spørger om noget, går ned, eller når en opgave
+har kørt for længe uden at bestå. Beskederne indeholder kun projektnavn, opgave-id og en
+kort grund, aldrig kode.
+
+## Sikkerhed og kontrol
+
+- **Testen kører uden for modellen.** Workeren kan ikke selv erklære en opgave bestået.
+- **Snyd-vagt før commit.** Orchestratoren stopper og spørger dig, hvis:
+  - en testfil er ændret uden at stå i opgavens filer
+  - nye linjer ligner midlertidig diagnose, mock eller fake
+
+  Du kan committe alligevel, sende ændringen tilbage, stoppe, eller få Claude til at
+  analysere den. Vagten ser kun på det, der committes nu (staged mod HEAD), så commits
+  lavet uden om orchestratoren, mens opgaven kørte, nævnes i loggen og stoppes ikke.
+- **Test-review og milepæls-review** med en cloud-model. Vigtige fund sender opgaven
+  tilbage til workeren én gang. Milepæls-reviewet bebrejder ikke milepælen commits, du selv
+  har lavet undervejs.
+- **Sandkasse.** dsh-workeren kører i en sandkasse. Test-broen kører kun den test,
+  planlæggeren har skrevet, og ingen andre kommandoer.
+- **Hemmeligheder holdes ude af git:** `web-token.txt`, `notify.txt`, `projects.json` og alt
+  under `.orch/logs/`.
+- **Cloud betyder deling.** I cloud-opgaver bliver projektets kode sendt til cloud-workeren
+  (DeepSeek eller NVIDIA NIM); planlæggeren bruger DeepSeek eller NVIDIA NIM, og reviews bruger
+  altid DeepSeek. Brug `--no-cloud`, hvis koden ikke må forlade maskinen.
+
+## Hvor ligger tingene
+
+I hvert projekt:
+
+```
+<projekt>/
+├── mål.md               # dit mål (eller hvor du lagde det)
+├── HANDOVER.md          # status til næste milepæl (skrives af planlæggeren)
+├── analyse.md           # løbende dokumentation pr. milepæl
+└── .orch/
+    ├── plan.json        # milepæle, opgaver, status og forsøg
+    ├── settings.json    # indstillinger fra websiden (ikke i git)
+    ├── RUN.json         # kører den? (ikke i git)
+    ├── QUESTION.json    # spørgsmål, der venter på svar (ikke i git)
+    ├── WISHES.json      # ønsker om nye funktioner (ikke i git)
+    ├── USER_NOTE.txt    # stående instrukser til planlæggeren (ikke i git)
+    └── logs/            # prompts, svar, tests, reviews, priser (ikke i git)
+```
+
+## Indstillinger
+
+Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vigtigste:
+
+| Variabel | Standard | Betydning |
+|---|---|---|
+| `DEEPSEEK_API_KEY` | | Nøgle til DeepSeek (planlægger, review og cloud-worker med DeepSeek) |
+| `NVIDIA_API_KEY` | | Nøgle til NVIDIA NIM (cloud-worker og `--planner nvidia`) |
+| `ANTHROPIC_API_KEY` | | Nøgle til `--planner claude` og Claude-analyse |
+| `ORCH_DEEPSEEK_MODEL` | `deepseek-flash` | Planlæggerens model |
+| `ORCH_NVIDIA_PLANNER_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | Planlæggerens model med `--planner nvidia` |
+| `ORCH_CLAUDE_MODEL` | | Planlæggerens model med `--planner claude`, Claude-analyse og Claude-worker ved eskalering: `opus`, `sonnet` eller `haiku`. Tom = Claude Codes egen standard |
+| `ORCH_CLAUDE_ESCALATE_AFTER` | 3 | Efter så mange fejlede forsøg på én opgave kører næste forsøg på Claude Code (kun med worker = dsh, og hvis `claude` er installeret). `0` = aldrig |
+| `ORCH_CLOUD_PROVIDER` | `deepseek` | Cloud-workerens API: `deepseek` eller `nvidia` (NVIDIA NIM) |
+| `ORCH_NO_FALLBACK` | | `1`: cloud-workeren skifter ikke fra NVIDIA til DeepSeek, når NVIDIA er nede |
+| `ORCH_CLOUD_MODEL` | `deepseek-flash` | Cloud-workerens model (ved NVIDIA: `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
+| `ORCH_CLOUD_ONLY` | | `1`: alle opgaver i skyen |
+| `ORCH_CLOUD_MAX` | 4 | ☁-opgaver pr. milepæl |
+| `ORCH_CLOUD_EFFORT` | `high` | Tænkeniveau: `off`, `low`, `high`, `max` |
+| `ORCH_WORKER_TIMEOUT_MIN` | 150 / 90 | Maks. minutter pr. worker-forsøg (dsh/hermes) |
+| `ORCH_LOOP_ABORT` | 8 | Stopper workeren, når den kalder det samme værktøj med de samme argumenter så mange gange i træk. `0` = aldrig |
+| `ORCH_REVIEW_TESTS` | 1 | `0` slår test-review fra |
+| `ORCH_REVIEW_MILESTONE` | 1 | `0` slår milepæls-review fra |
+| `ORCH_DOC_GATE` | 1 | `0` slår genkørslen af milepælens gate efter dokumentationstrinnet fra |
+| `ORCH_WEB_PORT` | 8765 | Websidens port |
+| `ORCH_WEB_HOST` | `0.0.0.0` | `127.0.0.1` gør siden usynlig på hjemmenettet |
+| `ORCH_NTFY` | | ntfy-emne eller -adresse i stedet for `notify.txt` |
+| `DSH_CMD` | | Sti til `dsh`, hvis den ikke ligger på standardstedet |
+
+De fleste kan også sættes under ⚙ på websiden.
+
+## Pris
+
+Med DeepSeek er det billigt:
+- et planlægningskald koster typisk under en cent
+- et review omkring en cent
+- en cloud-opgave få cent
+
+En hel milepæl, hvor alle opgaver kører i skyen, koster typisk mellem $0,20 og $1.
+Prisen vises efter hvert kald og logges i `.orch/logs/cloud-usage.jsonl`. Med NVIDIA NIM som
+cloud-worker vises ingen pris (den er ukendt).
+
+## Begrænsninger
+
+- Bygget til og testet på Windows.
+- Workeren skal være DeepSeek Harness eller Hermes Agent. Andre agenter kræver en tilpasning
+  i `orchestrator.py`.
+- Planlæggeren er kun så god som målfilen. Uklare mål giver uklare milepæle.
+- Snyd-vagten kan give falsk alarm, fx når ordet `fake` bruges om bevidst forkerte testdata.
+- Lokale modeller er langsomme og svagere til store opgaver. Brug skyen til de svære.
+
+## Filer i repoet
+
+| Fil | Indhold |
+|---|---|
+| `orchestrator.py` | Selve orchestratoren: kommandoer, planlægning, worker, test, vagt, review og commit. |
+| `webview.py` | Websiden (ét Python-modul med HTML, CSS og JS indbygget). |
+| `liveproxy.py` | Proxy mellem worker og Ollama, så live-visningen kan se modellen skrive. |
+| `kontekst.mjs` | Viser, hvor meget kontekst workeren har brugt. |
+| `bench.py` / `bench_cases.py` | Modeltesten og dens faste testopgaver. |
+| `speed_test.py` | Hastighedstest: samme prompt, 3 kørsler pr. model, uden værktøjer. Gennemsnit i tok/s. Kan startes under ⚙ på websiden. |
+| `autostart.ps1` | Lægger den fælles webside i Windows' Startup-mappe. |
+| `docs_sync.py` | Holder README og wiki i takt med koden efter hvert commit via en post-commit-hook og DeepSeek. |
+| `profiles/` | dsh-profiler til DeepSeek-cloud-workeren. |
+| `examples/` | Eksempel på en målfil. |
+| `docs/screenshots/` | Billederne i denne README. |
+| `README.md` / `README.da.md` | Denne oversigt på engelsk / dansk. |
+| `BRUG.md` | Den fulde manual. |
