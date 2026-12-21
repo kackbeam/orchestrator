@@ -128,6 +128,7 @@ left off.
 | 💡 **Feature wish** | Ask for a new feature from the web view or with `ønske`. The planner takes it into the next milestone with code, test and documentation; a planned wish is written into the goal. |
 | 🌅 **Morning report** | Push and a foldable card on the web view with the night's result: passed, failed, cost and whether anything is waiting. |
 | 🧾 **Task details and timeline** | Commit diff, test output and review per task, a timeline of the attempts and one of the milestones in Plan. |
+| 📜 **Orchestrator tab** | Shows the worker's fixed rules and the latest worker prompts, and lets you add your own rules to every worker attempt from the next one. |
 | ⏭️ **Project queue** | Several projects in a queue that start by themselves when the running one stops. |
 | 👆 **Answer from the push** | The question's choices (e.g. Yes / Commit) are buttons in the push, with one-time codes. |
 | 🧪 **Model test** | Give planner and worker models the same test tasks, score them and compare them on a leaderboard. A table compares every tested model, and **Brug de bedste** (use the best) sets the best as planner and worker. During a test it warns (log, push and a short explanation) if a worker model is quiet for 3 minutes or the log shows errors. |
@@ -265,6 +266,7 @@ running and shows all projects. The interface is in Danish.
   🛠 Handlinger. Each thinking round is a card that folds; folded, its header shows the start
   of the first thought.
 - **Plan:** the milestone's tasks with status.
+- **Orchestrator:** the worker's fixed rules as they are written, your own extra rules (saved with the settings and added to every worker prompt from the next attempt) and the prompt each worker attempt got.
 - **⚙ Settings:** cloud worker, models, reviews, timeouts and daily budget. The planner and
   the worker are chosen with the two pills at the top. The tabs at the top split them into
   ⚙ Kørsel, 🧪 Modeller og test and 🖥 System (or Alle). Changes take
