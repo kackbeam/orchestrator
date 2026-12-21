@@ -779,6 +779,14 @@ def claude_cli_call(system, user, schema, timeout=600, model=None):
     return out
 
 
+ACTIVE_PLANNER = None   # the planner chosen for this run (set in cmd_run); the guard review uses it
+PLANNER_LABEL = {"claude": "Claude", "deepseek": "DeepSeek", "local": "Lokal planlægger", "nvidia": "NVIDIA"}
+
+
+def planner_label():
+    return PLANNER_LABEL.get(getattr(ACTIVE_PLANNER, "name", ""), "Planlæggeren")
+
+
 def guard_analyse(st, task, found, base):
     """Ask Claude whether a change the guard flagged is cheating/diagnosis or fine.
     Uses Claude Code (claude -p, the user's subscription) first, the Anthropic API key only as fallback.
@@ -801,25 +809,31 @@ def guard_analyse(st, task, found, base):
             f"OPGAVENS FILER: {', '.join(task.get('files', []))}\n\n"
             "VAGTEN REAGEREDE PÅ:\n" + "\n".join("- " + f for f in found) +
             f"\n\nÆNDREDE FILER:\n{stat}\n\nDIFF (staged, det der committes nu):\n{diff}")
-    say(f"  ◆ Claude analyserer ændringen ({len(diff) // 1000}k tegn diff) …")
+    say(f"  ◆ {planner_label()} analyserer ændringen ({len(diff) // 1000}k tegn diff) …")
     r, errs = None, []
-    try:   # the Claude subscription first (Claude Code), then the API key
-        r = claude_cli_call(system, user, GUARD_SCHEMA, model=os.environ.get("ORCH_CLAUDE_MODEL", "").strip() or None)
-    except Exception as e:
-        errs.append(str(e))
+    if ACTIVE_PLANNER is not None:   # the planner chosen in the web page or on the command line
         try:
-            r = ClaudePlanner().call(system, user, GUARD_SCHEMA, effort="medium")
-        except Exception as e2:   # no login, no credit, no network: the user still decides by hand
-            errs.append(str(e2))
+            r = ACTIVE_PLANNER.call(system, user, GUARD_SCHEMA, effort="medium")
+        except Exception as e:
+            errs.append(str(e))
+    if r is None and getattr(ACTIVE_PLANNER, "name", "") != "claude":   # Claude as fallback
+        try:   # the Claude subscription first (Claude Code), then the API key
+            r = claude_cli_call(system, user, GUARD_SCHEMA, model=os.environ.get("ORCH_CLAUDE_MODEL", "").strip() or None)
+        except Exception as e:
+            errs.append(str(e))
+            try:
+                r = ClaudePlanner().call(system, user, GUARD_SCHEMA, effort="medium")
+            except Exception as e2:   # no login, no credit, no network: the user still decides by hand
+                errs.append(str(e2))
     if r is None:
-        say("  ⚠ Claude kunne ikke nås, så du må vælge selv: " + " | ".join(e[:160] for e in errs))
+        say(f"  ⚠ {planner_label()} kunne ikke nås, så du må vælge selv: " + " | ".join(e[:160] for e in errs))
         say("    Ret det ved at logge ind i Claude Code (skriv claude i en terminal og så /login) "
             "eller ved at købe API-credits på console.anthropic.com.")
         return None
     clean = lambda t: " ".join(str(t).replace("[", "(").replace("]", ")").split())
     r = {k: (clean(v) if isinstance(v, str) else [clean(x) for x in v]) for k, v in r.items()}
     word = {"commit": "at committe", "send_back": "at sende den tilbage til workeren", "stop": "at stoppe"}
-    say(f"  ◆ Claude anbefaler {word[r['verdict']]} (sikkerhed: {r['confidence']}): {r['summary']}")
+    say(f"  ◆ {planner_label()} anbefaler {word[r['verdict']]} (sikkerhed: {r['confidence']}): {r['summary']}")
     for x in r["reasons"]:
         say(f"    · {x}")
     if r["message_to_worker"] and r["verdict"] != "commit":
@@ -840,12 +854,12 @@ def guard_prompt(st, task, found, base=None):
         head, extra = "", ""
         if ana:
             word = {"commit": "committe", "send_back": "sende tilbage", "stop": "stoppe"}[ana["verdict"]]
-            push = f"{task['id']}: Claude anbefaler at {word}. Venter på dig."
-            head = f"Claude anbefaler at {word} (sikkerhed: {ana['confidence']}): {ana['summary']}\n"
+            push = f"{task['id']}: {planner_label()} anbefaler at {word}. Venter på dig."
+            head = f"{planner_label()} anbefaler at {word} (sikkerhed: {ana['confidence']}): {ana['summary']}\n"
             if ana["message_to_worker"] and ana["verdict"] != "commit":
-                extra = "[m] send claudes besked til workeren / "
+                extra = "[m] send analysens besked til workeren / "
         elif base:
-            extra = "[a] send til claude for analyse / "
+            extra = f"[a] send til {planner_label()} for analyse / "
         a = ask(head + "[c] commit alligevel / [r] send tilbage til workeren / " + extra +
                 "[q] stop / eller skriv en besked til workeren: ", push=push)
         if a.lower() == "c":
@@ -856,7 +870,7 @@ def guard_prompt(st, task, found, base=None):
             ana = guard_analyse(st, task, found, base)
             continue
         if a.lower() == "m" and ana and ana["message_to_worker"]:
-            return "retry", ("Orchestratoren har IKKE committet. En reviewer (Claude) har set ændringen "
+            return "retry", (f"Orchestratoren har IKKE committet. En reviewer ({planner_label()}) har set ændringen "
                              "igennem og siger:\n" + ana["message_to_worker"] +
                              "\nTestens kontroller må ikke svækkes.")
         if a.lower() == "r":
@@ -3538,6 +3552,8 @@ def summarize_milestone(st, planner, m):
 
 
 def cmd_run(st, planner):
+    global ACTIVE_PLANNER
+    ACTIVE_PLANNER = planner
     while True:
         m = st.current()
         if m is None:
