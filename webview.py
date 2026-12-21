@@ -5106,18 +5106,13 @@ $("#jump").onclick = () => { if (pane === "live") { lfollow.think = lfollow.act 
 // kind: seg (buttons), dsh/ollama/deepseek (model list), int/num (stepper). "" = standard.
 const SET = [
   ["👥", "Hvem gør arbejdet"],
-  ["planner", "🧠", "Planlægger", "seg", [["deepseek","DeepSeek"],["nvidia","NVIDIA"],["claude","Claude"],["local","Lokal"]], "Planlægger milepæle og opgaver og vurderer fejl."],
-  ["worker", "🛠", "Worker", "seg", [["dsh","dsh"],["hermes","Hermes"]], "Programmet der udfører opgaverne på den lokale model."],
   ["cloud", "☁️", "Cloud-worker", "seg", [["auto","Til"],["off","Fra"],["only","Kun sky"]], "Til: svære opgaver og efter 2 fejl. Koster API-kredit."],
   ["🤖", "Modeller"],
-  ["dsh_model", "💻", "Lokal model til dsh", "dsh", null, "Kun modeller, som dsh-profilen kender. Konteksten følger modellen."],
   ["hermes_model", "🪶", "Lokal model til Hermes", "ollama", null, ""],
   ["deepseek_model", "🧠", "Planlægger-model (DeepSeek)", "deepseek", null, "Standard: DeepSeek Flash."],
-  ["nvidia_planner_model", "🧠", "Planlægger-model (NVIDIA)", "nvm", null, "Kun med planlægger = NVIDIA. Standard: Nemotron 3.5 Super 120B."],
-  ["claude_escalate", "🟠", "Claude som worker efter fejl", "seg", [["0","Aldrig"],["2","2"],["3","3"],["4","4"],["5","5"]], "Efter så mange fejlede forsøg på én opgave tager Claude Code over som worker (dit abonnement, ingen API-pris). Bruger modellen fra Planlægger-model (Claude). Standard: 3."],
-  ["claude_model", "🧠", "Planlægger-model (Claude)", "seg", [["opus","Opus"],["sonnet","Sonnet"],["haiku","Haiku"]], "Kun med planlægger = Claude. Kører via Claude Code på dit abonnement. Intet valgt = Claude Codes egen standard."],
+  ["claude_escalate", "🟠", "Claude som worker efter fejl", "seg", [["0","Aldrig"],["2","2"],["3","3"],["4","4"],["5","5"]], "Efter så mange fejlede forsøg på én opgave tager Claude Code over som worker (dit abonnement, ingen API-pris). Bruger den Claude-model, du vælger under Planner i toppen. Standard: 3."],
   ["local_model", "🏠", "Planlægger-model (lokal)", "ollama", null, "Kun med planlægger = Lokal. Standard: Qwen4 35B · 64k."],
-  ["cloud_provider", "☁️", "Cloud-worker-leverandør", "seg", [["deepseek","DeepSeek"],["nvidia","NVIDIA"]], "Hvilken API cloud-workeren bruger. Planlæggeren vælges for sig under Planlægger; reviews bliver ved DeepSeek."],
+  ["cloud_provider", "☁️", "Cloud-worker-leverandør", "seg", [["deepseek","DeepSeek"],["nvidia","NVIDIA"]], "Hvilken API cloud-workeren bruger. Planlæggeren vælges for sig under Planner i toppen; reviews bliver ved DeepSeek."],
   ["cloud_model", "☁️", "Cloud-worker-model", "cloudm", null, "Standard: DeepSeek Flash, ved NVIDIA Nemotron 3.5 Super."],
   ["cloud_effort", "💭", "Cloud-tænkning", "seg", [["off","Fra"],["low","Lav"],["high","Høj"],["max","Maks"]], "Standard: Høj."],
   ["cloud_max", "🔢", "Højst ☁-opgaver pr. milepæl", "int", [0, 50, 1], "Standard: 4."],
@@ -6167,13 +6162,16 @@ async function openTask(id, user){
     tdFit();
   } else openG("task", `🧾 ${d.id}`, tdHtml(d, false));
 }
-function tdFit(){ const b = $("#tdpane"), p = $("#p-log"); if (b && p && TD_WIDE.matches) b.style.maxHeight = (p.clientHeight - 22) + "px"; }
+function tdFit(){   // desktop: the task box is as tall as the visible log area and scrolls inside itself
+  const b = $("#tdpane"), p = $("#p-log"); if (!b || !p || !TD_WIDE.matches) return;
+  const h = (p.clientHeight - 22) + "px"; b.style.height = h; b.style.maxHeight = h;
+}
 addEventListener("resize", tdFit);
 function tdAuto(s){   // desktop: show the running task (or the last one) until the user picks another
   if (!TD_WIDE.matches) return;
   const cur = curTask(s), m = s.milestone;
   const want = tdUser && tdSel ? tdSel : cur ? cur.id : m && m.tasks.length ? [...m.tasks].reverse().find(t => t.status !== "pending")?.id || m.tasks[0].id : null;
-  if (!want) { if (!$("#tdpane").innerHTML) $("#tdpane").innerHTML = `<div class="tdempty">Vælg 🧾 detaljer ved en opgave i loggen</div>`; return; }
+  if (!want) { if (!$("#tdpane").innerHTML) $("#tdpane").innerHTML = `<div class="tdempty">Vælg 🧾 detaljer ved en opgave i loggen</div>`; tdFit(); return; }
   const key = want + "|" + (cur && cur.id === want ? Math.floor(Date.now() / 20000) : JSON.stringify(m && m.tasks.find(t => t.id === want) || {}));
   if (key !== tdKey) { tdKey = key; openTask(want); }
 }
