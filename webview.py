@@ -2050,6 +2050,71 @@ def projects_info(current):
             "line": [{"id": i, "name": names.get(i, "?")} for i in line["ids"] if i in names]}
 
 
+# ---------------------------------------------------------------- reverse engineering (reverse.py)
+_REV_LOCK = threading.Lock()
+
+
+def on_this_pc(handler):
+    """Is the page open on the PC itself? Tailscale also connects from 127.0.0.1, but forwards a header."""
+    h = handler.headers
+    host = (h.get("Host") or "").rsplit(":", 1)[0].lower()
+    return (handler.client_address[0] in ("127.0.0.1", "::1") and host in ("localhost", "127.0.0.1", "[::1]")
+            and not h.get("X-Forwarded-For") and not h.get("X-Forwarded-Host"))
+
+
+def reverse_job():
+    """The latest reverse engineering job. One whose process died counts as failed."""
+    import reverse
+    job = reverse.read_job()
+    if job and job.get("state") == "working":
+        dead = not pid_alive(job["pid"]) if job.get("pid") else time.time() - (job.get("at") or 0) > 30
+        if dead:
+            job.update(state="error", message="Jobbet stoppede uventet. Prøv igen.")
+    if job and job.get("project"):
+        job["id"] = project_id(job["project"])
+    return job
+
+
+def reverse_info(handler):
+    import reverse
+    return {"tools": reverse.tools_info(), "job": reverse_job(), "here": on_this_pc(handler)}
+
+
+def reverse_post(handler, path, body):
+    """Choose a file, create an analysis project or install a missing tool. Returns (code, answer)."""
+    import reverse
+    if path == "/api/reverse/browse":
+        if not on_this_pc(handler):
+            return 409, {"error": "Browse åbner et vindue på pc'en. Skriv filens sti i stedet."}
+        try:
+            return 200, {"ok": True, "path": reverse.pick_file()}
+        except (OSError, subprocess.SubprocessError) as e:
+            return 500, {"error": f"Vinduet kunne ikke åbnes: {e}"}
+    if path == "/api/reverse/create":
+        file, question = str(body.get("file") or "").strip().strip('"'), str(body.get("question") or "").strip()[:4000]
+        if not re.match(r"[A-Za-z]:[\\/]", file) or not Path(file).is_file():
+            return 400, {"error": "Filen findes ikke på pc'en"}
+        if not question:
+            return 400, {"error": "Skriv, hvad du gerne vil vide"}
+        args = ["create"] + (["--local"] if body.get("local") else [])
+        name = str(body.get("name") or "").strip()[:60]
+        args += ([f"--name={name}"] if name else []) + ["--", file, question]
+    elif path == "/api/reverse/install":
+        if body.get("tool") not in reverse.TOOLS:
+            return 400, {"error": "ukendt værktøj"}
+        args = ["install", body["tool"]]
+    else:
+        return 404, {"error": "ukendt"}
+    with _REV_LOCK:
+        if (reverse_job() or {}).get("state") == "working":
+            return 409, {"error": "Et andet job er i gang. Vent, til det er færdigt."}
+        try:
+            reverse.spawn(args)
+        except OSError as e:
+            return 500, {"error": f"kunne ikke starte: {e}"}
+    return 200, {"ok": True}
+
+
 def _python_console():
     """python.exe (not pythonw.exe): a run needs a console for its questions."""
     exe = Path(sys.executable)
@@ -2251,6 +2316,8 @@ def _route_get(self):
         if not how:
             return self._send(403, LOCKED, "text/html; charset=utf-8")
         start_queue_thread()
+        if u.path == "/api/reverse":
+            return self._send(200, reverse_info(self))
         if u.path == "/api/projects":
             return self._send(200, projects_info(self.orch))
         if self.orch is None:
@@ -2400,6 +2467,9 @@ def _route_post(self):
             b = body if isinstance(body, dict) else {}
             code, msg = speed_start(b) if u.path == "/api/speed-start" else speed_stop()
             return self._send(code, {"ok": code == 200, "message": msg, "error": None if code == 200 else msg})
+        if u.path.startswith("/api/reverse/"):
+            code, out = reverse_post(self, u.path, body if isinstance(body, dict) else {})
+            return self._send(code, out)
         if u.path in ("/api/select", "/api/start", "/api/start-cancel", "/api/project-pause", "/api/line"):
             return _route_projects(self, u.path, body if isinstance(body, dict) else {})
         orch = self.orch
@@ -2797,6 +2867,17 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
   background:#262a31;color:var(--text);cursor:pointer}
 .pjr .b button.go{background:#1f3a29;border-color:#2f6b45;color:var(--green)}
 .pjr .b button.pz{background:#3d3418;border-color:#6b5720;color:var(--amber)}
+#revbtn{display:block;width:100%;margin:0 0 10px;padding:11px;border-radius:12px;font-size:14px}
+.rev label{display:block;font-size:12.5px;color:var(--dim);margin:12px 2px 5px}
+.rev input[type=text],.rev textarea{width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:#14161a;color:var(--text)}
+.rev textarea{min-height:92px;resize:vertical}
+.rev .rf{display:flex;gap:8px} .rev .rf input{flex:1;min-width:0}
+.rev .revl{display:flex;gap:9px;align-items:center;color:var(--text);font-size:14px}
+.rev .rgo{width:100%;padding:12px;margin-top:14px;font-size:15px}
+.rev .rt{display:flex;gap:9px;align-items:center;padding:7px 2px;border-top:1px solid var(--line);font-size:13.5px}
+.rev .rt span{flex:1;min-width:0} .rev .rt small{display:block;color:var(--dim)}
+.rev .rs{font-size:14px;padding:4px 2px} .rev .rs.old{color:var(--dim)}
+.rev .rerr{color:#ff9b9b;font-size:14px;margin:12px 2px;overflow-wrap:anywhere}
 #pjback{position:fixed;inset:0;z-index:40;background:#000a;opacity:0;pointer-events:none;transition:opacity .25s}
 #pjback.show{opacity:1;pointer-events:auto}
 #wake{margin-left:auto;font-size:13px;padding:3px 9px;border-radius:99px;border:1px solid var(--line);
@@ -3857,7 +3938,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 </header>
 <div id="qback"></div>
 <div id="pjback"></div>
-<div id="pj" role="dialog" aria-label="Projekter"><h2>Projekter <button id="pjx" aria-label="Luk">✕</button></h2><div id="pjl">Henter …</div></div>
+<div id="pj" role="dialog" aria-label="Projekter"><h2>Projekter <button id="pjx" aria-label="Luk">✕</button></h2><button id="revbtn">🔬 Reverse engineer et program</button><div id="pjl">Henter …</div></div>
 <button id="qpill">❓ <span>Venter på dig</span></button>
 <div id="q" role="dialog" aria-label="Spørgsmål fra orchestratoren">
   <span class="qgrab"></span>
@@ -4247,13 +4328,7 @@ $("#pjl").addEventListener("click", async ev => {
     if (a === "linerm") { await post("/api/line", {id, action: "remove"}); toast(`${name} er taget ud af køen`); }
     if (a === "lineup") { await post("/api/line", {id, action: "up"}); }
     if (a === "start") {
-      let r;
-      try { r = await post("/api/start", {id}); }
-      catch (e) {
-        const busy = (pjData.projects.find(p => p.status !== "stop" && p.id !== id) || {}).name;
-        if (!busy || !confirm(`${busy} kører. Sæt ${busy} på pause og start ${name}, når opgaven, der kører nu, er committet?`)) throw e;
-        r = await post("/api/start", {id, after_pause: true});
-      }
+      const r = await startProject(id, name, (pjData.projects.find(p => p.status !== "stop" && p.id !== id) || {}).name);
       if (r.queued) toast(`⏳ ${name} starter, når ${r.after} har holdt pause`);
       else { toast(`▶ ${name} startes i et nyt vindue på pc'en`); await post("/api/select", {id}); setTimeout(() => location.reload(), 2500); }
     }
@@ -4262,6 +4337,79 @@ $("#pjl").addEventListener("click", async ev => {
 });
 setInterval(() => { if (!document.hidden) pjLoad(); }, 5000);
 pjLoad();
+// ---------------------------------------------------------------- 🔬 reverse engineering
+let revT = null, revSeen = "";
+const revKeep = {file: "", question: "", name: "", local: false};   // survives a redraw of the sheet
+async function startProject(id, name, busy){   // shared rule: a running project is only paused after a yes
+  try { return await post("/api/start", {id}); }
+  catch (e) {
+    if (!busy || !confirm(`${busy} kører. Sæt ${busy} på pause og start ${name}, når opgaven, der kører nu, er committet?`)) throw e;
+    return post("/api/start", {id, after_pause: true});
+  }
+}
+async function revOpen(){ pjOpen(false); revSeen = ""; openG("rev", "🔬 Reverse engineer et program", `<div class="gnote">Henter …</div>`); revPoll(); }
+async function revPoll(){
+  clearTimeout(revT);
+  if (gKind !== "rev") return;
+  let d; try { d = await (await fetch("/api/reverse")).json(); } catch (e) { revT = setTimeout(revPoll, 3000); return; }
+  if (gKind !== "rev") return;
+  const j = d.job, key = JSON.stringify([j, d.tools.map(t => t.ok)]);
+  if (key !== revSeen) { revSeen = key; revDraw(d); }
+  if (j && j.state === "working") revT = setTimeout(revPoll, 1500);
+}
+function revDraw(d){
+  const j = d.job, box = $("#gbody"), work = j && j.state === "working";
+  if (work) {
+    box.innerHTML = `<div class="rev">${j.steps.map((s, i) => `<div class="rs${i < j.steps.length - 1 ? " old" : ""}">${i < j.steps.length - 1 ? "✔" : "⏳"} ${esc(s)}</div>`).join("")}
+      <div class="gnote">Du kan lukke vinduet. Arbejdet fortsætter på pc'en.</div></div>`;
+    return;
+  }
+  const ready = j && j.state === "done" && j.what === "create" && !revKeep.again;
+  if (ready) {
+    box.innerHTML = `<div class="rev"><div class="rs">✅ <b>${esc(j.name)}</b> er klar</div>
+      <div class="gnote">Planlæggeren foreslår først en plan, som du godkender. Svaret ender i findings\\svar.md i projektet.</div>
+      <button class="pri rgo" id="rvstart">▶ Start analysen</button><button class="rgo" id="rvagain">🔬 Vælg et andet program</button></div>`;
+    $("#rvagain").onclick = () => { revKeep.again = true; revDraw(d); };
+    $("#rvstart").onclick = async e => {
+      e.target.disabled = true;
+      try {
+        const run = ((pjData || {}).projects || []).find(p => p.status !== "stop" && p.id !== j.id);
+        const r = await startProject(j.id, j.name, run && run.name);
+        await post("/api/select", {id: j.id});
+        toast(r.queued ? `⏳ ${j.name} starter, når ${r.after} har holdt pause` : `▶ ${j.name} startes i et nyt vindue på pc'en`);
+        setTimeout(() => location.reload(), 2500);
+      } catch (x) { toast("Fejl: " + x.message); e.target.disabled = false; }
+    };
+    return;
+  }
+  box.innerHTML = `<div class="rev">${j && j.state === "error" ? `<div class="rerr">✘ ${esc(j.message)}</div>` : ""}
+    <label for="rvfile">Program</label>
+    <div class="rf"><input type="text" id="rvfile" placeholder="C:\\sti\\til\\program.exe" spellcheck="false">${d.here ? `<button id="rvbrowse">📂 Browse</button>` : ""}</div>
+    <div class="gnote">exe, dll, msi, apk, jar, zip … ${d.here ? "" : "Browse virker kun på selve pc'en. "}Programmet bliver kun læst, aldrig startet eller installeret.</div>
+    <label for="rvq">Hvad vil du gerne vide?</label>
+    <textarea id="rvq" placeholder="Fx: Hvordan beregner programmet …?"></textarea>
+    <label for="rvname">Projektnavn (valgfrit)</label><input type="text" id="rvname" spellcheck="false">
+    <label class="revl"><input type="checkbox" id="rvlocal"> Brug kun den lokale model, så intet af koden sendes til skyen</label>
+    <button class="pri rgo" id="rvgo">🔬 Gør klar til analyse</button>
+    <label>Værktøjer (vælges automatisk efter filtypen)</label>
+    ${d.tools.map(t => `<div class="rt">${t.ok ? "✅" : t.optional ? "➖" : "⚠️"}<span>${esc(t.label)}<small>${esc(t.use)}${t.ok ? "" : " · fra " + esc(t.source)}</small></span>${t.ok ? "" : `<button data-t="${esc(t.id)}">⬇ Hent</button>`}</div>`).join("")}</div>`;
+  const f = {rvfile: "file", rvq: "question", rvname: "name"};
+  for (const id in f) { const e = $("#" + id); e.value = revKeep[f[id]]; e.oninput = () => { revKeep[f[id]] = e.value; }; }
+  const lc = $("#rvlocal"); lc.checked = revKeep.local; lc.onchange = () => { revKeep.local = lc.checked; };
+  if ($("#rvbrowse")) $("#rvbrowse").onclick = async e => {
+    e.target.disabled = true;
+    try { const r = await post("/api/reverse/browse", {}); if (r.path) { revKeep.file = r.path; if ($("#rvfile")) $("#rvfile").value = r.path; } }
+    catch (x) { toast("Fejl: " + x.message); }
+    e.target.disabled = false;
+  };
+  const go = async (path, body, b) => {
+    b.disabled = true;
+    try { await post(path, body); revKeep.again = false; revSeen = ""; revPoll(); } catch (x) { toast("Fejl: " + x.message); b.disabled = false; }
+  };
+  $("#rvgo").onclick = e => go("/api/reverse/create", {file: revKeep.file, question: revKeep.question, name: revKeep.name, local: revKeep.local}, e.target);
+  box.querySelectorAll("button[data-t]").forEach(b => b.onclick = () => go("/api/reverse/install", {tool: b.dataset.t}, b));
+}
+$("#revbtn").addEventListener("click", revOpen);
 function hcap(t){ return String(t || "").replace(/\p{L}/u, c => c.toUpperCase()); }   // first letter upper case, after any emoji
 
 // Hold skærmen tændt (Screen Wake Lock). Kræver https, dvs. Tailscale-adressen.

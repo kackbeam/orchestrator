@@ -1,0 +1,185 @@
+"""Reverse engineering: file types, tool downloads, the report check and the page's API."""
+import importlib.util, io, json, struct, sys, tempfile, unittest, zipfile
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import reverse
+import webview
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def pe(clr=0, extra=b""):
+    """A minimal 64-bit PE header."""
+    head = bytearray(1024)
+    head[:2] = b"MZ"
+    struct.pack_into("<I", head, 0x3C, 0x80)
+    head[0x80:0x84] = b"PE\0\0"
+    struct.pack_into("<H", head, 0x80 + 24, 0x20B)
+    struct.pack_into("<I", head, 0x80 + 24 + 112 + 14 * 8, clr)
+    return bytes(head) + extra
+
+
+class KindTest(unittest.TestCase):
+    def kind(self, name, data):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / name
+            p.write_bytes(data)
+            return reverse.kind_of(p)
+
+    def zipped(self, *names):
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w") as z:
+            for n in names:
+                z.writestr(n, "x")
+        return b.getvalue()
+
+    def test_kinds(self):
+        ole = bytes.fromhex("D0CF11E0A1B11AE1") + bytes(100)
+        for name, data, want in (("a.exe", pe(), "native"), ("a.exe", pe(clr=0x2000), "dotnet"),
+                                 ("a.exe", pe(extra=b"NullsoftInst"), "nsis"),
+                                 ("a.exe", pe(extra=b"Inno Setup Setup Data (6.2)"), "inno"),
+                                 ("a.msi", ole, "msi"), ("a.doc", ole, "unknown"),
+                                 ("a.apk", self.zipped("AndroidManifest.xml"), "java"),
+                                 ("a.jar", self.zipped("x/Main.class"), "java"),
+                                 ("a.zip", self.zipped("a.exe"), "archive"),
+                                 ("a.so", b"\x7fELF" + bytes(50), "native"), ("a.txt", b"hello", "unknown"),
+                                 ("a.exe", b"MZ", "native"), ("a.exe", b"", "unknown")):
+            self.assertEqual(self.kind(name, data), want, (name, want))
+
+    def test_unity_is_seen_from_its_folder(self):
+        with tempfile.TemporaryDirectory() as d:
+            managed = Path(d) / "Game_Data" / "Managed"
+            managed.mkdir(parents=True)
+            (managed / "Assembly-CSharp.dll").write_bytes(pe(clr=1))
+            (Path(d) / "Game.exe").write_bytes(pe())
+            (Path(d) / "UnityCrashHandler64.exe").write_bytes(pe(extra=bytes(9000)))
+            self.assertEqual(reverse.kind_of(Path(d) / "Game.exe"), "unity")
+            self.assertEqual(reverse.main_program(d).name, "Assembly-CSharp.dll")
+
+    def test_main_program_skips_helpers(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "app.exe").write_bytes(pe())
+            (Path(d) / "uninstall.exe").write_bytes(pe(extra=bytes(9000)))
+            self.assertEqual(reverse.main_program(d).name, "app.exe")
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "readme.txt").write_text("x")
+            self.assertRaises(reverse.Problem, reverse.main_program, d)
+
+
+class InstallTest(unittest.TestCase):
+    def test_asset_needs_a_checksum_and_the_exact_name(self):
+        pattern = reverse.TOOLS["jadx"]["asset"]
+        good = {"name": "jadx-1.5.7.zip", "digest": "sha256:ab"}
+        gui = {"name": "jadx-gui-1.5.7-win.zip", "digest": "sha256:cd"}
+        self.assertEqual(reverse.pick_asset({"assets": [gui, good]}, pattern), good)
+        self.assertRaises(reverse.Problem, reverse.pick_asset, {"assets": [gui]}, pattern)
+        self.assertRaises(reverse.Problem, reverse.pick_asset, {"assets": [dict(good, digest=None)]}, pattern)
+
+    def fake_download(self, digest, folder):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as z:
+            z.writestr("bin/jadx.bat", "x")
+        data = data.getvalue()
+        import hashlib
+        release = {"assets": [{"name": "jadx-9.9.zip", "size": len(data), "browser_download_url": "https://x/",
+                               "digest": "sha256:" + (digest or hashlib.sha256(data).hexdigest())}]}
+        answers = [io.BytesIO(json.dumps(release).encode()), io.BytesIO(data)]
+        with mock.patch.object(reverse, "TOOLS_DIR", Path(folder)), mock.patch.object(reverse.shutil, "which", return_value=None), \
+                mock.patch.object(reverse.urllib.request, "urlopen", side_effect=lambda *a, **k: answers.pop(0)):
+            reverse.install("jadx", lambda text: None)
+            return reverse.find_tool("jadx")
+
+    def test_download_is_checked_before_it_is_unpacked(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertRaises(reverse.Problem, self.fake_download, "0" * 64, d)
+            self.assertEqual(list(Path(d).iterdir()), [])
+            self.assertEqual(self.fake_download(None, d).name, "jadx.bat")
+
+
+class CreateTest(unittest.TestCase):
+    def test_failure_leaves_nothing_behind(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "notes.txt"
+            f.write_text("hello")
+            self.assertRaises(reverse.Problem, reverse.create, f, "what?", dest_root=d, step=lambda t: None)
+            self.assertEqual([p.name for p in Path(d).iterdir()], ["notes.txt"])
+
+    def test_existing_folder_is_never_touched(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "a.exe"
+            f.write_bytes(pe())
+            (Path(d) / "mine").mkdir()
+            (Path(d) / "mine/keep.txt").write_text("x")
+            self.assertRaises(reverse.Problem, reverse.create, f, "what?", name="mine", dest_root=d, step=lambda t: None)
+            self.assertTrue((Path(d) / "mine/keep.txt").exists())
+
+
+class ReportTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        spec = importlib.util.spec_from_file_location("check_report", ROOT / "reverse_template/tests/check_report.py")
+        self.m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.m)
+        self.m.ROOT = Path(self.dir.name)
+        (self.m.ROOT / "work/source").mkdir(parents=True)
+        (self.m.ROOT / "secret.cs").write_text("class Secret { int hidden = 12345; }")
+        (self.m.ROOT / "work/source/Wing.cs").write_text("class Wing {\n\tfloat Lift(float v) {\n\t\treturn  v * v * 0.5f;\n\t}\n}")
+
+    def errors(self, **change):
+        claim = dict({"file": "Wing.cs", "symbol": "Wing.Lift", "summary": "Lift grows with speed squared", "confidence": "high",
+                      "evidence": [{"kind": "code", "value": "return v * v * 0.5f;"}]}, **change)
+        report = self.m.ROOT / "wing.json"
+        report.write_text(json.dumps({"claims": [claim], "open_questions": []}))
+        report.with_suffix(".md").write_text("Wing.cs beregner opdrift")
+        return self.m.check(report, None)
+
+    def test_source_claims(self):
+        self.assertEqual(self.errors(), [])
+        self.assertEqual(self.errors(file="work\\source\\Wing.cs"), [])
+        self.assertTrue(self.errors(evidence=[{"kind": "code", "value": "return v * 42f;"}]))
+        self.assertTrue(self.errors(evidence=[]))
+        self.assertTrue(self.errors(symbol="Wing.Drag"))
+        self.assertTrue(self.errors(file="Missing.cs"))
+
+    def test_no_file_outside_the_source_folder(self):
+        self.assertTrue(self.errors(file="../../secret.cs", symbol="Secret", evidence=[{"kind": "code", "value": "int hidden = 12345;"}]))
+
+
+class ApiTest(unittest.TestCase):
+    def handler(self, host="localhost:8765", addr="127.0.0.1", **headers):
+        return SimpleNamespace(headers={"Host": host, **headers}, client_address=(addr, 1))
+
+    def test_file_dialog_only_opens_for_the_pc_itself(self):
+        self.assertTrue(webview.on_this_pc(self.handler()))
+        for h in (self.handler(host="pc.example.ts.net"), self.handler(addr="192.168.1.5"),
+                  self.handler(**{"X-Forwarded-For": "100.1.2.3"})):
+            self.assertFalse(webview.on_this_pc(h))
+            with mock.patch.object(reverse, "pick_file") as pick:
+                self.assertEqual(webview.reverse_post(h, "/api/reverse/browse", {})[0], 409)
+                pick.assert_not_called()
+
+    def test_create_and_install(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(reverse, "spawn") as spawn, \
+                mock.patch.object(reverse, "JOB_FILE", Path(d) / "job.json"):
+            f = Path(d) / "a.exe"
+            f.write_bytes(pe())
+            post = lambda path, **b: webview.reverse_post(self.handler(), "/api/reverse/" + path, b)[0]
+            self.assertEqual(post("create", file=str(f), question=""), 400)
+            self.assertEqual(post("create", file="a.exe", question="x"), 400)
+            self.assertEqual(post("create", file=r"\\server\share\a.exe", question="x"), 400)
+            self.assertEqual(post("install", tool="evil"), 400)
+            spawn.assert_not_called()
+            self.assertEqual(post("create", file=f'"{f}"', question="--local", name="--job"), 200)
+            self.assertEqual(spawn.call_args[0][0], ["create", "--name=--job", "--", str(f), "--local"])
+            reverse.write_job({"state": "working", "at": webview.time.time()})
+            self.assertEqual(post("install", tool="jadx"), 409)
+            reverse.write_job({"state": "working", "at": 1})     # never got going
+            self.assertEqual(webview.reverse_job()["state"], "error")
+
+
+if __name__ == "__main__":
+    unittest.main()

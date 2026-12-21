@@ -26,3 +26,5 @@ bench/
 CLAUDE.local.md
 
 web-service.log
+reverse-job.json
+re-tools/

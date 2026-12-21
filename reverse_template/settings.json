@@ -1,0 +1,12 @@
+{
+ "planner": "deepseek",
+ "worker": "dsh",
+ "cloud": "only",
+ "cloud_provider": "deepseek",
+ "deepseek_model": "deepseek-flash",
+ "cloud_effort": "high",
+ "claude_escalate": "0",
+ "review_milestone": "0",
+ "review_tests": "0",
+ "worker_timeout_min": "30"
+}

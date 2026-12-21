@@ -1,0 +1,552 @@
+"""Reverse engineering projects: turn a chosen file into a project the orchestrator can analyse.
+
+  python reverse.py create FILE "QUESTION" [--name NAME] [--local]
+  python reverse.py install TOOL
+  python reverse.py tools
+
+The file type decides what happens. Installers and archives are unpacked first, C# (also Unity) is
+decompiled with ILSpy, Java/Android with jadx, and native code is analysed with Ghidra. The program
+is only read, never started or installed. All of this runs outside the worker's sandbox, so the
+worker gets finished material plus tools that do work inside it.
+
+The web page starts these commands in the background and reads JOB_FILE for progress.
+"""
+import argparse, hashlib, json, os, re, shutil, struct, subprocess, sys, threading, time, urllib.request, zipfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+TEMPLATE = HERE / "reverse_template"
+TOOLS_DIR = HERE / "re-tools"
+JOB_FILE = HERE / "reverse-job.json"
+NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+SKIP_OVER = 20 * 2**20      # larger files without code (sound, graphics) stay in the package
+CODE_EXT = (".exe", ".dll", ".so", ".jar", ".dex", ".apk")
+HELPERS = re.compile(r"unins|setup|install|crash|redist|update|report|helper", re.I)
+
+
+class Problem(Exception):
+    """An error with a message meant for the user."""
+
+
+# ---------------------------------------------------------------- tools
+# Only these can be installed, and only from these official sources. GitHub downloads are checked
+# against the SHA-256 that GitHub publishes for the file.
+TOOLS = {
+    "7zip": {"label": "7-Zip", "use": "pakker msi, zip og installationsfiler ud", "winget": "7zip.7zip"},
+    "ilspy": {"label": "ILSpy", "use": "oversætter C# og Unity til kildekode",
+              "github": "icsharpcode/ILSpy", "asset": r"ILSpy_windows_selfcontained_[\d.]+-x64\.zip"},
+    "jadx": {"label": "jadx", "use": "oversætter apk og jar til kildekode",
+             "github": "skylot/jadx", "asset": r"jadx-[\d.]+\.zip"},
+    "ghidra": {"label": "Ghidra", "use": "analyserer almindelige programmer (maskinkode)",
+               "github": "NationalSecurityAgency/ghidra", "asset": r"ghidra_[\d.]+_PUBLIC_\d+\.zip"},
+    "jdk": {"label": "Java 21", "use": "bruges af Ghidra og jadx", "winget": "Microsoft.OpenJDK.21"},
+    "rea": {"label": "REA", "use": "giver et ekstra overblik", "npm": "rea-agents@6.8.0", "optional": True},
+}
+
+
+def first_file(*candidates):
+    return next((Path(c) for c in candidates if c and Path(c).is_file()), None)
+
+
+def newest(folder, pattern):
+    return sorted(Path(folder).glob(pattern), reverse=True) if Path(folder).is_dir() else []
+
+
+def find_tool(name):
+    """Path of the tool's program file, or None."""
+    home, env = Path.home(), os.environ.get
+    if name == "7zip":
+        return first_file(shutil.which("7z"), r"C:\Program Files\7-Zip\7z.exe")
+    if name == "ilspy":
+        return first_file(*newest(TOOLS_DIR, "ilspy*/ICSharpCode.Decompiler.dll"))
+    if name == "jadx":
+        return first_file(shutil.which("jadx.bat"), *newest(TOOLS_DIR, "jadx*/bin/jadx.bat"))
+    if name == "ghidra":
+        given = env("GHIDRA_INSTALL_DIR")
+        return first_file(given and Path(given) / "support/analyzeHeadless.bat",
+                          *newest(home / "ghidra", "ghidra_*/support/analyzeHeadless.bat"))
+    if name == "jdk":
+        return first_file(*newest(r"C:\Program Files\Microsoft", "jdk-21*/bin/java.exe"))
+    if name == "rea":
+        return first_file(shutil.which("rea.cmd"))
+    raise KeyError(name)
+
+
+def tools_info():
+    return [{"id": k, "label": t["label"], "use": t["use"], "ok": bool(find_tool(k)), "optional": bool(t.get("optional")),
+             "source": f"github.com/{t['github']}" if "github" in t else f"winget: {t['winget']}" if "winget" in t
+             else f"npm: {t['npm']}"} for k, t in TOOLS.items()]
+
+
+def need(name):
+    path = find_tool(name)
+    if not path:
+        raise Problem(f"{TOOLS[name]['label']} mangler ({TOOLS[name]['use']}). Hent det under Værktøjer, og prøv igen.")
+    return path
+
+
+def run(cmd, **kw):
+    return subprocess.run([str(c) for c in cmd], stdin=subprocess.DEVNULL, capture_output=True, creationflags=NOWIN,
+                          text=True, encoding="utf-8", errors="replace", **kw)
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(2**20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def pick_asset(release, pattern):
+    """The release file to download. Refuses one without a published checksum."""
+    asset = next((a for a in release.get("assets") or [] if re.fullmatch(pattern, a["name"])), None)
+    if not asset:
+        raise Problem("Fandt ikke den rigtige fil i den nyeste udgivelse.")
+    if not str(asset.get("digest") or "").startswith("sha256:"):
+        raise Problem("Filen har ingen offentliggjort SHA-256, så den hentes ikke.")
+    return asset
+
+
+def install(name, step):
+    t = TOOLS[name]
+    if find_tool(name):
+        return
+    if "github" in t:
+        step(f"Finder den nyeste {t['label']}")
+        req = urllib.request.Request(f"https://api.github.com/repos/{t['github']}/releases/latest",
+                                     headers={"User-Agent": "orchestrator"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            asset = pick_asset(json.load(r), t["asset"])
+        step(f"Henter {asset['name']} ({asset['size'] // 2**20} MB)")
+        TOOLS_DIR.mkdir(exist_ok=True)
+        part = TOOLS_DIR / (asset["name"] + ".part")
+        try:
+            with urllib.request.urlopen(asset["browser_download_url"], timeout=60) as r, open(part, "wb") as f:
+                shutil.copyfileobj(r, f, 2**20)
+            if sha256(part) != asset["digest"].split(":", 1)[1]:
+                raise Problem(f"{asset['name']} har en forkert SHA-256 og er slettet.")
+            step(f"Pakker {t['label']} ud")
+            with zipfile.ZipFile(part) as z:
+                if name == "ghidra":   # the zip holds one ghidra_* folder, which is where Ghidra is looked for
+                    z.extractall(Path.home() / "ghidra")
+                else:
+                    z.extractall(TOOLS_DIR / re.sub(r"\.zip$", "", asset["name"]).lower())
+        finally:
+            part.unlink(missing_ok=True)
+    elif "winget" in t:
+        step(f"Installerer {t['label']} med winget. Windows kan bede om tilladelse på pc'en")
+        r = run(["winget", "install", "--id", t["winget"], "--exact", "--source", "winget",
+                 "--accept-source-agreements", "--accept-package-agreements"])
+        if r.returncode:
+            raise Problem(f"winget fejlede: {' '.join(r.stdout.split())[-300:]}")
+    else:
+        npm = shutil.which("npm.cmd")
+        if not npm:
+            raise Problem("Node.js mangler, så REA kan ikke installeres.")
+        step(f"Installerer {t['label']} med npm")
+        r = run([npm, "install", "-g", t["npm"]])
+        if r.returncode:
+            raise Problem(f"npm fejlede: {r.stderr.strip()[-300:]}")
+    if not find_tool(name):
+        raise Problem(f"{t['label']} blev hentet, men kan ikke findes. Genstart pc'en, og prøv igen.")
+
+
+# ---------------------------------------------------------------- file types
+def contains(path, needle):
+    with open(path, "rb") as f:
+        tail = b""
+        while chunk := f.read(2**22):
+            if needle in tail + chunk:
+                return True
+            tail = chunk[-len(needle):]
+    return False
+
+
+def is_dotnet(head):
+    """Does this PE file have a CLR header?"""
+    if head[:2] != b"MZ" or len(head) < 0x40:
+        return False
+    pe = struct.unpack_from("<I", head, 0x3C)[0]
+    if head[pe:pe + 4] != b"PE\0\0" or pe + 26 > len(head):
+        return False
+    wide = struct.unpack_from("<H", head, pe + 24)[0] == 0x20B
+    clr = pe + 24 + (112 if wide else 96) + 14 * 8
+    return clr + 4 <= len(head) and struct.unpack_from("<I", head, clr)[0] != 0
+
+
+def kind_of(path):
+    """msi, nsis, inno, archive, java, unity, dotnet, native or unknown."""
+    path = Path(path)
+    with open(path, "rb") as f:
+        head = f.read(8192)
+    if head[:8] == bytes.fromhex("D0CF11E0A1B11AE1"):
+        return "msi" if path.suffix.lower() == ".msi" else "unknown"
+    if head[:4] == b"PK\x03\x04":
+        try:
+            with zipfile.ZipFile(path) as z:
+                names = z.namelist()
+        except zipfile.BadZipFile:
+            return "unknown"
+        java = "AndroidManifest.xml" in names or any(n.endswith(".class") for n in names)
+        return "java" if java else "archive"
+    if head[:6] == b"7z\xbc\xaf\x27\x1c" or head[:4] in (b"Rar!", b"MSCF"):
+        return "archive"
+    if head[:2] == b"MZ":
+        if (path.parent / f"{path.stem}_Data" / "Managed" / "Assembly-CSharp.dll").is_file():
+            return "unity"
+        if is_dotnet(head):
+            return "dotnet"
+        if contains(path, b"Inno Setup Setup Data"):
+            return "inno"
+        return "nsis" if contains(path, b"NullsoftInst") else "native"
+    if head[:4] in (b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe"):
+        return "native"
+    return "unknown"
+
+
+def main_program(folder):
+    """The file in an unpacked package that most likely holds the program's own code."""
+    files = [p for p in Path(folder).rglob("*") if p.is_file()]
+    games = [p for p in files if p.name == "Assembly-CSharp.dll" and p.parent.name == "Managed"]
+    if games:
+        return games[0]
+    for wanted in ((".exe",), (".apk", ".jar"), (".dll", ".so")):
+        found = [p for p in files if p.suffix.lower() in wanted]
+        own = [p for p in found if not HELPERS.search(p.name)] or found
+        if own:
+            return max(own, key=lambda p: p.stat().st_size)
+    raise Problem("Pakken er åbnet, men der er ikke noget program i den, som kan analyseres.")
+
+
+# ---------------------------------------------------------------- unpacking
+def msi_files(msi):
+    """({key in the cab: path}, {key: size}, [cab names]) from the installer's own tables."""
+    import msilib   # part of Python up to 3.12
+    db = msilib.OpenDatabase(str(msi), msilib.MSIDBOPEN_READONLY)
+
+    def rows(sql, n):
+        view = db.OpenView(sql)
+        view.Execute(None)
+        while True:
+            try:
+                r = view.Fetch()
+            except msilib.MSIError:
+                return
+            if r is None:
+                return
+            yield [r.GetString(i + 1) for i in range(n)]
+
+    dirs = {d: (p, n) for d, p, n in rows("SELECT `Directory`,`Directory_Parent`,`DefaultDir` FROM `Directory`", 3)}
+
+    def parts(d, depth=0):
+        parent, name = dirs[d]
+        name = name.split(":")[0].split("|")[-1]
+        up = parts(parent, depth + 1) if parent and parent != d and parent in dirs and depth < 40 else []
+        return up + ([] if name in (".", "SourceDir") else [name])
+
+    folder = dict(rows("SELECT `Component`,`Directory_` FROM `Component`", 2))
+    paths, sizes = {}, {}
+    for key, comp, name, size in rows("SELECT `File`,`Component_`,`FileName`,`FileSize` FROM `File`", 4):
+        paths[key] = "/".join(parts(folder[comp]) + [name.split("|")[-1]])
+        sizes[key] = int(size)
+    return paths, sizes, [c for (c,) in rows("SELECT `Cabinet` FROM `Media`", 1) if c]
+
+
+def unpack_msi(msi, dest):
+    seven = need("7zip")
+    try:
+        paths, sizes, cabs = msi_files(msi)
+    except ImportError:
+        raise Problem("Denne Python-version kan ikke læse msi-filer. Brug Python 3.12.")
+    raw = dest.with_name("raw")
+    raw.mkdir(parents=True)
+    want = [k for k in paths if sizes[k] <= SKIP_OVER or paths[k].lower().endswith(CODE_EXT)]
+    (raw / "want.lst").write_text("\n".join(want), encoding="utf-8")
+    for cab in cabs:
+        if cab.startswith("#"):
+            run([seven, "e", "-y", f"-o{raw}", msi, cab[1:]])
+            source = raw / cab[1:]
+        else:
+            source = msi.parent / cab
+        if not source.is_file():
+            raise Problem(f"Installationspakken mangler filen {cab}.")
+        run([seven, "e", "-y", f"-o{raw / 'files'}", source, f"@{raw / 'want.lst'}"])
+    root, count = dest.resolve(), 0
+    for key in want:
+        source, target = raw / "files" / key, (root / paths[key]).resolve()
+        if source.is_file() and target.is_relative_to(root):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(source, target)
+            count += 1
+    shutil.rmtree(raw)
+    if not count:
+        raise Problem("Installationspakken kunne ikke pakkes ud.")
+
+
+def unpack_archive(path, dest):
+    r = run([need("7zip"), "x", "-y", "-p", f"-o{dest}", path])   # -p: fail on a password instead of waiting
+    if r.returncode or not dest.is_dir():
+        raise Problem("Filen kunne ikke pakkes ud. Er den beskyttet med adgangskode?")
+
+
+# ---------------------------------------------------------------- decompiling
+def ilspy_exporter():
+    """Our small command line front for ILSpy's engine, built once with the compiler in Windows."""
+    home = need("ilspy").parent
+    if not (home / "Export.dll").is_file():
+        csc = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+        build = TOOLS_DIR / "build"      # not in ILSpy's folder: the compiler would pick up ILSpy's own libraries
+        build.mkdir(exist_ok=True)
+        r = run([csc, "-nologo", "-target:exe", "-out:Export.exe", TEMPLATE / "export/Export.cs"], cwd=build)
+        if r.returncode:
+            raise Problem(f"Hjælpeprogrammet til ILSpy kunne ikke bygges: {r.stdout.strip()[:300]}")
+        config = (home / "ILSpy.runtimeconfig.json").read_text(encoding="utf-8")
+        (home / "Export.runtimeconfig.json").write_text(
+            config.replace('"System.GC.Server": true', '"System.GC.Server": false'), encoding="utf-8")
+        shutil.copyfile(home / "ILSpy.deps.json", home / "Export.deps.json")
+        shutil.copyfile(TEMPLATE / "export/export.py", home / "export.py")
+        shutil.copyfile(build / "Export.exe", home / "Export.dll")
+    return home / "export.py"
+
+
+def python_console():
+    exe = Path(sys.executable)
+    return exe.with_name("python.exe") if exe.name.lower() == "pythonw.exe" else exe
+
+
+def decompile(program, kind, source):
+    if kind == "java":
+        env = dict(os.environ)
+        if find_tool("jdk"):
+            env["JAVA_HOME"] = str(find_tool("jdk").parent.parent)
+        r = run([need("jadx"), "--no-res", "-d", source, program], env=env)   # exit 1 only means some methods failed
+    else:
+        r = run([python_console(), ilspy_exporter(), program, source])
+    if not any(p.is_file() for p in source.rglob("*")):
+        raise Problem(f"Programmet kunne ikke oversættes til kildekode: {(r.stderr or r.stdout).strip()[-300:]}")
+
+
+def source_overview(source):
+    rows = []
+    for p in source.rglob("*"):
+        if p.suffix in (".cs", ".java", ".kt"):
+            with open(p, encoding="utf-8", errors="replace") as f:
+                rows.append((sum(1 for _ in f), p.relative_to(source).as_posix()))
+    return sorted(rows, reverse=True)
+
+
+def rea_overview(program, kind, out):
+    """Extra overview from REA. Not needed for the project, so a failure is ignored."""
+    rea = find_tool("rea")
+    if rea:
+        try:
+            r = run([rea, "inspect-managed-members" if kind == "dotnet" else "analyze", program], timeout=300)
+            if r.returncode == 0:
+                out.write_text(r.stdout, encoding="utf-8")
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
+# ---------------------------------------------------------------- the project
+def slug(text):
+    return re.sub(r"[^A-Za-z0-9_-]+", "-", text).strip("-")[:60] or "program"
+
+
+def git(dest, *args):
+    r = run(["git", "-C", dest, "-c", "core.safecrlf=false", *args])
+    if r.returncode:
+        raise Problem(f"git fejlede: {r.stderr.strip()[:200]}")
+
+
+def load_check(dest):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("check_report", dest / "tests/check_report.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.dont_write_bytecode = True
+    spec.loader.exec_module(module)
+    return module
+
+
+def create(file, question, name=None, local=False, dest_root=None, step=print):
+    file = Path(file)
+    if not file.is_file():
+        raise Problem(f"Filen findes ikke: {file}")
+    if not question.strip():
+        raise Problem("Skriv, hvad du gerne vil vide om programmet.")
+    dest = Path(dest_root or HERE.parent) / slug(name or "re-" + file.stem)
+    if dest.exists():
+        raise Problem(f"Der findes allerede et projekt i {dest}. Vælg et andet navn.")
+    dest.mkdir(parents=True)
+    try:
+        _build(file, question.strip(), dest, local, step)
+    except BaseException:
+        shutil.rmtree(dest, ignore_errors=True)   # made by this call; a leftover would block the next try
+        raise
+    return dest
+
+
+def _build(file, question, dest, local, step):
+    step("Undersøger filen")
+    work, program, kind = dest / "work", file, kind_of(file)
+    for depth in range(3):      # an archive may hold an installer that holds the program
+        if kind not in ("msi", "nsis", "archive"):
+            break
+        step(f"Pakker {program.name} ud (intet installeres)")
+        out = work / f"unpacked{depth or ''}"
+        (unpack_msi if kind == "msi" else unpack_archive)(program, out)
+        program = main_program(out)
+        kind = kind_of(program)
+    if kind == "unity":
+        program, kind = program.parent / f"{program.stem}_Data" / "Managed" / "Assembly-CSharp.dll", "dotnet"
+    if kind == "inno":
+        raise Problem("Det er en Inno Setup-installationsfil, som ikke kan pakkes ud her. Vælg selve programfilen i stedet.")
+    if kind not in ("dotnet", "java", "native"):
+        raise Problem(f"Filtypen understøttes ikke: {program.name}")
+
+    shutil.copytree(TEMPLATE, dest, dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns("__pycache__", "goal_*.md", "export", *(["ghidra*"] if kind != "native" else [])))
+    (dest / "gitignore.txt").rename(dest / ".gitignore")
+    for d in ("target", "findings"):
+        (dest / d).mkdir(exist_ok=True)
+    (dest / "findings/.gitkeep").touch()
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", program.name)     # safe in a .bat command line
+    copy = dest / "target" / safe
+    shutil.copyfile(program, copy)
+    work.mkdir(exist_ok=True)
+    info = {"file": safe, "sha256": sha256(copy), "mode": "native" if kind == "native" else "source"}
+    target_json = dest / "tests/target.json"
+    target_json.write_text(json.dumps(info, indent=1), encoding="utf-8")
+
+    extra = threading.Thread(target=rea_overview, args=(copy, kind, work / "rea-overview.txt"), daemon=True)
+    if kind != "java":
+        extra.start()
+    if kind == "native":
+        need("ghidra"), need("jdk")
+        step(f"Ghidra analyserer {program.name}. Det tager fra et minut til længere tid for store programmer")
+        r = run([python_console(), dest / "tools/ghidra.py", "import"])
+        if r.returncode:
+            raise Problem(f"Ghidra kunne ikke analysere filen: {(r.stdout + r.stderr).strip()[-400:]}")
+        info["facts_sha256"] = sha256(work / "facts.json")
+        overview = "Overblik: " + r.stdout.strip()
+    else:
+        step(f"Oversætter {program.name} til kildekode")
+        source = work / "source"
+        decompile(program, kind, source)
+        info["source_sha256"] = load_check(dest).tree_digest(source)
+        rows = source_overview(source)
+        (work / "overview.txt").write_text("\n".join(f"{n:>7} {p}" for n, p in rows), encoding="utf-8")
+        overview = (f"Overblik: {len(rows)} kildefiler, {sum(n for n, _ in rows)} linjer. De største (linjer, fil):\n"
+                    + "\n".join(f"{n} {p}" for n, p in rows[:40]))
+    if extra.is_alive():
+        step("REA laver et ekstra overblik")
+        extra.join()
+    target_json.write_text(json.dumps(info, indent=1), encoding="utf-8")
+
+    step("Opretter projektet")
+    goal = (TEMPLATE / "goal.md").read_text(encoding="utf-8")
+    tools = (TEMPLATE / f"goal_{info['mode']}.md").read_text(encoding="utf-8").strip()
+    label = program.name if program == file else f"{program.name} (fra {file.name})"
+    # The question goes in last, so text in it is never taken for a placeholder.
+    goal = goal.replace("@@NAME@@", label).replace("@@TOOLS@@", tools).replace("@@OVERVIEW@@", overview).replace("@@QUESTION@@", question)
+    (dest / "goal.md").write_text(goal, encoding="utf-8")
+    settings = json.loads((dest / "settings.json").read_text(encoding="utf-8"))
+    if local:
+        settings = {"planner": "local", "worker": "dsh", "cloud": "off", "claude_escalate": "0",
+                    "review_milestone": "0", "review_tests": "0"}
+    git(dest, "init", "-q", "-b", "main")
+    r = run([python_console(), HERE / "orchestrator.py", "init", dest, "--goal-file", dest / "goal.md"],
+            env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+    if r.returncode:
+        raise Problem(f"Projektet kunne ikke oprettes: {(r.stdout + r.stderr).strip()[-300:]}")
+    (dest / "settings.json").unlink()
+    (dest / ".orch/settings.json").write_text(json.dumps(settings, indent=1), encoding="utf-8")
+    git(dest, "add", "-A")
+    git(dest, "commit", "-q", "-m", "Set up program analysis project")
+
+
+# ---------------------------------------------------------------- background job for the web page
+def read_job():
+    try:
+        return json.loads(JOB_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def write_job(job):
+    tmp = JOB_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
+    for _ in range(20):
+        try:
+            return os.replace(tmp, JOB_FILE)
+        except PermissionError:     # the page is reading it right now
+            time.sleep(0.05)
+
+
+def spawn(args):
+    """Start `reverse.py <args>` without a window. The job file is written first, so the page sees it at once."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ORCH_")}
+    write_job({"state": "working", "what": args[0], "steps": ["Starter"], "at": time.time()})
+    p = subprocess.Popen([str(python_console()), str(HERE / "reverse.py"), "--job", *args], cwd=str(HERE), env=env,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NOWIN)
+    return p.pid
+
+
+def pick_file():
+    """Windows' own file dialog on this PC. Returns the path, or '' if it was cancelled."""
+    code = ("import tkinter, tkinter.filedialog as d, sys; r = tkinter.Tk(); r.withdraw(); r.attributes('-topmost', True); "
+            "sys.stdout.reconfigure(encoding='utf-8'); print(d.askopenfilename(parent=r, title='Vælg det program, der skal analyseres', "
+            "filetypes=[('Programmer og pakker', '*.exe *.dll *.msi *.apk *.jar *.zip *.7z *.rar *.cab *.so'), ('Alle filer', '*.*')]))")
+    r = run([python_console(), "-c", code], timeout=600)
+    path = r.stdout.strip()
+    return str(Path(path)) if path else ""
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--job", action="store_true", help=argparse.SUPPRESS)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("create")
+    c.add_argument("file")
+    c.add_argument("question")
+    c.add_argument("--name")
+    c.add_argument("--local", action="store_true", help="brug kun den lokale model")
+    i = sub.add_parser("install")
+    i.add_argument("tool", choices=list(TOOLS))
+    sub.add_parser("tools")
+    a = ap.parse_args()
+    if sys.stdout:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if a.cmd == "tools":
+        for t in tools_info():
+            print(f"{'ok     ' if t['ok'] else 'mangler'} {t['label']:8} {t['use']} ({t['source']})")
+        return
+    job = {"state": "working", "what": a.cmd, "steps": [], "pid": os.getpid(), "at": time.time()}
+
+    def step(text):
+        job["steps"].append(text)
+        if a.job:
+            write_job(job)
+        else:
+            print(text + " ...", flush=True)
+
+    try:
+        if a.cmd == "install":
+            install(a.tool, step)
+            job.update(state="done", message=f"{TOOLS[a.tool]['label']} er klar")
+        else:
+            dest = create(a.file, a.question, a.name, a.local, step=step)
+            job.update(state="done", project=str(dest), name=dest.name, message=f"{dest.name} er klar")
+    except Problem as e:
+        job.update(state="error", message=str(e))
+    except Exception as e:
+        job.update(state="error", message=f"{type(e).__name__}: {str(e)[:300]}")
+    if a.job:
+        write_job(job)
+    else:
+        print(job["message"])
+    sys.exit(0 if job["state"] == "done" else 1)
+
+
+if __name__ == "__main__":
+    main()

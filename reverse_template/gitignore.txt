@@ -1,0 +1,6 @@
+target/
+work/
+__pycache__/
+.tmp/
+*.gpr
+*.rep/
