@@ -319,7 +319,8 @@ gets exactly the same tasks:
   tool calls (5) and a clean change for the cheat guard (5). The old, easy tasks (W1–W3,
   called v1) can still be chosen and show separately.
 
-The **🏆 leaderboard** shows score, time, tokens/s and cost, and you can sort it by score,
+The **🏆 leaderboard** shows score, time (the worker's own time), wait for the first answer,
+tokens/s and cost, and you can sort it by score,
 tokens per second or time per task. For the worker test a dropdown picks the task set,
 **Testsæt v2 (W4–W6)** or **Gamle v1 (W1–W3, lette)**. It has two
 columns – local models on the left and cloud models on the right – with 6 per column and a
@@ -329,7 +330,8 @@ the plan itself. Tap 🗑 twice on a single test result to delete
 it. Hover the badges on a test result for a short explanation (visible and hidden test,
 guard, time, tok/s, cost and score). A local test waits while a project is using the GPU. Under **☑ Sæt flere i kø** (put
 several in the queue) you can queue several models; they are tested one after another, and a
-model that goes over the time limit (1–30 min per task) is stopped so the next one starts.
+model that goes over the time limit (1–30 min per task) is stopped so the next one starts; it
+is saved as stopped and does not count in the average.
 Tap ↻ on a model to queue a full test again. The same runs from the command line with
 `bench.py` (see Commands).
 

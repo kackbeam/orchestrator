@@ -314,7 +314,8 @@ de samme opgaver:
   og en ren ændring for snyd-vagten (5). De gamle, lette opgaver (W1–W3, kaldet v1) kan stadig
   vælges og vises hver for sig.
 
-**🏆 Resultattavlen** viser point, tid, tokens/s og pris. Vælg selv, om den skal sortere efter
+**🏆 Resultattavlen** viser point, tid (workerens egen tid), ventetid på første svar,
+tokens/s og pris. Vælg selv, om den skal sortere efter
 point, tokens pr. sekund eller tid pr. opgave. For worker-test vælger en rullemenu **Testsæt v2
 (W4–W6)** eller **Gamle v1 (W1–W3, lette)**. Den står i
 to kolonner – lokale modeller til venstre og cloud-modeller til højre – med 6 pr. kolonne og
@@ -325,7 +326,8 @@ at slette det. Hold musen over mærkerne på et testresultat for en kort forklar
 skjult test, vagt, tid, tok/s, pris og point). En lokal test venter, hvis et projekt bruger
 grafikkortet. Under **☑ Sæt flere i
 kø** kan du sætte flere modeller i kø; de testes efter hinanden, og en model, der går over
-tidsgrænsen (1–30 min pr. opgave), stoppes, så den næste starter. Tryk ↻ på en model for at
+tidsgrænsen (1–30 min pr. opgave), stoppes, så den næste starter; den gemmes som stoppet og
+tæller ikke med i gennemsnittet. Tryk ↻ på en model for at
 sætte samme test i køen igen. Det samme kan køres fra kommandolinjen med `bench.py` (se
 Kommandoer).
 
