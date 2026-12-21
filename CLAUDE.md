@@ -27,7 +27,7 @@ runs the task's test, reviews the result and commits it. A web page shows it all
 | `speed_test.py` | Tokens-per-second test; results in `bench\speed_results.jsonl`. |
 | `watch.py` | Watcher during a model test (warns on silence / error lines, push to phone). |
 | `docs_sync.py` | Post-commit hook: writes README/README.da/wiki updates and pushes "Docs:" commits by itself. |
-| `CHANGELOG.md` | "What's new in x.y" per release. Releases are git tags `Version_1.0`, `Version_1.1`, `Version_1.2`. |
+| `CHANGELOG.md` | "What's new in x.y" per release. Releases are git tags `Version_1.0`, `Version_1.1`, `Version_1.2`, `Version_1.3`. |
 | `tests\` | `python -m unittest discover tests` |
 
 `*.bak*` files are old copies (git-ignored). Ignore them.

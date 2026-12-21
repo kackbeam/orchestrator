@@ -8,7 +8,7 @@ passes, and asks you at every milestone.
 It is built to run for many hours unattended, e.g. overnight, on a local model (Ollama), in
 the cloud (DeepSeek) or a mix. You follow along and answer from your phone.
 
-> What's new: [CHANGELOG.md](CHANGELOG.md) (What's new in 1.2).
+> What's new: [CHANGELOG.md](CHANGELOG.md) (What's new in 1.3).
 > The user interface and the full manual ([BRUG.md](BRUG.md)) are in Danish. This page is
 > the English overview; the full English documentation is in the
 > 📖 **[wiki](https://github.com/kackbeam/orchestrator/wiki)**. *[Læs på dansk](README.da.md).*

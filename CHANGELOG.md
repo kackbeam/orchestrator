@@ -1,5 +1,21 @@
 # Changelog
 
+## What's new in 1.3
+
+- **Feature wishes (ønsker):** send a wish for a new function to the planner from the web page. It is taken into the next milestone, with a test and documentation.
+- **Loop stop:** the worker stops after 8 identical tool calls in a row, and the attempt counts as failed. Set `ORCH_LOOP_ABORT` to change the limit (`0` = never).
+- **Commit guard:** the cheat guard and the test review look only at what is committed now, not at earlier commits made outside the orchestrator.
+- **Claude worker sessions:** the Claude escalation worker saves its session and writes the session id to the log, so it can be reopened with `claude --resume`.
+- **Claude Code without API key:** Claude Code (worker, planner and analysis) runs without `ANTHROPIC_API_KEY`, so it uses the Claude subscription and not the API account.
+- **Tasks split into smaller tasks** show as "delt op" (↳, grey stripes) instead of as failed.
+- **Worker speed:** the worker button in the header shows the worker's tokens per second. Cloud workers get real figures from the live proxy, and speed is shown only after 3 seconds of generation.
+- **Model test, worker set v2 (W4–W6):** hidden tests, code quality (DeepSeek judge), files and tool calls count in the score. Earlier results are shown as v1, and the suite selector switches between them.
+- **Model test leaderboard:** a ↻ button queues a full retest of that model. Hover over a result badge for visible/hidden tests, the watcher, time, tokens per second, price and score.
+- **Test commands:** prose mixed into a task's test command is stripped, so only the real commands run. A bare file path no longer opens the file in Notepad.
+- **Speed and model tests** now start with the console Python.
+
+Rollback to 1.2: `git checkout Version_1.2`.
+
 ## What's new in 1.2
 
 - **Header gauges:** five round gauges at the top: context, VRAM, RAM (with the part of the model that did not fit in VRAM), GPU load and GPU temperature. Each ring runs green, then yellow, then red along its length, like a real gauge. Hover for details.
