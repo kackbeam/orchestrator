@@ -1,5 +1,14 @@
 # Changelog
 
+## Since 1.4 (not released yet)
+
+- **Planner explains stuck tasks:** when a worker cannot solve a task, the planner first explains in plain words why, and recommends one way forward. You see this in the question and the phone push. If the planner does not answer, you are asked without a recommendation.
+- **Cheat guard uses the chosen planner:** the review of a suspicious change is done by the planner you picked in the header. Claude is used only if that planner does not answer. Messages say which planner reviewed the change.
+- **Model test log scrolls to the newest line:** the small log under the live window always jumps to the newest line on every update.
+- **Model test live window:** while the model reads a long prompt, the window shows the end of the previous case first, then a separator and the new case, with a waiting label.
+- **Model test live output:** the model's output and reasoning are shown in a large window during a test, without any command to run.
+- **Fix:** the planner name dictionary no longer clashes with the live-view label.
+
 ## What's new in 1.4
 
 - **Orchestrator tab** in the top bar, next to Plan. It shows how the run works and lets you change the most used settings without opening ⚙:
