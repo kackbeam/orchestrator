@@ -380,8 +380,8 @@ kort grund, aldrig kode.
   - en testfil er ændret uden at stå i opgavens filer
   - nye linjer ligner midlertidig diagnose, mock eller fake
 
-  Du kan committe alligevel, sende ændringen tilbage, stoppe, eller få Claude til at
-  analysere den. Vagten ser kun på det, der committes nu (staged mod HEAD), så commits
+  Du kan committe alligevel, sende ændringen tilbage, stoppe, eller få den valgte planlægger
+  til at analysere den (Claude som reserve). Vagten ser kun på det, der committes nu (staged mod HEAD), så commits
   lavet uden om orchestratoren, mens opgaven kørte, nævnes i loggen og stoppes ikke.
 - **Test-review og milepæls-review** med en cloud-model. Vigtige fund sender opgaven
   tilbage til workeren én gang. Milepæls-reviewet bebrejder ikke milepælen commits, du selv
