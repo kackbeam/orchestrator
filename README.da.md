@@ -226,6 +226,7 @@ python bench.py worker  --kind cloud|nvidia|local [--model M] [--cases quick|ful
 | `pause` | Stopper efter den opgave, der kører nu. |
 | `svar` | Besvarer et ventende spørgsmål fra et andet vindue. |
 | `ønske` | Ønsk en ny funktion; planlæggeren tager den med i næste milepæl. Uden tekst vises listen over ønsker. |
+| `tip` | Beder planlæggeren om ét tip til projektet; svaret vises i **📝 Tip**-vinduet på websiden. |
 | `live` | Viser modellens tekst og tænkning i terminalen, mens den skriver. |
 | `web` | Starter websiden. Uden projekt: den fælles side for alle projekter. |
 | `notify` | Opsætter og tester push-beskeder. |
