@@ -51,7 +51,7 @@ class Watch:
                 case, t0 = self.case, self.case_t0
             if not case:
                 continue
-            last = self.activity() or t0
+            last = max(self.activity() or 0, t0)   # output from before this case does not count
             idle = time.time() - last
             if idle < 60:
                 self.stall_sent = False

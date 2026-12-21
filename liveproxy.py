@@ -97,6 +97,11 @@ class LiveProxy:
             self.call_start = None
             self.first_token = None
             self.last_token = None
+            # Over all calls since reset (one worker attempt), for the model test:
+            self.last_activity = time.time()   # last output; unlike last_token it survives the next call's start
+            self.waits = []          # seconds from each call's start to its first output
+            self.rate_tokens = 0     # tokens and seconds of the calls long enough to time (MIN_RATE_S)
+            self.rate_secs = 0.0
             self.tail = ""
             self.calltext = ""
             self.loop_checked = 0
@@ -120,7 +125,9 @@ class LiveProxy:
             now = time.time()
             if self.first_token is None:
                 self.first_token = now
-            self.last_token = now
+            if not self.tokens and self.call_start:
+                self.waits.append(now - self.call_start)
+            self.last_token = self.last_activity = now
             # One streamed piece is not one token: cloud APIs (NVIDIA, DeepSeek) often send
             # several tokens per piece, and tool-call arguments in big bursts. Counting pieces
             # made tok/s far too low there. About 4 characters per token, at least 1 per piece
@@ -361,6 +368,9 @@ class LiveProxy:
                         toks = self.tokens = self.usage_tokens
                     gen = (self.last_token or 0) - (self.first_token or 0)   # generation time, from first to last token
                     rate = toks / gen if toks > 1 and gen >= MIN_RATE_S else 0
+                    if rate:
+                        self.rate_tokens += toks
+                        self.rate_secs += gen
                     if aborted:
                         self.events.append(f"modelkald #{self.calls} blev afbrudt af dsh efter "
                                            f"{dur/60:.1f} min ({toks} tokens)")

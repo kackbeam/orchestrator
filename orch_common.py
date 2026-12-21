@@ -211,9 +211,11 @@ def parse_cloud_pool(text):
 
 
 def bench_score(model, results_path):
-    """Average score of the worker tests for this cloud model, from bench/results.jsonl.
+    """Average score of the worker tests for this cloud model, from bench/results.jsonl: the newest
+    result per test task, as on the web page. The old easy test set (v1) counts only when the model
+    has no v2 results. Tests that were stopped, or where the model was down, are left out.
     None if the model has not been tested."""
-    scores = []
+    newest = {}   # suite -> {case: score}
     try:
         lines = Path(results_path).read_text(encoding="utf-8").splitlines()
     except OSError:
@@ -224,6 +226,7 @@ def bench_score(model, results_path):
         except ValueError:
             continue
         if (r.get("type") == "worker" and r.get("kind") in ("cloud", "nvidia") and r.get("model") == model
-                and isinstance(r.get("score"), (int, float))):
-            scores.append(r["score"])
+                and not r.get("down") and not r.get("stopped") and isinstance(r.get("score"), (int, float))):
+            newest.setdefault(r.get("suite") or "v1", {})[r.get("case")] = r["score"]
+    scores = list((newest.get("v2") or newest.get("v1") or {}).values())
     return round(sum(scores) / len(scores)) if scores else None

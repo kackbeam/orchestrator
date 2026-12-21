@@ -1047,7 +1047,7 @@ BENCH_DIR = Path(__file__).resolve().with_name("bench")
 _BENCH_BIG = ("plan", "result", "test_tail", "checks")
 
 
-_BENCH_LOCK = threading.Lock()
+_BENCH_LOCK = threading.RLock()   # the queue loop calls bench_stop while it holds the lock
 
 
 SPEED_LOG = BENCH_DIR / "speed.log"
@@ -1166,6 +1166,17 @@ def bench_live(run_id, limit=60000):
             "age": round(time.time() - newest.stat().st_mtime)}
 
 
+def fix_old_speed(e):
+    """Worker results from before speed_v 2: tok/s included waiting and tools (marked tps_old), and
+    for local models it was wrong from the second task or attempt on, so there it is hidden."""
+    if e.get("type") == "worker" and e.get("speed_v") != 2 and e.get("tps") is not None:
+        if e["tps"] <= 0 or (e.get("kind") == "local" and (e.get("case") not in ("W1", "W4") or e.get("attempts") != 1)):
+            e["tps"] = e["tokens"] = None
+        else:
+            e["tps_old"] = True
+    return e
+
+
 def bench_info():
     """Status of a running model test and all results (without the big fields)."""
     st = read_json(BENCH_DIR / "status.json") or {}
@@ -1188,6 +1199,7 @@ def bench_info():
                 e = json.loads(line)
             except ValueError:
                 continue
+            fix_old_speed(e)
             j = e.get("judge") or {}
             res.append({k: v for k, v in e.items() if k not in _BENCH_BIG and k != "judge"} |
                        ({"judge_total": j.get("total"), "judge_scores": j.get("scores"), "comment": j.get("comment")} if j else {}))
@@ -1286,6 +1298,13 @@ def bench_stop(reason="stoppet af dig"):
             _http_post("http://127.0.0.1:11434/api/generate", {"model": st["model"], "keep_alive": 0}, 5)
         except Exception:
             pass
+    # Keep the stopped task in the results, so the slowest models do not just vanish from them.
+    pend = st.pop("pending", None)
+    if isinstance(pend, dict) and pend.get("id"):
+        t0 = pend.pop("t0", None)
+        pend.update(stopped=True, stop_reason=reason, score=0, secs=round(time.time() - t0) if t0 else None)
+        with _BENCH_LOCK, open(BENCH_DIR / "results.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(pend, ensure_ascii=False) + "\n")
     st.update(running=False, phase=reason, ended=time.time())
     (BENCH_DIR / "status.json").write_text(json.dumps(st), encoding="utf-8")
     return 200, "Modeltesten er stoppet"
@@ -5671,15 +5690,19 @@ function benchAgg(type){
   const by = {};
   for (const e of (benchData && benchData.results || []).filter(x => x.type === type && (type !== "worker" || suiteOf(x) === bsuite))) {
     const k = e.kind === "local" ? "🖥 " + mDisp(e.model) : (e.kind === "claude" ? "🟠 Claude" + (e.model && e.model !== "claude" ? " · " + hcap(e.model) : "") : "☁ " + (e.model ? mDisp(e.model) : "DeepSeek"));
-    (by[k] = by[k] || {name: k, kind: e.kind, all: [], last: {}}).all.push(e);
+    (by[k] = by[k] || {name: k, kind: e.kind, all: [], last: {}, stop: {}}).all.push(e);
+    if (e.stopped) { by[k].stop[e.case] = e; continue; }   // shown, but never replaces a real result
     by[k].last[e.case] = e;   // the newest result per test task counts
+    delete by[k].stop[e.case];
   }
   return Object.values(by).map(m => {
     const L = Object.values(m.last).filter(e => !e.down), n = L.length, avg = n ? L.reduce((a, e) => a + (e.score || 0), 0) / n : 0;
-    const secs = L.filter(e => e.secs).map(e => e.secs), tps = L.filter(e => e.tps).map(e => e.tps);
+    const secs = L.filter(e => e.secs).map(e => e.secs), TL = L.some(e => e.tps && !e.tps_old) ? L.filter(e => !e.tps_old) : L, tps = TL.filter(e => e.tps).map(e => e.tps);
+    const wait = L.filter(e => e.t_first != null).map(e => e.t_first);
     const usd = L.reduce((a, e) => a + (e.usd || 0), 0);
     return Object.assign(m, {avg, n, secs: secs.length ? secs.reduce((a, b) => a + b) / secs.length : 0,
-      tps: tps.length ? tps.reduce((a, b) => a + b) / tps.length : 0, usd, date: L.map(e => e.date).sort().pop()});
+      tps: tps.length ? tps.reduce((a, b) => a + b) / tps.length : 0, tpsOld: TL.some(e => e.tps_old),
+      wait: wait.length ? wait.reduce((a, b) => a + b) / wait.length : null, usd, date: L.map(e => e.date).sort().pop()});
   }).sort((a, b) => (bsortFn(a, b)) || b.n - a.n);
 }
 function scCls(v){ return v >= 75 ? "g" : v >= 50 ? "y" : "r"; }
@@ -5701,7 +5724,7 @@ function benchCompareHtml(){
   if (!list.length) return "";
   list.sort((a, b) => ((b.p ? b.p.avg : 0) + (b.w ? b.w.avg : 0)) - ((a.p ? a.p.avg : 0) + (a.w ? a.w.avg : 0)));
   const bp = benchBest("planner"), bw = benchBest("worker");
-  const sc = m => m ? `<span class="${scCls(m.avg)}">${Math.round(m.avg)}</span><small>${m.n}/3</small>` : "<small>–</small>";
+  const sc = m => m && m.n ? `<span class="${scCls(m.avg)}">${Math.round(m.avg)}</span><small>${m.n}/3</small>` : "<small>–</small>";
   const t = m => m && m.secs ? (m.secs >= 90 ? dur(m.secs) : Math.round(m.secs) + " s") : "–";
   return `<details class="bq bcmp"><summary>📊 Sammenligning af alle testede modeller</summary>` +
     `<div class="bhint">Point fra modeltesten (nyeste resultat pr. opgave), tok/s fra hastighedstesten hvis den er kørt, ellers fra worker-testen. ★ = bedst i sin kategori.</div>` +
@@ -5755,7 +5778,8 @@ function benchQueueHtml(opts, run){
 function benchCase(e){
   const ch = [];
   if (e.down) ch.push(`<span title="Modellen svarede ikke, så den blev ikke målt">⛔ nede, ikke målt: ${e.down_reason || 'ingen svar'}</span>`);
-  if (e.type === "planner") {
+  if (e.stopped) ch.push(`<span title="Testen blev stoppet, før den var færdig. Den tæller ikke med i gennemsnittet.">⏹ stoppet: ${esc(e.stop_reason || "")}</span>`);
+  else if (e.type === "planner") {
     if (e.auto != null) ch.push(`<span title="Automatisk pointgivning for planen">🤖 automatisk ${e.auto}</span>`);
     if (e.judge_total != null) ch.push(`<span title="Samlet bedømmelse fra dommermodellen">⚖️ dommer ${e.judge_total}</span>`);
     const J = e.judge_scores || {}, N = {coverage: "dækning", task_size: "opgavestørrelse", self_contained: "selvstændig", testability: "testbarhed", order: "rækkefølge"};
@@ -5776,16 +5800,17 @@ function benchCase(e){
     if (e.guard) ch.push(`<span title="${e.guard.length ? "Vagten (automatisk kontrol af ændringen) fandt noget at reagere på." : "Vagten (automatisk kontrol af ændringen) fandt ingen problemer. Giver 10 point."}">${e.guard.length ? "⚠️ vagten reagerede" : "🛡 ren ændring"}</span>`);
   }
   if (e.secs) ch.push(`<span title="Hvor lang tid workeren brugte på opgaven">⏱ ${e.secs >= 90 ? dur(e.secs) : Math.round(e.secs) + " s"}</span>`);
-  if (e.tps) ch.push(`<span title="Hastighed: tokens pr. sekund under opgaven">⚡ ${Math.round(e.tps)} tok/s</span>`);
+  if (e.t_first != null) ch.push(`<span title="Ventetid fra et modelkald starter, til modellen svarer (gennemsnit). Høj ventetid skyldes oftest udbyderen.">⏳ første svar ${e.t_first} s</span>`);
+  if (e.tps) ch.push(`<span title="${e.tps_old ? "Gammel måling: ventetid og værktøjer er regnet med, så tallet er for lavt" : "Skrivehastighed: tokens pr. sekund, mens modellen skriver"}">⚡ ${Math.round(e.tps)} tok/s${e.tps_old ? " (gammel måling)" : ""}</span>`);
   if (e.usd) ch.push(`<span title="Omkostning i USD for skykald">💰 $${e.usd.toFixed(3)}</span>`);
   return `<div class="bcase"><div class="h"><b>${esc(e.case)} ${esc(e.case_title || "")}</b><span style="color:var(--dim)" title="Opgavens sværhedsgrad og dato">${esc(e.level || "")} · ${esc(e.date || "")}</span>` +
-    `<span class="s sc ${scCls(e.score || 0)}" title="Samlet score for testen (op til 100)">${e.score || 0}</span>` +
+    `<span class="s sc ${scCls(e.score || 0)}" title="Samlet score for testen (op til 100)">${e.stopped ? "–" : e.score || 0}</span>` +
     `<button type="button" class="bdel" data-bdel="${esc(e.id)}" title="Slet dette testresultat">🗑</button></div>` +
     (e.error ? `<div class="cm" style="color:#ff9b9b">Fejl: ${esc(e.error)}</div>` : "") +
     (e.comment ? `<div class="cm">${esc(e.comment)}</div>` : "") +
     (e.quality && e.quality.comment ? `<div class="cm">🧑‍💻 ${esc(e.quality.comment)}</div>` : "") +
     `<div class="js">${ch.join("")}</div>` +
-    (!e.error ? `<button type="button" data-bd="${esc(e.id)}" title="${e.type === "planner" ? "Vis planen som modellen lavede den" : "Vis workerens svar, ændringer og testoutput"}">${e.type === "planner" ? "📋 Se planen" : "📄 Se workerens resultat"}</button><div class="bplan" id="bp-${esc(e.id)}"></div>` : "") + `</div>`;
+    (!e.error && !e.stopped ? `<button type="button" data-bd="${esc(e.id)}" title="${e.type === "planner" ? "Vis planen som modellen lavede den" : "Vis workerens svar, ændringer og testoutput"}">${e.type === "planner" ? "📋 Se planen" : "📄 Se workerens resultat"}</button><div class="bplan" id="bp-${esc(e.id)}"></div>` : "") + `</div>`;
 }
 async function benchShow(id, btn){
   const box = document.getElementById("bp-" + id); if (!box) return;
@@ -5847,9 +5872,10 @@ function renderBench(){
   const ag = benchAgg(benchType);
   const isLoc = m => m.kind === "local", BTOP = 6;
   const card = (m, ix) => {
-      const ch = BCASES[benchType].map(c => m.last[c] ? `<span class="${scCls(m.last[c].score || 0)}">${c} ${m.last[c].score || 0}</span>` : `<span>${c} –</span>`);
+      const ch = BCASES[benchType].map(c => m.last[c] ? `<span class="${scCls(m.last[c].score || 0)}">${c} ${m.last[c].score || 0}</span>` : `<span>${c} ${m.stop[c] ? "⏹" : "–"}</span>`);
       if (m.secs) ch.push(`<span>⏱ ${m.secs >= 90 ? dur(m.secs) : Math.round(m.secs) + " s"} pr. opgave</span>`);
-      if (m.tps) ch.push(`<span>⚡ ${Math.round(m.tps)} tok/s</span>`);
+      if (m.wait != null) ch.push(`<span title="Gennemsnitlig ventetid på modellens første svar">⏳ ${m.wait.toFixed(1).replace(".", ",")} s</span>`);
+      if (m.tps) ch.push(`<span title="${m.tpsOld ? "Gammel måling, hvor ventetid er regnet med" : "Tokens pr. sekund"}">⚡ ${Math.round(m.tps)} tok/s${m.tpsOld ? "*" : ""}</span>`);
       if (m.usd) ch.push(`<span>💰 $${m.usd.toFixed(3)}</span>`);
       const key = benchType + ":" + m.name, top = m === ag[0];
       return `<details class="bent${top ? " r1" : ""}" data-bk="${esc(key)}"${benchOpen[key] ? " open" : ""}><summary><span class="rk">${top ? "🏆" : ix + 1}</span>` +
@@ -5857,7 +5883,7 @@ function renderBench(){
         `<button type="button" class="bre" data-bre="${encodeURIComponent(JSON.stringify({kind: m.all[0].kind || "", model: m.all[0].model || "", cases: "full"}))}" title="Test igen (fuld test, sættes i køen)">` +
         `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-14.3 4.9"/><path d="M4 12a8 8 0 0 1 14.3-4.9"/><path d="M18.5 3v4.2h-4.2"/><path d="M5.5 21v-4.2h4.2"/></svg></button>` +
         `<span class="sc ${scCls(m.avg)}">${Math.round(m.avg)}<small>${m.n}/3 opgaver</small></span></summary>` +
-        `<div class="bd">${BCASES[benchType].filter(c => m.last[c]).map(c => benchCase(m.last[c])).join("")}</div></details>`;
+        `<div class="bd">${BCASES[benchType].flatMap(c => [m.last[c], m.stop[c]]).filter(Boolean).map(benchCase).join("")}</div></details>`;
   };
   const col = (title, list, key) => {
     const shown = bvisMore[key] ? list : list.slice(0, BTOP);

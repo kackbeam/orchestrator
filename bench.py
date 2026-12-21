@@ -289,6 +289,7 @@ def run_planner(args, cases, run_id):
         entry = {"id": uuid.uuid4().hex[:10], "run": run_id, "date": time.strftime("%Y-%m-%d %H:%M"),
                  "type": "planner", "kind": args.kind, "model": args.model or args.kind, "case": case["id"],
                  "case_title": case["title"], "level": case["level"]}
+        write_status(pending=dict(entry, t0=time.time()))   # the web page saves this if the test is stopped
         try:
             plan, info = call_planner(args.kind, args.model, system, planner_user(case))
             entry.update(info)
@@ -337,6 +338,7 @@ def make_project(case, run_dir):
 
 
 CLOUD_RUN = False
+WORKER_ON = False   # True while run_worker runs; the stall warning is only meaningful then
 TOOL_CALLS = 0   # the worker's tool calls, counted from the "▸ " lines it prints
 
 
@@ -393,7 +395,7 @@ def probe_down(provider, model):
 
 
 def run_worker_bench(args, cases, run_id):
-    global CLOUD_RUN
+    global CLOUD_RUN, WORKER_ON
     CLOUD_RUN = args.kind in ("cloud", "nvidia")
     run_dir = BENCH / "runs" / run_id
     for i, case in enumerate(cases, 1):
@@ -414,14 +416,18 @@ def run_worker_bench(args, cases, run_id):
         entry = {"id": uuid.uuid4().hex[:10], "run": run_id, "date": time.strftime("%Y-%m-%d %H:%M"),
                  "type": "worker", "kind": args.kind, "model": o.CLOUD_MODEL if CLOUD_RUN else args.model,
                  "case": case["id"], "case_title": case["title"], "level": case["level"], "attempts": 0}
-        t0, usd0 = time.time(), o.CLOUD_SPENT.get("usd", 0) if hasattr(o, "CLOUD_SPENT") else 0
+        usd0 = o.CLOUD_SPENT.get("usd", 0) if hasattr(o, "CLOUD_SPENT") else 0
         calls0 = TOOL_CALLS
         v2 = case.get("suite") == bc.WORKER_SUITE
         if v2:
             entry["suite"] = case["suite"]
+        write_status(pending=dict(entry, t0=time.time()))   # the web page saves this if the test is stopped
         base = o.git(proj, "rev-parse", "HEAD")
         note, passed_at, test_out = "", 0, ""
-        tok_total, gen_secs = 0, 0.0   # worker speed: tokens streamed by the model while run_worker ran
+        # work_secs: time in run_worker (model and its tools), without the judge or waiting for the GPU.
+        # The proxy times each model call: the wait for the first output, and the writing after it.
+        tok_total, work_secs = 0, 0.0
+        waits, rate_tokens, rate_secs = [], 0, 0.0
         try:
             for attempt in (1, 2):
                 if not CLOUD_RUN:
@@ -429,17 +435,21 @@ def run_worker_bench(args, cases, run_id):
                 task["attempts"] = attempt
                 write_status(phase=f"workeren arbejder (forsøg {attempt}) …")
                 say(f"▶ {label}: forsøg {attempt}")
-                # cloud: output tokens as the API reported them (CLOUD_SPENT["out"]); local: the proxy's count
-                def _tok_count():
-                    if CLOUD_RUN:
-                        return o.CLOUD_SPENT.get("out", 0)
-                    return o.LIVE.total_tokens if o.LIVE else 0
-                tk0, tw0 = _tok_count(), time.time()
+                out0, tw0 = o.CLOUD_SPENT.get("out", 0), time.time()
+                WORKER_ON = True
                 try:
                     result = o.run_worker(st, task, note)
                 finally:
-                    tok_total += _tok_count() - tk0
-                    gen_secs += time.time() - tw0
+                    WORKER_ON = False
+                    work_secs += time.time() - tw0
+                    px = o.LIVE_CLOUD if CLOUD_RUN else o.LIVE
+                    # cloud: output tokens as the API reported them, a running total; local: the proxy's
+                    # count, which run_worker resets at the start of every attempt
+                    tok_total += (o.CLOUD_SPENT.get("out", 0) - out0) if CLOUD_RUN else (px.total_tokens if px else 0)
+                    if px:
+                        waits += px.waits
+                        rate_tokens += px.rate_tokens
+                        rate_secs += px.rate_secs
                 ok, test_out = o.run_test(st, task)
                 say(f"  synlig test: {'bestået' if ok else 'fejlede'}")
                 entry["attempts"] = attempt
@@ -493,14 +503,18 @@ def run_worker_bench(args, cases, run_id):
             if why:
                 entry.update(down=True, down_reason=why)
                 say(f"  ⛔ modellen svarer ikke, testen gælder ikke: {why}")
-        entry["secs"] = round(time.time() - t0)
+        entry["secs"] = round(work_secs)
         entry["tokens"] = tok_total
-        entry["tps"] = round(tok_total / gen_secs, 1) if gen_secs and tok_total else None
+        entry["speed_v"] = 2   # tps is pure writing speed; before this it included waiting and tools
+        entry["tps"] = round(rate_tokens / rate_secs, 1) if rate_secs else None
+        entry["t_first"] = round(sum(waits) / len(waits), 1) if waits else None
         if CLOUD_RUN:
             entry["usd"] = round(o.CLOUD_SPENT.get("usd", 0) - usd0, 4)
         save(entry)
         t = entry['secs']
-        say(f"  ★ score {entry['score']}/100 på " + (f"{t} s" if t < 120 else f"{round(t / 60)} min"))
+        say(f"  ★ score {entry['score']}/100 på " + (f"{t} s" if t < 120 else f"{round(t / 60)} min")
+            + (f" · første svar efter {entry['t_first']} s i snit" if waits else "")
+            + (f" · skriver {entry['tps']} tok/s" if entry["tps"] else ""))
 
 
 # ---------------------------------------------------------------- common
@@ -508,6 +522,7 @@ def save(entry):
     BENCH.mkdir(exist_ok=True)
     with open(RESULTS, "a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    write_status(pending=None)
 
 
 def main():
@@ -545,6 +560,10 @@ def main():
         os.environ["ORCH_CLOUD_PROVIDER"] = "nvidia"
         os.environ["ORCH_CLOUD_MODEL"] = args.model
     os.environ.setdefault("ORCH_WEB", "0")
+    # A web page started by a project run passes that project's settings on. The pool would swap the
+    # model under test, and the user's extra rules would change the task.
+    for name in ("ORCH_CLOUD_POOL", "ORCH_WORKER_EXTRA_RULES"):
+        os.environ.pop(name, None)
     import orchestrator
     o = orchestrator
     log = open(run_dir / "bench.log", "a", encoding="utf-8", buffering=1)
@@ -592,11 +611,13 @@ def main():
     cases = pool[:1] if args.cases == "quick" else pool
     label = {"local": args.model, "deepseek": args.model or "DeepSeek", "claude": "Claude" + (f" {args.model}" if args.model else ""),
              "cloud": "DeepSeek (sky)", "nvidia": args.model}[args.kind]
-    write_status(running=True, type=args.type, kind=args.kind, model=label, cases=args.cases, run=run_id,
+    write_status(running=True, pending=None, type=args.type, kind=args.kind, model=label, cases=args.cases, run=run_id,
                  started=time.time(), i=0, n=len(cases), case="", phase="starter …")
     def _activity():   # time of the model's last output (cloud or local proxy), if any
+        if not WORKER_ON:   # waiting for the graphics card, testing or judging: the model is not asked
+            return time.time()
         px = (o.LIVE_CLOUD if CLOUD_RUN else o.LIVE)
-        return getattr(px, "last_token", None) if px else None
+        return px.last_activity if px else None
     # A planner answers in one call without streaming, so "no output for 3 min" says nothing there;
     # only the error rule is used for planner tests.
     WATCH.start(say_raw, o.notify, (lambda: time.time()) if args.type == "planner" else _activity)
