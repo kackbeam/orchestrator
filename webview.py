@@ -1133,7 +1133,7 @@ def bench_info():
         try:
             # the "python … orchestrator.py live" hint is not needed here: the live text is shown below
             log = [l for l in (BENCH_DIR / "runs" / st["run"] / "bench.log").read_text(encoding="utf-8", errors="replace").splitlines()
-                   if "orchestrator.py live" not in l][-8:]
+                   if "orchestrator.py live" not in l and "Følg modellen i et andet vindue" not in l][-8:]
         except OSError:
             pass
         if st.get("running"):
