@@ -478,7 +478,8 @@ def orch_info(orch):
     return {"rules": WORKER_RULES, "extra": str(s.get("worker_extra_rules") or ""), "prompts": prompts,
             "timeout_min": str(s.get("worker_timeout_min") or ""), "budget_day": str(s.get("budget_day") or ""),
             "review_milestone": str(s.get("review_milestone") or ""), "review_tests": str(s.get("review_tests") or ""),
-            "cloud_max": str(s.get("cloud_max") or "")}
+            "cloud_max": str(s.get("cloud_max") or ""), "cloud": str(s.get("cloud") or ""),
+            "cloud_effort": str(s.get("cloud_effort") or ""), "claude_escalate": str(s.get("claude_escalate") or "")}
 
 
 def orch_prompt(orch, name):
@@ -5091,6 +5092,12 @@ function renderOrch(){
       <div class="orow"><label for="orevt">Review af tests</label><select id="orevt">${orchOpts(d.review_tests, [["", "Standard"], ["1", "Til"], ["0", "Fra"]])}</select></div>
       <div class="ogn">Højst så mange ☁-opgaver pr. milepæl. Standard: 4.</div>
       <div class="orow"><label for="ocloudmax">Højst ☁-opgaver pr. milepæl</label><input id="ocloudmax" type="number" min="0" max="50" step="1" placeholder="Standard" value="${esc(d.cloud_max)}"></div>
+      <div class="ogn">Til: svære opgaver og efter 2 fejl. Koster API-kredit.</div>
+      <div class="orow"><label for="ocloud">Cloud-worker</label><select id="ocloud">${orchOpts(d.cloud, [["", "Standard"], ["auto", "Til"], ["off", "Fra"], ["only", "Kun sky"]])}</select></div>
+      <div class="ogn">Hvor meget der tænkes i cloud-modellen. Standard: Høj.</div>
+      <div class="orow"><label for="ocloudeff">Cloud-tænkning</label><select id="ocloudeff">${orchOpts(d.cloud_effort, [["", "Standard"], ["off", "Fra"], ["low", "Lav"], ["high", "Høj"], ["max", "Maks"]])}</select></div>
+      <div class="ogn">Efter så mange fejlede forsøg på én opgave tager Claude Code over som worker (dit abonnement, ingen API-pris). Standard: 3.</div>
+      <div class="orow"><label for="oescal">Claude som worker efter fejl</label><select id="oescal">${orchOpts(d.claude_escalate, [["", "Standard"], ["0", "Aldrig"], ["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"]])}</select></div>
       <div class="obar"><span></span><button id="oksave" class="pri" ${orchRunDirty ? "" : "disabled"}>Gem kørsel</button></div></section>
     <section class="osec"><h3>Workerens faste regler</h3>
       <div class="ogn">Sådan står reglerne i koden. {CTX} er workerens kontekstvindue, {USABLE} ca. 70 % af det. Orchestratoren indsætter de rigtige tal i prompten.</div>
@@ -5109,7 +5116,8 @@ async function openOrchPrompt(name){
 }
 async function saveOrchRun(){
   const changes = {worker_timeout_min: $("#otimeout").value.trim(), budget_day: $("#obudget").value.trim(),
-    review_milestone: $("#orevm").value, review_tests: $("#orevt").value, cloud_max: $("#ocloudmax").value.trim()};
+    review_milestone: $("#orevm").value, review_tests: $("#orevt").value, cloud_max: $("#ocloudmax").value.trim(),
+    cloud: $("#ocloud").value, cloud_effort: $("#ocloudeff").value, claude_escalate: $("#oescal").value};
   try { await post("/api/settings", {changes}); setData = null; setLoaded = false; orchRunDirty = false;
     toast("✔ Kørsel gemt, bruges fra næste opgave");
     await loadOrch(); }
@@ -5128,7 +5136,7 @@ $("#orchc").addEventListener("click", e => {
   if (e.target.id === "oxsave") saveOrch();
   if (e.target.id === "oksave") saveOrchRun();
 });
-const ORCH_RUN_FIELDS = ["otimeout", "obudget", "orevm", "orevt", "ocloudmax"];
+const ORCH_RUN_FIELDS = ["otimeout", "obudget", "orevm", "orevt", "ocloudmax", "ocloud", "ocloudeff", "oescal"];
 function orchRunChanged(e){ if (ORCH_RUN_FIELDS.includes(e.target.id)) { orchRunDirty = true; $("#oksave").disabled = false; } }
 $("#orchc").addEventListener("change", orchRunChanged);
 $("#orchc").addEventListener("input", e => {
