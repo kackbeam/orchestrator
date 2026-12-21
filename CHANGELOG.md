@@ -5,7 +5,11 @@
 - **Planner explains stuck tasks:** when a worker cannot solve a task, the planner first explains in plain words why, and recommends one way forward. You see this in the question and the phone push. If the planner does not answer, you are asked without a recommendation.
 - **Cheat guard uses the chosen planner:** the review of a suspicious change is done by the planner you picked in the header. Claude is used only if that planner does not answer. Messages say which planner reviewed the change.
 - **Cloud model pool (Orchestrator tab):** a list of cloud models (NVIDIA and DeepSeek) the orchestrator picks from per cloud task. It prefers the best model in the model test, free NVIDIA before paid DeepSeek when scores are equal, skips models that failed in the last 30 minutes, and uses slow models last. The list shows each model's score and state (klar, langsom, nede).
-- **Model test log scrolls to the newest line:** the small log under the live window always jumps to the newest line on every update.
+- **Model test log is fixed:** the small log under the live window shows the newest 10 lines in a fixed box with nothing to scroll. On phones the box is 300 px high.
+- **Model test releases the model:** when a local test is done or stopped, the model is unloaded from Ollama's memory, so the GPU is free for the next job. Stop now also unloads at once, instead of waiting for the running call.
+- **Stale cloud proxies are closed:** when the cloud model changes, the previous proxy is shut down first, so no old port stays open until the process ends.
+- **Orchestrator tab is tidier:** each section is a card with even spacing, fixed label columns, and a row for adding cloud models.
+- **docs_sync no longer skips commits:** the commit list is read once at the start of each run, so a commit made during a run is not marked as documented without being documented.
 - **Model test live window:** while the model reads a long prompt, the window shows the end of the previous case first, then a separator and the new case, with a waiting label.
 - **Model test live output:** the model's output and reasoning are shown in a large window during a test, without any command to run.
 - **Fix:** the planner name dictionary no longer clashes with the live-view label.
