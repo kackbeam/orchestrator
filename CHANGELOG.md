@@ -2,6 +2,7 @@
 
 ## Since 1.4 (not released yet)
 
+- **No more review-on-review milestones:** the planner is told to fix important review findings in the product first, as before. Findings that are only about tests, reports or documentation get at most one task, never a milestone of their own, and do not keep a project from finishing.
 - **The guard helps a worker that goes round in circles:** after 3 identical tool calls in a row (or repeated text) the worker gets a fixed tip at once, and DeepSeek reviews what it is stuck on and sends a concrete tip into the running attempt. The loop stop waits for that tip and gives it 3 calls to work; twice the limit always stops. If the attempt is stopped anyway, the review goes into the next attempt. At most 2 reviews per attempt (`ORCH_LOOP_REVIEWS`, `0` = only the fixed tip). Not used in model tests.
 - **Planner explains stuck tasks:** when a worker cannot solve a task, the planner first explains in plain words why, and recommends one way forward. You see this in the question and the phone push. If the planner does not answer, you are asked without a recommendation.
 - **Cheat guard uses the chosen planner:** the review of a suspicious change is done by the planner you picked in the header. Claude is used only if that planner does not answer. Messages say which planner reviewed the change.

@@ -2316,8 +2316,19 @@ def user_note(st):
     return f"\n# NOTE FROM THE USER: follow this when you plan\n{note}\n" if note else ""
 
 
+def is_side_file(name):
+    """Is this review finding only about tests, reports or documentation? A finding may name several
+    files; one product file (or no known file) makes it a product finding."""
+    files = [norm_path(x) for x in re.split(r"[,;\s]+", re.sub(r"\([^)]*\)", " ", str(name or "")))
+             if re.search(r"[./\\]", x)]
+    return bool(files) and all(TEST_NAME_RE.search(f) or REPORT_DIR_RE.search(f) or re.search(r"(?:^|/)docs/|\.md\b", f)
+                               for f in files)
+
+
 def last_review(st):
-    """Important findings from the review of the last finished milestone, for the planner."""
+    """Important findings from the review of the last finished milestone, for the planner. Findings in
+    the product come first; those about tests and documentation get at most one task, or every
+    milestone ends up fixing the review of the one before it."""
     for m in reversed(st.data["milestones"]):
         if m.get("status") != "done":
             continue
@@ -2328,8 +2339,18 @@ def last_review(st):
             imp = [f for f in rv.get("findings", []) if f["severity"] == "important"]
             if not imp:
                 return ""
-            return ("\n# CODE REVIEW OF THE PREVIOUS MILESTONE: plan tasks that fix these first\n"
-                    + "\n".join(f"- {f['file']}: {f['problem']} → {f['fix']}" for f in imp) + "\n")
+            def show(found):
+                return "\n".join(f"- {f['file']}: {f['problem']} → {f['fix']}" for f in found) + "\n"
+            side = [f for f in imp if is_side_file(f["file"])]
+            product = [f for f in imp if f not in side]
+            out = ""
+            if product:
+                out += "\n# CODE REVIEW OF THE PREVIOUS MILESTONE: plan tasks that fix these first\n" + show(product)
+            if side:
+                out += ("\n# CODE REVIEW OF THE PREVIOUS MILESTONE, tests and documentation: at most ONE task for all "
+                        "of these together, in a milestone that moves the overall goal forward. Never plan a milestone "
+                        "just for them, and do not let them keep you from setting goal_complete.\n" + show(side))
+            return out
     return ""
 
 
