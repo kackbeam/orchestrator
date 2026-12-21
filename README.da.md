@@ -130,7 +130,7 @@ hvor du slap.
 | 📜 **Orchestrator-fane** | Viser workerens faste regler og de seneste worker-prompts med worker og model pr. forsøg (og om modellen er skiftet), lader dig tilføje egne regler til hvert worker-forsøg fra det næste, og sætte worker-timeout, dagsbudget for DeepSeek, milepæls- og test-review, højst antal ☁-opgaver pr. milepæl, cloud-worker, cloud-tænkning og hvornår Claude tager over som worker efter fejl. |
 | ⏭️ **Projektkø** | Flere projekter i kø, der starter af sig selv, når det kørende stopper. |
 | 👆 **Svar fra push** | Spørgsmålets valg (fx Ja / Commit) er knapper i push-beskeden, med engangskoder. |
-| 🧪 **Modeltest** | Giv planlægger- og worker-modeller de samme testopgaver, få point og sammenlign dem på en resultattavle. En tabel sammenligner alle testede modeller, og **Brug de bedste** sætter de bedste som planlægger og worker. Undervejs advarer den (log, push og en kort forklaring), hvis en worker-model er stille i 3 min., eller loggen viser fejl. |
+| 🧪 **Modeltest** | Giv planlægger- og worker-modeller de samme testopgaver, få point og sammenlign dem på en resultattavle. En tabel sammenligner alle testede modeller, og **Brug de bedste** sætter de bedste som planlægger og worker. Mens en test kører, vises modellens output og reasoning i et stort, automatisk rullende vindue. Undervejs advarer den (log, push og en kort forklaring), hvis en worker-model er stille i 3 min., eller loggen viser fejl. |
 | 📟 **Modelstatus** | Øverst på siden: hvad workeren laver i almindeligt sprog, og en bjælke med ur, når den venter på et job. Til højre i kortet fem ringe: workerens kontekst, grafikkortets belastning, temperatur og hukommelse (VRAM og RAM). |
 
 ## Krav

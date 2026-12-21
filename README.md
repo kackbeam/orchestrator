@@ -131,7 +131,7 @@ left off.
 | 📜 **Orchestrator tab** | Shows the worker's fixed rules and the latest worker prompts with the worker and model each attempt got (and whether the model changed), lets you add your own rules to every worker attempt from the next one, and set the worker timeout, daily DeepSeek budget, milestone and test review, max ☁ tasks per milestone, cloud worker, cloud thinking and when Claude takes over as worker after failures. |
 | ⏭️ **Project queue** | Several projects in a queue that start by themselves when the running one stops. |
 | 👆 **Answer from the push** | The question's choices (e.g. Yes / Commit) are buttons in the push, with one-time codes. |
-| 🧪 **Model test** | Give planner and worker models the same test tasks, score them and compare them on a leaderboard. A table compares every tested model, and **Brug de bedste** (use the best) sets the best as planner and worker. During a test it warns (log, push and a short explanation) if a worker model is quiet for 3 minutes or the log shows errors. |
+| 🧪 **Model test** | Give planner and worker models the same test tasks, score them and compare them on a leaderboard. A table compares every tested model, and **Brug de bedste** (use the best) sets the best as planner and worker. While a test runs, the model's output and reasoning are shown in a big, auto-scrolling window. During a test it warns (log, push and a short explanation) if a worker model is quiet for 3 minutes or the log shows errors. |
 | 📟 **Model status** | At the top of the page: what the worker is doing in plain words, and a bar with a clock while it waits on a job. On the right of the card, five rings: the worker's context, the graphics card's load, temperature and memory (VRAM and RAM). |
 
 ## Requirements
