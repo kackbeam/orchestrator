@@ -2831,6 +2831,10 @@ h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overfl
 .pill.run{background:#1f3a29;color:var(--green)}
 h1#pjbtn{cursor:pointer;flex:0 1 auto;display:flex;align-items:center;gap:5px;min-width:0}
 h1#pjbtn span{overflow:hidden;text-overflow:ellipsis}
+#other{display:none;width:calc(100% - 24px);max-width:760px;margin:8px auto 0;padding:10px 14px;border-radius:12px;align-items:center;gap:12px;
+  text-align:left;font:14px system-ui;cursor:pointer;background:#16301f;border:1px solid #2f6b45;color:var(--text);flex:none}
+#other.show{display:flex} #other.ask{background:#33290f;border-color:#c79a2e}
+#other span{flex:1;min-width:0;overflow-wrap:anywhere} #other b{flex:none;font-weight:600}
 h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #pjq{font-size:12px;color:var(--amber);white-space:nowrap}
 #hpw{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;font-size:13px;color:var(--dim);white-space:nowrap}
@@ -3963,6 +3967,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
   <div id="qsent"><span class="spin"></span><span id="qsentt">Sendt</span></div></div>
 </div>
 <div id="rep"></div>
+<button id="other"><span></span><b>👁 Vis</b></button>
 <nav><button data-p="log" class="on">Log</button><button data-p="live">Live</button><button data-p="todo">📋 To-do</button><button data-p="think">💭 Overvejelser</button><button data-p="plan">Plan</button><button data-p="orch">Orchestrator</button><button data-p="set">⚙</button></nav>
 <main>
   <div class="pane on" id="p-log"><div id="logbar"><button data-f="all">Alle</button><button data-f="imp">Vigtige</button>
@@ -4295,6 +4300,7 @@ async function pjLoad(){
   try { pjData = await (await fetch("/api/projects")).json(); } catch (e) { return; }
   const q = pjData.queue, ln = pjData.line || [];
   $("#pjq").textContent = q ? `⏳ ${q.name} starter efter ${q.after_name}` : ln.length ? `⏳ Kø: ${ln.map(x => x.name).join(" → ")}` : "";
+  otherShow();
   if (!$("#pj").classList.contains("show")) return;
   $("#pjl").innerHTML = pjData.projects.map(p => {
     const [ic, tx, cls] = PJS[p.status] || PJS.stop;
@@ -4317,6 +4323,19 @@ async function pjLoad(){
       <div class="b">${btns.join("")}</div></div>`;
   }).join("") || "Ingen projekter.";
 }
+// Another project than the one shown here is running or waiting for an answer: say so, one tap shows it.
+// (Which project a browser shows is its own choice, so a run started elsewhere does not switch it.)
+function otherShow(){
+  const o = pjData.projects.filter(p => !p.current && p.status !== "stop");
+  const p = o.find(x => x.status === "ask") || (pjData.projects.some(x => x.current && x.status !== "stop") ? null : o[0]);
+  const e = $("#other"); e.classList.toggle("show", !!p);
+  if (!p) return;
+  e.classList.toggle("ask", p.status === "ask"); e.dataset.id = p.id;
+  e.querySelector("span").textContent = p.status === "ask" ? `❓ ${p.name} venter på dit svar` : `🟢 ${p.name} kører`;
+}
+$("#other").addEventListener("click", async () => {
+  try { await post("/api/select", {id: $("#other").dataset.id}); location.reload(); } catch (e) { toast("Fejl: " + e.message); }
+});
 function pjOpen(on){ $("#pj").classList.toggle("show", on); $("#pjback").classList.toggle("show", on); if (on) pjLoad(); }
 $("#pjbtn").addEventListener("click", () => pjOpen(true));
 $("#pjx").addEventListener("click", () => pjOpen(false));
