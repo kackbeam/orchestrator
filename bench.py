@@ -128,6 +128,21 @@ def ollama_names():
         return [m["name"] for m in json.loads(r.read()).get("models", [])]
 
 
+def unload_model(name):
+    """Ask Ollama to drop a model from memory now (keep_alive 0), so the graphics card is free
+    for the next job. Failures are only logged: the test result is already saved."""
+    import urllib.request
+    body = json.dumps({"model": name, "keep_alive": 0}).encode("utf-8")
+    req = urllib.request.Request("http://127.0.0.1:11434/api/generate", data=body, method="POST",
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            r.read()
+        say(f"Modellen {name} er frigivet fra hukommelsen")
+    except Exception as e:
+        say(f"Kunne ikke frigive {name} fra hukommelsen: {str(e)[:160]}")
+
+
 # ---------------------------------------------------------------- planner
 def planner_user(case):
     files = "\n".join(case["files"])
@@ -595,6 +610,9 @@ def main():
         write_status(running=False, phase=f"stoppet: {e}"[:200], ended=time.time())
         say(f"Modeltest stoppet: {e}")
         raise
+    finally:
+        if args.kind == "local":   # free the local model's memory after every run, also a stopped one
+            unload_model(args.model)
 
 
 if __name__ == "__main__":
