@@ -475,7 +475,8 @@ def orch_info(orch):
         prompts.append({"name": f.name, "task": m.group(1) if m else f.name,
                         "attempt": int(m.group(2)) if m else 0,
                         "time": round(f.stat().st_mtime), "size": f.stat().st_size})
-    return {"rules": WORKER_RULES, "extra": str(s.get("worker_extra_rules") or ""), "prompts": prompts}
+    return {"rules": WORKER_RULES, "extra": str(s.get("worker_extra_rules") or ""), "prompts": prompts,
+            "timeout_min": str(s.get("worker_timeout_min") or ""), "budget_day": str(s.get("budget_day") or "")}
 
 
 def orch_prompt(orch, name):
@@ -3401,6 +3402,8 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .oprow{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;text-align:left;background:#1c2028;border:1px solid var(--line);border-radius:8px;padding:6px 8px;color:var(--text);cursor:pointer;font:inherit}
 .oprow span,.oprow small{color:var(--dim);font-size:12px} .oprow.on{border-color:var(--blue)}
 #p-orch{padding:12px 14px}
+.orow{display:flex;align-items:center;gap:10px;margin:4px 0} .orow label{flex:1;font-size:14px}
+.orow input{width:120px;background:#14171c;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:14px system-ui}
 .fc{font-size:12.5px;padding:3px 8px;border-radius:99px;background:#262a31;color:#c4ccd6;white-space:nowrap}
 .fc.hi{background:#3d3418;color:var(--amber)} .fc.max{background:#3a2222;color:var(--red)}
 .fc.ok{background:#1f3a29;color:var(--green)} .fc.sky{background:#1e3247;color:#a9d4ff}
@@ -5055,7 +5058,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
 // ---------------------------------------------------------------- Orchestrator tab
 // How the run works: the worker rules as they are written, your own extra rules (saved to the
 // settings, used from the next worker attempt) and the prompt each attempt actually got.
-let orchData = null, orchPromptName = "", orchDirty = false;
+let orchData = null, orchPromptName = "", orchDirty = false, orchRunDirty = false;
 async function loadOrch(){
   try { orchData = await (await fetch("/api/orch", {cache: "no-store"})).json(); }
   catch (e) { $("#orchc").innerHTML = `<div class="ogn">Kunne ikke hente: ${esc(e.message)}</div>`; return; }
@@ -5072,6 +5075,12 @@ function renderOrch(){
       <div class="ogn">Dine egne regler, sat sidst i prompten til hvert worker-forsøg. De bruges fra næste forsøg, når du har gemt. Et forsøg, der kører nu, bruger de gamle regler.</div>
       <textarea id="oxtra" rows="5" maxlength="4000" placeholder="fx: Skriv kommentarer på dansk. Rør ikke ved mappen docs/.">${esc(typed)}</textarea>
       <div class="obar"><span id="oxn">${typed.length} / 4000 tegn</span><button id="oxsave" class="pri" ${orchDirty ? "" : "disabled"}>Gem</button></div></section>
+    <section class="osec"><h3>Kørsel og budget</h3>
+      <div class="ogn">Worker-timeout: hvor længe en worker må køre på ét forsøg, før det stoppes. Standard: 150 min (dsh) / 90 min (Hermes).</div>
+      <div class="orow"><label for="otimeout">Worker-timeout (minutter)</label><input id="otimeout" type="number" min="5" max="600" step="1" placeholder="Standard" value="${esc(d.timeout_min)}"></div>
+      <div class="ogn">Dagsbudget for DeepSeek i USD. Når det er brugt, kører resten af døgnet lokalt. Tæller alle projekter. Tom = intet loft.</div>
+      <div class="orow"><label for="obudget">Dagsbudget for DeepSeek ($)</label><input id="obudget" type="number" min="0" max="1000" step="0.5" placeholder="Intet loft" value="${esc(d.budget_day)}"></div>
+      <div class="obar"><span></span><button id="oksave" class="pri" ${orchRunDirty ? "" : "disabled"}>Gem kørsel</button></div></section>
     <section class="osec"><h3>Workerens faste regler</h3>
       <div class="ogn">Sådan står reglerne i koden. {CTX} er workerens kontekstvindue, {USABLE} ca. 70 % af det. Orchestratoren indsætter de rigtige tal i prompten.</div>
       <pre class="orules">${esc(d.rules)}</pre></section>
@@ -5087,6 +5096,13 @@ async function openOrchPrompt(name){
         if (!r.ok) throw new Error(r.status); box.textContent = (await r.json()).text; }
   catch (e) { box.textContent = "Kunne ikke hente prompten: " + e.message; }
 }
+async function saveOrchRun(){
+  const t = $("#otimeout").value.trim(), b = $("#obudget").value.trim();
+  try { await post("/api/settings", {changes: {worker_timeout_min: t, budget_day: b}}); setData = null; setLoaded = false; orchRunDirty = false;
+    toast("✔ Kørsel gemt, bruges fra næste opgave");
+    await loadOrch(); }
+  catch (e) { toast("Fejl: " + e.message); }
+}
 async function saveOrch(){
   const v = $("#oxtra").value.trim();
   try { await post("/api/settings", {changes: {worker_extra_rules: v}}); setData = null; setLoaded = false; orchDirty = false;
@@ -5098,8 +5114,10 @@ $("#orchc").addEventListener("click", e => {
   const row = e.target.closest(".oprow");
   if (row) { orchPromptName = row.dataset.name; document.querySelectorAll("#orchc .oprow").forEach(x => x.classList.toggle("on", x === row)); openOrchPrompt(orchPromptName); return; }
   if (e.target.id === "oxsave") saveOrch();
+  if (e.target.id === "oksave") saveOrchRun();
 });
 $("#orchc").addEventListener("input", e => {
+  if (e.target.id === "otimeout" || e.target.id === "obudget") { orchRunDirty = true; $("#oksave").disabled = false; return; }
   if (e.target.id !== "oxtra") return;
   orchDirty = true; $("#oxn").textContent = `${e.target.value.length} / 4000 tegn`; $("#oxsave").disabled = false;
 });
