@@ -37,7 +37,7 @@ SETTINGS_ENV = {
 
 
 def _run_project_arg():
-    if len(sys.argv) < 3 or sys.argv[1] != "run":
+    if len(sys.argv) < 3 or sys.argv[1] not in ("run", "tip"):
         return None
     return next((x for x in sys.argv[2:] if not x.startswith("-")), None)
 
@@ -3359,6 +3359,57 @@ ADVICE_SCHEMA = {
 }
 
 
+TIP_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "tip": {"type": "string"},
+        "why": {"type": "string"},
+        "worker_message": {"type": "string"},
+    },
+    "required": ["tip", "why", "worker_message"],
+    "additionalProperties": False,
+}
+
+
+def tip_write(st, data):
+    """PLANNER_TIP.json is read by the web page; written atomically so it never shows half a file."""
+    tmp = st.dir / "PLANNER_TIP.tmp"
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, st.dir / "PLANNER_TIP.json")
+
+
+def cmd_tip(st, planner_name, question):
+    """Ask the planner for one concrete tip about the project and how the orchestrator runs.
+    The answer is written to PLANNER_TIP.json; the web page shows it in the tip sheet."""
+    started = time.time()
+    base = {"started": started, "planner": planner_name, "question": question}
+    tip_write(st, {**base, "status": "working"})
+    planner = {"claude": ClaudePlanner, "deepseek": DeepSeekPlanner, "local": LocalPlanner,
+               "nvidia": NvidiaPlanner}[planner_name]()
+    log_path = st.logs / "orchestrator.log"
+    log_text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
+    system = ("Du er en erfaren udvikler, der hjælper en bruger, som ikke er programmør. Giv ét konkret tip "
+              "til projektet eller til måden orchestratoren kører på, ud fra projektets nuværende tilstand. "
+              "tip: tippet på almindeligt dansk (højst fire sætninger). why: hvorfor det er værd at gøre nu. "
+              "worker_message: en kort besked til workeren, der gør tippet handlingsklart, eller tom hvis tippet "
+              "ikke handler om kodningen. Foreslå aldrig at svække, springe over eller mocke en test. "
+              "Brug ikke firkantede parenteser.")
+    user = (f"{project_context(st, 20000)}\n\n# BRUGERENS SPØRGSMÅL\n"
+            f"{question or '(intet spørgsmål; giv det vigtigste tip nu)'}\n\n"
+            f"# SENESTE LOG\n{tail(log_text, 40, 3000)}")
+    try:
+        r = pcall(planner, "tip", system, user, TIP_SCHEMA, effort="medium")
+        if not isinstance(r, dict):
+            raise RuntimeError("planlæggeren gav intet brugbart svar")
+        tip_write(st, {**base, "status": "done", "at": time.time(),
+                       "tip": str(r.get("tip", "")), "why": str(r.get("why", "")),
+                       "worker_message": str(r.get("worker_message", ""))})
+        say(f"💡 Tip fra {planner_name}: {str(r.get('tip', ''))[:200]}")
+    except Exception as e:
+        tip_write(st, {**base, "status": "error", "at": time.time(), "error": str(e)[:300]})
+        say(f"⚠ Tip fra {planner_name} mislykkedes: {str(e)[:160]}")
+
+
 def planner_advice(st, planner, task, reason, test_out):
     """When the worker is stuck and the user must choose: the planner explains in detail what it
     sees and recommends one way forward. Returns the parsed answer, or None if the planner fails."""
@@ -3950,6 +4001,9 @@ def main():
     sv = sub.add_parser("svar", help="besvar orchestratorens spørgsmål fra et andet vindue")
     sv.add_argument("project")
     sv.add_argument("tekst", nargs="+")
+    tp = sub.add_parser("tip", help="bed planlæggeren om et tip til projektet")
+    tp.add_argument("project")
+    tp.add_argument("--planner", choices=["claude", "deepseek", "local", "nvidia"], default=None)
     lv = sub.add_parser("live", help="følg modellens tekst, mens den skriver")
     lv.add_argument("project")
     wb = sub.add_parser("web", help="webside til telefonen (log, live, plan, svar, pause)")
@@ -4016,6 +4070,11 @@ def main():
         os.replace(tmp, st.dir / "SVAR.txt")
         say(f"Svar lagt: {' '.join(a.tekst)!r}. Orchestratoren bruger det, hvis den står og venter på et svar nu "
             "(et svar lagt før spørgsmålet stilles, tæller ikke).")
+        return
+    if a.cmd == "tip":
+        planner = a.planner or (SETTINGS.get("planner") if SETTINGS.get("planner") in
+                                ("claude", "deepseek", "local", "nvidia") else "deepseek")
+        cmd_tip(st, planner, os.environ.get("ORCH_TIP_QUESTION", "").strip()[:1000])
         return
     if a.cmd == "web":
         cmd_web(st.dir, a)

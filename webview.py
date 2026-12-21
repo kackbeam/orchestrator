@@ -394,6 +394,7 @@ def project_state(orch):
         "pause_pending": any(orch.glob("PAUSE*")),
         "stop": read_json(orch / "STOP.json") or None,
         "tips": tips_state(orch),
+        "planner_tip": planner_tip_state(orch),
         "wishes": wishes_state(orch),
         "milestone": cur and {"title": cur.get("title"), "status": cur.get("status"),
                               "rationale": cur.get("rationale", ""), "tasks": tasks,
@@ -771,6 +772,16 @@ def tips_state(orch):
                     "task": t.get("task"), "seen": t.get("seen"),
                     "task_done": bool(task) and task.get("status") in ("done", "failed", "skipped")})
     return out
+
+
+def planner_tip_state(orch):
+    """The planner's last tip (PLANNER_TIP.json). A "working" tip older than 15 min is reported as failed."""
+    t = read_json(orch / "PLANNER_TIP.json")
+    if not isinstance(t, dict):
+        return None
+    if t.get("status") == "working" and time.time() - float(t.get("started") or 0) > 900:
+        t = {**t, "status": "error", "error": "planlæggeren svarede ikke inden for 15 minutter"}
+    return t
 
 
 def tip_add(orch, text, remove=None):
@@ -2412,6 +2423,21 @@ def _route_post(self):
                 return self._send(400, {"error": "tom besked"})
             tip_add(orch, text, remove=rm or None)
             return self._send(200, {"ok": True, "tips": tips_state(orch)})
+        if u.path == "/api/planner_tip":
+            cur = planner_tip_state(orch)
+            if cur and cur.get("status") == "working":
+                return self._send(409, {"error": "Planlæggeren arbejder allerede på et tip."})
+            question = " ".join(str(body.get("question", "")).split())[:1000]
+            s = read_json(orch / "settings.json") or {}
+            planner = s.get("planner") if s.get("planner") in ("claude", "deepseek", "local", "nvidia") else "deepseek"
+            # ORCH_CHILD makes the child read the project's settings, as a run does. The question goes in
+            # an environment variable so it cannot be read as a command-line option.
+            env = {**os.environ, "ORCH_CHILD": "1", "PYTHONIOENCODING": "utf-8", "ORCH_TIP_QUESTION": question}
+            _exclude(orch.parent, ".orch/PLANNER_TIP*")   # the tip file is never committed
+            script = str(Path(__file__).resolve().with_name("orchestrator.py"))
+            subprocess.Popen([_python_console(), script, "tip", str(orch.parent), "--planner", planner],
+                             cwd=str(orch.parent), env=env, close_fds=True)
+            return self._send(200, {"ok": True, "planner_tip": planner_tip_state(orch)})
         if u.path == "/api/user_note":
             try:
                 text = user_note_save(orch, body.get("text") if isinstance(body, dict) else "")
@@ -3420,10 +3446,13 @@ body.phone-swap nav button[data-p="todo"]{display:none}
 .gopt .gt{display:flex;gap:8px;align-items:center;margin-top:8px}
 .gopt input[type=time]{font:inherit;font-size:15px;padding:6px 9px;border-radius:9px;border:1px solid var(--line);background:#14161a;color:var(--text);color-scheme:dark}
 .gnote{font-size:12.5px;color:var(--dim);margin:6px 2px 10px}
-#tipt,#wisht{width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);
+#tipt,#wisht,#ptipq{width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);
   background:var(--bg);color:var(--text);resize:vertical;min-height:78px}
 .gbtn{width:100%;padding:11px;border-radius:12px;font-size:15px;font-weight:600}
 #tipl h4,.gsec{margin:14px 2px 6px;font-size:13px;color:var(--dim);font-weight:600}
+.ptipbox{margin-bottom:12px}
+.ptipbox .gbtn{margin-top:8px}
+#ptip{margin-top:8px}
 .tipr{display:flex;gap:9px;align-items:flex-start;padding:9px 10px;margin:0 0 6px;border-radius:11px;background:#16181d;border:1px solid var(--line)}
 .tipr .tx3{flex:1;min-width:0;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
 .tipr .ts{display:block;font-size:12px;color:var(--dim);margin-top:3px}
@@ -4713,7 +4742,7 @@ function render(s){
   $("#tipb").innerHTML = "📝 Tip" + (wt ? `<span class="bd">${wt}</span>` : "");
   const ww = (s.wishes || []).filter(x => x.status === "waiting").length;
   $("#wishb").innerHTML = `💡<span class="wl"> Ønske</span>` + (ww ? `<span class="bd">${ww}</span>` : "");
-  if (gKind === "tip") tipList(s);
+  if (gKind === "tip") { tipList(s); ptipRender(s); }
   if (gKind === "wish") wishList(s);
   if (gKind === "stop") stopMenu(s, true);
   tdAuto(s);
@@ -6350,10 +6379,17 @@ function stopMenu(s, refresh){
 }
 // ---------------------------------------------------------------- 📝 tips to the worker
 $("#tipb").onclick = () => { if (!state) return;
-  openG("tip", "📝 Besked til workeren", `<textarea id="tipt" maxlength="1500" placeholder="Fx: Brug den eksisterende Gem-Log i stedet for at skrive en ny"></textarea>` +
+  openG("tip", "📝 Tip og besked til workeren", `<div class="ptipbox"><input id="ptipq" maxlength="1000" placeholder="Valgfrit spørgsmål til planlæggeren (ellers får du det vigtigste tip)"><button class="gbtn" id="ptipask">💡 Bed planlæggeren om et tip</button><div id="ptip"></div></div><textarea id="tipt" maxlength="1500" placeholder="Fx: Brug den eksisterende Gem-Log i stedet for at skrive en ny"></textarea>` +
     `<div class="gnote">Workeren får beskeden i sit næste modelkald (mens den arbejder) og i alle senere forsøg på opgaven. ` +
     `Kører der ingen opgave, får den næste opgave beskeden.</div><button class="pri gbtn" id="tips">Send til workeren</button><div id="tipl"></div>`);
   tipList(state);
+  ptipRender(state);
+  $("#ptipask").onclick = async () => {
+    $("#ptipask").disabled = true;
+    try { const r = await post("/api/planner_tip", {question: $("#ptipq").value.trim()}); state.planner_tip = r.planner_tip; ptipRender(state); toast("💡 Planlæggeren arbejder på et tip"); }
+    catch (e) { toast("Fejl: " + e.message); }
+    $("#ptipask").disabled = false;
+  };
   $("#tips").onclick = async () => {
     const t = $("#tipt").value.trim(); if (!t) return $("#tipt").focus();
     $("#tips").disabled = true;
@@ -6372,6 +6408,18 @@ function tipList(s){
       (!t.seen ? `<button data-rm="${esc(t.id)}">Fortryd</button>` : "") + `</div>`; }).join("") : "";
   e.querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => {
     try { const r = await post("/api/tip", {remove: b.dataset.rm}); state.tips = r.tips; tipList(state); } catch (err) { toast("Fejl: " + err.message); } });
+}
+// The planner's tip (PLANNER_TIP.json), shown in the tip sheet while it works and after it answers.
+function ptipRender(s){
+  const e = $("#ptip"); if (!e) return;
+  const t = s.planner_tip;
+  if (!t) { e.innerHTML = ""; return; }
+  const who = {claude: "Claude", deepseek: "DeepSeek", local: "Den lokale planlægger", nvidia: "NVIDIA"}[t.planner] || "Planlæggeren";
+  if (t.status === "working") { e.innerHTML = `<div class="gnote">⏳ ${esc(who)} tænker på et tip …</div>`; return; }
+  if (t.status === "error") { e.innerHTML = `<div class="gnote">⚠ ${esc(who)} kunne ikke give et tip: ${esc(t.error || "")}</div>`; return; }
+  e.innerHTML = `<div class="tipr"><span class="tx3"><b>${esc(t.tip || "")}</b><span class="ts">${esc(t.why || "")}</span></span></div>` +
+    `<button id="ptipuse">Brug som besked til workeren</button>`;
+  $("#ptipuse").onclick = () => { $("#tipt").value = t.worker_message || t.tip || ""; $("#tipt").focus(); };
 }
 // ---------------------------------------------------------------- 💡 feature wishes for the planner
 let wishEdit = null;   // id of the wish being changed
