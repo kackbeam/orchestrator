@@ -115,7 +115,7 @@ hvor du slap.
 | 🔁 **Nye forsøg og eskalering** | Efter 2 lokale fejl kan cloud-workeren tage over og bygge videre på ændringerne. Er Claude Code installeret, kan Claude også tage over (standard efter 3 fejl, vælges under ⚙). |
 | ☁️ **Lokal, sky eller blandet** | Ollama-model lokalt, DeepSeek i skyen, NVIDIA NIM som cloud-worker eller planlægger, eller kun sky (`--cloud-only`). Er NVIDIA nede, skifter cloud-workeren selv til DeepSeek resten af kørslen. |
 | 🕵️ **Snyd-vagt** | Stopper, hvis testfiler ændres uden lov, eller der dukker diagnose- og mock-kode op. |
-| 🔍 **Review** | En cloud-model gennemgår nye tests og hver færdig milepæl. |
+| 🔍 **Review** | En cloud-model gennemgår nye tests, hver færdig milepæl og en worker, der går i ring. |
 | 📱 **Webside til telefonen** | Log, live-visning af modellen, plan, svar på spørgsmål, pause og indstillinger. |
 | 🔔 **Push-beskeder** | Besked via ntfy, når den stopper, spørger om noget eller sidder fast. |
 | 🗂️ **Flere projekter** | Én fælles webside til alle projekter. Start og pause fra telefonen. |
@@ -435,7 +435,8 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_CLOUD_MAX` | 4 | ☁-opgaver pr. milepæl |
 | `ORCH_CLOUD_EFFORT` | `high` | Tænkeniveau: `off`, `low`, `high`, `max` |
 | `ORCH_WORKER_TIMEOUT_MIN` | 150 / 90 | Maks. minutter pr. worker-forsøg (dsh/hermes) |
-| `ORCH_LOOP_ABORT` | 8 | Stopper workeren, når den kalder det samme værktøj med de samme argumenter så mange gange i træk. `0` = aldrig |
+| `ORCH_LOOP_ABORT` | 8 | Stopper workeren, når den kalder det samme værktøj med de samme argumenter så mange gange i træk. Et tip fra vagten får først nogle kald til at virke; det dobbelte af grænsen stopper altid. `0` = aldrig |
+| `ORCH_LOOP_REVIEWS` | 2 | Reviews fra DeepSeek, når workeren går i ring, pr. forsøg |
 | `ORCH_REVIEW_TESTS` | 1 | `0` slår test-review fra |
 | `ORCH_REVIEW_MILESTONE` | 1 | `0` slår milepæls-review fra |
 | `ORCH_DOC_GATE` | 1 | `0` slår genkørslen af milepælens gate efter dokumentationstrinnet fra |
