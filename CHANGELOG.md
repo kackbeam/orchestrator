@@ -1,5 +1,20 @@
 # Changelog
 
+## What's new in 1.4
+
+- **Orchestrator tab** in the top bar, next to Plan. It shows how the run works and lets you change the most used settings without opening ⚙:
+  - **Extra rules for the worker:** your own text, added last to every worker prompt. Used from the next attempt after you save. Empty text removes the rules.
+  - **The worker's fixed rules** as they are written in the code.
+  - **The prompt of each worker attempt.** Every attempt starts with a new, empty context, so each one is listed with its worker, model and context size. A model change since the last attempt is marked "model skiftet".
+  - **Run and budget:** worker timeout and the daily DeepSeek budget.
+  - **Review and cloud:** milestone review, test review, the maximum number of cloud tasks per milestone, the cloud worker (On, Off, Cloud only), cloud thinking and Claude as worker after failures.
+- **Planner and worker in the header** are now the place to switch model. The matching rows are removed from ⚙, which keeps the settings that the header does not cover.
+- **Log tab:** the task-details panel fills the height of the visible log and scrolls inside itself.
+- **Worker context file:** each attempt writes `<task>-<attempt>.context.json` next to its prompt, with the worker, model, context size and whether the model changed.
+- **Internal:** the worker rules moved from `orchestrator.py` to `orch_common.py`, so the web page can show them.
+
+Rollback to 1.3: `git checkout Version_1.3`.
+
 ## What's new in 1.3
 
 - **Feature wishes (ønsker):** send a wish for a new function to the planner from the web page. It is taken into the next milestone, with a test and documentation.

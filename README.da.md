@@ -8,7 +8,7 @@ består, og spørger dig ved hver milepæl.
 Den er lavet til at køre i mange timer uden opsyn, fx om natten, på en lokal model
 (Ollama), i skyen (DeepSeek) eller en blanding. Du følger med og svarer fra telefonen.
 
-> Ændringer: [CHANGELOG.md](CHANGELOG.md) (Hvad er nyt i 1.3).
+> Ændringer: [CHANGELOG.md](CHANGELOG.md) (Hvad er nyt i 1.4).
 > Brugerfladen og dokumentationen er på dansk. Den fulde manual står i [BRUG.md](BRUG.md).
 > *[Read this in English](README.md).* · 📖 [Wiki (engelsk)](https://github.com/kackbeam/orchestrator/wiki)
 
