@@ -188,6 +188,9 @@ BAD_SIG = None       # new code that did not compile (warned once)
 # test output and the current changes, and its findings go to the worker with the result.
 # At most ORCH_FAIL_REVIEWS per attempt; an identical failure is not reviewed twice.
 FAIL_REVIEWS = int(os.environ.get("ORCH_FAIL_REVIEWS", "3"))
+# When the worker goes round in circles, the guard sends it a tip at once and has DeepSeek look at
+# what it is stuck on; that tip follows when it is ready. At most ORCH_LOOP_REVIEWS per attempt.
+LOOP_REVIEWS = int(os.environ.get("ORCH_LOOP_REVIEWS", "2"))
 PLANNER_LABEL = "planlægger"
 # Web view for the phone (webview.py): `run` starts it in the supervisor on port
 # ORCH_WEB_PORT (8765); ORCH_WEB=0 turns it off. It reads .orch/logs/orchestrator.log (a copy
@@ -430,13 +433,13 @@ def check_long_task():
         notify(f"{t['id']} har kørt i {hours:.1f} t (forsøg {t.get('attempts', 1)}) uden at bestå", 3, "long")
 
 
-def loop_alert(final, msg):
+def loop_alert(final, msg, helped=False):
     """Warn that the worker seems to go round in circles; one push per attempt."""
     say(f"    ⚠ {msg}")
     if not final.get("loop_pushed"):
         final["loop_pushed"] = True
         tid = CURRENT_TASK["id"] if CURRENT_TASK else "?"
-        notify(f"{tid}: {msg}. Overvej at stoppe den.", 3, "loop")
+        notify(f"{tid}: {msg}. " + ("Vagten sender den et tip." if helped else "Overvej at stoppe den."), 3, "loop")
 
 
 SPENT_FILE = None    # .orch/logs/cloud-spent.json (set in main); the web page reads it
@@ -1405,6 +1408,74 @@ def review_test_failure(st, task, test_out, where):
             + r.get("summary", "") + "\n" + "\n".join(lines))
 
 
+LOOP_REVIEW_SYSTEM = """A coding worker (an AI model with tools) is going round in circles on the
+task below: it repeats the same tool call or the same text. Look at its latest steps and the current
+changes, find out what it is trying to achieve and why it gets no further, and give it one concrete
+way forward: another command, the exact file or line to look at, or the next step of the task.
+Say it if the task already looks done and it only has to run the test and finish. Shell commands are
+Windows PowerShell. Never suggest weakening, skipping or mocking the test, and never suggest reading
+screenshots. summary: what it is stuck on, in one sentence. At most 2 findings, best first; put the
+instruction to the worker in "fix". Your advice must not break the worker's own rules (last in the
+message). Write in Danish."""
+WAIT_TOOLS = {"job_output", "wait_agent"}   # repeated while waiting for a job: not a sign of being stuck
+LOOP_STATE = None    # the running attempt's State (set by run_worker)
+LOOP_FINAL = None    # the running attempt's `final` dict; live_tip reads the guard's tip from it
+
+
+def loop_help(final, what, path):
+    """The worker repeats itself (`what`): give it a fixed tip now, and start a DeepSeek review whose
+    answer replaces it. Returns True if a tip was given. Only in a real run (the task has a base), so
+    a model test is never helped."""
+    task = CURRENT_TASK
+    if not (LOOP_STATE and LIVE and task and task.get("base")):
+        return False
+    final["guard_tip"] = (f"Du går i ring: {what}. Resultatet bliver det samme. Gentag det ikke. Brug det svar, "
+                          "du allerede har, eller prøv en anden fremgangsmåde (et andet værktøj, en anden fil).")
+    final["guard_other"] = 0
+    say("    🛡 vagten sendte workeren et tip: gentag ikke det samme kald")
+    n = final.get("loop_reviews", 0)
+    if REVIEWER and n < LOOP_REVIEWS and not final.get("loop_pending"):
+        final["loop_reviews"], final["loop_pending"] = n + 1, True
+        threading.Thread(target=_loop_review, args=(LOOP_STATE, task, final, what, path), daemon=True).start()
+    return True
+
+
+def _loop_review(st, task, final, what, path):
+    try:
+        steps = "\n".join(_short(l, 700) for l in read(Path(path)).splitlines()[-60:])
+        user = (f"# OPGAVE {task['id']}: {task['title']}\n{task['prompt'][:6000]}\n\n"
+                f"# FÆRDIG NÅR\n{task['done_when']}\n\n# TESTKOMMANDO\n{task['test']}\n\n"
+                f"# WORKEREN GÅR I RING\n{what}\n\n# DENS SENESTE TRIN (nyeste sidst)\n{steps}\n\n"
+                f"# ÆNDRINGER INDTIL NU\n{work_diff(st, task['base'], 30000)}\n\n"
+                f"# WORKERENS REGLER\n{with_ctx(WORKER_RULES)}")
+        r = REVIEWER.review(st, f"{task['id']} går i ring", LOOP_REVIEW_SYSTEM, user, FINDINGS_SCHEMA)
+        if not r:
+            return
+        fixes = [str(f.get("fix") or "").strip() for f in (r.get("findings") or [])[:2]]
+        text = " ".join([str(r.get("summary") or "").strip()] + [f"Gør dette: {x}" for x in fixes if x and x != "(intet forslag)"]).strip()
+        if text:
+            final["loop_review"] = text[:1500]
+            final["guard_tip"] = f"Du går i ring: {what}. Gentag det ikke. {text}"[:1900]
+            final["guard_other"] = 0
+            final["tip_rep"] = final.get("_rep", 0)
+            say(f"    🛡 vagtens tip til workeren: {_short(text, 300)}")
+    except Exception as e:   # the help is extra; it must never break the run
+        say(f"    vagtens review sprunget over: {e}")
+    finally:
+        final["loop_pending"] = False
+
+
+def loop_should_abort(final, limit):
+    """N identical calls in a row stop the worker, but a review that is on its way gets to answer
+    first, and its tip gets 3 calls to work. Twice the limit always stops."""
+    rep = final.get("_rep", 0)
+    if not limit or rep < limit:
+        return False
+    if rep >= 2 * limit:
+        return True
+    return not final.get("loop_pending") and rep >= final.get("tip_rep", 0) + 3
+
+
 def pause_files(st):
     """.orch\\PAUSE (also PAUSE.txt etc., since Explorer hides extensions)."""
     return [p for p in st.dir.glob("PAUSE*") if p.is_file()] if st.dir.exists() else []
@@ -2316,11 +2387,13 @@ def live_tip():
     t = CURRENT_TASK
     if not t:
         return None
+    guard = (LOOP_FINAL or {}).get("guard_tip")
+    guard = f"\n\n[TIP FRA VAGTEN: {guard}]" if guard else ""
     new = [x for x in tips_for(t["id"]) if x.get("id") not in ATTEMPT_TIPS]
     if not new:
-        return None
+        return guard or None
     tips_mark_seen({x.get("id") for x in new})
-    return ("\n\n[BESKED FRA BRUGEREN, skrevet mens du arbejder (gentages i hvert kald, så længe opgaven kører). "
+    return guard + ("\n\n[BESKED FRA BRUGEREN, skrevet mens du arbejder (gentages i hvert kald, så længe opgaven kører). "
             "Følg den, så længe den ikke strider mod opgaven eller reglerne:\n"
             + "\n".join("- " + " ".join(str(x["text"]).split())[:1500] for x in new) + "]")
 
@@ -2438,6 +2511,8 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
         cmd += ["--permission-mode", "workspace-write", "--approval-policy", "never", "--json", "-"]
     live = WORKER == "dsh"
     final = {}
+    global LOOP_FINAL, LOOP_STATE
+    LOOP_FINAL, LOOP_STATE = final, st
     bridge.start()
     try:
         _drive_worker(cmd, prompt, live, final, log, st)
@@ -2446,6 +2521,7 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
         if runs:
             say(f"    worker fik testen kørt uden sandkasse {runs} gang(e)")
         LIVE, CLOUD_ACTIVE = saved_live, False
+        LOOP_FINAL = LOOP_STATE = None
         if cloud:
             ti, tc, to = final.get("tok_in", 0), final.get("tok_cache", 0), final.get("tok_out", 0)
             usd = cloud_price(CLOUD_MODEL, ti, tc, to, CLOUD_PROVIDER)
@@ -2480,6 +2556,8 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
         result += (f"\n(Forsøget blev stoppet: workeren kaldte det samme værktøj med de samme "
                    f"argumenter {rep} gange i træk: {call}. Kør ikke samme kommando igen og igen; "
                    f"brug resultatet du fik, eller prøv en anden fremgangsmåde.)")
+        if final.get("loop_review"):
+            result += f"\n(Vagtens review: {final['loop_review']})"
     if not result.strip():
         result = "(intet svar fra worker)\n" + tail(errtxt, 15, 1500)
     return result
@@ -2634,7 +2712,8 @@ def _drive_worker(cmd, prompt, live, final, log, st):
                 if LIVE:
                     for e in LIVE.pop_events():
                         if e.startswith("LOOP: "):
-                            loop_alert(final, e[6:])
+                            what = "du skriver den samme tekst igen og igen i samme svar"
+                            loop_alert(final, e[6:], loop_help(final, what, log(".events.jsonl")))
                         else:
                             say(f"    ⚠ {e}")
                 check_long_task()
@@ -2810,11 +2889,16 @@ def follow_events(stream, path, final):
                 sig = json.dumps([name, args], sort_keys=True, default=str)
                 final["_rep"] = final.get("_rep", 0) + 1 if sig == final.get("_last_sig") else 1
                 final["_last_sig"] = sig
+                if final["_rep"] == 1 and final.get("guard_tip"):
+                    final["guard_other"] = final.get("guard_other", 0) + 1
+                    if final["guard_other"] >= 3 and not final.get("loop_pending"):
+                        final.pop("guard_tip", None)   # it moved on: the tip has done its job
                 if final["_rep"] == 3:
+                    what = f"du har kaldt {name} med præcis de samme argumenter 3 gange i træk ({_args_summary(args)[:200]})"
+                    helped = name not in WAIT_TOOLS and loop_help(final, what, path)
                     loop_alert(final, f"workeren har kaldt {name} med præcis de samme argumenter "
-                                      "3 gange i træk")
-                limit = loop_abort_after()
-                if limit and final["_rep"] >= limit and not final.get("loop_abort"):
+                                      "3 gange i træk", helped)
+                if not final.get("loop_abort") and loop_should_abort(final, loop_abort_after()):
                     # _drive_worker sees this and stops the worker (it would otherwise run
                     # in circles until the timeout).
                     final["loop_abort"] = (f"{name} {_args_summary(args)[:160]}", final["_rep"])

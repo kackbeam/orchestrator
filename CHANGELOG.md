@@ -2,6 +2,7 @@
 
 ## Since 1.4 (not released yet)
 
+- **The guard helps a worker that goes round in circles:** after 3 identical tool calls in a row (or repeated text) the worker gets a fixed tip at once, and DeepSeek reviews what it is stuck on and sends a concrete tip into the running attempt. The loop stop waits for that tip and gives it 3 calls to work; twice the limit always stops. If the attempt is stopped anyway, the review goes into the next attempt. At most 2 reviews per attempt (`ORCH_LOOP_REVIEWS`, `0` = only the fixed tip). Not used in model tests.
 - **Planner explains stuck tasks:** when a worker cannot solve a task, the planner first explains in plain words why, and recommends one way forward. You see this in the question and the phone push. If the planner does not answer, you are asked without a recommendation.
 - **Cheat guard uses the chosen planner:** the review of a suspicious change is done by the planner you picked in the header. Claude is used only if that planner does not answer. Messages say which planner reviewed the change.
 - **Cloud model pool (Orchestrator tab):** a list of cloud models (NVIDIA and DeepSeek) the orchestrator picks from per cloud task. It prefers the best model in the model test, free NVIDIA before paid DeepSeek when scores are equal, skips models that failed in the last 30 minutes, and uses slow models last. The list shows each model's score and state (klar, langsom, nede).
