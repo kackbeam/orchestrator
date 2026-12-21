@@ -3633,6 +3633,10 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .orow input{width:120px;background:#14171c;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:14px system-ui}
 /* Orchestrator tab: each section is a card; labels sit in a fixed column beside their field */
 #orchc{max-width:760px;margin:0 auto}
+#revcard{max-width:760px;box-sizing:border-box;margin:0 auto 14px;background:#171b22;border:1px solid #3d74b8;border-radius:12px;padding:14px 16px}
+#revcard h3{font-size:15px;font-weight:600;color:#e6ebf2;margin:0 0 6px}
+#revcard p{font-size:12.5px;color:#8f9aa8;margin:0 0 10px;line-height:1.5}
+#revcard button{padding:9px 16px;border-radius:8px;background:#2f5f99;color:#fff;border:1px solid #3d74b8;cursor:pointer;font:14px system-ui}
 #orchc .osec{background:#171b22;border:1px solid #262c36;border-radius:12px;padding:14px 16px;margin:0 0 14px}
 #orchc .osec h3{font-size:15px;font-weight:600;color:#e6ebf2;margin:0 0 6px}
 #orchc .ogn{font-size:12.5px;color:#8f9aa8;margin:0 0 10px;line-height:1.5}
@@ -3976,7 +3980,9 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
   <div class="pane" id="p-todo"></div>
   <div class="pane" id="p-think"></div>
   <div class="pane" id="p-plan"><div id="plan"></div></div>
-  <div class="pane" id="p-orch"><div id="orchc"></div></div>
+  <div class="pane" id="p-orch">
+    <div id="revcard"><h3>🔬 Reverse engineering</h3><p>Vælg et program på pc'en, og skriv, hvad du vil vide om det. Værktøjet vælges automatisk: Ghidra, REA, ILSpy, jadx eller 7-Zip.</p><button id="revbtn2">🔬 Vælg et program</button></div>
+    <div id="orchc"></div></div>
   <div class="pane" id="p-set"><div id="set"><div id="setstat"><span class="si">⏳</span><span>Henter indstillinger …</span></div>
     <div id="setgrp"><button data-g="run">⚙ Kørsel</button><button data-g="test">🧪 Modeller og test</button><button data-g="sys">🖥 System</button><button data-g="all">Alle</button></div>
     <div id="sysc" data-g="sys"></div><div id="push" data-g="sys"></div><div id="spend" data-g="sys"></div><div id="mstat" data-g="sys"></div><div id="bench" data-g="test"></div><div id="speed" data-g="test"></div><div class="presets" id="presets" data-g="run"></div><div id="setform" data-g="run"></div><div id="notec" data-g="run"></div><div id="setdiff"></div><button class="sreset" id="setreset">Nulstil alt til standard</button>
@@ -4410,6 +4416,7 @@ function revDraw(d){
   box.querySelectorAll("button[data-t]").forEach(b => b.onclick = () => go("/api/reverse/install", {tool: b.dataset.t}, b));
 }
 $("#revbtn").addEventListener("click", revOpen);
+$("#revbtn2").addEventListener("click", revOpen);
 function hcap(t){ return String(t || "").replace(/\p{L}/u, c => c.toUpperCase()); }   // first letter upper case, after any emoji
 
 // Hold skærmen tændt (Screen Wake Lock). Kræver https, dvs. Tailscale-adressen.
