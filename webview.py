@@ -3636,37 +3636,61 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .orow{display:flex;align-items:center;gap:10px;margin:4px 0} .orow label{flex:1;font-size:14px}
 .orow input{width:120px;background:#14171c;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:14px system-ui}
 /* Orchestrator tab: each section is a card; labels sit in a fixed column beside their field */
-#orchc{max-width:760px;margin:0 auto}
-#revcard{max-width:760px;box-sizing:border-box;margin:0 auto 14px;background:#171b22;border:1px solid #3d74b8;border-radius:12px;padding:14px 16px}
-#revcard h3{font-size:15px;font-weight:600;color:#e6ebf2;margin:0 0 6px}
-#revcard p{font-size:12.5px;color:#8f9aa8;margin:0 0 10px;line-height:1.5}
-#revcard button{padding:9px 16px;border-radius:8px;background:#2f5f99;color:#fff;border:1px solid #3d74b8;cursor:pointer;font:14px system-ui}
-#orchc .osec{background:#171b22;border:1px solid #262c36;border-radius:12px;padding:14px 16px;margin:0 0 14px}
-#orchc .osec h3{font-size:15px;font-weight:600;color:#e6ebf2;margin:0 0 6px}
+#p-orch,#p-orch *{scrollbar-color:#3a4454 transparent;scrollbar-width:thin}
+#revcard,#orchc{max-width:1240px;margin:0 auto;box-sizing:border-box}
+#revcard{display:flex;align-items:center;gap:14px;margin-bottom:14px;background:linear-gradient(100deg,#1b2c44,#171b22 70%);border:1px solid #34557f;border-radius:14px;padding:13px 16px}
+#revcard>i{font-style:normal;font-size:24px;flex:none} #revcard>div{flex:1;min-width:0}
+#revcard h3{font-size:15px;font-weight:600;color:#e6ebf2;margin:0 0 2px}
+#revcard p{font-size:12.5px;color:#9aa6b5;margin:0;line-height:1.45}
+#revcard button{flex:none;padding:9px 16px;border-radius:9px;background:#2f5f99;color:#fff;border:1px solid #3d74b8;cursor:pointer;font:600 14px system-ui}
+#revcard button:hover{filter:brightness(1.12)}
+#orchc{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start}
+#orchc .o-side{display:grid;gap:14px;min-width:0}
+#orchc .osec{background:#171b22;border:1px solid #262c36;border-radius:14px;padding:15px 16px;margin:0;min-width:0;box-shadow:0 2px 10px #0003}
+#orchc .osec h3{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;color:#e6ebf2;margin:0 0 8px}
+#orchc .osec h3 i{font-style:normal;font-size:16px}
+#orchc h4{font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#7f95b3;margin:16px 0 2px}
+#orchc h3+h4{margin-top:4px}
 #orchc .ogn{font-size:12.5px;color:#8f9aa8;margin:0 0 10px;line-height:1.5}
-#orchc .orow{display:grid;grid-template-columns:minmax(160px,230px) 1fr;align-items:center;gap:6px 14px;margin:0 0 8px}
-#orchc .orow label{font-size:13.5px;color:#cfd6df}
-#orchc .orow input,#orchc .orow select{width:100%;max-width:220px;box-sizing:border-box;background:#14171c;color:#e6ebf2;border:1px solid #303744;border-radius:8px;padding:7px 10px;font:14px system-ui}
-#orchc .orow input:focus,#orchc .orow select:focus,#orchc #oxtra:focus{outline:none;border-color:#4f7bb8}
-#orchc .orow button{padding:7px 14px;border-radius:8px;background:#232a35;color:#e6ebf2;border:1px solid #3a4454;cursor:pointer;font:13.5px system-ui}
-#orchc .orow button:hover,#orchc .obar button:hover{filter:brightness(1.15)}
-#orchc #oxtra{font-size:13.5px;min-height:96px}
+#orchc .oset{display:grid;grid-template-columns:minmax(0,1fr) 128px;align-items:center;gap:14px;padding:9px 0;border-bottom:1px solid #222831}
+#orchc .oset label{font-size:13.5px;color:#dbe1e9} #orchc .oset small{display:block;font-size:12px;color:#8f9aa8;line-height:1.4;margin-top:2px}
+#orchc .oset input,#orchc .oset select,#orchc .oadd input,#orchc .oadd select{width:100%;box-sizing:border-box;background:#101318;color:#e6ebf2;border:1px solid #303744;border-radius:8px;padding:7px 10px;font:14px system-ui}
+#orchc .oset input:focus,#orchc .oset select:focus,#orchc .oadd input:focus,#orchc .oadd select:focus,#orchc #oxtra:focus{outline:none;border-color:#4f7bb8}
+#orchc #oxtra{font-size:13.5px;min-height:110px;background:#101318}
+#orchc .onew{margin-top:12px} #orchc .onew label{display:block;font-size:13.5px;color:#cfd6df;margin:0 0 6px}
 #orchc .oadd{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-#orchc .oadd input{flex:1 1 200px;max-width:320px;width:auto}
-#orchc .oadd select{width:auto;max-width:none}
-#orchc .obar{justify-content:flex-end;margin-top:8px}
-#orchc .obar button{padding:7px 16px;border-radius:8px;background:#232a35;color:#e6ebf2;border:1px solid #3a4454;cursor:pointer;font:13.5px system-ui}
+#orchc .oadd input{flex:1 1 160px;width:auto;min-width:0} #orchc .oadd select{flex:0 1 auto;width:auto}
+#orchc .oadd button,#orchc .obar button{padding:7px 16px;border-radius:8px;background:#232a35;color:#e6ebf2;border:1px solid #3a4454;cursor:pointer;font:13.5px system-ui}
+#orchc .oadd button:hover,#orchc .obar button:not(:disabled):hover{filter:brightness(1.15)}
+#orchc .obar{justify-content:flex-end;margin-top:12px}
 #orchc .obar button.pri{background:#2f5f99;border-color:#3d74b8;color:#fff}
 #orchc .obar button:disabled{opacity:.45;cursor:default}
 #orchc .obar span{margin-right:auto}
-#orchc .opool-r{background:#14171c;border-color:#2a303b;padding:9px 11px;border-radius:10px}
-#orchc .opool-r b{font-weight:600;color:#e6ebf2}
+#orchc .opool-r{background:#101318;border-color:#2a303b;padding:9px 11px;border-radius:10px}
+#orchc .opool-r b{font-weight:600;color:#e6ebf2;overflow-wrap:anywhere}
 #orchc .opool-r .obtns button{font-size:12px}
-#orchc .oprow{background:#14171c;border-color:#2a303b}
-#orchc .orules{background:#101318;border-color:#2a303b;font-size:12px}
+#orchc .oprow{background:#101318;border-color:#2a303b} #orchc .oprow:hover{border-color:#3d4a5e} #orchc .oprow.on{border-color:var(--blue);background:#16263a}
+#orchc .orules{background:#101318;border-color:#2a303b;font-size:12px;max-height:440px}
 #orchc .otag{background:#243044;color:#b9cde6}
 #orchc .otag.warn{background:#3d3418;color:#f0c674}
-@media (max-width:600px){#orchc .orow{grid-template-columns:1fr}#orchc .orow input,#orchc .orow select{max-width:none}}
+#orchc .opsplit{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+#orchc .opsplit .olist{max-height:220px;overflow:auto;align-content:start} #orchc .opview{min-width:0}
+/* two columns: settings beside the rules and the model pool, prompt beside the fixed rules */
+@media (min-width:900px){
+  #orchc{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #orchc .o-prompt{order:3} #orchc .o-rules{order:4}
+  #orchc .o-prompt{align-self:stretch}
+  #orchc .o-rules{align-self:stretch;display:flex;flex-direction:column} #orchc .o-rules .orules{flex:1 1 440px;min-height:0;max-height:none;height:0}
+}
+/* wide monitor: three columns, and the prompt opens beside its list */
+@media (min-width:1600px){
+  #revcard,#orchc{max-width:2000px}
+  #orchc{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #orchc .o-rules{order:0}
+  #orchc .o-prompt{grid-column:1 / -1}
+  #orchc .opsplit{grid-template-columns:360px minmax(0,1fr)} #orchc .opsplit .olist{max-height:480px}
+}
+@media (max-width:600px){#revcard{flex-wrap:wrap} #revcard>div{flex:1 1 200px} #revcard button{width:100%} #orchc .oset{grid-template-columns:minmax(0,1fr) 112px}}
 .fc{font-size:12.5px;padding:3px 8px;border-radius:99px;background:#262a31;color:#c4ccd6;white-space:nowrap}
 .fc.hi{background:#3d3418;color:var(--amber)} .fc.max{background:#3a2222;color:var(--red)}
 .fc.ok{background:#1f3a29;color:var(--green)} .fc.sky{background:#1e3247;color:#a9d4ff}
@@ -3986,7 +4010,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
   <div class="pane" id="p-think"></div>
   <div class="pane" id="p-plan"><div id="plan"></div></div>
   <div class="pane" id="p-orch">
-    <div id="revcard"><h3>🔬 Reverse engineering</h3><p>Vælg et program på pc'en, og skriv, hvad du vil vide om det. Værktøjet vælges automatisk: Ghidra, REA, ILSpy, jadx eller 7-Zip.</p><button id="revbtn2">🔬 Vælg et program</button></div>
+    <div id="revcard"><i>🔬</i><div><h3>Reverse engineering</h3><p>Vælg et program på pc'en, og skriv, hvad du vil vide om det. Værktøjet vælges automatisk: Ghidra, REA, ILSpy, jadx eller 7-Zip.</p></div><button id="revbtn2">Vælg et program</button></div>
     <div id="orchc"></div></div>
   <div class="pane" id="p-set"><div id="set"><div id="setstat"><span class="si">⏳</span><span>Henter indstillinger …</span></div>
     <div id="setgrp"><button data-g="run">⚙ Kørsel</button><button data-g="test">🧪 Modeller og test</button><button data-g="sys">🖥 System</button><button data-g="all">Alle</button></div>
@@ -5419,37 +5443,39 @@ async function loadOrch(){
 function orchOpts(cur, items){   // <option>s with the current value selected ("" = standard)
   return items.map(([v, l]) => `<option value="${v}"${cur === v ? " selected" : ""}>${l}</option>`).join("");
 }
+// One setting: name and help text to the left, the field to the right.
+function orchSet(id, name, help, field){
+  return `<div class="oset"><label for="${id}">${name}<small>${help}</small></label>${field.replace("@id", id)}</div>`;
+}
 function renderOrch(){
   const d = orchData; if (!d) return;
+  const num = (min, max, step, ph, v) => `<input id="@id" type="number" min="${min}" max="${max}" step="${step}" placeholder="${ph}" value="${esc(v)}">`;
+  const sel = (v, items) => `<select id="@id">${orchOpts(v, items)}</select>`;
   if (!orchPoolDirty) orchPool = (d.pool || []).map(e => ({provider: e.provider, model: e.model, score: e.score, state: e.state, tps: e.tps, err: e.err}));
   const typed = orchDirty && $("#oxtra") ? $("#oxtra").value : d.extra;   // keep text the user is typing
   const rows = d.prompts.map(p => `<button class="oprow${p.name === orchPromptName ? " on" : ""}" data-name="${esc(p.name)}">` +
     `<b>${esc(p.task)}</b><span>forsøg ${p.attempt}</span>${p.worker ? `<span class="otag">${esc(ORCH_WORKER_LABEL[p.worker] || p.worker)}${p.model ? " · " + esc(p.model) : ""}</span>` : ""}${p.switched ? `<span class="otag warn">⇄ model skiftet</span>` : ""}<small>${new Date(p.time * 1000).toLocaleString("da-DK", {dateStyle: "short", timeStyle: "short"})} · ${(p.size / 1024).toFixed(1).replace(".", ",")} KB</small></button>`).join("")
     || `<div class="ogn">Ingen worker-prompts endnu. De kommer, når en worker får sin første opgave.</div>`;
   $("#orchc").innerHTML = `
-    <section class="osec"><h3>Ekstra regler til workeren</h3>
+    <section class="osec o-run"><h3><i>⚙️</i>Kørsel og budget</h3>
+      <h4>Grænser</h4>
+      ${orchSet("otimeout", "Worker-timeout (minutter)", "Så længe må ét forsøg køre. Standard: 150 min (dsh) / 90 min (Hermes).", num(5, 600, 1, "Standard", d.timeout_min))}
+      ${orchSet("obudget", "Dagsbudget for DeepSeek ($)", "Når det er brugt, kører resten af døgnet lokalt. Tæller alle projekter. Tom = intet loft.", num(0, 1000, 0.5, "Intet loft", d.budget_day))}
+      ${orchSet("oescal", "Claude som worker efter fejl", "Efter så mange fejlede forsøg tager Claude Code over (dit abonnement, ingen API-pris). Standard: 3.", sel(d.claude_escalate, [["", "Standard"], ["0", "Aldrig"], ["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"]]))}
+      <h4>Sky</h4>
+      ${orchSet("ocloud", "Cloud-worker", "Til: svære opgaver og efter 2 fejl. Koster API-kredit.", sel(d.cloud, [["", "Standard"], ["auto", "Til"], ["off", "Fra"], ["only", "Kun sky"]]))}
+      ${orchSet("ocloudeff", "Cloud-tænkning", "Hvor meget der tænkes i cloud-modellen. Standard: Høj.", sel(d.cloud_effort, [["", "Standard"], ["off", "Fra"], ["low", "Lav"], ["high", "Høj"], ["max", "Maks"]]))}
+      ${orchSet("ocloudmax", "Højst ☁-opgaver pr. milepæl", "Standard: 4.", num(0, 50, 1, "Standard", d.cloud_max))}
+      <h4>Review</h4>
+      ${orchSet("orevm", "Review af milepæl", "Cloud-review af hele milepælens ændringer. Standard: Til.", sel(d.review_milestone, [["", "Standard"], ["1", "Til"], ["0", "Fra"]]))}
+      ${orchSet("orevt", "Review af tests", "Tjekker, at testene faktisk tester noget. Standard: Til.", sel(d.review_tests, [["", "Standard"], ["1", "Til"], ["0", "Fra"]]))}
+      <div class="obar"><span></span><button id="oksave" class="pri" ${orchRunDirty ? "" : "disabled"}>Gem kørsel</button></div></section>
+    <div class="o-side">
+    <section class="osec"><h3><i>✍️</i>Ekstra regler til workeren</h3>
       <div class="ogn">Dine egne regler, sat sidst i prompten til hvert worker-forsøg. De bruges fra næste forsøg, når du har gemt. Et forsøg, der kører nu, bruger de gamle regler.</div>
       <textarea id="oxtra" rows="5" maxlength="4000" placeholder="fx: Skriv kommentarer på dansk. Rør ikke ved mappen docs/.">${esc(typed)}</textarea>
       <div class="obar"><span id="oxn">${typed.length} / 4000 tegn</span><button id="oxsave" class="pri" ${orchDirty ? "" : "disabled"}>Gem</button></div></section>
-    <section class="osec"><h3>Kørsel og budget</h3>
-      <div class="ogn">Worker-timeout: hvor længe en worker må køre på ét forsøg, før det stoppes. Standard: 150 min (dsh) / 90 min (Hermes).</div>
-      <div class="orow"><label for="otimeout">Worker-timeout (minutter)</label><input id="otimeout" type="number" min="5" max="600" step="1" placeholder="Standard" value="${esc(d.timeout_min)}"></div>
-      <div class="ogn">Dagsbudget for DeepSeek i USD. Når det er brugt, kører resten af døgnet lokalt. Tæller alle projekter. Tom = intet loft.</div>
-      <div class="orow"><label for="obudget">Dagsbudget for DeepSeek ($)</label><input id="obudget" type="number" min="0" max="1000" step="0.5" placeholder="Intet loft" value="${esc(d.budget_day)}"></div>
-      <div class="ogn">Cloud-review af hele milepælens ændringer. Standard: Til.</div>
-      <div class="orow"><label for="orevm">Review af milepæl</label><select id="orevm">${orchOpts(d.review_milestone, [["", "Standard"], ["1", "Til"], ["0", "Fra"]])}</select></div>
-      <div class="ogn">Tjekker, at testene faktisk tester noget. Standard: Til.</div>
-      <div class="orow"><label for="orevt">Review af tests</label><select id="orevt">${orchOpts(d.review_tests, [["", "Standard"], ["1", "Til"], ["0", "Fra"]])}</select></div>
-      <div class="ogn">Højst så mange ☁-opgaver pr. milepæl. Standard: 4.</div>
-      <div class="orow"><label for="ocloudmax">Højst ☁-opgaver pr. milepæl</label><input id="ocloudmax" type="number" min="0" max="50" step="1" placeholder="Standard" value="${esc(d.cloud_max)}"></div>
-      <div class="ogn">Til: svære opgaver og efter 2 fejl. Koster API-kredit.</div>
-      <div class="orow"><label for="ocloud">Cloud-worker</label><select id="ocloud">${orchOpts(d.cloud, [["", "Standard"], ["auto", "Til"], ["off", "Fra"], ["only", "Kun sky"]])}</select></div>
-      <div class="ogn">Hvor meget der tænkes i cloud-modellen. Standard: Høj.</div>
-      <div class="orow"><label for="ocloudeff">Cloud-tænkning</label><select id="ocloudeff">${orchOpts(d.cloud_effort, [["", "Standard"], ["off", "Fra"], ["low", "Lav"], ["high", "Høj"], ["max", "Maks"]])}</select></div>
-      <div class="ogn">Efter så mange fejlede forsøg på én opgave tager Claude Code over som worker (dit abonnement, ingen API-pris). Standard: 3.</div>
-      <div class="orow"><label for="oescal">Claude som worker efter fejl</label><select id="oescal">${orchOpts(d.claude_escalate, [["", "Standard"], ["0", "Aldrig"], ["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"]])}</select></div>
-      <div class="obar"><span></span><button id="oksave" class="pri" ${orchRunDirty ? "" : "disabled"}>Gem kørsel</button></div></section>
-    <section class="osec"><h3>Cloud-modelpulje</h3>
+    <section class="osec"><h3><i>☁️</i>Cloud-modelpulje</h3>
       <div class="ogn">Modeller orchestratoren vælger imellem til cloud-opgaver, én ad gangen. Den vælger den bedste ud fra modeltesten, og ved lige score først den gratis NVIDIA-model. En model, der fejler, springes over i 30 min. En langsom model bruges sidst. Tom liste = kun den valgte cloud-model.</div>
       <div class="olist" id="opool">${orchPool.map((e, i) => {
         const st = e.state || "klar", cls = st === "klar" ? "" : " warn";
@@ -5459,17 +5485,18 @@ function renderOrch(){
           `<span class="otag${cls}">${st}</span><small>${esc(info)}</small>` +
           `<span class="obtns"><button data-pa="up" data-i="${i}" title="Højere">▲</button><button data-pa="down" data-i="${i}" title="Lavere">▼</button><button data-pa="del" data-i="${i}" title="Fjern">✕</button></span></div>`;
       }).join("") || `<div class="ogn">Ingen modeller i puljen endnu.</div>`}</div>
-      <div class="orow"><label for="opmodel">Tilføj en model</label><div class="oadd"><select id="opprov"><option value="nvidia">NVIDIA (gratis)</option><option value="deepseek">DeepSeek (betalt)</option></select>
+      <div class="onew"><label for="opmodel">Tilføj en model</label><div class="oadd"><select id="opprov"><option value="nvidia">NVIDIA (gratis)</option><option value="deepseek">DeepSeek (betalt)</option></select>
         <input id="opmodel" list="opsug" placeholder="modelnavn" maxlength="120"><datalist id="opsug">${[...(d.cloud_models.nvidia || []), ...(d.cloud_models.deepseek || [])].map(m => `<option value="${esc(m)}">`).join("")}</datalist>
         <button id="opadd">Tilføj</button></div></div>
       <div class="obar"><span id="opn">${orchPool.length} modeller</span><button id="opsave" class="pri" ${orchPoolDirty ? "" : "disabled"}>Gem pulje</button></div></section>
-    <section class="osec"><h3>Workerens faste regler</h3>
+    </div>
+    <section class="osec o-rules"><h3><i>📜</i>Workerens faste regler</h3>
       <div class="ogn">Sådan står reglerne i koden. {CTX} er workerens kontekstvindue, {USABLE} ca. 70 % af det. Orchestratoren indsætter de rigtige tal i prompten.</div>
       <pre class="orules">${esc(d.rules)}</pre></section>
-    <section class="osec"><h3>Prompt for et worker-forsøg</h3>
+    <section class="osec o-prompt"><h3><i>💬</i>Prompt for et worker-forsøg</h3>
       <div class="ogn">Hvert forsøg starter med ny, tom kontekst og får præcis den prompt her. Vælg et forsøg for at se den.</div>
-      <div class="olist">${rows}</div>
-      <div id="opmeta" class="ogn"></div><pre class="orules" id="oprompt">Vælg et forsøg ovenfor.</pre></section>`;
+      <div class="opsplit"><div class="olist">${rows}</div>
+      <div class="opview"><div id="opmeta" class="ogn"></div><pre class="orules" id="oprompt">Vælg et forsøg på listen.</pre></div></div></section>`;
   if (orchPromptName) openOrchPrompt(orchPromptName);
 }
 async function openOrchPrompt(name){
