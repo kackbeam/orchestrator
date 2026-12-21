@@ -557,6 +557,8 @@ def start_cloud(st, enabled):
         user_patch = read(home / "profiles" / "headless" / "cordis.patch.yml")
         base = cfg["base_url"]
         if not os.environ.get("ORCH_NO_LIVE"):
+            if LIVE_CLOUD is not None:
+                LIVE_CLOUD.close()   # the old proxy is replaced, so it must stop listening
             LIVE_CLOUD = liveproxy.LiveProxy(base)
             LIVE_CLOUD.inject = live_tip
             # Keep the API path prefix (NVIDIA NIM needs /v1/chat/completions) behind the proxy.

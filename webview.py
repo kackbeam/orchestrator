@@ -1279,6 +1279,13 @@ def bench_stop(reason="stoppet af dig"):
         return 409, "Der kører ingen modeltest"
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(int(pid))], capture_output=True,
                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    # Ollama keeps running a generation after its client is killed, and keeps the model in memory.
+    # Ask it to unload the model now, so the graphics card is free.
+    if st.get("kind") == "local" and st.get("model"):
+        try:
+            _http_post("http://127.0.0.1:11434/api/generate", {"model": st["model"], "keep_alive": 0}, 5)
+        except Exception:
+            pass
     st.update(running=False, phase=reason, ended=time.time())
     (BENCH_DIR / "status.json").write_text(json.dumps(st), encoding="utf-8")
     return 200, "Modeltesten er stoppet"

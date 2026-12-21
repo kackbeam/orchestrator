@@ -76,6 +76,14 @@ class LiveProxy:
     def url(self):
         return f"http://127.0.0.1:{self.port}"
 
+    def close(self):
+        """Stop listening. Called when the cloud worker moves to another model, so old proxies do not pile up."""
+        try:
+            self.server.shutdown()
+            self.server.server_close()
+        except Exception:
+            pass
+
     # ------------------------------------------------------------ state
     def reset(self, log_path=None):
         with self.lock:

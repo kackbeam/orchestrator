@@ -174,8 +174,9 @@ def wiki_ready():
     return {f"wiki/{p.name}": p for p in sorted(WIKI.glob("*.md"))}
 
 
-def code_commits(base):
-    rng = f"{base}..HEAD" if base else "HEAD~1..HEAD"
+def code_commits(base, head):
+    # up to `head`, the commit this round was started on: a commit made during the round is left for the next one
+    rng = f"{base}..{head}" if base else f"{head}~1..{head}"
     out = []
     for sha in git("rev-list", "--reverse", rng).split():
         msg = git("log", "-1", "--format=%s", sha)
@@ -187,8 +188,8 @@ def code_commits(base):
 
 
 def sync_round(base, dry):
-    shas = code_commits(base)
     head = git("rev-parse", "HEAD")
+    shas = code_commits(base, head)
     if not shas:
         return head, "intet at gøre"
     log(f"Docs-sync for {len(shas)} commit(s): {', '.join(s[:7] for s in shas)}")

@@ -24,3 +24,5 @@ bench/
 .wiki-cache/
 .docs-sync-off
 CLAUDE.local.md
+
+web-service.log
