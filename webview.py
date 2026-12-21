@@ -1027,7 +1027,7 @@ def speed_start(body):
     if not models and not local:
         return 400, "Vælg mindst én model"
     runs = min(max(int(body.get("runs") or 3), 1), 5)
-    cmd = [sys.executable, str(Path(__file__).resolve().with_name("speed_test.py")), "--runs", str(runs),
+    cmd = [_python_console(), str(Path(__file__).resolve().with_name("speed_test.py")), "--runs", str(runs),
            "--models", ",".join(models) if models else "none"]
     if local:
         cmd += ["--local", "--local-model", local]
@@ -1128,7 +1128,7 @@ def bench_start(body):
     st = read_json(BENCH_DIR / "status.json") or {}
     if st.get("running") and pid_alive(st.get("pid")):
         return 409, "Der kører allerede en modeltest"
-    cmd = [sys.executable, str(Path(__file__).resolve().with_name("bench.py")), typ, "--kind", kind, "--cases", cases]
+    cmd = [_python_console(), str(Path(__file__).resolve().with_name("bench.py")), typ, "--kind", kind, "--cases", cases]
     if model:
         cmd += ["--model", model]
     env = {k: v for k, v in os.environ.items() if k not in ("ORCH_CHILD", "ORCH_RELOADED", "ORCH_WEB_URL")}
