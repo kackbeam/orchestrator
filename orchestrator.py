@@ -16,7 +16,7 @@ Usage:
 import base64, argparse, datetime, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, urllib.error, urllib.request
 from pathlib import Path
 import urllib.parse
-from orch_common import cloud_config
+from orch_common import cloud_config, WORKER_RULES
 
 # ---------------------------------------------------------------- settings from the web page
 # The phone page's ⚙ tab saves <project>/.orch/settings.json. The `run` child reads it here,
@@ -32,6 +32,7 @@ SETTINGS_ENV = {
     "cloud_max": "ORCH_CLOUD_MAX", "review_milestone": "ORCH_REVIEW_MILESTONE",
     "review_tests": "ORCH_REVIEW_TESTS", "worker_timeout_min": "ORCH_WORKER_TIMEOUT_MIN",
     "notify_hours": "ORCH_NOTIFY_HOURS", "vision_model": "ORCH_VISION_MODEL",
+    "worker_extra_rules": "ORCH_WORKER_EXTRA_RULES",
 }
 
 
@@ -1777,35 +1778,7 @@ text to get around a test's forbidden words. Be factual: only claim what task re
 tests show. Commits listed as made by the user outside the orchestrator are not the
 milestone's work: do not credit them to it."""
 
-WORKER_RULES = """REGLER:
-- Din context er {CTX} tokens og skal holdes ren. Print aldrig binære data, hex-dumps eller lange filer.
-  Læs kun de dele af filer du har brug for (fx Get-Content -TotalCount / Select-String).
-- Scripts skriver detaljer til findings\\*.txt og printer kun et kort resumé.
-- Lav ikke websøgninger, medmindre opgaven udtrykkeligt beder om det.
-- Kør selv testen, før du stopper, og ret fejl indtil den består.
-- Du kører i en sandkasse: skrivning til registry og uden for projektmappen bliver
-  nægtet, og browsere (Edge/Chrome), emulatorer og programmer med vindue kan ikke
-  starte. Prøv ikke at komme uden om det, og brug ikke tid på at undersøge hvorfor.
-  Brug i stedet "KØR TESTEN UDEN SANDKASSE" ovenfor: orchestratoren kører opgavens
-  test med brugerens rettigheder og giver dig resultatet. Lav aldrig mocks, fallbacks
-  eller genveje, der kun får testen til at bestå i sandkassen.
-- Midlertidige filer og mapper: brug IKKE tempfile.mkdtemp, TemporaryDirectory,
-  mkstemp eller %TEMP%. mkdtemp låser mappen til ejeren, og så nægter sandkassen
-  dig adgang inde i den ("Access is denied"). Lav dem med os.makedirs under
-  .tmp\\ i projektmappen (fx .tmp\\<navn>), og ryd op efter dig.
-- Filer skal være UTF-8. Skriv aldrig filer med PowerShells ">", ">>", Out-File eller
-  Set-Content uden -Encoding utf8: Windows PowerShell gemmer så i UTF-16, og filen
-  bliver ulæselig for værktøjerne ("binary file") og for browsere/Python. Brug dine
-  fil-værktøjer, Python, eller cmd /c "git show HEAD:sti > fil" (cmd bevarer bytes).
-- Du kan ikke se billeder: læs ikke PNG/BMP/JPG-filer med dine fil-værktøjer. Brug
-  i stedet billedværktøjet (se "SE ET BILLEDE" ovenfor), testens tal, eller et lille
-  script, der måler pixels og printer resultatet som tekst.
-- Lav IKKE git commit og slet ikke data; orchestratoren committer.
-- Rør kun de filer, opgaven nævner (plus findings\\*.txt).
-- Afslut med en linje "RESULTAT:" og derefter ét JSON-objekt i et ```json-hegn med:
-  {"summary": "hvad du lavede, i få sætninger", "files": ["filer du ændrede"],
-   "test": "hvad testen viste", "problems": "eventuelle problemer, eller tom streng"}.
-  Hvis du ikke kan lave JSON, så skriv i stedet op til 15 linjer fritekst efter RESULTAT:."""
+
 
 
 RESULT_KEYS = ("summary", "files", "test", "problems")
@@ -2233,6 +2206,13 @@ def live_tip():
             + "\n".join("- " + " ".join(str(x["text"]).split())[:1500] for x in new) + "]")
 
 
+def worker_extra_rules_block():
+    """The user's own rules from the Orchestrator tab, added to every worker prompt."""
+    text = os.environ.get("ORCH_WORKER_EXTRA_RULES", "").strip()
+    return (f"\nEKSTRA REGLER FRA BRUGEREN (følg dem, så længe de ikke strider mod opgaven):\n{text}\n"
+            if text else "")
+
+
 def run_worker(st, task, note=""):
     st.logs.mkdir(parents=True, exist_ok=True)
     n = task.get("attempts", 0)
@@ -2276,7 +2256,7 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
 {bridge_txt}
 {retry}
 {with_ctx(WORKER_RULES)}
-"""
+{worker_extra_rules_block()}"""
     if claude_escalates(task):
         return run_claude_worker(st, task, prompt.replace(bridge_txt, CLAUDE_TEST_TXT), log)
     log(".prompt.txt").write_text(prompt, encoding="utf-8")

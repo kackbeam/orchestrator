@@ -14,7 +14,7 @@ import hmac, importlib, json, os, re, secrets, socket, subprocess, sys, threadin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
-from orch_common import CLOUD_MODELS
+from orch_common import CLOUD_MODELS, WORKER_RULES
 
 HERE = Path(__file__).resolve().parent
 TOKEN_FILE = HERE / "web-token.txt"
@@ -465,6 +465,28 @@ def find_task(plan, tid):
     return None, None, None
 
 
+def orch_info(orch):
+    """The Orchestrator tab: the worker rules as written, the user's extra rules and the latest worker prompts."""
+    s = read_json(orch / "settings.json") or {}
+    files = sorted((orch / "logs").glob("*.prompt.txt"), key=lambda f: f.stat().st_mtime, reverse=True)[:40]
+    prompts = []
+    for f in files:
+        m = re.match(r"^(.+)-(\d+)\.prompt\.txt$", f.name)
+        prompts.append({"name": f.name, "task": m.group(1) if m else f.name,
+                        "attempt": int(m.group(2)) if m else 0,
+                        "time": round(f.stat().st_mtime), "size": f.stat().st_size})
+    return {"rules": WORKER_RULES, "extra": str(s.get("worker_extra_rules") or ""), "prompts": prompts}
+
+
+def orch_prompt(orch, name):
+    """One saved worker prompt (a file directly in logs/). None if it is not there."""
+    logs = (orch / "logs").resolve()
+    f = (logs / name).resolve()
+    if not name.endswith(".prompt.txt") or f.parent != logs or not f.is_file():
+        return None
+    return {"name": name, "text": f.read_text(encoding="utf-8", errors="replace")}
+
+
 def task_detail(orch, tid):
     """Everything about one task for the detail view: plan data, its commit's diff, the last test output."""
     plan = read_json(orch / "plan.json") or {}
@@ -830,6 +852,7 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "review_milestone": ("choice", ["", "1", "0"]), "review_tests": ("choice", ["", "1", "0"]),
     "worker_timeout_min": ("int", (5, 600)), "notify_hours": ("num", (0, 48)),
     "budget_day": ("num", (0, 1000)),
+    "worker_extra_rules": ("text", 4000),   # own rules added to every worker prompt (Orchestrator tab)
 }
 _DS_CACHE = {"t": 0, "ids": []}
 
@@ -861,6 +884,8 @@ def clean_settings(body):
             continue
         if kind == "choice" and v not in arg:
             return None, f"ugyldig værdi for {k}"
+        if kind == "text" and len(v) > arg:
+            return None, f"{k} er for lang (højst {arg} tegn)"
         if kind == "model" and not MODEL_RE.match(v):
             return None, f"ugyldigt modelnavn for {k}"
         if kind in ("int", "num"):
@@ -2187,6 +2212,11 @@ def _route_get(self):
             d = push_info(self.orch)
             d["report"] = report_prefs()
             return self._send(200, d)
+        if u.path == "/api/orch":
+            return self._send(200, orch_info(self.orch))
+        if u.path == "/api/orch/prompt":
+            d = orch_prompt(self.orch, (q.get("name") or [""])[0])
+            return self._send(200, d) if d else self._send(404, {"error": "findes ikke"})
         if u.path == "/api/task":
             tid = (q.get("id") or [""])[0]
             if not TASK_ID_RE.match(tid):
@@ -3362,6 +3392,15 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
     overflow:auto;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#16181d;box-shadow:0 2px 10px #0004}
   #rep{max-width:none;margin-left:12px;margin-right:12px}
 }
+.osec{margin:0 0 18px} .osec h3{font-size:15px;margin:4px 0 6px}
+.ogn{font-size:12.5px;color:var(--dim);margin:0 0 6px;line-height:1.4}
+#oxtra{width:100%;box-sizing:border-box;background:#14171c;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;resize:vertical}
+.obar{display:flex;align-items:center;gap:10px;margin-top:6px} .obar span{color:var(--dim);font-size:12px;margin-right:auto}
+.orules{white-space:pre-wrap;word-break:break-word;background:#14171c;border:1px solid var(--line);border-radius:8px;padding:10px;font:12.5px/1.45 ui-monospace,Consolas,monospace;max-height:55vh;overflow:auto;margin:0}
+.olist{display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
+.oprow{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;text-align:left;background:#1c2028;border:1px solid var(--line);border-radius:8px;padding:6px 8px;color:var(--text);cursor:pointer;font:inherit}
+.oprow span,.oprow small{color:var(--dim);font-size:12px} .oprow.on{border-color:var(--blue)}
+#p-orch{padding:12px 14px}
 .fc{font-size:12.5px;padding:3px 8px;border-radius:99px;background:#262a31;color:#c4ccd6;white-space:nowrap}
 .fc.hi{background:#3d3418;color:var(--amber)} .fc.max{background:#3a2222;color:var(--red)}
 .fc.ok{background:#1f3a29;color:var(--green)} .fc.sky{background:#1e3247;color:#a9d4ff}
@@ -3659,7 +3698,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
   <div id="qsent"><span class="spin"></span><span id="qsentt">Sendt</span></div></div>
 </div>
 <div id="rep"></div>
-<nav><button data-p="log" class="on">Log</button><button data-p="live">Live</button><button data-p="todo">📋 To-do</button><button data-p="think">💭 Overvejelser</button><button data-p="plan">Plan</button><button data-p="set">⚙</button></nav>
+<nav><button data-p="log" class="on">Log</button><button data-p="live">Live</button><button data-p="todo">📋 To-do</button><button data-p="think">💭 Overvejelser</button><button data-p="plan">Plan</button><button data-p="orch">Orchestrator</button><button data-p="set">⚙</button></nav>
 <main>
   <div class="pane on" id="p-log"><div id="logbar"><button data-f="all">Alle</button><button data-f="imp">Vigtige</button>
     <button data-f="err">Fejl</button><input id="lq" placeholder="Søg i loggen …" autocomplete="off" enterkeyhint="search">
@@ -3676,6 +3715,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
   <div class="pane" id="p-todo"></div>
   <div class="pane" id="p-think"></div>
   <div class="pane" id="p-plan"><div id="plan"></div></div>
+  <div class="pane" id="p-orch"><div id="orchc"></div></div>
   <div class="pane" id="p-set"><div id="set"><div id="setstat"><span class="si">⏳</span><span>Henter indstillinger …</span></div>
     <div id="setgrp"><button data-g="run">⚙ Kørsel</button><button data-g="test">🧪 Modeller og test</button><button data-g="sys">🖥 System</button><button data-g="all">Alle</button></div>
     <div id="sysc" data-g="sys"></div><div id="push" data-g="sys"></div><div id="spend" data-g="sys"></div><div id="mstat" data-g="sys"></div><div id="bench" data-g="test"></div><div id="speed" data-g="test"></div><div class="presets" id="presets" data-g="run"></div><div id="setform" data-g="run"></div><div id="notec" data-g="run"></div><div id="setdiff"></div><button class="sreset" id="setreset">Nulstil alt til standard</button>
@@ -5006,10 +5046,62 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
   document.querySelectorAll(".pane").forEach(x => x.classList.toggle("on", x.id === "p-"+pane));
   if (pane === "live") lscroll();
+  if (pane === "orch") loadOrch();
   if (pane === "live" || pane === "todo") todoLoad(true);
   if (pane === "set") { loadSettings(setLoaded && !Object.keys(setChanges()).length); loadSys(); loadStats(); loadSpend(); loadPush(); loadBench(); renderNote(); }
   else if (follow[pane]) { const box = $("#p-"+pane); box.scrollTop = box.scrollHeight; }
   updJump();
+});
+// ---------------------------------------------------------------- Orchestrator tab
+// How the run works: the worker rules as they are written, your own extra rules (saved to the
+// settings, used from the next worker attempt) and the prompt each attempt actually got.
+let orchData = null, orchPromptName = "", orchDirty = false;
+async function loadOrch(){
+  try { orchData = await (await fetch("/api/orch", {cache: "no-store"})).json(); }
+  catch (e) { $("#orchc").innerHTML = `<div class="ogn">Kunne ikke hente: ${esc(e.message)}</div>`; return; }
+  renderOrch();
+}
+function renderOrch(){
+  const d = orchData; if (!d) return;
+  const typed = orchDirty && $("#oxtra") ? $("#oxtra").value : d.extra;   // keep text the user is typing
+  const rows = d.prompts.map(p => `<button class="oprow${p.name === orchPromptName ? " on" : ""}" data-name="${esc(p.name)}">` +
+    `<b>${esc(p.task)}</b><span>forsøg ${p.attempt}</span><small>${new Date(p.time * 1000).toLocaleString("da-DK", {dateStyle: "short", timeStyle: "short"})} · ${(p.size / 1024).toFixed(1).replace(".", ",")} KB</small></button>`).join("")
+    || `<div class="ogn">Ingen worker-prompts endnu. De kommer, når en worker får sin første opgave.</div>`;
+  $("#orchc").innerHTML = `
+    <section class="osec"><h3>Ekstra regler til workeren</h3>
+      <div class="ogn">Dine egne regler, sat sidst i prompten til hvert worker-forsøg. De bruges fra næste forsøg, når du har gemt. Et forsøg, der kører nu, bruger de gamle regler.</div>
+      <textarea id="oxtra" rows="5" maxlength="4000" placeholder="fx: Skriv kommentarer på dansk. Rør ikke ved mappen docs/.">${esc(typed)}</textarea>
+      <div class="obar"><span id="oxn">${typed.length} / 4000 tegn</span><button id="oxsave" class="pri" ${orchDirty ? "" : "disabled"}>Gem</button></div></section>
+    <section class="osec"><h3>Workerens faste regler</h3>
+      <div class="ogn">Sådan står reglerne i koden. {CTX} er workerens kontekstvindue, {USABLE} ca. 70 % af det. Orchestratoren indsætter de rigtige tal i prompten.</div>
+      <pre class="orules">${esc(d.rules)}</pre></section>
+    <section class="osec"><h3>Prompt for et worker-forsøg</h3>
+      <div class="ogn">Hvert forsøg starter med ny, tom kontekst og får præcis den prompt her. Vælg et forsøg for at se den.</div>
+      <div class="olist">${rows}</div>
+      <pre class="orules" id="oprompt">Vælg et forsøg ovenfor.</pre></section>`;
+  if (orchPromptName) openOrchPrompt(orchPromptName);
+}
+async function openOrchPrompt(name){
+  const box = $("#oprompt"); if (!box) return;
+  try { const r = await fetch("/api/orch/prompt?name=" + encodeURIComponent(name), {cache: "no-store"});
+        if (!r.ok) throw new Error(r.status); box.textContent = (await r.json()).text; }
+  catch (e) { box.textContent = "Kunne ikke hente prompten: " + e.message; }
+}
+async function saveOrch(){
+  const v = $("#oxtra").value.trim();
+  try { await post("/api/settings", {changes: {worker_extra_rules: v}}); setData = null; setLoaded = false; orchDirty = false;
+    toast(v ? "✔ Regler gemt, bruges fra næste worker-forsøg" : "✔ Ekstra regler fjernet");
+    await loadOrch(); }
+  catch (e) { toast("Fejl: " + e.message); }
+}
+$("#orchc").addEventListener("click", e => {
+  const row = e.target.closest(".oprow");
+  if (row) { orchPromptName = row.dataset.name; document.querySelectorAll("#orchc .oprow").forEach(x => x.classList.toggle("on", x === row)); openOrchPrompt(orchPromptName); return; }
+  if (e.target.id === "oxsave") saveOrch();
+});
+$("#orchc").addEventListener("input", e => {
+  if (e.target.id !== "oxtra") return;
+  orchDirty = true; $("#oxn").textContent = `${e.target.value.length} / 4000 tegn`; $("#oxsave").disabled = false;
 });
 function updJump(){
   const off = pane === "live" ? (!lfollow.think || !lfollow.act) : (pane in follow && !follow[pane]);

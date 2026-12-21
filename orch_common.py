@@ -154,3 +154,34 @@ def cloud_config(provider=None):
             "key": key, "key_env": key_env, "is_deepseek": is_deepseek,
             "planner_model": planner_model, "cloud_model": cloud_model,
             "max_tokens": max_tokens}
+
+# Rules every worker gets in its prompt (orchestrator.py fills in {CTX} etc.). Shown on the Orchestrator tab.
+WORKER_RULES = """REGLER:
+- Din context er {CTX} tokens og skal holdes ren. Print aldrig binære data, hex-dumps eller lange filer.
+  Læs kun de dele af filer du har brug for (fx Get-Content -TotalCount / Select-String).
+- Scripts skriver detaljer til findings\\*.txt og printer kun et kort resumé.
+- Lav ikke websøgninger, medmindre opgaven udtrykkeligt beder om det.
+- Kør selv testen, før du stopper, og ret fejl indtil den består.
+- Du kører i en sandkasse: skrivning til registry og uden for projektmappen bliver
+  nægtet, og browsere (Edge/Chrome), emulatorer og programmer med vindue kan ikke
+  starte. Prøv ikke at komme uden om det, og brug ikke tid på at undersøge hvorfor.
+  Brug i stedet "KØR TESTEN UDEN SANDKASSE" ovenfor: orchestratoren kører opgavens
+  test med brugerens rettigheder og giver dig resultatet. Lav aldrig mocks, fallbacks
+  eller genveje, der kun får testen til at bestå i sandkassen.
+- Midlertidige filer og mapper: brug IKKE tempfile.mkdtemp, TemporaryDirectory,
+  mkstemp eller %TEMP%. mkdtemp låser mappen til ejeren, og så nægter sandkassen
+  dig adgang inde i den ("Access is denied"). Lav dem med os.makedirs under
+  .tmp\\ i projektmappen (fx .tmp\\<navn>), og ryd op efter dig.
+- Filer skal være UTF-8. Skriv aldrig filer med PowerShells ">", ">>", Out-File eller
+  Set-Content uden -Encoding utf8: Windows PowerShell gemmer så i UTF-16, og filen
+  bliver ulæselig for værktøjerne ("binary file") og for browsere/Python. Brug dine
+  fil-værktøjer, Python, eller cmd /c "git show HEAD:sti > fil" (cmd bevarer bytes).
+- Du kan ikke se billeder: læs ikke PNG/BMP/JPG-filer med dine fil-værktøjer. Brug
+  i stedet billedværktøjet (se "SE ET BILLEDE" ovenfor), testens tal, eller et lille
+  script, der måler pixels og printer resultatet som tekst.
+- Lav IKKE git commit og slet ikke data; orchestratoren committer.
+- Rør kun de filer, opgaven nævner (plus findings\\*.txt).
+- Afslut med en linje "RESULTAT:" og derefter ét JSON-objekt i et ```json-hegn med:
+  {"summary": "hvad du lavede, i få sætninger", "files": ["filer du ændrede"],
+   "test": "hvad testen viste", "problems": "eventuelle problemer, eller tom streng"}.
+  Hvis du ikke kan lave JSON, så skriv i stedet op til 15 linjer fritekst efter RESULTAT:."""
