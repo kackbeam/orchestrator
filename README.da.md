@@ -123,7 +123,7 @@ hvor du slap.
 | 👁️ **Billedværktøj** | Workeren kan få et screenshot beskrevet af en lille billedmodel. |
 | ⏸️ **Pause og genoptag** | Stop efter opgaven, efter milepælen eller på et klokkeslæt. `run` fortsætter, hvor den slap. |
 | 💰 **Prisoverblik og budgetloft** | Tokens og pris efter hvert cloud-kald. Med et dagsbudget kører resten af døgnet lokalt, når det er brugt. |
-| 📝 **Tip til workeren** | Send en besked fra websiden; den kommer med i workerens næste modelkald og senere forsøg. |
+| 📝 **Tip til workeren** | Send en besked fra websiden; den kommer med i workerens næste modelkald og senere forsøg. Du kan også bede planlæggeren om ét tip til projektet og sende det til workeren fra samme vindue. |
 | 💡 **Ønske** | Bed om en ny funktion fra websiden eller med `ønske`. Planlæggeren tager den med i næste milepæl med kode, test og dokumentation; et planlagt ønske skrives ind i målet. |
 | 🌅 **Morgenrapport** | Push og et sammenklappeligt kort på websiden med nattens resultat: bestået, fejlet, pris og om noget venter. |
 | 🧾 **Opgavedetaljer og tidslinje** | Commit-diff, testoutput og review pr. opgave, en tidslinje over forsøgene og en over milepælene i Plan. |
