@@ -4,6 +4,7 @@
 
 - **Planner explains stuck tasks:** when a worker cannot solve a task, the planner first explains in plain words why, and recommends one way forward. You see this in the question and the phone push. If the planner does not answer, you are asked without a recommendation.
 - **Cheat guard uses the chosen planner:** the review of a suspicious change is done by the planner you picked in the header. Claude is used only if that planner does not answer. Messages say which planner reviewed the change.
+- **Cloud model pool (Orchestrator tab):** a list of cloud models (NVIDIA and DeepSeek) the orchestrator picks from per cloud task. It prefers the best model in the model test, free NVIDIA before paid DeepSeek when scores are equal, skips models that failed in the last 30 minutes, and uses slow models last. The list shows each model's score and state (klar, langsom, nede).
 - **Model test log scrolls to the newest line:** the small log under the live window always jumps to the newest line on every update.
 - **Model test live window:** while the model reads a long prompt, the window shows the end of the previous case first, then a separator and the new case, with a waiting label.
 - **Model test live output:** the model's output and reasoning are shown in a large window during a test, without any command to run.

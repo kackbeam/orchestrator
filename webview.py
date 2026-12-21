@@ -14,7 +14,7 @@ import hmac, importlib, json, os, re, secrets, socket, subprocess, sys, threadin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
-from orch_common import CLOUD_MODELS, WORKER_RULES
+from orch_common import CLOUD_MODELS, WORKER_RULES, parse_cloud_pool, bench_score
 
 HERE = Path(__file__).resolve().parent
 TOKEN_FILE = HERE / "web-token.txt"
@@ -470,9 +470,33 @@ def _context_of(prompt_file):
     return read_json(prompt_file.with_name(prompt_file.name[:-len(".prompt.txt")] + ".context.json")) or {}
 
 
+def pool_status(orch, entries):
+    """The cloud pool with each model's test score and its state in the last run: nede, langsom or klar."""
+    health = read_json(orch / "cloud_health.json") or {}
+    now, out = time.time(), []
+    slow_below = float(os.environ.get("ORCH_POOL_MIN_TPS", "8") or 8)
+    for e in entries:
+        h = health.get(f"{e['provider']}|{e['model']}") or {}
+        score = bench_score(e["model"], BENCH_DIR / "results.jsonl")
+        if h.get("down_until", 0) > now:
+            state = "nede"
+        elif h.get("tps") is not None and h["tps"] < slow_below:
+            state = "langsom"
+        else:
+            state = "klar"
+        out.append({"provider": e["provider"], "model": e["model"], "score": score, "state": state,
+                    "tps": h.get("tps"), "err": str(h.get("err") or "")[:120],
+                    "until": round(h["down_until"]) if state == "nede" else None})
+    return out
+
+
 def orch_info(orch):
     """The Orchestrator tab: the worker rules as written, the user's extra rules and the latest worker prompts."""
     s = read_json(orch / "settings.json") or {}
+    try:
+        pool = parse_cloud_pool(str(s.get("cloud_pool") or ""))
+    except ValueError:
+        pool = []
     files = sorted((orch / "logs").glob("*.prompt.txt"), key=lambda f: f.stat().st_mtime, reverse=True)[:40]
     prompts = []
     for f in files:
@@ -487,7 +511,8 @@ def orch_info(orch):
             "timeout_min": str(s.get("worker_timeout_min") or ""), "budget_day": str(s.get("budget_day") or ""),
             "review_milestone": str(s.get("review_milestone") or ""), "review_tests": str(s.get("review_tests") or ""),
             "cloud_max": str(s.get("cloud_max") or ""), "cloud": str(s.get("cloud") or ""),
-            "cloud_effort": str(s.get("cloud_effort") or ""), "claude_escalate": str(s.get("claude_escalate") or "")}
+            "cloud_effort": str(s.get("cloud_effort") or ""), "claude_escalate": str(s.get("claude_escalate") or ""),
+            "pool": pool_status(orch, pool), "cloud_models": CLOUD_MODELS}
 
 
 def orch_prompt(orch, name):
@@ -865,6 +890,7 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "worker_timeout_min": ("int", (5, 600)), "notify_hours": ("num", (0, 48)),
     "budget_day": ("num", (0, 1000)),
     "worker_extra_rules": ("text", 4000),   # own rules added to every worker prompt (Orchestrator tab)
+    "cloud_pool": ("text", 4000),           # cloud models the orchestrator picks from per task (Orchestrator tab)
 }
 _DS_CACHE = {"t": 0, "ids": []}
 
@@ -898,6 +924,11 @@ def clean_settings(body):
             return None, f"ugyldig værdi for {k}"
         if kind == "text" and len(v) > arg:
             return None, f"{k} er for lang (højst {arg} tegn)"
+        if k == "cloud_pool":
+            try:
+                parse_cloud_pool(v)
+            except ValueError as e:
+                return None, f"cloud_pool: {e}"
         if kind == "model" and not MODEL_RE.match(v):
             return None, f"ugyldigt modelnavn for {k}"
         if kind in ("int", "num"):
@@ -3446,6 +3477,10 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .obar{display:flex;align-items:center;gap:10px;margin-top:6px} .obar span{color:var(--dim);font-size:12px;margin-right:auto}
 .orules{white-space:pre-wrap;word-break:break-word;background:#14171c;border:1px solid var(--line);border-radius:8px;padding:10px;font:12.5px/1.45 ui-monospace,Consolas,monospace;max-height:55vh;overflow:auto;margin:0}
 .olist{display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
+.opool-r{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:7px 9px;border-radius:9px;background:#1b2028;border:1px solid #2e3440}
+.opool-r small{color:var(--dim);flex:1 1 100%}
+.opool-r .obtns{margin-left:auto;display:flex;gap:4px}
+.opool-r .obtns button{padding:2px 8px;border-radius:7px;background:#242a33;color:#dfe5ec;border:1px solid #3a4250;cursor:pointer}
 .oprow{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;text-align:left;background:#1c2028;border:1px solid var(--line);border-radius:8px;padding:6px 8px;color:var(--text);cursor:pointer;font:inherit}
 .oprow span,.oprow small{color:var(--dim);font-size:12px} .oprow.on{border-color:var(--blue)}
 #p-orch{padding:12px 14px}
@@ -5111,7 +5146,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
 // How the run works: the worker rules as they are written, your own extra rules (saved to the
 // settings, used from the next worker attempt) and the prompt each attempt actually got.
 const ORCH_WORKER_LABEL = {dsh: "dsh", sky: "Sky", hermes: "Hermes", claude: "Claude Code"};
-let orchData = null, orchPromptName = "", orchDirty = false, orchRunDirty = false;
+let orchData = null, orchPromptName = "", orchDirty = false, orchRunDirty = false, orchPool = [], orchPoolDirty = false;
 async function loadOrch(){
   try { orchData = await (await fetch("/api/orch", {cache: "no-store"})).json(); }
   catch (e) { $("#orchc").innerHTML = `<div class="ogn">Kunne ikke hente: ${esc(e.message)}</div>`; return; }
@@ -5122,6 +5157,7 @@ function orchOpts(cur, items){   // <option>s with the current value selected ("
 }
 function renderOrch(){
   const d = orchData; if (!d) return;
+  if (!orchPoolDirty) orchPool = (d.pool || []).map(e => ({provider: e.provider, model: e.model, score: e.score, state: e.state, tps: e.tps, err: e.err}));
   const typed = orchDirty && $("#oxtra") ? $("#oxtra").value : d.extra;   // keep text the user is typing
   const rows = d.prompts.map(p => `<button class="oprow${p.name === orchPromptName ? " on" : ""}" data-name="${esc(p.name)}">` +
     `<b>${esc(p.task)}</b><span>forsøg ${p.attempt}</span>${p.worker ? `<span class="otag">${esc(ORCH_WORKER_LABEL[p.worker] || p.worker)}${p.model ? " · " + esc(p.model) : ""}</span>` : ""}${p.switched ? `<span class="otag warn">⇄ model skiftet</span>` : ""}<small>${new Date(p.time * 1000).toLocaleString("da-DK", {dateStyle: "short", timeStyle: "short"})} · ${(p.size / 1024).toFixed(1).replace(".", ",")} KB</small></button>`).join("")
@@ -5149,6 +5185,20 @@ function renderOrch(){
       <div class="ogn">Efter så mange fejlede forsøg på én opgave tager Claude Code over som worker (dit abonnement, ingen API-pris). Standard: 3.</div>
       <div class="orow"><label for="oescal">Claude som worker efter fejl</label><select id="oescal">${orchOpts(d.claude_escalate, [["", "Standard"], ["0", "Aldrig"], ["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"]])}</select></div>
       <div class="obar"><span></span><button id="oksave" class="pri" ${orchRunDirty ? "" : "disabled"}>Gem kørsel</button></div></section>
+    <section class="osec"><h3>Cloud-modelpulje</h3>
+      <div class="ogn">Modeller orchestratoren vælger imellem til cloud-opgaver, én ad gangen. Den vælger den bedste ud fra modeltesten, og ved lige score først den gratis NVIDIA-model. En model, der fejler, springes over i 30 min. En langsom model bruges sidst. Tom liste = kun den valgte cloud-model.</div>
+      <div class="olist" id="opool">${orchPool.map((e, i) => {
+        const st = e.state || "klar", cls = st === "klar" ? "" : " warn";
+        const info = `${e.score != null ? "test " + e.score : "ikke testet"} · ${e.provider === "nvidia" ? "gratis" : "betalt"}` +
+          (e.tps != null ? ` · ${Math.round(e.tps)} tok/s` : "") + (e.err && st === "nede" ? ` · ${esc(e.err)}` : "");
+        return `<div class="opool-r" data-i="${i}"><b>${esc(e.model)}</b><span class="otag">${esc(e.provider)}</span>` +
+          `<span class="otag${cls}">${st}</span><small>${esc(info)}</small>` +
+          `<span class="obtns"><button data-pa="up" data-i="${i}" title="Højere">▲</button><button data-pa="down" data-i="${i}" title="Lavere">▼</button><button data-pa="del" data-i="${i}" title="Fjern">✕</button></span></div>`;
+      }).join("") || `<div class="ogn">Ingen modeller i puljen endnu.</div>`}</div>
+      <div class="orow"><label for="opprov">Tilføj</label><select id="opprov"><option value="nvidia">NVIDIA (gratis)</option><option value="deepseek">DeepSeek (betalt)</option></select>
+        <input id="opmodel" list="opsug" placeholder="modelnavn" maxlength="120"><datalist id="opsug">${[...(d.cloud_models.nvidia || []), ...(d.cloud_models.deepseek || [])].map(m => `<option value="${esc(m)}">`).join("")}</datalist>
+        <button id="opadd">Tilføj</button></div>
+      <div class="obar"><span id="opn">${orchPool.length} modeller</span><button id="opsave" class="pri" ${orchPoolDirty ? "" : "disabled"}>Gem pulje</button></div></section>
     <section class="osec"><h3>Workerens faste regler</h3>
       <div class="ogn">Sådan står reglerne i koden. {CTX} er workerens kontekstvindue, {USABLE} ca. 70 % af det. Orchestratoren indsætter de rigtige tal i prompten.</div>
       <pre class="orules">${esc(d.rules)}</pre></section>
@@ -5178,6 +5228,28 @@ async function saveOrchRun(){
     await loadOrch(); }
   catch (e) { toast("Fejl: " + e.message); }
 }
+function orchPoolChanged(){ orchPoolDirty = true; $("#opsave").disabled = false; $("#opn").textContent = orchPool.length + " modeller"; }
+function orchPoolAct(act, i){
+  if (act === "up" && i > 0) [orchPool[i - 1], orchPool[i]] = [orchPool[i], orchPool[i - 1]];
+  else if (act === "down" && i < orchPool.length - 1) [orchPool[i], orchPool[i + 1]] = [orchPool[i + 1], orchPool[i]];
+  else if (act === "del") orchPool.splice(i, 1);
+  else return;
+  orchPoolChanged(); renderOrch();
+}
+function orchPoolAdd(){
+  const model = $("#opmodel").value.trim(), provider = $("#opprov").value;
+  if (!model) { toast("Skriv et modelnavn først"); return; }
+  if (orchPool.some(e => e.provider === provider && e.model === model)) { toast("Den model er allerede i puljen"); return; }
+  orchPool.push({provider, model, score: null, state: "klar", tps: null, err: ""});
+  orchPoolChanged(); renderOrch();
+}
+async function saveOrchPool(){
+  const pool = orchPool.map(e => ({provider: e.provider, model: e.model}));
+  try { await post("/api/settings", {changes: {cloud_pool: pool.length ? JSON.stringify(pool) : ""}}); setData = null; setLoaded = false; orchPoolDirty = false;
+    toast(pool.length ? "✔ Pulje gemt, bruges fra næste cloud-opgave" : "✔ Puljen er tom");
+    await loadOrch(); }
+  catch (e) { toast("Fejl: " + e.message); }
+}
 async function saveOrch(){
   const v = $("#oxtra").value.trim();
   try { await post("/api/settings", {changes: {worker_extra_rules: v}}); setData = null; setLoaded = false; orchDirty = false;
@@ -5189,6 +5261,9 @@ $("#orchc").addEventListener("click", e => {
   const row = e.target.closest(".oprow");
   if (row) { orchPromptName = row.dataset.name; document.querySelectorAll("#orchc .oprow").forEach(x => x.classList.toggle("on", x === row)); openOrchPrompt(orchPromptName); return; }
   if (e.target.id === "oxsave") saveOrch();
+  if (e.target.id === "opsave") saveOrchPool();
+  if (e.target.id === "opadd") orchPoolAdd();
+  if (e.target.dataset && e.target.dataset.pa) orchPoolAct(e.target.dataset.pa, Number(e.target.dataset.i));
   if (e.target.id === "oksave") saveOrchRun();
 });
 const ORCH_RUN_FIELDS = ["otimeout", "obudget", "orevm", "orevt", "ocloudmax", "ocloud", "ocloudeff", "oescal"];

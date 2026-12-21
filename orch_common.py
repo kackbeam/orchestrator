@@ -185,3 +185,45 @@ WORKER_RULES = """REGLER:
   {"summary": "hvad du lavede, i få sætninger", "files": ["filer du ændrede"],
    "test": "hvad testen viste", "problems": "eventuelle problemer, eller tom streng"}.
   Hvis du ikke kan lave JSON, så skriv i stedet op til 15 linjer fritekst efter RESULTAT:."""
+
+
+# ---------------------------------------------------------------- cloud model pool
+POOL_PROVIDERS = ("deepseek", "nvidia")
+
+
+def parse_cloud_pool(text):
+    """The cloud pool the Orchestrator tab saves: a JSON list of {"provider", "model"}.
+    Returns [] for empty text, raises ValueError if the text is not a valid pool."""
+    text = (text or "").strip()
+    if not text:
+        return []
+    data = json.loads(text)   # a ValueError subclass when it is not JSON
+    if not isinstance(data, list):
+        raise ValueError("puljen skal være en liste")
+    out = []
+    for e in data:
+        if not isinstance(e, dict) or e.get("provider") not in POOL_PROVIDERS or not str(e.get("model", "")).strip():
+            raise ValueError("hver model skal have provider (deepseek eller nvidia) og et model-navn")
+        out.append({"provider": e["provider"], "model": str(e["model"]).strip()})
+    if len(out) > 20:
+        raise ValueError("højst 20 modeller i puljen")
+    return out
+
+
+def bench_score(model, results_path):
+    """Average score of the worker tests for this cloud model, from bench/results.jsonl.
+    None if the model has not been tested."""
+    scores = []
+    try:
+        lines = Path(results_path).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if (r.get("type") == "worker" and r.get("kind") in ("cloud", "nvidia") and r.get("model") == model
+                and isinstance(r.get("score"), (int, float))):
+            scores.append(r["score"])
+    return round(sum(scores) / len(scores)) if scores else None

@@ -16,7 +16,7 @@ Usage:
 import base64, argparse, datetime, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, urllib.error, urllib.request
 from pathlib import Path
 import urllib.parse
-from orch_common import cloud_config, WORKER_RULES
+from orch_common import cloud_config, WORKER_RULES, parse_cloud_pool, bench_score
 
 # ---------------------------------------------------------------- settings from the web page
 # The phone page's ⚙ tab saves <project>/.orch/settings.json. The `run` child reads it here,
@@ -32,7 +32,7 @@ SETTINGS_ENV = {
     "cloud_max": "ORCH_CLOUD_MAX", "review_milestone": "ORCH_REVIEW_MILESTONE",
     "review_tests": "ORCH_REVIEW_TESTS", "worker_timeout_min": "ORCH_WORKER_TIMEOUT_MIN",
     "notify_hours": "ORCH_NOTIFY_HOURS", "vision_model": "ORCH_VISION_MODEL",
-    "worker_extra_rules": "ORCH_WORKER_EXTRA_RULES",
+    "worker_extra_rules": "ORCH_WORKER_EXTRA_RULES", "cloud_pool": "ORCH_CLOUD_POOL",
 }
 
 
@@ -624,6 +624,109 @@ def cloud_fallback(st, why):
     say(f"  🔀 {old} svarer ikke ({_short(why, 140)}): cloud-workeren kører på DeepSeek resten af kørslen")
     notify(f"🔀 {old} er nede ({_short(why, 90)}). Skiftede til DeepSeek resten af kørslen.", 4, "error")
     return True
+
+
+# ---------------------------------------------------------------- cloud model pool
+# The Orchestrator tab's list of cloud models. For each task the orchestrator picks one of them:
+# healthy models first, ranked by test score, free NVIDIA before paid DeepSeek. A model that
+# errors is left alone for POOL_DOWN_MIN minutes; a slow one (below POOL_MIN_TPS) is used last.
+POOL_DOWN_MIN = float(os.environ.get("ORCH_POOL_DOWN_MIN", "30"))
+POOL_MIN_TPS = float(os.environ.get("ORCH_POOL_MIN_TPS", "8"))
+BENCH_RESULTS = Path(__file__).resolve().parent / "bench" / "results.jsonl"
+CLOUD_HEALTH = {}   # "provider|model" -> {"down_until": epoch, "err": text, "tps": speed EMA}
+
+
+def cloud_pool():
+    try:
+        return parse_cloud_pool(os.environ.get("ORCH_CLOUD_POOL", ""))
+    except ValueError:
+        return []
+
+
+def _health_key(provider, model):
+    return f"{provider}|{model}"
+
+
+def save_cloud_health(st):
+    try:
+        (st.dir / "cloud_health.json").write_text(json.dumps(CLOUD_HEALTH, ensure_ascii=False, indent=1),
+                                                  encoding="utf-8")
+    except OSError:
+        pass
+
+
+def mark_cloud_down(st, provider, model, err):
+    h = CLOUD_HEALTH.setdefault(_health_key(provider, model), {})
+    h["down_until"] = time.time() + POOL_DOWN_MIN * 60
+    h["err"] = _short(err, 160)
+    save_cloud_health(st)
+
+
+def record_cloud_speed(st, provider, model, out_tokens, seconds):
+    if out_tokens <= 0 or seconds <= 0:
+        return
+    h = CLOUD_HEALTH.setdefault(_health_key(provider, model), {})
+    tps = out_tokens / seconds
+    h["tps"] = round(tps, 1) if h.get("tps") is None else round(0.7 * h["tps"] + 0.3 * tps, 1)
+    save_cloud_health(st)
+
+
+def pick_cloud():
+    """The pool's best model right now: (provider, model, why, skipped) or None if nothing is usable."""
+    now, rows, skipped = time.time(), [], []
+    for i, e in enumerate(cloud_pool()):
+        h = CLOUD_HEALTH.get(_health_key(e["provider"], e["model"]), {})
+        if h.get("down_until", 0) > now:
+            skipped.append(f"{e['model']} (nede: {h.get('err', '')[:60]})")
+            continue
+        score = bench_score(e["model"], BENCH_RESULTS)
+        tps = h.get("tps")
+        slow = tps is not None and tps < POOL_MIN_TPS
+        band = round(score / 5) if score is not None else -1   # scores within 5 points count as equal
+        rows.append((slow, -band, e["provider"] != "nvidia", i, e, score, tps))
+    if not rows:
+        return None, skipped
+    rows.sort(key=lambda r: r[:4])
+    slow, _, _, _, e, score, tps = rows[0]
+    if slow:
+        skipped.append(f"{e['model']} er langsom")
+    why = [f"test-score {score}" if score is not None else "ikke testet",
+           "gratis" if e["provider"] == "nvidia" else "betalt DeepSeek"]
+    if tps is not None:
+        why.append(f"{tps:.0f} tok/s")
+    return (e["provider"], e["model"], ", ".join(why)), skipped
+
+
+def use_cloud(st, provider, model):
+    """Point the cloud worker at this provider and model (a new proxy and patch, as the fallback does)."""
+    global CLOUD_MODEL
+    os.environ["ORCH_CLOUD_PROVIDER"], os.environ["ORCH_CLOUD_MODEL"] = provider, model
+    CLOUD_MODEL = ""
+    start_cloud(st, True)
+    return bool(CLOUD) and CLOUD_PROVIDER == provider and CLOUD_MODEL == model
+
+
+def choose_cloud(st):
+    """Before a cloud attempt: pick the pool's model and switch to it. Returns False when the pool
+    gives nothing usable, and the attempt then uses the current cloud model."""
+    for _ in range(len(cloud_pool())):
+        pick, skipped = pick_cloud()
+        if skipped:
+            say("  ☁ springer over: " + "; ".join(skipped))
+        if not pick:
+            return False
+        provider, model, why = pick
+        if not (CLOUD and provider == CLOUD_PROVIDER and model == CLOUD_MODEL):
+            err = probe_cloud(provider, model)
+            if err is None and not use_cloud(st, provider, model):
+                err = "kunne ikke starte"
+            if err is not None:
+                mark_cloud_down(st, provider, model, err)
+                say(f"  ☁ {model} kan ikke bruges nu ({_short(err, 120)}), prøver den næste")
+                continue
+        say(f"  ☁ valgt {model} ({provider}): {why}")
+        return True
+    return False
 
 
 def cmd_notify():
@@ -2295,6 +2398,8 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
         write_worker_context(st, task, n, "claude", "claude", None)
         return run_claude_worker(st, task, prompt.replace(bridge_txt, CLAUDE_TEST_TXT), log)
     log(".prompt.txt").write_text(prompt, encoding="utf-8")
+    if WORKER == "dsh" and is_cloud(task) and cloud_pool():
+        choose_cloud(st)
     if WORKER == "dsh" and is_cloud(task):
         write_worker_context(st, task, n, "sky", CLOUD_MODEL, None)
     elif WORKER == "hermes":
@@ -2307,6 +2412,7 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
     saved_live = LIVE
     if cloud:
         LIVE, CLOUD_ACTIVE = LIVE_CLOUD, True   # heartbeat/loop checks follow the cloud proxy
+    t_cloud = time.time()
     if WORKER == "hermes":
         # One-shot mode: prints only the final answer; approvals are bypassed.
         cmd = ["hermes", "-z", prompt, "--in", str(st.proj),
@@ -2346,6 +2452,11 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
             spend(usd, task)
             say(f"    ☁ {CLOUD_LABEL}: {ti + tc:,} input-tokens ({tc:,} fra cache), {to:,} output-tokens, "
                 f"ca. ${usd:.3f} (i alt i denne kørsel ca. ${CLOUD_SPENT['usd']:.3f})".replace(",", "."))
+            if cloud_pool():   # the pool learns from this attempt: an error pauses the model, speed is kept
+                if final.get("error"):
+                    mark_cloud_down(st, CLOUD_PROVIDER, CLOUD_MODEL, final["error"])
+                else:
+                    record_cloud_speed(st, CLOUD_PROVIDER, CLOUD_MODEL, to, time.time() - t_cloud)
             with open(st.logs / "cloud-usage.jsonl", "a", encoding="utf-8") as f:
                 f.write(json.dumps({"time": datetime.datetime.now().isoformat(timespec="seconds"),
                                     "task": task["id"], "attempt": n, "model": CLOUD_MODEL,
