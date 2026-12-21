@@ -1103,17 +1103,41 @@ def task_status(tasks, i):
     return st
 
 
+def bench_live(run_id, limit=60000):
+    """The model's live output and reasoning for the case that is running now (newest *.live.txt
+    in the test run's projects). Only the end of the file, so the page stays small."""
+    try:
+        files = list((BENCH_DIR / "runs" / run_id).glob("*/.orch/logs/*.live.txt"))
+    except OSError:
+        return None
+    if not files:
+        return None
+    f = max(files, key=lambda x: x.stat().st_mtime)
+    try:
+        with open(f, "rb") as fh:
+            size = f.stat().st_size
+            fh.seek(max(0, size - limit))
+            text = fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    return {"name": f.parent.parent.parent.name + " · " + f.name, "text": text, "age": round(time.time() - f.stat().st_mtime)}
+
+
 def bench_info():
     """Status of a running model test and all results (without the big fields)."""
     st = read_json(BENCH_DIR / "status.json") or {}
     if st.get("running") and not pid_alive(st.get("pid")):
         st.update(running=False, phase="stoppet (processen er væk)")
-    log = []
+    log, live = [], None
     if st.get("run"):
         try:
-            log = (BENCH_DIR / "runs" / st["run"] / "bench.log").read_text(encoding="utf-8", errors="replace").splitlines()[-8:]
+            # the "python … orchestrator.py live" hint is not needed here: the live text is shown below
+            log = [l for l in (BENCH_DIR / "runs" / st["run"] / "bench.log").read_text(encoding="utf-8", errors="replace").splitlines()
+                   if "orchestrator.py live" not in l][-8:]
         except OSError:
             pass
+        if st.get("running"):
+            live = bench_live(st["run"])
     res = []
     try:
         for line in (BENCH_DIR / "results.jsonl").read_text(encoding="utf-8").splitlines():
@@ -1126,7 +1150,7 @@ def bench_info():
                        ({"judge_total": j.get("total"), "judge_scores": j.get("scores"), "comment": j.get("comment")} if j else {}))
     except OSError:
         pass
-    return {"status": st, "log": log, "results": res, "queue": queue_read()}
+    return {"status": st, "log": log, "live": live, "results": res, "queue": queue_read()}
 
 
 def bench_detail(eid):
@@ -3413,6 +3437,8 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .oprow{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;text-align:left;background:#1c2028;border:1px solid var(--line);border-radius:8px;padding:6px 8px;color:var(--text);cursor:pointer;font:inherit}
 .oprow span,.oprow small{color:var(--dim);font-size:12px} .oprow.on{border-color:var(--blue)}
 #p-orch{padding:12px 14px}
+.blive{margin:8px 0} .blive .bh{font-size:12.5px;color:var(--dim);margin-bottom:4px}
+#bench .brun .blive pre{height:min(60vh,600px);max-height:none;white-space:pre-wrap;word-break:break-word;font-size:12.5px;line-height:1.45;margin:0}
 .otag{font-size:11.5px;padding:1px 7px;border-radius:99px;background:#262a31;color:#c4ccd6} .otag.warn{background:#3d3418;color:var(--amber)}
 .orow{display:flex;align-items:center;gap:10px;margin:4px 0} .orow label{flex:1;font-size:14px}
 .orow input{width:120px;background:#14171c;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:14px system-ui}
@@ -5688,7 +5714,9 @@ function renderBench(){
       `<span>${n ? `opgave ${i}/${n}` : ""}</span><span class="el">⏱ ${dur(el)}</span></div>` +
       (n ? `<div class="bp">${bars.join("")}</div>` : "") +
       `<div class="ph">${esc(st.case ? st.case + " · " : "")}${esc(hcap(st.phase || ""))}</div>` +
-      ((benchData.log || []).length ? `<pre>${esc(benchData.log.join("\n"))}</pre>` : "") +
+      (run && benchData.live ? `<div class="blive"><div class="bh">📡 Modellens output og reasoning · ${esc(benchData.live.name)}` +
+        `${benchData.live.age > 30 ? ` · sidst opdateret for ${dur(benchData.live.age)} siden` : ""}</div><pre>${esc(benchData.live.text)}</pre></div>` : "") +
+      ((benchData.log || []).length ? `<pre class="blog">${esc(benchData.log.join("\n"))}</pre>` : "") +
       (run ? `<button type="button" class="bs" id="bstop">${Date.now() - benchArm < 3500 ? "Tryk igen for at stoppe" : "⛔ Stop testen"}</button>` : "") + `</div>`;
   }
   const ag = benchAgg(benchType);
