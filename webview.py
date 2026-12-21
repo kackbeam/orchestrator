@@ -5768,7 +5768,7 @@ function renderBench(){
   const bb = e.querySelector("#bbest"); if (bb) bb.onclick = benchApplyBest;
   const np = e.querySelector(".brun pre");
   if (np) {
-    np.scrollTop = benchLog.bottom ? np.scrollHeight : benchLog.top;   // newest line, unless you scrolled up
+    np.scrollTop = np.scrollHeight;   // always show the newest line
     np.addEventListener("scroll", () => { benchLog = {top: np.scrollTop, bottom: np.scrollHeight - np.scrollTop - np.clientHeight < 8}; }, {passive: true});
     const hold = () => { benchHold = true; };
     np.addEventListener("pointerdown", hold); np.addEventListener("touchstart", hold, {passive: true});
