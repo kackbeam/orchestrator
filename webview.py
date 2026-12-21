@@ -476,7 +476,9 @@ def orch_info(orch):
                         "attempt": int(m.group(2)) if m else 0,
                         "time": round(f.stat().st_mtime), "size": f.stat().st_size})
     return {"rules": WORKER_RULES, "extra": str(s.get("worker_extra_rules") or ""), "prompts": prompts,
-            "timeout_min": str(s.get("worker_timeout_min") or ""), "budget_day": str(s.get("budget_day") or "")}
+            "timeout_min": str(s.get("worker_timeout_min") or ""), "budget_day": str(s.get("budget_day") or ""),
+            "review_milestone": str(s.get("review_milestone") or ""), "review_tests": str(s.get("review_tests") or ""),
+            "cloud_max": str(s.get("cloud_max") or "")}
 
 
 def orch_prompt(orch, name):
@@ -5064,6 +5066,9 @@ async function loadOrch(){
   catch (e) { $("#orchc").innerHTML = `<div class="ogn">Kunne ikke hente: ${esc(e.message)}</div>`; return; }
   renderOrch();
 }
+function orchOpts(cur, items){   // <option>s with the current value selected ("" = standard)
+  return items.map(([v, l]) => `<option value="${v}"${cur === v ? " selected" : ""}>${l}</option>`).join("");
+}
 function renderOrch(){
   const d = orchData; if (!d) return;
   const typed = orchDirty && $("#oxtra") ? $("#oxtra").value : d.extra;   // keep text the user is typing
@@ -5080,6 +5085,12 @@ function renderOrch(){
       <div class="orow"><label for="otimeout">Worker-timeout (minutter)</label><input id="otimeout" type="number" min="5" max="600" step="1" placeholder="Standard" value="${esc(d.timeout_min)}"></div>
       <div class="ogn">Dagsbudget for DeepSeek i USD. Når det er brugt, kører resten af døgnet lokalt. Tæller alle projekter. Tom = intet loft.</div>
       <div class="orow"><label for="obudget">Dagsbudget for DeepSeek ($)</label><input id="obudget" type="number" min="0" max="1000" step="0.5" placeholder="Intet loft" value="${esc(d.budget_day)}"></div>
+      <div class="ogn">Cloud-review af hele milepælens ændringer. Standard: Til.</div>
+      <div class="orow"><label for="orevm">Review af milepæl</label><select id="orevm">${orchOpts(d.review_milestone, [["", "Standard"], ["1", "Til"], ["0", "Fra"]])}</select></div>
+      <div class="ogn">Tjekker, at testene faktisk tester noget. Standard: Til.</div>
+      <div class="orow"><label for="orevt">Review af tests</label><select id="orevt">${orchOpts(d.review_tests, [["", "Standard"], ["1", "Til"], ["0", "Fra"]])}</select></div>
+      <div class="ogn">Højst så mange ☁-opgaver pr. milepæl. Standard: 4.</div>
+      <div class="orow"><label for="ocloudmax">Højst ☁-opgaver pr. milepæl</label><input id="ocloudmax" type="number" min="0" max="50" step="1" placeholder="Standard" value="${esc(d.cloud_max)}"></div>
       <div class="obar"><span></span><button id="oksave" class="pri" ${orchRunDirty ? "" : "disabled"}>Gem kørsel</button></div></section>
     <section class="osec"><h3>Workerens faste regler</h3>
       <div class="ogn">Sådan står reglerne i koden. {CTX} er workerens kontekstvindue, {USABLE} ca. 70 % af det. Orchestratoren indsætter de rigtige tal i prompten.</div>
@@ -5097,8 +5108,9 @@ async function openOrchPrompt(name){
   catch (e) { box.textContent = "Kunne ikke hente prompten: " + e.message; }
 }
 async function saveOrchRun(){
-  const t = $("#otimeout").value.trim(), b = $("#obudget").value.trim();
-  try { await post("/api/settings", {changes: {worker_timeout_min: t, budget_day: b}}); setData = null; setLoaded = false; orchRunDirty = false;
+  const changes = {worker_timeout_min: $("#otimeout").value.trim(), budget_day: $("#obudget").value.trim(),
+    review_milestone: $("#orevm").value, review_tests: $("#orevt").value, cloud_max: $("#ocloudmax").value.trim()};
+  try { await post("/api/settings", {changes}); setData = null; setLoaded = false; orchRunDirty = false;
     toast("✔ Kørsel gemt, bruges fra næste opgave");
     await loadOrch(); }
   catch (e) { toast("Fejl: " + e.message); }
@@ -5116,8 +5128,11 @@ $("#orchc").addEventListener("click", e => {
   if (e.target.id === "oxsave") saveOrch();
   if (e.target.id === "oksave") saveOrchRun();
 });
+const ORCH_RUN_FIELDS = ["otimeout", "obudget", "orevm", "orevt", "ocloudmax"];
+function orchRunChanged(e){ if (ORCH_RUN_FIELDS.includes(e.target.id)) { orchRunDirty = true; $("#oksave").disabled = false; } }
+$("#orchc").addEventListener("change", orchRunChanged);
 $("#orchc").addEventListener("input", e => {
-  if (e.target.id === "otimeout" || e.target.id === "obudget") { orchRunDirty = true; $("#oksave").disabled = false; return; }
+  if (ORCH_RUN_FIELDS.includes(e.target.id)) { orchRunChanged(e); return; }
   if (e.target.id !== "oxtra") return;
   orchDirty = true; $("#oxn").textContent = `${e.target.value.length} / 4000 tegn`; $("#oxsave").disabled = false;
 });
