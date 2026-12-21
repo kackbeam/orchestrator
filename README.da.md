@@ -261,8 +261,8 @@ viser alle projekter.
   Hver tankerunde er et kort, der kan foldes sammen; foldet viser overskriften begyndelsen af
   den første tanke.
 - **Plan:** milepælens opgaver med status.
-- **⚙ Indstillinger:** planlægger, worker, modeller, cloud, reviews, timeouts og dagsbudget.
-  Fanerne øverst deler dem i ⚙ Kørsel, 🧪 Modeller og test og 🖥 System (eller Alle). Ændringer
+- **⚙ Indstillinger:** cloud-worker, modeller, reviews, timeouts og dagsbudget. Planlæggeren og
+  workeren vælges med de to knapper øverst. Fanerne øverst deler dem i ⚙ Kørsel, 🧪 Modeller og test og 🖥 System (eller Alle). Ændringer
   slår igennem fra næste opgave. Her ligger også **🧪 Modeltest** (se nedenfor) og **⚡ Hastighedstest**.
   Under ⚙ Kørsel ligger **🧭 Stående instrukser**: faste regler til planlæggeren (fx "commit efter
   hver milepæl"), som også milepæls-reviewet skal respektere.

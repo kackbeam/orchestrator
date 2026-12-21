@@ -265,8 +265,9 @@ running and shows all projects. The interface is in Danish.
   🛠 Handlinger. Each thinking round is a card that folds; folded, its header shows the start
   of the first thought.
 - **Plan:** the milestone's tasks with status.
-- **⚙ Settings:** planner, worker, models, cloud, reviews, timeouts and daily budget. The tabs
-  at the top split them into ⚙ Kørsel, 🧪 Modeller og test and 🖥 System (or Alle). Changes take
+- **⚙ Settings:** cloud worker, models, reviews, timeouts and daily budget. The planner and
+  the worker are chosen with the two pills at the top. The tabs at the top split them into
+  ⚙ Kørsel, 🧪 Modeller og test and 🖥 System (or Alle). Changes take
   effect from the next task. The **🧪 Model test** and **⚡ Speed test** live here too (see below).
   Under ⚙ Kørsel are the **🧭 Stående instrukser** (standing instructions): fixed rules for the
   planner (e.g. "commit after every milestone") that the milestone review must respect too.
