@@ -133,7 +133,7 @@ left off.
 | 👆 **Answer from the push** | The question's choices (e.g. Yes / Commit) are buttons in the push, with one-time codes. |
 | 🧪 **Model test** | Give planner and worker models the same test tasks, score them and compare them on a leaderboard. A table compares every tested model, and **Brug de bedste** (use the best) sets the best as planner and worker. While a test runs, the model's output and reasoning are shown in a big, auto-scrolling window. During a test it warns (log, push and a short explanation) if a worker model is quiet for 3 minutes or the log shows errors. |
 | 📟 **Model status** | At the top of the page: what the worker is doing in plain words, and a bar with a clock while it waits on a job. On the right of the card, five rings: the worker's context, the graphics card's load, temperature and memory (VRAM and RAM). |
-| 🔬 **Reverse engineering** | Pick a program (exe, dll, msi, apk, jar, zip …) in the project picker and write what you want to know. The file type picks the tool: 7-Zip unpacks, ILSpy or jadx decompiles, Ghidra analyses machine code. The program is only read, never started or installed, and missing tools are fetched with a click. Details in [Reverse Engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering). |
+| 🔬 **Reverse engineering** | Pick a program (exe, dll, msi, apk, jar, zip …) in the project picker or at the top of the Orchestrator tab and write what you want to know. The file type picks the tool: 7-Zip unpacks, ILSpy or jadx decompiles, Ghidra analyses machine code. The program is only read, never started or installed, and missing tools are fetched with a click. Details in [Reverse Engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering). |
 
 ## Requirements
 
@@ -280,6 +280,7 @@ running and shows all projects. The interface is in Danish.
 - **Project picker:** switch between projects, and start or pause them. Only one runs at a
   time; another can be queued. The **🔬 Reverse engineer et program** button in the picker
   turns a program file into an analysis project (see [Reverse Engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering)).
+  The same sheet opens from the **🔬 Reverse engineering** card at the top of the Orchestrator tab.
 - **▶ Start:** when the project shown is stopped, **⏸ Pause** at the bottom becomes **▶ Start**.
 - **⛔ Nødstop** (emergency stop): stops the run at once (tap twice) without finishing the
   current task. The second tap must come 1–5 seconds after the first, and the button turns
