@@ -278,7 +278,8 @@ running and shows all projects. The interface is in Danish.
   planner (e.g. "commit after every milestone") that the milestone review must respect too.
 - **Questions:** buttons for approval and a field for corrections.
 - **Project picker:** switch between projects, and start or pause them. Only one runs at a
-  time; another can be queued. The **🔬 Reverse engineer et program** button in the picker
+  time; another can be queued. When another project than the one shown is running or waiting
+  for an answer, a bar above the tabs says so, and one tap switches to it. The **🔬 Reverse engineer et program** button in the picker
   turns a program file into an analysis project (see [Reverse Engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering)).
   The same sheet opens from the **🔬 Reverse engineering** card at the top of the Orchestrator tab.
 - **▶ Start:** when the project shown is stopped, **⏸ Pause** at the bottom becomes **▶ Start**.

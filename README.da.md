@@ -272,7 +272,8 @@ viser alle projekter.
   hver milepæl"), som også milepæls-reviewet skal respektere.
 - **Spørgsmål:** knapper til godkendelse og et felt til rettelser.
 - **Projektvælger:** skift mellem projekter, og start eller sæt dem på pause. Der kører kun ét
-  ad gangen; et nyt kan sættes i kø. Knappen **🔬 Reverse engineer et program** i vælgeren
+  ad gangen; et nyt kan sættes i kø. Kører et andet projekt end det viste, eller venter det på
+  svar, står det i en bjælke over fanerne, og ét tryk skifter til det. Knappen **🔬 Reverse engineer et program** i vælgeren
   laver en programfil om til et analyseprojekt (se [Reverse engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering-da)).
   Samme ark åbnes fra kortet **🔬 Reverse engineering** øverst på Orchestrator-fanen.
 - **▶ Start:** når det viste projekt er stoppet, bliver **⏸ Pause** nederst på siden til **▶ Start**.
