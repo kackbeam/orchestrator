@@ -3489,6 +3489,34 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .otag{font-size:11.5px;padding:1px 7px;border-radius:99px;background:#262a31;color:#c4ccd6} .otag.warn{background:#3d3418;color:var(--amber)}
 .orow{display:flex;align-items:center;gap:10px;margin:4px 0} .orow label{flex:1;font-size:14px}
 .orow input{width:120px;background:#14171c;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:14px system-ui}
+/* Orchestrator tab: each section is a card; labels sit in a fixed column beside their field */
+#orchc{max-width:760px;margin:0 auto}
+#orchc .osec{background:#171b22;border:1px solid #262c36;border-radius:12px;padding:14px 16px;margin:0 0 14px}
+#orchc .osec h3{font-size:15px;font-weight:600;color:#e6ebf2;margin:0 0 6px}
+#orchc .ogn{font-size:12.5px;color:#8f9aa8;margin:0 0 10px;line-height:1.5}
+#orchc .orow{display:grid;grid-template-columns:minmax(160px,230px) 1fr;align-items:center;gap:6px 14px;margin:0 0 8px}
+#orchc .orow label{font-size:13.5px;color:#cfd6df}
+#orchc .orow input,#orchc .orow select{width:100%;max-width:220px;box-sizing:border-box;background:#14171c;color:#e6ebf2;border:1px solid #303744;border-radius:8px;padding:7px 10px;font:14px system-ui}
+#orchc .orow input:focus,#orchc .orow select:focus,#orchc #oxtra:focus{outline:none;border-color:#4f7bb8}
+#orchc .orow button{padding:7px 14px;border-radius:8px;background:#232a35;color:#e6ebf2;border:1px solid #3a4454;cursor:pointer;font:13.5px system-ui}
+#orchc .orow button:hover,#orchc .obar button:hover{filter:brightness(1.15)}
+#orchc #oxtra{font-size:13.5px;min-height:96px}
+#orchc .oadd{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#orchc .oadd input{flex:1 1 200px;max-width:320px;width:auto}
+#orchc .oadd select{width:auto;max-width:none}
+#orchc .obar{justify-content:flex-end;margin-top:8px}
+#orchc .obar button{padding:7px 16px;border-radius:8px;background:#232a35;color:#e6ebf2;border:1px solid #3a4454;cursor:pointer;font:13.5px system-ui}
+#orchc .obar button.pri{background:#2f5f99;border-color:#3d74b8;color:#fff}
+#orchc .obar button:disabled{opacity:.45;cursor:default}
+#orchc .obar span{margin-right:auto}
+#orchc .opool-r{background:#14171c;border-color:#2a303b;padding:9px 11px;border-radius:10px}
+#orchc .opool-r b{font-weight:600;color:#e6ebf2}
+#orchc .opool-r .obtns button{font-size:12px}
+#orchc .oprow{background:#14171c;border-color:#2a303b}
+#orchc .orules{background:#101318;border-color:#2a303b;font-size:12px}
+#orchc .otag{background:#243044;color:#b9cde6}
+#orchc .otag.warn{background:#3d3418;color:#f0c674}
+@media (max-width:600px){#orchc .orow{grid-template-columns:1fr}#orchc .orow input,#orchc .orow select{max-width:none}}
 .fc{font-size:12.5px;padding:3px 8px;border-radius:99px;background:#262a31;color:#c4ccd6;white-space:nowrap}
 .fc.hi{background:#3d3418;color:var(--amber)} .fc.max{background:#3a2222;color:var(--red)}
 .fc.ok{background:#1f3a29;color:var(--green)} .fc.sky{background:#1e3247;color:#a9d4ff}
@@ -5195,9 +5223,9 @@ function renderOrch(){
           `<span class="otag${cls}">${st}</span><small>${esc(info)}</small>` +
           `<span class="obtns"><button data-pa="up" data-i="${i}" title="Højere">▲</button><button data-pa="down" data-i="${i}" title="Lavere">▼</button><button data-pa="del" data-i="${i}" title="Fjern">✕</button></span></div>`;
       }).join("") || `<div class="ogn">Ingen modeller i puljen endnu.</div>`}</div>
-      <div class="orow"><label for="opprov">Tilføj</label><select id="opprov"><option value="nvidia">NVIDIA (gratis)</option><option value="deepseek">DeepSeek (betalt)</option></select>
+      <div class="orow"><label for="opmodel">Tilføj en model</label><div class="oadd"><select id="opprov"><option value="nvidia">NVIDIA (gratis)</option><option value="deepseek">DeepSeek (betalt)</option></select>
         <input id="opmodel" list="opsug" placeholder="modelnavn" maxlength="120"><datalist id="opsug">${[...(d.cloud_models.nvidia || []), ...(d.cloud_models.deepseek || [])].map(m => `<option value="${esc(m)}">`).join("")}</datalist>
-        <button id="opadd">Tilføj</button></div>
+        <button id="opadd">Tilføj</button></div></div>
       <div class="obar"><span id="opn">${orchPool.length} modeller</span><button id="opsave" class="pri" ${orchPoolDirty ? "" : "disabled"}>Gem pulje</button></div></section>
     <section class="osec"><h3>Workerens faste regler</h3>
       <div class="ogn">Sådan står reglerne i koden. {CTX} er workerens kontekstvindue, {USABLE} ca. 70 % af det. Orchestratoren indsætter de rigtige tal i prompten.</div>
