@@ -2823,8 +2823,14 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #hnow{position:relative;padding-right:330px}
 #hnow .hctx{display:none}
 #rings{position:absolute;right:10px;top:50%;transform:translateY(-50%);display:flex;gap:8px}
-.hring{position:relative;width:56px;height:56px}
-.hring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.hring{position:relative;width:56px;height:56px;border-radius:50%;
+  background:radial-gradient(circle at 50% 35%,#2f343e 0%,#1d2027 62%,#13151a 100%);
+  box-shadow:0 5px 9px rgba(0,0,0,.6),0 1px 2px rgba(0,0,0,.45),inset 0 2px 3px rgba(255,255,255,.07),inset 0 -3px 5px rgba(0,0,0,.5)}
+.hring::after{content:"";position:absolute;inset:0;border-radius:50%;pointer-events:none;
+  background:linear-gradient(180deg,rgba(255,255,255,.22),rgba(255,255,255,0) 55%);
+  -webkit-mask:radial-gradient(farthest-side,transparent 69%,#000 71%,#000 92%,transparent 94%);
+  mask:radial-gradient(farthest-side,transparent 69%,#000 71%,#000 92%,transparent 94%)}
+.hring svg{width:100%;height:100%;transform:rotate(-90deg);filter:drop-shadow(0 1px 1px rgba(0,0,0,.7)) drop-shadow(0 -1px 0 rgba(255,255,255,.08))}
 .hring circle{fill:none;stroke-width:5}
 .hring .gt{stroke:#2a2e36}
 .hring .gv{stroke:var(--green);stroke-linecap:round;stroke-dasharray:113.1;stroke-dashoffset:113.1;transition:stroke-dashoffset .8s ease,stroke .4s}
