@@ -271,7 +271,8 @@ viser alle projekter.
   hver milepæl"), som også milepæls-reviewet skal respektere.
 - **Spørgsmål:** knapper til godkendelse og et felt til rettelser.
 - **Projektvælger:** skift mellem projekter, og start eller sæt dem på pause. Der kører kun ét
-  ad gangen; et nyt kan sættes i kø.
+  ad gangen; et nyt kan sættes i kø. Knappen **🔬 Reverse engineer et program** i vælgeren
+  laver en programfil om til et analyseprojekt (se [Reverse engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering-da)).
 - **▶ Start:** når det viste projekt er stoppet, bliver **⏸ Pause** nederst på siden til **▶ Start**.
 - **⛔ Nødstop:** stopper kørslen med det samme (tryk to gange), uden at gøre den aktuelle
   opgave færdig. Det andet tryk skal komme 1–5 sek. efter det første, og knappen bliver rød,
@@ -395,7 +396,10 @@ kort grund, aldrig kode.
   under `.orch/logs/`.
 - **Cloud betyder deling.** I cloud-opgaver bliver projektets kode sendt til cloud-workeren
   (DeepSeek eller NVIDIA NIM); planlæggeren bruger DeepSeek eller NVIDIA NIM, og reviews bruger
-  altid DeepSeek. Brug `--no-cloud`, hvis koden ikke må forlade maskinen.
+  altid DeepSeek. Brug `--no-cloud`, hvis koden ikke må forlade maskinen. Et
+  [reverse engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering-da)-projekt
+  sender også den oversatte kildekode til skyen, medmindre **Brug kun den lokale model** er
+  sat, da det bliver lavet.
 
 ## Hvor ligger tingene
 
