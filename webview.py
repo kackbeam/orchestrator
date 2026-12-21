@@ -3671,6 +3671,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .brun .bp{display:flex;gap:3px;margin:7px 0 6px} .brun .bp i{flex:1;height:6px;border-radius:3px;background:#2a2f37}
 .brun .bp i.d{background:linear-gradient(90deg,#4fb072,#8fe0a8)} .brun .bp i.c{background:repeating-linear-gradient(-45deg,#3b5f88 0 5px,#2a4562 5px 10px);background-size:14px 14px;animation:xpmove 1.2s linear infinite}
 .brun .ph{font-size:13px;color:#dfe5ec}
+@media (max-width:640px){.brun .blog{height:300px}}
 .brun .blog{margin-top:7px;height:172px;overflow:hidden;display:flex;flex-direction:column-reverse;font:11.5px/1.45 ui-monospace,Consolas,monospace;color:#9fb0c2;white-space:pre-wrap;word-break:break-word}
 .brun .blog>div{flex:none}
 .brun pre{margin:7px 0 0;max-height:120px;overflow:auto;font:11.5px/1.45 ui-monospace,Consolas,monospace;color:#9fb0c2;white-space:pre-wrap;word-break:break-word}
