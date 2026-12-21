@@ -780,11 +780,11 @@ def claude_cli_call(system, user, schema, timeout=600, model=None):
 
 
 ACTIVE_PLANNER = None   # the planner chosen for this run (set in cmd_run); the guard review uses it
-PLANNER_LABEL = {"claude": "Claude", "deepseek": "DeepSeek", "local": "Lokal planlægger", "nvidia": "NVIDIA"}
+PLANNER_NAMES = {"claude": "Claude", "deepseek": "DeepSeek", "local": "Lokal planlægger", "nvidia": "NVIDIA"}
 
 
 def planner_label():
-    return PLANNER_LABEL.get(getattr(ACTIVE_PLANNER, "name", ""), "Planlæggeren")
+    return PLANNER_NAMES.get(getattr(ACTIVE_PLANNER, "name", ""), "Planlæggeren")
 
 
 def guard_analyse(st, task, found, base):
@@ -3129,6 +3129,39 @@ def show_milestone(m):
     print()
 
 
+ADVICE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "explanation": {"type": "string"},
+        "recommendation": {"type": "string"},
+        "message_to_worker": {"type": "string"},
+    },
+    "required": ["explanation", "recommendation", "message_to_worker"],
+    "additionalProperties": False,
+}
+
+
+def planner_advice(st, planner, task, reason, test_out):
+    """When the worker is stuck and the user must choose: the planner explains in detail what it
+    sees and recommends one way forward. Returns the parsed answer, or None if the planner fails."""
+    system = ("Du er en erfaren udvikler, der hjælper en bruger, som ikke er programmør. En lokal "
+              "worker-model er kørt fast på en opgave, og brugeren skal vælge, hvad der sker nu. "
+              "explanation: forklar på almindeligt dansk, hvad der sker, og hvorfor workeren ikke kan "
+              "løse opgaven (højst fire sætninger). recommendation: den ene handling du anbefaler "
+              "(prøv igen med en konkret besked, del opgaven, spring over, eller stop), og hvorfor. "
+              "message_to_worker: en konkret besked til workeren, hvis du anbefaler at prøve igen, ellers tom. "
+              "Foreslå aldrig at svække, springe over eller mocke testen. Brug ikke firkantede parenteser.")
+    user = (f"{project_context(st, 20000)}\n\n# OPGAVE {task['id']}: {task.get('title', '')}\n"
+            f"{task.get('prompt', '')}\nFÆRDIG NÅR: {task.get('done_when', '')}\nTEST: {task.get('test', '')}\n\n"
+            f"# ORCHESTRATORENS VURDERING\n{reason}\n\n# SENESTE TESTOUTPUT\n{tail(test_out, 40, 3000)}\n\n"
+            f"# UCOMMITTEDE ÆNDRINGER\n{git(st.proj, 'status', '--short', check=False)[:1500]}")
+    try:
+        return pcall(planner, f"forklaring og anbefaling for {task['id']}", system, user, ADVICE_SCHEMA, effort="medium")
+    except Exception as e:
+        say(f"  ⚠ {planner_label()} kunne ikke give en anbefaling: {str(e)[:160]}")
+        return None
+
+
 def review_failure(st, planner, m, task, result, test_out):
     user = f"""{project_context(st, 30000)}
 
@@ -3337,7 +3370,14 @@ def execute_task(st, planner, m, task):
             return
         # ask_user, or retries exhausted
         print(f"\nOpgave {task['id']} kan ikke løses automatisk.\nBegrundelse: {rv['reason']}")
-        a = ask("Skriv en besked til workeren og prøv igen, 's' = spring over, 'q' = stop: ",
+        adv = planner_advice(st, planner, task, rv["reason"], test_out)
+        head = ""
+        if adv:
+            clean = lambda t: " ".join(str(t).replace("[", "(").replace("]", ")").split())
+            head = (f"{planner_label()} forklarer: {clean(adv['explanation'])}\n"
+                    f"{planner_label()} anbefaler: {clean(adv['recommendation'])}\n")
+            print(head, end="")
+        a = ask(head + "Skriv en besked til workeren og prøv igen, 's' = spring over, 'q' = stop: ",
                 push=f"{task['id']} kan ikke løses automatisk. Venter på dig.")
         if a.lower() == "q":
             st.save()
