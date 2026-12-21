@@ -3601,6 +3601,8 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .brun .bp{display:flex;gap:3px;margin:7px 0 6px} .brun .bp i{flex:1;height:6px;border-radius:3px;background:#2a2f37}
 .brun .bp i.d{background:linear-gradient(90deg,#4fb072,#8fe0a8)} .brun .bp i.c{background:repeating-linear-gradient(-45deg,#3b5f88 0 5px,#2a4562 5px 10px);background-size:14px 14px;animation:xpmove 1.2s linear infinite}
 .brun .ph{font-size:13px;color:#dfe5ec}
+.brun .blog{margin-top:7px;height:172px;overflow:hidden;display:flex;flex-direction:column-reverse;font:11.5px/1.45 ui-monospace,Consolas,monospace;color:#9fb0c2;white-space:pre-wrap;word-break:break-word}
+.brun .blog>div{flex:none}
 .brun pre{margin:7px 0 0;max-height:120px;overflow:auto;font:11.5px/1.45 ui-monospace,Consolas,monospace;color:#9fb0c2;white-space:pre-wrap;word-break:break-word}
 .brun .bs{margin-top:8px;padding:6px 12px;border-radius:9px;font-size:12.5px;background:#3a2222;color:#ffc9c9;border:1px solid #6a2c2c}
 .bboard{margin-top:12px}
@@ -5728,7 +5730,7 @@ function renderBench(){
       `<div class="ph">${esc(st.case ? st.case + " · " : "")}${esc(hcap(st.phase || ""))}</div>` +
       (run && benchData.live ? `<div class="blive"><div class="bh">📡 Modellens output og reasoning · ${esc(benchData.live.name)}` +
         `${benchData.live.waiting ? ` · ⏳ modellen læser prompten, første ord er ikke kommet endnu (${dur(benchData.live.age)})` : benchData.live.age > 30 ? ` · sidst opdateret for ${dur(benchData.live.age)} siden` : ""}</div><pre>${esc(benchData.live.text)}</pre></div>` : "") +
-      ((benchData.log || []).length ? `<pre class="blog">${esc(benchData.log.join("\n"))}</pre>` : "") +
+      ((benchData.log || []).length ? `<div class="blog"><div>${esc(benchData.log.slice(-10).join("\n"))}</div></div>` : "") +
       (run ? `<button type="button" class="bs" id="bstop">${Date.now() - benchArm < 3500 ? "Tryk igen for at stoppe" : "⛔ Stop testen"}</button>` : "") + `</div>`;
   }
   const ag = benchAgg(benchType);
