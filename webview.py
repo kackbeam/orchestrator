@@ -1103,24 +1103,36 @@ def task_status(tasks, i):
     return st
 
 
+def _file_tail(f, limit):
+    """The last `limit` bytes of a text file, decoded."""
+    with open(f, "rb") as fh:
+        size = f.stat().st_size
+        fh.seek(max(0, size - limit))
+        return fh.read().decode("utf-8", errors="replace")
+
+
 def bench_live(run_id, limit=60000):
-    """The model's live output and reasoning for the case that is running now (newest *.live.txt
-    in the test run's projects). Only the end of the file, so the page stays small."""
+    """The model's live output and reasoning for the case that is running now: the newest
+    *.live.txt in the test run's projects. While the model is still reading the prompt, the
+    newest file holds only its header, so the end of the previous case is shown above it."""
     try:
-        files = list((BENCH_DIR / "runs" / run_id).glob("*/.orch/logs/*.live.txt"))
+        files = sorted((BENCH_DIR / "runs" / run_id).glob("*/.orch/logs/*.live.txt"), key=lambda x: x.stat().st_mtime)
     except OSError:
         return None
     if not files:
         return None
-    f = max(files, key=lambda x: x.stat().st_mtime)
+    newest = files[-1]
     try:
-        with open(f, "rb") as fh:
-            size = f.stat().st_size
-            fh.seek(max(0, size - limit))
-            text = fh.read().decode("utf-8", errors="replace")
+        text = _file_tail(newest, limit)
+        waiting = text.rstrip().endswith("=====")          # only the call header so far: no words yet
+        name = newest.parent.parent.parent.name + " · " + newest.name
+        if waiting and len(files) > 1:
+            prev = files[-2]
+            text = (_file_tail(prev, limit // 2).rstrip() + "\n\n──── ny opgave: " + name + " ────\n" + text)
     except OSError:
         return None
-    return {"name": f.parent.parent.parent.name + " · " + f.name, "text": text, "age": round(time.time() - f.stat().st_mtime)}
+    return {"name": name, "text": text, "waiting": waiting,
+            "age": round(time.time() - newest.stat().st_mtime)}
 
 
 def bench_info():
@@ -5715,7 +5727,7 @@ function renderBench(){
       (n ? `<div class="bp">${bars.join("")}</div>` : "") +
       `<div class="ph">${esc(st.case ? st.case + " · " : "")}${esc(hcap(st.phase || ""))}</div>` +
       (run && benchData.live ? `<div class="blive"><div class="bh">📡 Modellens output og reasoning · ${esc(benchData.live.name)}` +
-        `${benchData.live.age > 30 ? ` · sidst opdateret for ${dur(benchData.live.age)} siden` : ""}</div><pre>${esc(benchData.live.text)}</pre></div>` : "") +
+        `${benchData.live.waiting ? ` · ⏳ modellen læser prompten, første ord er ikke kommet endnu (${dur(benchData.live.age)})` : benchData.live.age > 30 ? ` · sidst opdateret for ${dur(benchData.live.age)} siden` : ""}</div><pre>${esc(benchData.live.text)}</pre></div>` : "") +
       ((benchData.log || []).length ? `<pre class="blog">${esc(benchData.log.join("\n"))}</pre>` : "") +
       (run ? `<button type="button" class="bs" id="bstop">${Date.now() - benchArm < 3500 ? "Tryk igen for at stoppe" : "⛔ Stop testen"}</button>` : "") + `</div>`;
   }
