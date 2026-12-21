@@ -2213,6 +2213,26 @@ def worker_extra_rules_block():
             if text else "")
 
 
+def write_worker_context(st, task, n, label, model, context_k):
+    """Next to the prompt: which worker and model got this attempt, its context size and whether
+    the model changed since the last attempt. Every attempt starts with a new, empty context.
+    The Orchestrator tab on the web page shows it."""
+    last = st.logs / "last-worker.json"
+    try:
+        prev = json.loads(last.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        prev = {}
+    switched = bool(prev) and (prev.get("worker"), prev.get("model")) != (label, model)
+    info = {"time": datetime.datetime.now().isoformat(timespec="seconds"), "task": task["id"], "attempt": n,
+            "worker": label, "model": model, "context_k": context_k, "new_context": True,
+            "retry": n > 0, "switched": switched,
+            "previous": {"worker": prev.get("worker"), "model": prev.get("model")} if switched else None}
+    text = json.dumps(info, ensure_ascii=False, indent=1)
+    st.logs.mkdir(parents=True, exist_ok=True)
+    (st.logs / f"{task['id']}-{n}.context.json").write_text(text, encoding="utf-8")
+    last.write_text(json.dumps({"worker": label, "model": model}, ensure_ascii=False), encoding="utf-8")
+
+
 def run_worker(st, task, note=""):
     st.logs.mkdir(parents=True, exist_ok=True)
     n = task.get("attempts", 0)
@@ -2258,8 +2278,15 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
 {with_ctx(WORKER_RULES)}
 {worker_extra_rules_block()}"""
     if claude_escalates(task):
+        write_worker_context(st, task, n, "claude", "claude", None)
         return run_claude_worker(st, task, prompt.replace(bridge_txt, CLAUDE_TEST_TXT), log)
     log(".prompt.txt").write_text(prompt, encoding="utf-8")
+    if WORKER == "dsh" and is_cloud(task):
+        write_worker_context(st, task, n, "sky", CLOUD_MODEL, None)
+    elif WORKER == "hermes":
+        write_worker_context(st, task, n, "hermes", worker_model_name(), worker_ctx_k())
+    else:
+        write_worker_context(st, task, n, "dsh", worker_model_name(), worker_ctx_k())
     load_user_env("OLLAMA_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY")
     global LIVE, CLOUD_ACTIVE
     cloud = WORKER == "dsh" and is_cloud(task)

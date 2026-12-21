@@ -465,6 +465,11 @@ def find_task(plan, tid):
     return None, None, None
 
 
+def _context_of(prompt_file):
+    """The .context.json written beside a worker prompt (who ran it, model, context size, switch)."""
+    return read_json(prompt_file.with_name(prompt_file.name[:-len(".prompt.txt")] + ".context.json")) or {}
+
+
 def orch_info(orch):
     """The Orchestrator tab: the worker rules as written, the user's extra rules and the latest worker prompts."""
     s = read_json(orch / "settings.json") or {}
@@ -472,9 +477,12 @@ def orch_info(orch):
     prompts = []
     for f in files:
         m = re.match(r"^(.+)-(\d+)\.prompt\.txt$", f.name)
+        c = _context_of(f)
         prompts.append({"name": f.name, "task": m.group(1) if m else f.name,
                         "attempt": int(m.group(2)) if m else 0,
-                        "time": round(f.stat().st_mtime), "size": f.stat().st_size})
+                        "time": round(f.stat().st_mtime), "size": f.stat().st_size,
+                        "worker": c.get("worker", ""), "model": c.get("model", ""),
+                        "switched": bool(c.get("switched"))})
     return {"rules": WORKER_RULES, "extra": str(s.get("worker_extra_rules") or ""), "prompts": prompts,
             "timeout_min": str(s.get("worker_timeout_min") or ""), "budget_day": str(s.get("budget_day") or ""),
             "review_milestone": str(s.get("review_milestone") or ""), "review_tests": str(s.get("review_tests") or ""),
@@ -488,7 +496,7 @@ def orch_prompt(orch, name):
     f = (logs / name).resolve()
     if not name.endswith(".prompt.txt") or f.parent != logs or not f.is_file():
         return None
-    return {"name": name, "text": f.read_text(encoding="utf-8", errors="replace")}
+    return {"name": name, "text": f.read_text(encoding="utf-8", errors="replace"), "context": _context_of(f)}
 
 
 def task_detail(orch, tid):
@@ -3405,6 +3413,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .oprow{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;text-align:left;background:#1c2028;border:1px solid var(--line);border-radius:8px;padding:6px 8px;color:var(--text);cursor:pointer;font:inherit}
 .oprow span,.oprow small{color:var(--dim);font-size:12px} .oprow.on{border-color:var(--blue)}
 #p-orch{padding:12px 14px}
+.otag{font-size:11.5px;padding:1px 7px;border-radius:99px;background:#262a31;color:#c4ccd6} .otag.warn{background:#3d3418;color:var(--amber)}
 .orow{display:flex;align-items:center;gap:10px;margin:4px 0} .orow label{flex:1;font-size:14px}
 .orow input{width:120px;background:#14171c;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:14px system-ui}
 .fc{font-size:12.5px;padding:3px 8px;border-radius:99px;background:#262a31;color:#c4ccd6;white-space:nowrap}
@@ -5061,6 +5070,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
 // ---------------------------------------------------------------- Orchestrator tab
 // How the run works: the worker rules as they are written, your own extra rules (saved to the
 // settings, used from the next worker attempt) and the prompt each attempt actually got.
+const ORCH_WORKER_LABEL = {dsh: "dsh", sky: "Sky", hermes: "Hermes", claude: "Claude Code"};
 let orchData = null, orchPromptName = "", orchDirty = false, orchRunDirty = false;
 async function loadOrch(){
   try { orchData = await (await fetch("/api/orch", {cache: "no-store"})).json(); }
@@ -5074,7 +5084,7 @@ function renderOrch(){
   const d = orchData; if (!d) return;
   const typed = orchDirty && $("#oxtra") ? $("#oxtra").value : d.extra;   // keep text the user is typing
   const rows = d.prompts.map(p => `<button class="oprow${p.name === orchPromptName ? " on" : ""}" data-name="${esc(p.name)}">` +
-    `<b>${esc(p.task)}</b><span>forsøg ${p.attempt}</span><small>${new Date(p.time * 1000).toLocaleString("da-DK", {dateStyle: "short", timeStyle: "short"})} · ${(p.size / 1024).toFixed(1).replace(".", ",")} KB</small></button>`).join("")
+    `<b>${esc(p.task)}</b><span>forsøg ${p.attempt}</span>${p.worker ? `<span class="otag">${esc(ORCH_WORKER_LABEL[p.worker] || p.worker)}${p.model ? " · " + esc(p.model) : ""}</span>` : ""}${p.switched ? `<span class="otag warn">⇄ model skiftet</span>` : ""}<small>${new Date(p.time * 1000).toLocaleString("da-DK", {dateStyle: "short", timeStyle: "short"})} · ${(p.size / 1024).toFixed(1).replace(".", ",")} KB</small></button>`).join("")
     || `<div class="ogn">Ingen worker-prompts endnu. De kommer, når en worker får sin første opgave.</div>`;
   $("#orchc").innerHTML = `
     <section class="osec"><h3>Ekstra regler til workeren</h3>
@@ -5105,13 +5115,18 @@ function renderOrch(){
     <section class="osec"><h3>Prompt for et worker-forsøg</h3>
       <div class="ogn">Hvert forsøg starter med ny, tom kontekst og får præcis den prompt her. Vælg et forsøg for at se den.</div>
       <div class="olist">${rows}</div>
-      <pre class="orules" id="oprompt">Vælg et forsøg ovenfor.</pre></section>`;
+      <div id="opmeta" class="ogn"></div><pre class="orules" id="oprompt">Vælg et forsøg ovenfor.</pre></section>`;
   if (orchPromptName) openOrchPrompt(orchPromptName);
 }
 async function openOrchPrompt(name){
   const box = $("#oprompt"); if (!box) return;
   try { const r = await fetch("/api/orch/prompt?name=" + encodeURIComponent(name), {cache: "no-store"});
-        if (!r.ok) throw new Error(r.status); box.textContent = (await r.json()).text; }
+        if (!r.ok) throw new Error(r.status); const d = await r.json(); box.textContent = d.text;
+        const c = d.context || {}, meta = $("#opmeta");
+        if (meta) meta.innerHTML = c.worker ? `Worker: <b>${esc(ORCH_WORKER_LABEL[c.worker] || c.worker)}</b>${c.model ? " · Model: <b>" + esc(c.model) + "</b>" : ""}` +
+          (c.context_k ? ` · Kontekst: ${esc(String(c.context_k))}k` : "") + " · Ny, tom kontekst" + (c.retry ? " · Efter fejl" : "") +
+          (c.switched ? (c.previous && c.previous.model ? ` · ⇄ skiftet fra ${esc(c.previous.model)}` : " · ⇄ skiftet") : "") : "";
+        }
   catch (e) { box.textContent = "Kunne ikke hente prompten: " + e.message; }
 }
 async function saveOrchRun(){
