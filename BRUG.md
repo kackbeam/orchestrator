@@ -72,8 +72,9 @@ python orchestrator.py web <projekt>
 - `--planner deepseek` (standard) bruger DeepSeeks API med `DEEPSEEK_API_KEY`.
   Den vælger `deepseek-flash` (V4.1); vælg en anden med `ORCH_DEEPSEEK_MODEL`,
   fx `deepseek-v4-pro`. Et planlægningskald koster typisk under en cent.
-- `--planner claude` bruger `claude-opus-5-5` via `ANTHROPIC_API_KEY` og kræver
-  kredit på API-kontoen. Prisen vises efter hvert kald. `--planner local` bruger
+- `--planner claude` bruger Claude Code på dit abonnement. Modellen vælger du under
+  ⚙ → Claude-model som planlægger. Kan Claude Code ikke svare (fx ikke logget ind), prøves
+  `ANTHROPIC_API_KEY`, som kræver kredit på API-kontoen. `--planner local` bruger
   din lokale qwen og er gratis, men er svagere til at dele svære opgaver op.
 
 ## Indstillinger (miljøvariabler)
@@ -190,7 +191,8 @@ spørger den først, om det skal holde pause. Når den kører, bliver knappen ti
   for git.
 
 ### ⚙ Indstillinger (fanen på websiden)
-- Her kan du vælge planlægger, worker, cloud-worker (til / fra / kun cloud), lokal model til
+- Her kan du vælge planlægger (DeepSeek, Claude, NVIDIA eller lokal) og dens model, worker,
+  cloud-worker (til / fra / kun cloud), lokal model til
   dsh og Hermes, DeepSeek-modeller, cloud-tænkning, højst ☁-opgaver pr. milepæl, reviews,
   worker-timeout og hvornår en lang opgave giver push. Tryk **Gem**.
 - Gemmes i `<projekt>/.orch/settings.json` (holdes uden for git). Orchestratoren opdager
