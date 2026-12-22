@@ -530,6 +530,42 @@ def pick_file():
     return str(Path(path)) if path else ""
 
 
+PROGRAMS = (".exe", ".dll", ".msi", ".apk", ".jar", ".zip", ".7z", ".rar", ".cab", ".so")
+
+
+def browse(path="", files=False):
+    """One folder for the page's own file browser: names only, never contents. A path that does not
+    exist (or is a file) shows the nearest folder above it. Hidden and system folders are left out."""
+    home = Path.home()
+    text = str(path or "").strip().strip('"')
+    here = Path(text) if re.match(r"[A-Za-z]:[\\/]", text) else home / ("Downloads" if files else "Desktop")
+    here = Path(os.path.abspath(here))
+    while not here.is_dir() and here != here.parent:
+        here = here.parent
+    if not here.is_dir():       # a drive that is gone, e.g. a USB stick
+        here = home / "Desktop" if (home / "Desktop").is_dir() else home
+    dirs, found = [], []
+    try:
+        with os.scandir(here) as it:
+            for e in it:
+                try:
+                    if e.name.startswith(("$", ".")) or e.stat(follow_symlinks=False).st_file_attributes & 0x6:   # hidden, system
+                        continue
+                    if e.is_dir():
+                        dirs.append(e.name)
+                    elif files and e.name.lower().endswith(PROGRAMS):
+                        found.append({"name": e.name, "size": e.stat().st_size})
+                except OSError:
+                    continue
+    except OSError as e:
+        raise Problem(f"Mappen kan ikke åbnes: {here} ({e.strerror or e})")
+    places = [("Skrivebord", home / "Desktop"), ("Overførsler", home / "Downloads"), ("Dokumenter", home / "Documents")]
+    drives = [f"{c}:\\" for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" if os.path.isdir(f"{c}:\\")]
+    return {"path": str(here), "up": str(here.parent) if here != here.parent else "",
+            "dirs": sorted(dirs, key=str.lower)[:1000], "files": sorted(found, key=lambda f: f["name"].lower())[:1000],
+            "places": [{"name": n, "path": str(p)} for n, p in places if p.is_dir()] + [{"name": d, "path": d} for d in drives]}
+
+
 def pick_folder(start=""):
     """Windows' own folder dialog on this PC. Returns the path, or '' if it was cancelled."""
     code = ("import tkinter, tkinter.filedialog as d, sys; r = tkinter.Tk(); r.withdraw(); r.attributes('-topmost', True); "

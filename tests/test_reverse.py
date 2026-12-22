@@ -147,6 +147,29 @@ class RootTest(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["mine", "notes.txt"])
 
 
+class BrowseTest(unittest.TestCase):
+    def test_lists_folders_and_programs_only(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t).resolve()
+            for n in ("b", "A", ".git", "$x"):
+                (d / n).mkdir()
+            for n in ("game.EXE", "secret.txt"):
+                (d / n).write_text("x")
+            r = reverse.browse(str(d), files=True)
+            self.assertEqual((r["path"], r["up"]), (str(d), str(d.parent)))
+            self.assertEqual((r["dirs"], [f["name"] for f in r["files"]]), (["A", "b"], ["game.EXE"]))
+            self.assertEqual(reverse.browse(str(d))["files"], [])
+            for p in (d / "game.EXE", d / "missing/deeper"):     # a file or a missing folder: the nearest one above
+                self.assertEqual(reverse.browse(str(p))["path"], str(d))
+
+    def test_drive_root_and_odd_paths(self):
+        root = Path(reverse.HERE.anchor)
+        self.assertEqual(reverse.browse(str(root))["up"], "")
+        gone = next(f"{c}:\\x" for c in "ZYXWVUTS" if not Path(f"{c}:\\").exists())
+        for odd in (gone, "", None, r"\\server\share", "relative"):
+            self.assertTrue(Path(reverse.browse(odd)["path"]).is_relative_to(Path.home()))
+
+
 class ReportTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
