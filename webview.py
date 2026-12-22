@@ -2294,7 +2294,8 @@ def lessons_info(extra=None):
     """The learned rules per worker model, for the Orchestrator tab."""
     import worker_lessons
     try:
-        return worker_lessons.info([read_plan(d / ".orch") for _, d in projects(extra)])
+        dirs = [d / ".orch" for _, d in projects(extra)]
+        return worker_lessons.info([read_plan(d) for d in dirs], [d / "logs" for d in dirs])
     except (OSError, ValueError):
         return []
 
@@ -6892,15 +6893,18 @@ function renderOrch(){
 let lesEdit = null;   // the rule being changed: {id, text}
 function lessonsHtml(d){
   const n1 = x => String(x.avg).replace(".", ","), ms = x => x.n + (x.n === 1 ? " milepæl" : " milepæle");
+  const bk = x => `${x.back} af ${cnt(x.n, "opgave", "opgaver")} (${Math.round(100 * x.back / x.n)} %)`;
   const one = r => {
     const ed = lesEdit && lesEdit.id === r.id, act = r.status === "active", btn = (a, t, c) => `<button data-les="${a}" data-id="${esc(r.id)}"${c ? ` class="${c}"` : ""}>${t}</button>`;
     return `<div class="les${r.status === "waiting" ? " new" : ""}">` + (ed ? `<textarea id="lestxt" maxlength="240">${esc(lesEdit.text)}</textarea>` : esc(r.text)) +
-      (r.why ? `<small>Fordi: ${esc(r.why.replace(/[.\s]+$/, ""))}.${r.seen ? ` Set i ${r.seen} milepæle${r.projects > 1 ? ` i ${r.projects} projekter` : ""}.` : ""}</small>` : "") +
+      (r.why ? `<small>Fordi: ${esc(r.why.replace(/[.\s]+$/, ""))}.${r.seen ? ` ${r.from === "reviews" ? `Fik ${r.seen} opgaver sendt tilbage` : `Set i ${r.seen} milepæle`}${r.projects > 1 ? ` i ${r.projects} projekter` : ""}.` : ""}</small>` : "") +
+      (r.sharpens ? `<small>Skærper en fast regel: »${esc(r.sharpens)}«</small>` : "") +
+      (act && (r.back_before || r.back_after) ? `<small>↩ Sendt tilbage før reglen: ${r.back_before ? bk(r.back_before) : "–"} · efter: ${r.back_after ? bk(r.back_after) : "ingen opgaver endnu"}</small>` : "") +
       (act && (r.before || r.after) ? `<small>⭐ Karakter før reglen: ${r.before ? `${n1(r.before)} (${ms(r.before)})` : "–"} · efter: ${r.after ? `${n1(r.after)} (${ms(r.after)})` : "ingen milepæle endnu"}</small>` : "") +
       `<div class="lesb">${ed ? btn(act ? "save" : "saveuse", act ? "✔ Gem" : "✔ Gem og brug", "pri") + btn("cancel", "Annuller")
         : r.status === "rejected" ? btn("use", "↩ Brug alligevel") : (act ? "" : btn("use", "✔ Brug", "pri")) + btn("edit", "✎ Ret") + btn("reject", act ? "✕ Fjern" : "✕ Afvis")}</div></div>`; };
   const of = (g, ...st) => g.rules.filter(r => st.includes(r.status)), rej = d.lessons.reduce((n, g) => n + of(g, "rejected").length, 0);
-  return `<h3><i>🎓</i>Lærte regler</h3><div class="ogn">Går den samme svaghed igen i mindst to milepæles review, foreslås en kort regel mod den. Du godkender den, før den bruges. Reglerne følger modellen, også til dine andre projekter, og bruges fra næste forsøg.${d.lessons_off ? " <b>Slået fra i dette projekt (⚙ → Kontrol).</b>" : ""}</div>` +
+  return `<h3><i>🎓</i>Lærte regler</h3><div class="ogn">Bliver modellens opgaver ved med at blive sendt tilbage for den samme slags fejl, eller går den samme svaghed igen i flere milepæle, foreslås en kort regel mod det. Du godkender den, før den bruges. Reglerne følger modellen, også til dine andre projekter, og bruges fra næste forsøg.${d.lessons_off ? " <b>Slået fra i dette projekt (⚙ → Kontrol).</b>" : ""}</div>` +
     d.lessons.map(g => { const l = [...of(g, "waiting"), ...of(g, "active")]; return l.length ? `<h4>${esc(niceModel(g.model))}</h4>` + l.map(one).join("") : ""; }).join("") +
     (d.lessons.some(g => of(g, "waiting", "active").length) ? "" : `<div class="ogn">Ingen regler endnu. Det første forslag kan komme, når en milepæl er færdig.</div>`) +
     (rej ? `<details><summary>Afviste og fjernede (${rej})</summary>${d.lessons.map(g => of(g, "rejected").map(r => `<div class="ogn">${esc(niceModel(g.model))}</div>` + one(r)).join("")).join("")}</details>` : "");
@@ -7131,7 +7135,7 @@ const SET = [
   ["test_review_local_model", "🧑‍⚖️", "Test-review-model (lokal)", "ollama", null, "Kun når en lokal model laver test-reviewet. Workerens egen model er hurtigst, for så skal der ikke skiftes model på grafikkortet. Standard: Qwen4 35B · 64k."],
   ["guard_auto", "🛡️", "Vagten afgør klare sager selv", "seg", [["1","Til"],["0","Fra"]], "Når snyd-vagten finder noget mistænkeligt, ser en dommer på det, og er den sikker, bliver ændringen godkendt eller sendt tilbage uden at vente på dig. Du bliver spurgt ved tvivl, noget alvorligt, eller når en test er slettet eller slået fra. Planlæggeren er dommer; er den lokal, er det Claude, og så sendes ændringen til skyen. Standard: Til."],
   ["worker_score", "⭐", "Karakter til workeren", "seg", [["claude","Claude"],["deepseek","DeepSeek"],["0","Fra"]], "Efter hver milepæl får worker-modellen et kort review og 1-10. Claude bruger lidt af dit abonnement. Kan dommeren ikke svare, regnes karakteren ud fra tallene. Standard: Claude."],
-  ["worker_lessons", "🎓", "Lærte regler", "seg", [["1","Til"],["0","Fra"]], "Foreslår en regel til worker-modellen, når den samme svaghed går igen i dens reviews. Du godkender den på fanen Orchestrator, og den følger modellen til alle projekter. Fra: ingen forslag, og reglerne bruges ikke i dette projekt. Kræver karakter til workeren. Standard: Til."],
+  ["worker_lessons", "🎓", "Lærte regler", "seg", [["1","Til"],["0","Fra"]], "Foreslår en regel til worker-modellen, når test-reviewet bliver ved med at sende dens opgaver tilbage for den samme slags fejl, eller når en svaghed går igen i dens karakterer. Du godkender den på fanen Orchestrator, og den følger modellen til alle projekter. Fra: ingen forslag, og reglerne bruges ikke i dette projekt. Kræver test-review eller karakter til workeren. Standard: Til."],
   ["worker_timeout_min", "⏱", "Worker-timeout (minutter)", "int", [5, 600, 15], "Standard: 150 (dsh) / 90 (Hermes)."],
   ["notify_hours", "🔔", "Push, hvis en opgave varer over (timer)", "num", [0, 48, 0.5], "Standard: 3. 0 = aldrig."],
 ];

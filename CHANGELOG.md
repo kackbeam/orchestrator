@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Learned rules now come from the test reviews.** When the same kind of fault gets a model's tasks sent back at least three
+  times, in at least two milestones, a rule against it is suggested. It may sharpen one of the fixed worker rules for that model.
+  You still approve every rule, and it shows how many tasks were sent back before and after.
+- **A task counts as sent back** also when the worker got the findings while it was still at it and fixed them.
 - **The cheat guard settles clear cases itself.** A judge (the planner, or Claude when the planner is local) reads every flagged
   change; when it is sure, the change is approved or sent back without waiting for you. You are still asked when it is in doubt,
   when something looks serious, when a test was deleted or turned off, and after two send-backs of the same task. The decision is

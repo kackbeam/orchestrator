@@ -111,7 +111,7 @@ def attempt_model(logs, task, k):
 def task_facts(logs, task):
     f = {"id": task["id"], "title": task.get("title", ""), "status": task.get("status", ""),
          "attempts": int(task.get("attempts") or 0), "failed_tests": int(task.get("fails") or 0),
-         "test_reviewed": test_reviewed(task), "sent_back_by_test_review": bool(task.get("test_review_retry")), "moved_to_cloud": bool(task.get("escalated")),
+         "test_reviewed": test_reviewed(task), "sent_back_by_test_review": sent_back(task), "moved_to_cloud": bool(task.get("escalated")),
          "split": bool(task.get("split_into")), "minutes": 0, "models": [],
          "calls": 0, "repeated": 0, "longest_row": 0, "tool_errors": 0}
     f["minutes"] = round(sum(max(0, (r.get("t1") or r["t0"]) - r["t0"]) for r in task.get("runs") or [] if r.get("t0")) / 60)
@@ -143,6 +143,18 @@ def reviewed(m):
 
 def test_reviewed(task):
     return bool(task.get("_test_review") or task.get("review_notes") or task.get("test_review_retry"))
+
+
+def back_findings(task):
+    """The findings that sent the task back: important, and not about how documentation is tested."""
+    return [n for n in task.get("review_notes") or [] if isinstance(n, dict)
+            and n.get("severity") == "important" and n.get("about") != "documentation"]
+
+
+def sent_back(task):
+    """Did the test review send the task back? Also when the worker got the findings while it was still at it
+    and fixed them: then only the notes tell."""
+    return bool(task.get("test_review_retry") or back_findings(task))
 
 
 def important(m):

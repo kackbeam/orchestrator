@@ -174,5 +174,110 @@ class LessonsTest(unittest.TestCase):
         say.assert_called_once()
 
 
+class ReviewLessonsTest(unittest.TestCase):
+    """Rules from what the test reviews sent the model's tasks back for."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        p = mock.patch.object(wl, "FILE", self.dir / "worker-lessons.json")
+        p.start()
+        self.addCleanup(p.stop)
+        self.addCleanup(wl._MODELS.clear)
+
+    def project(self, name, *milestones):
+        """Milestones of tasks (model, start, sent back?). Returns (plan, log folder)."""
+        logs, out = self.dir / name, []
+        logs.mkdir()
+        for i, tasks in enumerate(milestones, 1):
+            m = {"title": f"M{i}", "tasks": []}
+            for k, (model, start, back) in enumerate(tasks, 1):
+                t = {"id": f"M{i}.T{k}", "title": f"opgave {start}", "attempts": 1, "started_at": start, "finished_at": start + 1, "_test_review": {"sig": "x"}}
+                if back:
+                    t["review_notes"] = [{"severity": "important", "about": "product", "problem": f"testen kan ikke fejle {start}", "fix": "f", "file": "a"}]
+                (logs / f"{t['id']}-1.context.json").write_text(json.dumps({"model": model}), encoding="utf-8")
+                m["tasks"].append(t)
+            out.append(m)
+        return {"milestones": out}, logs
+
+    def ask(self, text="Ødelæg funktionen kort, og se testen fejle", tasks=(1, 2, 3), sharpens="Se testen fejle på det vigtigste krav."):
+        self.judge = mock.Mock(return_value={"rules": [{"text": text, "why": "Tests der altid består", "tasks": list(tasks), "sharpens": sharpens}]})
+        return self.judge
+
+    def suggest(self, ask, *projects, model="m-64k", use=("reviews", "scores")):
+        plans, logs = zip(*projects)
+        return wl.suggest(model, plans, [("J", ask)], "- Kør testen.\n- Se testen  fejle på det\n  vigtigste krav.", lambda t: None, logs, use)
+
+    def test_a_rule_from_the_reviews_may_sharpen_a_fixed_rule(self):
+        a = self.project("a", [("m-128k", 1, True), ("m-128k", 2, False), ("other", 3, True)], [("m-64k", 4, True)])
+        b = self.project("b", [("m-64k", 5, True)])
+        r, = self.suggest(self.ask(), a, b)
+        self.assertEqual((r["from"], r["seen"], r["projects"], r["status"], r["sharpens"]),
+                         ("reviews", 3, 2, "waiting", "Se testen fejle på det vigtigste krav."))
+        user = self.judge.call_args[0][1]
+        self.assertIn("testen kan ikke fejle 4", user)
+        self.assertNotIn("testen kan ikke fejle 3", user)      # another model's task
+        self.assertIn("(project 1, milestone 2)", user)
+        wl.act(r["id"], "reject")
+        self.assertEqual(self.suggest(self.ask(), a, b), [])
+
+    def test_needs_enough_tasks_and_milestones(self):
+        one = self.project("a", [("m", i, True) for i in range(1, 5)])
+        two = self.project("b", [("m", 1, True)], [("m", 2, True)])
+        for p in (one, two):
+            self.assertEqual(self.suggest(self.ask(), p), [])
+            self.judge.assert_not_called()
+        three = self.project("c", [("m", 1, True), ("m", 2, True), ("m", 3, True)], [("m", 4, True)])
+        for nums in ((1, 2, 3), (1, 4), (1, 4, 9), "123"):     # one milestone only, too few, a number that is not there
+            self.assertEqual(self.suggest(self.ask(tasks=nums), three), [], nums)
+        r, = self.suggest(self.ask(tasks=(1, 2, 4), sharpens="En regel der ikke findes"), three)
+        self.assertEqual(r["sharpens"], "")
+        for text in ("Læs listen i alle *_all.py", "Tjek felt_navn først", "Gør som i M44", "Kig i README.md"):   # one project's own details
+            self.assertEqual(self.suggest(self.ask(text=text, tasks=(1, 2, 4)), three), [], text)
+        self.assertIsNone(wl.SPECIFIC_RE.search("Fjern funktionen, f.eks. ét kald, og se testen fejle."))
+
+    def test_the_most_common_kind_that_holds_is_chosen(self):
+        p = self.project("a", [("m", i, True) for i in range(1, 5)], [("m", 5, True), ("m", 6, True)])
+        kinds = [{"text": t, "why": "", "sharpens": "", "kind": "", "tasks": n} for t, n in
+                 (("Få", [1, 2, 5]), ("Kun en milepæl", [1, 2, 3, 4]), ("Flest", [2, 3, 5, 6]))] + ["x", {"text": "", "tasks": [1, 2, 3, 4, 5, 6]}]
+        r, = self.suggest(lambda *a: {"rules": kinds}, p)
+        self.assertEqual((r["text"], r["seen"]), ("Flest", 4))
+
+    def test_the_scores_are_used_when_the_reviews_give_no_rule(self):
+        plans = [plan((1, 6, ["x"]), (2, 5, ["y"]), model="m")]
+        ask = mock.Mock(side_effect=answer("Regel fra karakterer"))
+        self.assertEqual(wl.suggest("m", plans, [("J", ask)], logs=[self.dir], use=["reviews"]), [])
+        r, = wl.suggest("m", plans, [("J", ask)], logs=[self.dir])
+        self.assertEqual((r["text"], r.get("from")), ("Regel fra karakterer", None))
+
+    def test_send_backs_before_and_after(self):
+        a = self.project("a", [("m", 1, True), ("m", 2, True), ("m", 3, False), ("m", 9.5, True), ("m", 11, False), ("m", 12, True), ("other", 13, True)])
+        with wl.changing() as rules:
+            rules.append({"id": "r", "model": "m", "status": "active", "text": "t", "from": "reviews", "since": 10})
+        row = wl.info([a[0]], [a[1]])[0]["rules"][0]
+        self.assertEqual((row["back_before"], row["back_after"]), ({"back": 2, "n": 3}, {"back": 1, "n": 2}))   # 9.5 was under way
+        self.assertNotIn("before", row)
+
+    def test_sent_back_also_when_fixed_at_once(self):
+        ws = wl.worker_score
+        note = {"severity": "important", "about": "product", "problem": "x"}
+        for t, back in (({"test_review_retry": True}, True), ({"review_notes": [note]}, True), ({"_test_review": {"sig": "x"}}, False),
+                        ({"review_notes": [{**note, "about": "documentation"}, {**note, "severity": "minor"}]}, False)):
+            self.assertEqual(ws.sent_back(t), back, t)
+
+    def test_the_run_asks_once_per_milestone(self):
+        a = self.project("a", [("m-64k", 1, True), ("other", 2, False)])
+        st, m = SimpleNamespace(dir=self.dir, logs=a[1], save=mock.Mock()), a[0]["milestones"][0]
+        web = SimpleNamespace(projects=lambda d: [("id", self.dir)], read_plan=lambda d: a[0])
+        with mock.patch.multiple(orchestrator, _webview=lambda: web, score_judges=lambda *x: [], say=mock.Mock()), \
+                mock.patch.dict(orchestrator.os.environ, {"ORCH_WORKER_LESSONS": ""}), mock.patch.object(wl, "suggest", return_value=[]) as s:
+            orchestrator.suggest_lessons(st, None, m)
+            self.assertEqual([(c[0][0], c[0][6]) for c in s.call_args_list], [("m", ["reviews"])])
+            orchestrator.suggest_lessons(st, {"workers": [{"model": "m-64k", "bad": ["x"]}]}, m)
+            self.assertEqual(s.call_args[0][6], ["scores"])
+        st.save.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

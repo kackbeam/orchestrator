@@ -1548,18 +1548,29 @@ def lessons_on():
     return os.environ.get("ORCH_WORKER_LESSONS", "") != "0"
 
 
-def suggest_lessons(st, scored):
-    """After the score: a rule against a weakness that keeps coming back, for the user to approve."""
-    if not scored or not lessons_on():
+def suggest_lessons(st, scored, m=None):
+    """After the milestone: a rule against a fault that keeps coming back, for the user to approve. A model is only
+    looked at when this milestone showed something new: a task sent back by the test review, or a weak point in its score."""
+    if not lessons_on():
         return
     try:
         import worker_lessons
+        models = {}
+        if m and not m.get("lessons_asked"):
+            for name in sorted(worker_lessons.sent_back_models(st.logs, m)):
+                models[name] = ["reviews"]
+            m["lessons_asked"] = True   # not again when a stopped run comes back to this milestone
+            st.save()
+        for w in (scored or {}).get("workers") or []:
+            if w.get("bad"):
+                models.setdefault(worker_lessons.family(w["model"]), []).append("scores")
+        if not models:
+            return
         web = _webview()
-        plans = [web.read_plan(d / ".orch") for _, d in web.projects(st.dir)]
-        for w in scored["workers"]:
-            if not w.get("bad"):
-                continue
-            for r in worker_lessons.suggest(w["model"], plans, score_judges(st, "regler til workeren"), WORKER_RULES, say):
+        dirs = [d / ".orch" for _, d in web.projects(st.dir)]
+        plans, logs = [web.read_plan(d) for d in dirs], [d / "logs" for d in dirs]
+        for name, use in models.items():
+            for r in worker_lessons.suggest(name, plans, score_judges(st, "regler til workeren"), WORKER_RULES, say, logs, use):
                 say(f"🎓 Forslag til en regel for {r['model']}: {r['text']} (godkend den på fanen Orchestrator)")
     except Exception as e:   # extra information only
         say(f"  forslag til regler sprunget over: {e}")
@@ -5026,7 +5037,7 @@ def cmd_run(st, planner):
                 execute_task(st, planner, m, t)
         rv = m.get("review") or review_milestone(st, m)
         summarize_milestone(st, planner, m)
-        suggest_lessons(st, score_workers(st, m))
+        suggest_lessons(st, score_workers(st, m), m)
         show_milestone(m)
         if check_stop_milestone(st, m):
             return
