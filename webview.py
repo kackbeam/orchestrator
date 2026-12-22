@@ -2241,6 +2241,23 @@ def projects(extra=None):
     return out
 
 
+def worker_scores(extra=None):
+    """Each worker model's average score (1-10) over the milestones of all projects: {model: {avg, n, by}}.
+    Scores from a judge and calculated ones are not on the same scale: the calculated ones only count
+    for a model no judge has graded."""
+    judged, calc = {}, {}
+    for _, d in projects(extra):
+        for m in read_plan(d / ".orch").get("milestones") or []:
+            sc = m.get("worker_score") if isinstance(m, dict) else None
+            for w in (sc.get("workers") if isinstance(sc, dict) else None) or []:
+                try:
+                    name, score = re.sub(r":latest$", "", str(w["model"])), float(w["score"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                (judged if sc.get("by") else calc).setdefault(name, []).append(score)
+    return {m: {"avg": round(sum(v) / len(v), 1), "n": len(v), "judged": m in judged} for m, v in {**calc, **judged}.items()}
+
+
 def project_running(proj):
     return run_alive(read_json(Path(proj) / ".orch" / "RUN.json"))
 
@@ -2372,7 +2389,7 @@ def reverse_info(handler):
     base = str(reverse.HERE.parent)
     roots = [str(d.parent) for _, d in projects() if d.parent.is_dir() and "\\Temp\\" not in str(d)]
     return {"tools": reverse.tools_info(), "job": reverse_job(), "here": on_this_pc(handler),
-            "nvidia": list(CLOUD_MODELS["nvidia"]), "dsh": _dsh_models()[0], "contexts": model_contexts(),
+            "nvidia": list(CLOUD_MODELS["nvidia"]), "dsh": _dsh_models()[0], "contexts": model_contexts(), "scores": worker_scores(handler.orch_default),
             "speed": {r["model"]: r["now"] for r in speed_info()["results"]}, "rules": WORKER_RULES, "root": base, "roots": list(dict.fromkeys([base, *roots]))}
 
 
@@ -2776,6 +2793,8 @@ def _route_get(self):
             return self._send(200, system_info())
         if u.path == "/api/bench":
             return self._send(200, bench_info())
+        if u.path == "/api/worker-scores":
+            return self._send(200, worker_scores(self.orch_default))
         if u.path == "/api/speed":
             return self._send(200, speed_info())
         if u.path == "/api/bench-detail":
@@ -3262,6 +3281,7 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #qpick .qo{display:flex;width:100%;align-items:center;gap:8px;text-align:left;padding:9px 10px;margin:2px 0;border-radius:10px;border:1px solid transparent;background:none;color:var(--text);font:inherit;font-size:14px;cursor:pointer}
 #qpick .qo:hover{background:#232833} #qpick .qo.cur{border-color:#3b5f8a;background:#1c2634}
 #qpick .qo small{color:var(--dim);font-size:11.5px} #qpick .qr{margin-left:auto;display:flex;align-items:center;gap:10px;flex:none}
+#qpick .qo .nm{min-width:0} #qpick .qo .st{display:block;margin-top:2px;color:#f2c84b;font-size:12px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
 #qpick .qo .cx{min-width:34px;text-align:right;font-size:12px;font-weight:600;color:#a9c7ee;font-variant-numeric:tabular-nums}
 @media (max-width:640px){ #qpick .qr{gap:7px} #qpick .qo em{min-width:78px} #qpick .qo small{max-width:88px;text-align:right} }
 #qpick .qo em{font-style:normal;font-size:12px;font-weight:600;min-width:86px;text-align:right;color:var(--green);font-variant-numeric:tabular-nums} #qpick .qo em.slow{color:var(--amber)} #qpick .qo em.bad{color:#ff9b9b;font-weight:400}
@@ -5053,7 +5073,7 @@ function revDraw(d){
     <label for="rvroot">Arbejdsmappe</label>
     <div class="rf"><input type="text" id="rvroot" list="rvroots" placeholder="${esc(d.root)}" spellcheck="false"><datalist id="rvroots">${d.roots.map(r => `<option value="${esc(r)}">`).join("")}</datalist><button id="rvfolder">📂 Browse</button></div><div class="fb" id="rvfb2"></div>
     <div class="gnote" id="rvdest"></div>
-    <div class="gnote">I listerne herunder: 64k, 256k eller 1M er, hvor mange tokens modellen kan rumme. ⚡ er farten i den seneste hastighedstest.</div>
+    <div class="gnote">I listerne herunder: 64k, 256k eller 1M er, hvor mange tokens modellen kan rumme. ⚡ er farten i den seneste hastighedstest. ⭐ er en workers gennemsnitskarakter (antal milepæle i parentes).</div>
     <label for="rvplan">Planlægger</label><select id="rvplan"></select>
     <div class="gnote" id="rvplnote"></div>
     <label for="rvwork">Worker</label><select id="rvwork"></select>
@@ -5083,9 +5103,10 @@ function revDraw(d){
     catch (x) { toast("Fejl: " + x.message); }
     e.target.disabled = false;
   };
-  const lc = $("#rvlocal"), ps = $("#rvplan"), op = (v, t) => {   // name · context · newest speed test
+  const lc = $("#rvlocal"), ps = $("#rvplan"), op = (v, t, star) => {   // name · (a worker's average score) · context · newest speed test
     const m = v === "deepseek" ? "deepseek-flash" : v.replace(/^(claude|nvidia|local):/, ""), c = ctxTxt((d.contexts || {})[m]);
-    return `<option value="${esc(v)}">${esc([t, / \d+k$/.test(t) ? "" : c, speedTxt((d.speed || {})[m])].filter(Boolean).join(" · "))}</option>`; };
+    return `<option value="${esc(v)}">${esc([t, / \d+k$/.test(t) ? "" : c, speedTxt((d.speed || {})[m])].filter(Boolean).concat(star === true ? scoreTxt(d.scores, v.startsWith("claude:") ? "claude-" + m : m) || [] : []).join(" · "))}</option>`; };
+  const opw = (v, t) => op(v, t, true);
   if (revKeep.planner == null) { try { revKeep.planner = localStorage.orchRevPlanner || "deepseek"; } catch (e) { revKeep.planner = "deepseek"; } }
   const ws = $("#rvwork"), locs = d.dsh.length ? d.dsh.map(m => ["local:" + m, "🖥 " + niceModel(m)]) : [["local", "🖥 Lokal model"]];
   const localP = () => (locs.find(l => /^local:qwen4-35b-64k\b/.test(l[0])) || locs[0])[0];   // the orchestrator's own default
@@ -5100,9 +5121,9 @@ function revDraw(d){
   };
   const drawW = () => {   // with "only the local model" the list holds nothing else
     const lo = lc.checked, has = v => [...ws.options].some(o => o.value === v);
-    ws.innerHTML = (lo ? "" : op("deepseek", "☁ DeepSeek Flash") + `<optgroup label="Claude (dit abonnement)">${op("claude:opus", "🟠 Claude · Opus")}${op("claude:haiku", "🟠 Claude · Haiku")}</optgroup>` +
-      `<optgroup label="NVIDIA (gratis)">${d.nvidia.map(m => op("nvidia:" + m, "☁ " + niceModel(m))).join("")}</optgroup>`) +
-      `<optgroup label="Lokal (dit grafikkort)">${locs.map(l => op(...l)).join("")}</optgroup>`;
+    ws.innerHTML = (lo ? "" : opw("deepseek", "☁ DeepSeek Flash") + `<optgroup label="Claude (dit abonnement)">${opw("claude:opus", "🟠 Claude · Opus")}${opw("claude:haiku", "🟠 Claude · Haiku")}</optgroup>` +
+      `<optgroup label="NVIDIA (gratis)">${d.nvidia.map(m => opw("nvidia:" + m, "☁ " + niceModel(m))).join("")}</optgroup>`) +
+      `<optgroup label="Lokal (dit grafikkort)">${locs.map(l => opw(...l)).join("")}</optgroup>`;
     if (lo) { if (!has(revKeep.workerLocal)) revKeep.workerLocal = has(revKeep.worker) ? revKeep.worker : locs[0][0]; }
     else if (!has(revKeep.worker)) revKeep.worker = "deepseek";
     ws.value = lo ? revKeep.workerLocal : revKeep.worker;
@@ -5529,6 +5550,10 @@ function speedTxt(n){   // a model's newest speed test in a few words ("" = neve
   return (n.tps ? `⚡ ${n.tps < 10 ? n.tps.toFixed(1).replace(".", ",") : Math.round(n.tps)} tok/s` : /^Svarer ikke/.test(e) ? "svarede ikke" : /^Nede/.test(e) ? "nede" : "fejlede") +
     (d.toDateString() !== new Date().toDateString() ? ` · ${d.getDate()}/${d.getMonth() + 1}` : "");
 }
+function scoreTxt(scores, m){   // a worker model's average score over its milestones ("" = none yet)
+  const x = (scores || {})[String(m || "").replace(/:latest$/, "")];
+  return x ? `⭐ ${String(x.avg).replace(".", ",")} (${x.n})` : "";
+}
 async function qpOpen(kind){
   if (!setData) { try { setData = await (await fetch("/api/settings", {cache:"no-store"})).json(); } catch (e) { toast("Kunne ikke hente indstillinger"); return; } }
   const o = setData.options || {}, st = setData.settings || {}, nv = (o.cloud_models || {}).nvidia || [], items = [];
@@ -5557,6 +5582,9 @@ async function qpOpen(kind){
     for (const m of (o.dsh || []).slice(0, 3)) add("🖥 " + niceModel(m) + " + sky ved fejl", {cloud: "auto", worker: "dsh", dsh_model: m}, cl === "auto" && st.dsh_model === m, "skyen tager over");
   }
   let sp = []; try { sp = (await (await fetch("/api/speed", {cache: "no-store"})).json()).results || []; } catch (e) {}
+  let wsc = {}; if (kind === "worker") try { const r = await fetch("/api/worker-scores", {cache: "no-store"}); if (r.ok) wsc = await r.json(); } catch (e) {}
+  const starOf = ch => { const m = ch.claude_worker_model ? "claude-" + ch.claude_worker_model : modelOf(ch), t = scoreTxt(wsc, m), x = wsc[String(m).replace(/:latest$/, "")];
+    return t ? ` <span class="st" title="Gennemsnit af ${cnt(x.n, "milepæl", "milepæle")} i alle projekter${x.judged ? "" : ", regnet ud fra tallene"}">${t}</span>` : ""; };
   const modelOf = ch => ch.nvidia_planner_model || ch.dsh_model || ch.cloud_model || ch.claude_model || ch.claude_worker_model || (ch.planner === "deepseek" ? st.deepseek_model || "deepseek-flash" : ch.planner === "local" ? st.local_model : ch.cloud_provider === "deepseek" ? "deepseek-flash" : "");
   const ctxOf = ch => {   // context window; a local planner always runs with 64k
     const m = modelOf(ch), k = ch.planner === "local" ? 64 : (o.contexts || {})[m] || +(/-(\d+)k\b/.exec(m || "") || [])[1];
@@ -5568,9 +5596,9 @@ async function qpOpen(kind){
     return `<em class="${!n.tps ? "bad" : n.tps < 15 ? "slow" : ""}" title="${esc(tip)}">${speedTxt(n)}</em>`;
   };
   $("#qpb").innerHTML = `<h3>${kind === "planner" ? "🧠 Vælg planlægger" : "🛠 Vælg worker"}</h3>` +
-    `<div class="qn">Gemmes nu og bruges fra næste opgave. Den opgave, der kører, gøres færdig først. 256k eller 1M er, hvor mange tokens modellen kan rumme${kind === "worker" ? " (orchestratoren bruger højst 256k af dem hos sky-modellerne)" : ""}.${sp.length ? " ⚡ er farten i den seneste hastighedstest." : ""}</div>` +
+    `<div class="qn">Gemmes nu og bruges fra næste opgave. Den opgave, der kører, gøres færdig først. 256k eller 1M er, hvor mange tokens modellen kan rumme${kind === "worker" ? " (orchestratoren bruger højst 256k af dem hos sky-modellerne)" : ""}.${sp.length ? " ⚡ er farten i den seneste hastighedstest." : ""}${Object.keys(wsc).length ? " ⭐ er workerens gennemsnitskarakter (antal milepæle i parentes)." : ""}</div>` +
     items.map((x, i) => x.g ? `<div class="qg">${esc(x.g)}</div>` :
-      `<button class="qo${x.cur ? " cur" : ""}" data-i="${i}">${esc(x.label.replace(/ · \d+k\b/, ""))}${x.cur ? " ✓" : ""}<span class="qr">${x.note ? `<small>${esc(x.note)}</small>` : ""}${ctxOf(x.ch)}${tag(x.ch) || "<em></em>"}</span></button>`).join("");
+      `<button class="qo${x.cur ? " cur" : ""}" data-i="${i}"><span class="nm">${esc(x.label.replace(/ · \d+k\b/, ""))}${x.cur ? " ✓" : ""}${starOf(x.ch)}</span><span class="qr">${x.note ? `<small>${esc(x.note)}</small>` : ""}${ctxOf(x.ch)}${tag(x.ch) || "<em></em>"}</span></button>`).join("");
   $("#qpb").querySelectorAll(".qo").forEach(b => b.onclick = async () => {
     const x = items[+b.dataset.i];
     try { await post("/api/settings", {changes: x.ch}); setData = null; setLoaded = false;

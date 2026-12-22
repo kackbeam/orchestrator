@@ -81,6 +81,19 @@ class WorkerScoreTest(unittest.TestCase):
         self.assertIsNone(ws.score_milestone(self.logs, {"tasks": []}, []))
 
 
+class AverageTest(unittest.TestCase):
+    def test_average_over_projects(self):
+        import webview
+        ms = lambda by, *w: {"worker_score": {"by": by, "workers": [{"model": m, "score": s} for m, s in w]}}
+        plans = {"a": {"milestones": [ms("Claude", ("x", 5), ("q:latest", 8)), ms("", ("x", 10), ("y", 9)), {"title": "none"}, {"worker_score": "bad"}]},
+                 "b": {"milestones": [ms("DeepSeek", ("x", 8), ("z", "?"))]}, "c": {}}
+        with mock.patch.object(webview, "projects", return_value=[(k, Path(k)) for k in plans]), \
+                mock.patch.object(webview, "read_plan", lambda o: plans[o.parent.name]):
+            r = webview.worker_scores()
+        self.assertEqual(r, {"x": {"avg": 6.5, "n": 2, "judged": True}, "q": {"avg": 8.0, "n": 1, "judged": True},
+                             "y": {"avg": 9.0, "n": 1, "judged": False}})
+
+
 class RunTest(unittest.TestCase):
     """score_workers in the run: who is asked, and that a local project sends nothing."""
 

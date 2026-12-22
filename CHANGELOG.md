@@ -7,7 +7,7 @@
 - **Claude as the worker (Opus or Haiku):** click Worker at the top, or use ⚙ → Worker, and Claude Code does every task on your subscription. No local model and no paid cloud worker is used; DeepSeek still does the reviews unless Cloud-worker is off. When the limit of the subscription is reached, the run waits until it opens again, and you can pick another worker meanwhile. If Claude Code is logged out, the page asks you to log in. Neither counts as a failed attempt. From the command line: `--worker claude`.
 - **A score for the worker after each milestone:** the milestone's page in the Plan tab shows a short review and 1-10 per
   worker model, from attempts, failed tests, repeated calls and tool errors. Claude grades it (**⚙ → Karakter til
-  workeren**: Claude, DeepSeek or off). An all-local project gets a calculated score, so nothing is sent out.
+  workeren**: Claude, DeepSeek or off). An all-local project gets a calculated score, so nothing is sent out. The worker lists show each model's average over all projects.
 - **Automatic speed test:** a checkbox under **⚡ Hvor hurtig er modellen nu?** tests all the free NVIDIA models every
   8 hours, so the speeds in the lists stay fresh. It waits while a model test runs.
 - **Context size in the planner and worker lists:** each model shows how many tokens it can hold (64k, 256k, 1M).
