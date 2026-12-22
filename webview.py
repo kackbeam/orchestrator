@@ -875,14 +875,14 @@ def planner_tip_state(orch, name="PLANNER_TIP.json"):
     return t
 
 
-def tip_add(orch, text, remove=None):
+def tip_add(orch, text, remove=None, task=None):
     lst = read_json(orch / "TIPS.json")
     lst = lst if isinstance(lst, list) else []
     if remove:
         lst = [t for t in lst if not (t.get("id") == remove and not t.get("seen"))]
     else:
         plan = read_plan(orch)
-        running = None
+        running = task
         if project_running(orch.parent):
             for m in plan.get("milestones") or []:
                 for t in m.get("tasks") or []:
@@ -2386,6 +2386,75 @@ def _ago(t):
     return f"for {round(s / 86400)} dage siden"
 
 
+# What was changed outside the orchestrator since a project's last run (outside_work.py). The page asks for the
+# project list every 5 s, so the answer is kept for a moment; a start always looks again.
+_OUTSIDE = {}
+OUTSIDE_TTL = 20
+
+
+def outside_state(proj, fresh=False):
+    """(changes, review, status) of a stopped project; (None, review, "") when nothing was changed outside."""
+    import outside_work
+    proj, now = Path(proj), time.time()
+    if project_running(proj):
+        _OUTSIDE.pop(proj, None)
+        return None, None, ""
+    at, out = _OUTSIDE.get(proj, (0, None))
+    if fresh or now - at > OUTSIDE_TTL:
+        out = outside_work.outside(proj)
+        _OUTSIDE[proj] = (now, out)
+    review = outside_work.read_review(proj / ".orch")
+    return out, review, outside_work.status(out, review) if out else ""
+
+
+def outside_locked(proj, fresh=False):
+    """Must the plan be reviewed before this project may start?"""
+    return outside_state(proj, fresh)[2] not in ("", "done")
+
+
+def outside_info(proj, fresh=False):
+    """For the review sheet."""
+    out, review, status = outside_state(proj, fresh)
+    if not out:
+        return {"status": "", "review": None}
+    return {"status": status, "since": out["since"], "moved": out["moved"], "n_commits": len(out["commits"]), "n_files": len(out["files"]),
+            "commits": [{"hash": c["hash"][:8], "subject": c["subject"][:200]} for c in out["commits"][::-1][:40]],
+            "files": out["files"][:40], "review": None if status == "needed" else review}
+
+
+def outside_review(proj, body):
+    """Have the planner review the plan, or (with "tips") send its notes on to the worker. Returns an error or None."""
+    import outside_work
+    orch = Path(proj) / ".orch"
+    with _WISH_LOCK:
+        if project_running(proj):
+            return "Projektet kører allerede."
+        out, review, status = outside_state(proj, fresh=True)
+        if not out:
+            return "Der er ikke ændret noget uden om orkestratoren siden sidste kørsel."
+        if body.get("tips"):
+            if status != "done":
+                return "Reviewet er ikke færdigt."
+            if review.get("tips_sent"):
+                return "Workeren har allerede fået rettelserne."
+            for tid, text in outside_work.worker_tips(review):
+                tip_add(orch, text, task=tid)
+            outside_work.write_review(orch, {**review, "tips_sent": time.time()})
+            return None
+        if status == "working":
+            return "Reviewet er allerede i gang."
+        _exclude(orch.parent, ".orch/PROJECT_REVIEW*")
+        s = read_json(orch / "settings.json") or {}
+        outside_work.write_review(orch, {**out, "id": secrets.token_hex(4), "status": "working", "started": time.time(),
+                                         "planner": s.get("planner") or "deepseek"})
+        try:
+            ask_planner(orch, "--outside-review")
+        except OSError as e:
+            (orch / outside_work.REVIEW_FILE).unlink(missing_ok=True)
+            return f"planlæggeren kunne ikke startes: {e}"
+    return None
+
+
 def projects_info(current):
     q = read_json(QUEUE_FILE) or {}
     line = line_read()
@@ -2406,6 +2475,7 @@ def projects_info(current):
             except OSError:
                 pass
         status = ("ask" if qn and pid_alive(qn.get("pid")) else "run") if run else "stop"
+        changed, _, reviewed = outside_state(d)
         out.append({"id": i, "name": d.name, "path": str(d), "status": status,
                     "pause": run and any(orch.glob("PAUSE*")),
                     "ms": (f"M{ms.index(cur) + 1 + int(plan.get('offset') or 0)} · {done}/{len(tasks)}"
@@ -2414,6 +2484,7 @@ def projects_info(current):
                     "all_done": bool(ms) and all(m.get("status") == "done" for m in ms),
                     "last": _ago(last), "last_t": last,
                     "current": current is not None and Path(current).resolve() == orch.resolve(),
+                    "outside": changed and {"commits": len(changed["commits"]), "files": len(changed["files"]), "status": reviewed},
                     "queued": q.get("id") == i,
                     "line": line["ids"].index(i) + 1 if i in line["ids"] else 0})
     out.sort(key=lambda x: (x["status"] == "stop", -(x["last_t"] or 0)))
@@ -2776,13 +2847,17 @@ def run_line():
         if not d["ids"]:
             line_write(d)
             return None
+        # one that was changed outside the orchestrator waits in the queue for its review; the next one goes first
+        pid = next((i for i in d["ids"] if i in known and not outside_locked(known[i])), None)
+        if pid is None:
+            return None
         # claim by renaming (two web processes may watch the queue): only one start
         claim = LINE_FILE.with_name(f"project-queue.{os.getpid()}.claim")
         try:
             os.replace(LINE_FILE, claim)
         except OSError:
             return None
-        pid = d["ids"].pop(0)
+        d["ids"].remove(pid)
         target = known[pid]
         d.update(launched=time.time(), last=target.name)
         line_write(d)
@@ -2888,6 +2963,9 @@ def _route_get(self):
             if pid not in lst:
                 return self._send(404, {"error": "ukendt projekt"})
             return self._send(200, project_delete.info(lst[pid], [d for i, d in lst.items() if i != pid]))
+        if u.path == "/api/project-review":
+            lst, pid = dict(projects(self.orch)), (q.get("id") or [""])[0]
+            return self._send(200, outside_info(lst[pid])) if pid in lst else self._send(404, {"error": "ukendt projekt"})
         if self.orch is None:
             if u.path == "/" and how != "url":
                 return self._send(200, NO_PROJECT, "text/html; charset=utf-8")
@@ -3086,7 +3164,8 @@ def _route_post(self):
         if u.path.startswith("/api/reverse/"):
             code, out = reverse_post(self, u.path, body if isinstance(body, dict) else {})
             return self._send(code, out)
-        if u.path in ("/api/select", "/api/start", "/api/start-cancel", "/api/project-pause", "/api/line", "/api/project-remove"):
+        if u.path in ("/api/select", "/api/start", "/api/start-cancel", "/api/project-pause", "/api/line", "/api/project-remove",
+                      "/api/project-review"):
             return _route_projects(self, u.path, body if isinstance(body, dict) else {})
         orch = self.orch
         if orch is None:
@@ -3221,6 +3300,9 @@ def _route_post(self):
         return self._send(404, {"error": "ukendt"})
 
 
+REVIEW_FIRST = "Projektet er ændret uden om orkestratoren siden sidste kørsel. Tryk »Review og vis« først"
+
+
 def _route_projects(self, path, body):
     lst = dict(projects(self.orch))
     pid = str(body.get("id") or "")
@@ -3237,11 +3319,16 @@ def _route_projects(self, path, body):
         act = str(body.get("action") or "")
         if act not in ("add", "remove", "up"):
             return self._send(400, {"error": "ukendt valg"})
+        if act == "add" and outside_locked(target, fresh=True):
+            return self._send(409, {"error": REVIEW_FIRST, "review": True})
         d = line_edit(pid, act)
         return self._send(200, {"ok": True, "line": d["ids"]})
     if path == "/api/select":
         c = f"{PCOOKIE}={pid}; Max-Age=31536000; Path=/; HttpOnly; SameSite=Lax"
         return self._send(200, {"ok": True}, extra={"Set-Cookie": c})
+    if path == "/api/project-review":
+        err = outside_review(target, body)
+        return self._send(409, {"error": err}) if err else self._send(200, {"ok": True, **outside_info(target)})
     if path == "/api/project-pause":
         orch = target / ".orch"
         if body.get("cancel"):
@@ -3255,6 +3342,8 @@ def _route_projects(self, path, body):
     # /api/start
     if project_running(target):
         return self._send(409, {"error": f"{target.name} kører allerede"})
+    if outside_locked(target, fresh=True):
+        return self._send(409, {"error": REVIEW_FIRST, "review": True})
     busy = [d for i, d in lst.items() if i != pid and project_running(d)]
     if busy and not body.get("parallel"):
         other = busy[0]
@@ -3501,6 +3590,14 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 .pjr .b button{font-size:14px;padding:7px 12px;border-radius:10px;border:1px solid var(--line);
   background:#262a31;color:var(--text);cursor:pointer}
 .pjr .b button.go{background:#1f3a29;border-color:#2f6b45;color:var(--green)}
+.pjr .b button.rv{background:#1c2a3a;border-color:#2e5478;color:var(--blue)}
+.pjr .b button:disabled{opacity:.4;cursor:not-allowed}
+.pjr .o{font-size:12.5px;color:var(--amber);margin-top:4px} .pjr .o.ok{color:var(--dim)}
+.orv{border:1px solid var(--line);border-radius:11px;padding:9px 11px;margin:0 0 8px;font-size:14px;overflow-wrap:anywhere}
+.orv small{display:block;color:var(--dim);font-size:13px;margin-top:3px}
+.orv .v{float:right;margin-left:8px;font-size:12.5px;color:var(--amber)} .orv .v.ok{color:var(--green)}
+.orvw{display:flex;gap:10px;align-items:center;margin:4px 2px 12px}
+.orvd{font-size:13px;color:var(--dim);margin:0 2px 12px} .orvd div{margin-top:4px;overflow-wrap:anywhere}
 .pjr .b button.rm{margin-left:auto;color:var(--dim)}
 .pjr .b button.pz{background:#3d3418;border-color:#6b5720;color:var(--amber)}
 #revbtn{display:block;width:100%;margin:0 0 10px;padding:11px;border-radius:12px;font-size:14px}
@@ -5159,10 +5256,13 @@ async function pjLoad(){
     const [ic, tx, cls] = PJS[p.status] || PJS.stop;
     const st = p.pause ? "⏸ pause efter opgaven" : tx;
     const btns = [];
-    if (!p.current) btns.push(`<button data-a="select">👁 Vis</button>`);
+    // Changed outside the orchestrator since the last run: only "Review og vis" can be pressed until the plan is reviewed
+    const o = p.outside, lock = !!o && o.status !== "done", off = lock ? ` disabled title="Projektet er ændret uden om orkestratoren. Tryk Review og vis først"` : "";
+    if (o) btns.push(`<button class="rv" data-a="review">${o.status === "working" ? "⏳ Review i gang …" : o.status === "done" ? "🔍 Se review" : "🔍 Review og vis"}</button>`);
+    if (!p.current) btns.push(`<button data-a="select"${off}>👁 Vis</button>`);
     const busy = pjData.projects.some(x => x.status !== "stop");
-    if (p.status === "stop" && !p.queued && !p.line) btns.push(`<button class="go" data-a="start">▶ Start</button>`);
-    if (p.status === "stop" && !p.queued && !p.line && busy) btns.push(`<button data-a="lineadd" title="Starter af sig selv, når det kørende projekt stopper">➕ Kø</button>`);
+    if (p.status === "stop" && !p.queued && !p.line) btns.push(`<button class="go" data-a="start"${off}>▶ Start</button>`);
+    if (p.status === "stop" && !p.queued && !p.line && busy) btns.push(`<button data-a="lineadd"${off || ` title="Starter af sig selv, når det kørende projekt stopper"`}>➕ Kø</button>`);
     if (p.line > 1) btns.push(`<button data-a="lineup" title="Tidligere i køen">⬆</button>`);
     if (p.line) btns.push(`<button data-a="linerm">✕ Ud af køen</button>`);
     if (p.queued) btns.push(`<button data-a="uncue">✕ Fortryd kø</button>`);
@@ -5174,6 +5274,7 @@ async function pjLoad(){
       <div class="m">${esc(p.ms)}${p.all_done && p.status === "stop" ? " · ✅ milepæl færdig" : ""}${p.queued ? " · ⏳ i kø" : ""}${p.line ? ` · ⏳ nr. ${p.line} i køen` : ""}</div>
       <div class="s">${esc(p.title)}</div>
       <div class="s">Sidst aktiv: ${esc(p.last || "ukendt")}</div>
+      ${o ? `<div class="o${lock ? "" : " ok"}">${lock ? "⚠" : "✅ Reviewet:"} Ændret uden om orkestratoren siden sidste kørsel${outCount(o.commits, o.files)}</div>` : ""}
       <div class="b">${btns.join("")}</div></div>`;
   }).join("") || "Ingen projekter.";
 }
@@ -5200,6 +5301,7 @@ $("#pjl").addEventListener("click", async ev => {
   b.disabled = true;
   try {
     if (a === "select") { await post("/api/select", {id}); location.reload(); return; }
+    if (a === "review") { await reviewAndShow(id, name); return; }
     if (a === "pause") { await post("/api/project-pause", {id}); toast(`${name} stopper, når opgaven er færdig`); }
     if (a === "unpause") { await post("/api/project-pause", {id, cancel: true}); toast("Pausen er fortrudt"); }
     if (a === "uncue") { await post("/api/start-cancel", {}); toast("Køen er fortrudt"); }
@@ -5207,15 +5309,77 @@ $("#pjl").addEventListener("click", async ev => {
     if (a === "linerm") { await post("/api/line", {id, action: "remove"}); toast(`${name} er taget ud af køen`); }
     if (a === "lineup") { await post("/api/line", {id, action: "up"}); }
     if (a === "remove") { await removeProject(id, name); }
-    if (a === "start") {
-      const r = await startProject(id, name);
-      if (!r) { b.disabled = false; return; }
-      if (r.queued) toast(`⏳ ${name} starter, når ${r.after} har holdt pause`);
-      else { toast(`▶ ${name} startes i et nyt vindue på pc'en`); await post("/api/select", {id}); setTimeout(() => location.reload(), 2500); }
-    }
+    if (a === "start" && !await startAndShow(id, name)) { b.disabled = false; return; }
   } catch (e) { toast("Fejl: " + e.message); }
   b.disabled = false; pjLoad();
 });
+async function startAndShow(id, name){
+  const r = await startProject(id, name);
+  if (!r) return false;
+  if (r.queued) toast(`⏳ ${name} starter, når ${r.after} har holdt pause`);
+  else { toast(`▶ ${name} startes i et nyt vindue på pc'en`); await post("/api/select", {id}); setTimeout(() => location.reload(), 2500); }
+  return true;
+}
+// ---------------------------------------------------------------- 🔍 review before start
+// The project was changed outside the orchestrator since its last run: the planner compares the open tasks and
+// the milestones with those changes, and the server lets the project start when that is done.
+const outCount = (c, f) => { const l = [c ? cnt(c, "commit", "commits") : "", f ? cnt(f, "fil, der ikke er committet", "filer, der ikke er committet") : ""].filter(Boolean); return l.length ? ": " + l.join(" og ") : ""; };
+async function reviewAndShow(id, name){
+  const p = pjData.projects.find(x => x.id === id);
+  if (!p || !p.outside || !["working", "done"].includes(p.outside.status)) await post("/api/project-review", {id});
+  if (id !== PAGE_PID) {      // show the project, and the review on top of it
+    sessionStorage.setItem("orchReview", JSON.stringify([id, name]));
+    await post("/api/select", {id}); location.reload(); return;
+  }
+  reviewOpen(id, name);
+}
+let orvT = null;
+const ORV = {ok: ["✅ passer", 1], adjust: ["✏️ skal justeres"], done: ["☑️ måske allerede lavet"], drop: ["🚫 overflødig"], obsolete: ["🚫 passer ikke længere"], unknown: ["❔ ikke vurderet"]};
+async function reviewOpen(id, name, d){
+  clearTimeout(orvT); pjOpen(false);
+  if (!d) {
+    try { const r = await fetch("/api/project-review?id=" + encodeURIComponent(id), {cache: "no-store"}); d = await r.json(); if (!r.ok) throw new Error(d.error || r.status); }
+    catch (e) {
+      if (gKind === "outrev") orvT = setTimeout(() => { if (gKind === "outrev") reviewOpen(id, name); }, 5000); else toast("Fejl: " + e.message);
+      return;
+    }
+  }
+  const r = d.review || {}, who = {claude: "Claude", deepseek: "DeepSeek", local: "Den lokale planlægger", nvidia: "NVIDIA"}[r.planner] || "Planlæggeren";
+  const v = x => { const [t, ok] = ORV[x] || ORV.unknown; return `<span class="v${ok ? " ok" : ""}">${t}</span>`; };
+  const more = (n, l) => n > l.length ? `<div>… og ${n - l.length} mere</div>` : "";
+  const changes = d.status ? `<details class="orvd"><summary>Ændret siden sidste kørsel${outCount(d.n_commits, d.n_files) || ": projektet står på en anden commit"}</summary>` +
+    d.commits.map(c => `<div>${esc(c.hash)} ${esc(c.subject)}</div>`).join("") + more(d.n_commits, d.commits) + d.files.map(f => `<div>✎ ${esc(f)}</div>`).join("") + more(d.n_files, d.files) + `</details>` : "";
+  const again = gOpt("again", "🔁", "Kør reviewet igen", "Planlæggeren læser ændringerne og opgaverne på ny");
+  let h;
+  if (!d.status) h = `<div class="gnote">Der er ikke ændret noget uden om orkestratoren siden sidste kørsel.</div>` + gOpt("start", "▶", "Start", "Projektet kan startes");
+  else if (d.status === "working") h = `<div class="orvw"><span class="spin"></span><span>${esc(who)} sammenligner opgaverne og milepælene med ændringerne …</span></div>` + changes +
+    `<div class="gnote">Du kan lukke vinduet imens. Resultatet ligger under projektet i listen.</div>`;
+  else if (d.status === "needed") h = `<div class="gnote">Projektet er ændret uden om orkestratoren siden sidste kørsel. Opgaverne og milepælene skal gennemgås, før det kan startes.</div>` + changes +
+    gOpt("again", "🔍", "Start reviewet", "Planlæggeren sammenligner planen med ændringerne");
+  else if (d.status === "error") h = `<div class="gnote">⚠ ${esc(who)} kunne ikke lave reviewet: ${esc(r.error || "")}</div>` + changes +
+    gOpt("again", "🔁", "Prøv igen", "Bliver det ved, så vælg en anden planlægger under ⚙");
+  else {
+    const fix = r.tasks.filter(t => t.note && ["adjust", "done", "drop"].includes(t.verdict)).length;
+    h = `<div class="orv">${esc(r.summary)}</div>` + changes +
+      (r.milestone ? `<div class="orv">${v(r.milestone.verdict)}<b>🏁 Milepælen</b>${r.milestone.note ? `<small>${esc(r.milestone.note)}</small>` : ""}</div>` : "") +
+      r.tasks.map(t => `<div class="orv">${v(t.verdict)}<b>${esc(t.id)}</b> ${esc(t.title)}${t.note ? `<small>${esc(t.note)}</small>` : ""}</div>`).join("") +
+      r.earlier.map(x => `<div class="orv"><b>⚠ ${esc(x.milestone)}</b><small>${esc(x.problem)}</small></div>`).join("") +
+      (fix ? gOpt("tips", "📝", r.tips_sent ? "Workeren får rettelserne med" : "Giv rettelserne videre til workeren", r.tips_sent ? "De ligger som tips på opgaverne" : `${cnt(fix, "opgave får", "opgaver får")} reviewets besked med, når den køres. Planen ændres ikke`, !!r.tips_sent) : "") +
+      gOpt("start", "▶", "Start", "Reviewet er færdigt, så projektet kan startes") + again;
+  }
+  const body = $("#gbody"), keep = gKind === "outrev" && body.querySelector("details[open]");
+  openG("outrev", `🔍 Review: ${name}`, h);
+  if (keep && body.querySelector("details")) body.querySelector("details").open = true;
+  body.querySelectorAll(".gopt").forEach(b => b.onclick = async () => {
+    body.querySelectorAll(".gopt").forEach(x => x.disabled = true);
+    try {
+      if (b.dataset.r === "start") { if (await startAndShow(id, name)) closeG(); else if (gKind === null) reviewOpen(id, name); return; }
+      const n = await post("/api/project-review", b.dataset.r === "tips" ? {id, tips: true} : {id});
+      if (gKind === "outrev") reviewOpen(id, name, n);
+    } catch (e) { toast("Fejl: " + e.message); if (gKind === "outrev") reviewOpen(id, name); }
+  });
+  if (d.status === "working") orvT = setTimeout(() => { if (gKind === "outrev") reviewOpen(id, name); }, 2500);
+}
 setInterval(() => { if (!document.hidden) pjLoad(); }, 5000);
 pjLoad();
 // Choices where the first press only arms a button and the second one does it
@@ -5260,7 +5424,7 @@ let startPick = null;
 async function startProject(id, name){
   let d;
   try { return await post("/api/start", {id}); }
-  catch (e) { d = e.data || {}; if (!d.busy) throw e; }
+  catch (e) { d = e.data || {}; if (d.review) { reviewOpen(id, name); return null; } if (!d.busy) throw e; }
   const how = await new Promise(done => {
     const o = (k, ic, b, sub) => `<button class="gopt" data-h="${k}"><span class="gi">${ic}</span><span style="flex:1;min-width:0"><b>${b}</b><small>${sub}</small></span></button>`;
     openG("start", `▶ Start ${name}`, `<div class="gnote">${esc((d.running || [d.busy]).join(" og "))} kører allerede.</div>` +
@@ -8190,6 +8354,7 @@ function openG(kind, title, html){ gKind = kind; $("#gtitle").textContent = titl
 function closeG(){ $("#gsheet").classList.remove("show"); if (!$("#msheet").classList.contains("show")) $("#mback").classList.remove("show"); gKind = null;
   if (startPick) { const f = startPick; startPick = null; f(null); } }   // closed without a choice
 $("#gclose").onclick = closeG;
+{ const r = sessionStorage.getItem("orchReview"); sessionStorage.removeItem("orchReview"); if (r) reviewOpen(...JSON.parse(r)); }   // "Review og vis" switched to this project
 // ---------------------------------------------------------------- ⏸ stop menu
 function stopMenu(s, refresh){
   const sp = s.stop || {}, cur = s.pause_pending ? "task" : sp.mode || "";

@@ -4528,6 +4528,35 @@ def cmd_question_advice(st, planner_name):
             say(f"⚠ {planner_name} kunne ikke give en anbefaling: {str(e)[:160]}")
 
 
+def cmd_outside_review(st, planner_name):
+    """Review the open tasks and the milestones against what was changed outside the orchestrator since the last
+    run. The web page has written PROJECT_REVIEW.json (status "working"); the answer goes into the same file, and
+    only then can the page start the project. The plan itself is not changed."""
+    import outside_work as ow
+    req = ow.read_review(st.dir) or {}
+    if req.get("status") != "working":
+        say("Der er intet review at lave.")
+        return
+
+    def write(**more):
+        if (ow.read_review(st.dir) or {}).get("id") != req.get("id"):
+            return False      # asked again meanwhile
+        ow.write_review(st.dir, {**req, "planner": planner_name, "at": time.time(), **more})
+        return True
+
+    try:
+        user = (f"{project_context(st, 20000)}\n\n{ow.plan_text(st.data)}\n\n"
+                f"# ÆNDRET UDEN OM ORCHESTRATOREN SIDEN SIDSTE KØRSEL\n{ow.changes_text(st.proj, req)}")
+        planner = {"claude": ClaudePlanner, "deepseek": DeepSeekPlanner, "local": LocalPlanner,
+                   "nvidia": NvidiaPlanner}[planner_name]()
+        r = ow.clean_answer(pcall(planner, "review før start", ow.SYSTEM, user, ow.SCHEMA, effort="medium"), st.data)
+        if write(status="done", **r):
+            say(f"🔍 Review før start fra {planner_name}: {r['summary'][:200]}")
+    except Exception as e:
+        if write(status="error", error=str(e)[:300]):
+            say(f"⚠ {planner_name} kunne ikke lave reviewet før start: {str(e)[:160]}")
+
+
 def planner_advice(st, planner, task, reason, test_out):
     """When the worker is stuck and the user must choose: the planner explains in detail what it
     sees and recommends one way forward. Returns the parsed answer, or None if the planner fails."""
@@ -5195,6 +5224,7 @@ def main():
     tp.add_argument("--planner", choices=["claude", "deepseek", "local", "nvidia"], default=None)
     tp.add_argument("--wish-draft", action="store_true", help=argparse.SUPPRESS)   # used by the web page's 💡 sheet
     tp.add_argument("--question-advice", action="store_true", help=argparse.SUPPRESS)   # used by the question sheet
+    tp.add_argument("--outside-review", action="store_true", help=argparse.SUPPRESS)   # used by "Review og vis"
     lv = sub.add_parser("live", help="følg modellens tekst, mens den skriver")
     lv.add_argument("project")
     wb = sub.add_parser("web", help="webside til telefonen (log, live, plan, svar, pause)")
@@ -5270,6 +5300,9 @@ def main():
             return
         if a.question_advice:
             cmd_question_advice(st, planner)
+            return
+        if a.outside_review:
+            cmd_outside_review(st, planner)
             return
         cmd_tip(st, planner, os.environ.get("ORCH_TIP_QUESTION", "").strip()[:1000])
         return
