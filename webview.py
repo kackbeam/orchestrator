@@ -3818,21 +3818,29 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .sym .wb{display:flex;gap:7px;margin-top:9px;flex-wrap:wrap}
 #xp{position:static;display:flex;align-items:center;gap:9px;margin-top:7px;pointer-events:none}
 #xpw{flex:1;position:relative;min-width:0}
-#xps{display:flex;gap:3px;height:7px;min-width:0;transition:height .3s ease}
+#xps{display:flex;gap:4px;height:14px;min-width:0;transition:height .3s ease}
 #xpt{display:none}
-#xp.tst #xps{height:20px}
+#xp.tst #xps{height:22px}
 #xp.tst #xps i{opacity:.55}
 #xp.tst #xpt{display:none;align-items:center;justify-content:center;gap:7px;position:relative;margin-bottom:4px;
   font:700 12px system-ui,sans-serif;color:#fff3c4;text-shadow:0 1px 2px #000,0 0 6px #000;white-space:nowrap;overflow:hidden;letter-spacing:.2px}
 #xp.tst #xpt small{font:600 11.5px ui-monospace,Consolas,monospace;color:#ffd977}
 #xp.tst #xps i.c b{background:repeating-linear-gradient(-45deg,#e0b23c 0 5px,#b88a22 5px 10px);background-size:14px 14px}
-#xps i{flex:1;border-radius:4px;background:#2a2f37;position:relative;overflow:hidden}
-#xps i.d{background:linear-gradient(90deg,#4fb072,#8fe0a8);box-shadow:0 0 6px #6fd08c55}
-#xps i.s{background:repeating-linear-gradient(45deg,#3a3f48 0 3px,#2a2f37 3px 6px)}
-#xps i.f{background:#a34848}
-#xps i.p{background:repeating-linear-gradient(45deg,#4a5566 0 4px,#3a4250 4px 8px)}
-#xps i.c{background:#22344a;box-shadow:0 0 0 1px #6cb4ff66}
-#xps i.c b{position:absolute;left:0;top:0;bottom:0;background:repeating-linear-gradient(-45deg,#6cb4ff 0 5px,#4d8fd6 5px 10px);
+/* 3D like the round gauges: a sunken metal rim, a rounded tube inside it and a gloss on top */
+#xps i{--f:linear-gradient(180deg,#14171b,#272c34);flex:1;min-width:0;border:2px solid transparent;border-radius:99px;position:relative;overflow:hidden;
+  background:var(--f) padding-box,linear-gradient(180deg,#07080a,#2b3037 55%,#59616d) border-box;
+  box-shadow:0 2px 4px rgba(0,0,0,.55),0 1px 0 rgba(255,255,255,.06)}
+#xps i::after{content:"";position:absolute;inset:0;border-radius:99px;pointer-events:none;
+  background:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,.02) 45%,transparent 50%);box-shadow:inset 0 2px 3px rgba(0,0,0,.6)}
+#xps i:is(.d,.f,.p)::after,#xps i.c b::after{background:linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.6) 18%,rgba(255,255,255,.14) 44%,transparent 50%);
+  box-shadow:inset 0 -2px 3px rgba(0,0,0,.35)}
+#xps i.d{--f:linear-gradient(180deg,#7fdc9c,#4fb072 50%,#2f8250);box-shadow:0 2px 4px rgba(0,0,0,.55),0 0 8px #6fd08c55}
+#xps i.s{--f:repeating-linear-gradient(45deg,#3a3f48 0 3px,#2a2f37 3px 6px)}
+#xps i.f{--f:linear-gradient(180deg,#d87070,#a34848 50%,#702c2c)}
+#xps i.p{--f:repeating-linear-gradient(45deg,#4a5566 0 4px,#3a4250 4px 8px)}
+#xps i.c{--f:linear-gradient(180deg,#121c29,#263a53);box-shadow:0 2px 4px rgba(0,0,0,.55),0 0 0 1px #6cb4ff66,0 0 8px #6cb4ff33}
+#xps i.c b::after{content:"";position:absolute;inset:0;border-radius:99px}
+#xps i.c b{position:absolute;left:0;top:0;bottom:0;min-width:10px;border-radius:99px;background:repeating-linear-gradient(-45deg,#6cb4ff 0 5px,#4d8fd6 5px 10px);
   background-size:14px 14px;animation:xpmove 1s linear infinite;transition:width 1.2s ease;min-width:4px}
 @keyframes xpmove{to{background-position:14px 0}}
 #xps i.pop{animation:xppop 1.4s ease-out}
