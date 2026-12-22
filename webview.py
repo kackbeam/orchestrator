@@ -399,7 +399,8 @@ def project_state(orch):
         "milestone": cur and {"title": cur.get("title"), "status": cur.get("status"),
                               "rationale": cur.get("rationale", ""), "tasks": tasks,
                               "number": ms.index(cur) + 1 + int(plan.get("offset") or 0),
-                              "review": bool(cur.get("review"))},
+                              "review": bool(cur.get("review")),
+                              "restarts": len(cur.get("restarts") or [])},
         "milestones_done": sum(1 for m in ms if m.get("status") == "done"),
         "milestones": [{"number": i + 1 + int(plan.get("offset") or 0), "title": m.get("title"),
                         "status": m.get("status"), "tasks": len(m.get("tasks") or []),
@@ -2130,6 +2131,61 @@ def launch_run(proj):
                      cwd=str(proj), env=env, creationflags=flags, close_fds=True)
 
 
+def kill_run(orch, reason, wait=False):
+    """End the project's run now, with everything it started. The page shows `reason`.
+    With `wait`, False means the process is still there after 5 s."""
+    run = read_json(orch / "RUN.json") or {}
+    pid = int(run.get("pid") or 0)
+    tmp = orch / "STOPPED.tmp"
+    tmp.write_text(json.dumps({"reason": reason, "at": time.strftime("%H:%M:%S")}, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, orch / "STOPPED.json")
+    if pid and run_alive(run):   # never kill a process that only reuses the pid
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
+        else:
+            os.kill(pid, 9)
+        for _ in range(50 if wait else 0):
+            if not run_alive(run):
+                break
+            time.sleep(0.1)
+        if wait and run_alive(run):
+            return False
+    for f in ("RUN.json", "RUN.lock"):
+        try:
+            (orch / f).unlink()
+        except OSError:
+            pass
+    return True
+
+
+def restart_milestone(orch, body):
+    """Stop the run if needed, start the newest milestone over, and run it. Returns (code, answer)."""
+    import milestone_restart as mr
+    proj = orch.parent
+    with _PROJ_LOCK:   # the project queue must not start another project in between
+        try:
+            i = mr.info(proj)
+            if body.get("number") != i["number"]:
+                raise mr.RestartError("Milepælen er skiftet; genindlæs siden")
+            if body.get("rollback") and not i["can_rollback"]:
+                raise mr.RestartError("Milepælens startpunkt findes ikke i git, så filerne kan ikke rulles tilbage")
+            if project_running(proj):
+                if (read_json(orch / "RUN.json") or {}).get("pid") == os.getpid():
+                    raise mr.RestartError("Kørslen viser selv denne side. Stop den først, og prøv igen")
+                if not kill_run(orch, "Stoppet, fordi milepælen startes forfra", wait=True):
+                    raise mr.RestartError("Kørslen kunne ikke stoppes, så intet er ændret")
+            r = mr.restart(proj, bool(body.get("rollback")), i["number"])
+        except (mr.RestartError, subprocess.TimeoutExpired, OSError) as e:
+            return 409, {"error": str(e)}
+        busy = next((d.name for _, d in projects(orch) if d != proj and project_running(d)), None)
+        if not busy:
+            try:
+                launch_run(proj)
+            except OSError as e:
+                return 500, {"error": f"Milepælen er nulstillet, men kørslen kunne ikke startes: {e}"}
+    return 200, {"ok": True, **r, "started": not busy, "busy": busy}
+
+
 def run_queue(finished=None):
     """Start the queued project if the one it waits for has stopped. `finished` is the
     project dir of a run that just ended in this process. Returns the started name or None.
@@ -2368,6 +2424,12 @@ def _route_get(self):
             else:
                 st["live"] = None
             return self._send(200, st)
+        if u.path == "/api/milestone-restart":
+            import milestone_restart as mr
+            try:
+                return self._send(200, mr.info(self.orch.parent))
+            except (mr.RestartError, subprocess.TimeoutExpired, OSError) as e:
+                return self._send(409, {"error": str(e)})
         if u.path == "/api/todo":
             live = newest_live(self.orch / "logs")
             return self._send(200, live_todo(live) if live else {"name": None})
@@ -2539,23 +2601,10 @@ def _route_post(self):
         if u.path == "/api/kill":   # emergency stop: ends the run now, the current task is not finished
             if not project_running(orch.parent):
                 return self._send(409, {"error": "Orchestratoren kører ikke"})
-            run = read_json(orch / "RUN.json") or {}
-            pid = int(run.get("pid") or 0)
-            tmp = orch / "STOPPED.tmp"
-            tmp.write_text(json.dumps({"reason": "Nødstop: stoppet med det samme fra websiden (opgaven er ikke færdig)",
-                                       "at": time.strftime("%H:%M:%S")}, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, orch / "STOPPED.json")
-            if pid and run_alive(run):   # never kill a process that only reuses the pid
-                if os.name == "nt":
-                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
-                else:
-                    os.kill(pid, 9)
-            for f in ("RUN.json", "RUN.lock"):
-                try:
-                    (orch / f).unlink()
-                except OSError:
-                    pass
+            kill_run(orch, "Nødstop: stoppet med det samme fra websiden (opgaven er ikke færdig)")
             return self._send(200, {"ok": True})
+        if u.path == "/api/milestone-restart":
+            return self._send(*restart_milestone(orch, body if isinstance(body, dict) else {}))
         if u.path == "/api/report-prefs":
             at = str(body.get("at") or "07:00")
             if not TIME_RE.match(at):
@@ -3243,6 +3292,9 @@ b.mdl{font-weight:600}
 .mstat{font-size:12.5px;padding:3px 9px;border-radius:99px;background:#2a2e36;color:var(--dim)}
 .mstat.s-approved{background:#1f3a29;color:var(--green)} .mstat.s-proposed{background:#3d3418;color:var(--amber)}
 .mstat.s-done{background:#26364a;color:var(--blue)}
+.mredo{margin-left:auto;font:inherit;font-size:12.5px;padding:4px 11px;border-radius:99px;border:1px solid var(--line);background:none;color:var(--dim);cursor:pointer;white-space:nowrap}
+.mredo:hover{color:var(--text);border-color:var(--dim)}
+.gopt.armed{border-color:var(--amber);background:#3d3418} .gopt:disabled{opacity:.5}
 .mcard h2{font-size:19px;line-height:1.3;margin:2px 0 10px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:7px;margin-top:12px}
 .tile{transition:border-color .2s} .tile:hover{border-color:#3a4150}
@@ -5150,9 +5202,11 @@ function renderPlan(s){
   if (clouds) st.push(`<span class="chip cloud">☁ ${clouds} i skyen</span>`);
   if (nNotes) st.push(`<span class="chip warn">🔎 ${nNotes} review-fund</span>`);
   if (m.review) st.push(`<span class="chip">🧐 milepæls-review</span>`);
+  if (m.restarts) st.push(`<span class="chip">↺ startet forfra${m.restarts > 1 ? ` ${m.restarts} gange` : ""}</span>`);
   h += `<div class="mcard"><div class="mhero"><div class="ring">${ring(n ? done / n : 0)}<b><span>${done}/${n}<small>opgaver</small></span></b></div>` +
     `<div style="min-width:0"><div class="mtop"><span class="mnum">M${m.number}</span>` +
-    `<span class="mstat s-${esc(m.status || "")}">${esc(MSTAT[m.status] || m.status || "")}</span></div>` +
+    `<span class="mstat s-${esc(m.status || "")}">${esc(MSTAT[m.status] || m.status || "")}</span>` +
+    (m.status !== "proposed" ? `<button class="mredo" title="Start milepælen forfra">↺ Start forfra</button>` : "") + `</div>` +
     `<h2>${esc(shortTitle(m.title, m.number))}</h2></div></div>` +
     `<div class="tiles"><div class="tile"><b>${spent ? dur(spent) : "–"}</b><small>⏱ brugt</small></div>` +
     (left ? `<div class="tile eta"><b>${eta ? "≈ " + dur(eta) : "?"}</b><small>⏳ ${s.running && eta ? "færdig ca. " + hhmm(s.now + eta) : "tilbage"}</small></div>` : "") +
@@ -6802,6 +6856,37 @@ function stopMenu(s, refresh){
     catch (err) { toast("Fejl: " + err.message); }
   });
   const ti = $("#stat"); if (ti) ti.onchange = () => { if (/^\d\d:\d\d$/.test(ti.value)) ti.closest(".gopt").click(); };
+}
+// ---------------------------------------------------------------- ↺ start the milestone over
+$("#plan").addEventListener("click", e => { if (e.target.closest(".mredo")) redoMenu(); });
+async function redoMenu(){
+  let d;
+  try { const r = await fetch("/api/milestone-restart", {cache: "no-store"}); d = await r.json(); if (!r.ok) throw new Error(d.error || r.status); }
+  catch (e) { return toast("Fejl: " + e.message); }
+  const run = state && state.running, n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+  const o = (k, ic, b, sub, off) => `<button class="gopt" data-r="${k}"${off ? " disabled" : ""}><span class="gi">${ic}</span><span style="flex:1;min-width:0"><b>${b}</b><small>${sub}</small></span></button>`;
+  openG("redo", `↺ Start M${d.number} forfra`,
+    `<div class="gnote">Alle ${n(d.tasks, "opgave", "opgaver")} køres igen fra den første${d.done ? `, også ${d.done === 1 ? "den" : "de " + d.done}, der er færdig${d.done === 1 ? "" : "e"}` : ""}. Planen er den samme.` +
+    `${run ? " <b>Kørslen stoppes med det samme</b> og startes igen." : " Kørslen startes bagefter."}</div>` +
+    o("1", "⏪", "Rul filerne tilbage", d.can_rollback ? `Projektet bliver, som det var før milepælen (${n(d.files, "fil", "filer")}). Det gamle arbejde ligger stadig i git` : "Kan ikke bruges: milepælens startpunkt findes ikke i git", !d.can_rollback) +
+    o("0", "📁", "Behold filerne", "Opgaverne køres igen oven på det, der allerede er lavet") +
+    (d.foreign_count ? `<div class="gnote">⚠ Ruller du tilbage, fjernes også ${n(d.foreign_count, "commit", "commits")}, som orchestratoren ikke har lavet:<br>${d.foreign.map(esc).join("<br>")}</div>` : "") +
+    (d.dirty ? `<div class="gnote">Der er ændringer, som ikke er committet. Ved tilbagerulning gemmes de med git stash.</div>` : ""));
+  let armed = null, at = 0;
+  $("#gbody").querySelectorAll(".gopt").forEach(b => { const label = b.querySelector("b"), txt = label.textContent; b.onclick = async () => {
+    if (armed !== b) {   // first press only arms it
+      $("#gbody").querySelectorAll(".gopt.armed").forEach(x => { x.classList.remove("armed"); x.querySelector("b").textContent = x.dataset.txt; });
+      armed = b; at = Date.now(); b.dataset.txt = txt; b.classList.add("armed"); label.textContent = "⚠ Tryk igen for at starte forfra"; return;
+    }
+    if (Date.now() - at < 600) return;
+    $("#gbody").querySelectorAll(".gopt").forEach(x => x.disabled = true); label.textContent = "Starter forfra …";
+    try {
+      const r = await post("/api/milestone-restart", {number: d.number, rollback: b.dataset.r === "1"});
+      closeG(); if (r.started) startClicked = Date.now();
+      toast(r.started ? `↺ M${r.number} starter forfra i et nyt vindue på pc'en` : `↺ M${r.number} er nulstillet. ${r.busy} kører, så tryk ▶ Start, når den er færdig`);
+    } catch (e) { closeG(); toast("Fejl: " + e.message); }
+    setTimeout(poll, 800);
+  }; });
 }
 // ---------------------------------------------------------------- 📝 tips to the worker
 $("#tipb").onclick = () => { if (!state) return;
