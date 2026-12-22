@@ -1,6 +1,6 @@
 """Reverse engineering projects: turn a chosen file into a project the orchestrator can analyse.
 
-  python reverse.py create FILE "QUESTION" [--name NAME] [--local]
+  python reverse.py create FILE "QUESTION" [--name NAME] [--root FOLDER] [--local]
   python reverse.py install TOOL
   python reverse.py tools
 
@@ -368,20 +368,48 @@ def load_check(dest):
     return module
 
 
+def check_root(root):
+    """The folder a new project is put in (it gets its own subfolder there). Empty = next to the orchestrator."""
+    text = str(root or "").strip().strip('"')
+    if not text:
+        return HERE.parent
+    if not re.match(r"[A-Za-z]:[\\/]", text):
+        raise Problem("Skriv arbejdsmappen som en hel sti, fx C:\\Analyser")
+    path = Path(text).resolve()
+    if path.exists() and not path.is_dir():
+        raise Problem(f"Arbejdsmappen er en fil, ikke en mappe: {path}")
+    if not Path(path.anchor).exists():
+        raise Problem(f"Drevet findes ikke: {path.anchor}")
+    for up in (path, *path.parents):     # a project inside another one would end up in its git and its analysis
+        if up == HERE or (up / ".orch/plan.json").is_file():
+            raise Problem(f"Arbejdsmappen ligger inde i projektet {up.name}. Vælg en mappe uden for det.")
+    return path
+
+
 def create(file, question, name=None, local=False, dest_root=None, step=print):
     file = Path(file)
     if not file.is_file():
         raise Problem(f"Filen findes ikke: {file}")
     if not question.strip():
         raise Problem("Skriv, hvad du gerne vil vide om programmet.")
-    dest = Path(dest_root or HERE.parent) / slug(name or "re-" + file.stem)
+    root = check_root(dest_root)
+    dest = root / slug(name or "re-" + file.stem)
     if dest.exists():
         raise Problem(f"Der findes allerede et projekt i {dest}. Vælg et andet navn.")
-    dest.mkdir(parents=True)
+    made = [p for p in (root, *root.parents) if not p.exists()]     # innermost first
+    try:
+        dest.mkdir(parents=True)
+    except OSError as e:
+        raise Problem(f"Kan ikke oprette mappen {dest}: {e.strerror or e}")
     try:
         _build(file, question.strip(), dest, local, step)
     except BaseException:
         shutil.rmtree(dest, ignore_errors=True)   # made by this call; a leftover would block the next try
+        for p in made:
+            try:
+                p.rmdir()       # only removes an empty folder
+            except OSError:
+                break
         raise
     return dest
 
@@ -502,6 +530,16 @@ def pick_file():
     return str(Path(path)) if path else ""
 
 
+def pick_folder(start=""):
+    """Windows' own folder dialog on this PC. Returns the path, or '' if it was cancelled."""
+    code = ("import tkinter, tkinter.filedialog as d, sys; r = tkinter.Tk(); r.withdraw(); r.attributes('-topmost', True); "
+            "sys.stdout.reconfigure(encoding='utf-8'); print(d.askdirectory(parent=r, title='Vælg arbejdsmappe til analysen', "
+            "initialdir=sys.argv[1] or None))")
+    r = run([python_console(), "-c", code, start if start and Path(start).is_dir() else str(HERE.parent)], timeout=600)
+    path = r.stdout.strip()
+    return str(Path(path)) if path else ""
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--job", action="store_true", help=argparse.SUPPRESS)
@@ -510,6 +548,7 @@ def main():
     c.add_argument("file")
     c.add_argument("question")
     c.add_argument("--name")
+    c.add_argument("--root", help="arbejdsmappe; projektet får sin egen undermappe i den")
     c.add_argument("--local", action="store_true", help="brug kun den lokale model")
     i = sub.add_parser("install")
     i.add_argument("tool", choices=list(TOOLS))
@@ -535,7 +574,7 @@ def main():
             install(a.tool, step)
             job.update(state="done", message=f"{TOOLS[a.tool]['label']} er klar")
         else:
-            dest = create(a.file, a.question, a.name, a.local, step=step)
+            dest = create(a.file, a.question, a.name, a.local, a.root, step=step)
             job.update(state="done", project=str(dest), name=dest.name, message=f"{dest.name} er klar")
     except Problem as e:
         job.update(state="error", message=str(e))

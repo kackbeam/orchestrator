@@ -117,6 +117,36 @@ class CreateTest(unittest.TestCase):
             self.assertTrue((Path(d) / "mine/keep.txt").exists())
 
 
+class RootTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name).resolve()
+
+    def test_empty_means_next_to_the_orchestrator(self):
+        self.assertEqual(reverse.check_root(""), reverse.HERE.parent)
+        self.assertEqual(reverse.check_root(None), reverse.HERE.parent)
+
+    def test_new_and_quoted_folders_are_fine(self):
+        self.assertEqual(reverse.check_root(f'"{self.dir / "new"}"'), self.dir / "new")
+        self.assertFalse((self.dir / "new").exists())
+
+    def test_bad_folders_are_refused(self):
+        (self.dir / "file").write_text("x")
+        (self.dir / "proj/.orch").mkdir(parents=True)
+        (self.dir / "proj/.orch/plan.json").write_text("{}")
+        for bad in ("Analyser", r"\\server\share", self.dir / "file", self.dir / "proj", self.dir / "proj/sub", reverse.HERE / "x"):
+            self.assertRaises(reverse.Problem, reverse.check_root, bad)
+
+    def test_failure_removes_the_folders_it_made_and_no_others(self):
+        f = self.dir / "notes.txt"
+        f.write_text("hello")
+        (self.dir / "mine").mkdir()
+        for root in (self.dir / "a/b", self.dir / "mine"):
+            self.assertRaises(reverse.Problem, reverse.create, f, "what?", dest_root=root, step=lambda t: None)
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["mine", "notes.txt"])
+
+
 class ReportTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -175,6 +205,9 @@ class ApiTest(unittest.TestCase):
             spawn.assert_not_called()
             self.assertEqual(post("create", file=f'"{f}"', question="--local", name="--job"), 200)
             self.assertEqual(spawn.call_args[0][0], ["create", "--name=--job", "--", str(f), "--local"])
+            self.assertEqual(post("create", file=str(f), question="x", root="relative"), 400)
+            self.assertEqual(post("create", file=str(f), question="x", root=str(Path(d) / "-- ny")), 200)
+            self.assertEqual(spawn.call_args[0][0], ["create", f"--root={(Path(d) / '-- ny').resolve()}", "--", str(f), "x"])
             reverse.write_job({"state": "working", "at": webview.time.time()})
             self.assertEqual(post("install", tool="jadx"), 409)
             reverse.write_job({"state": "working", "at": 1})     # never got going

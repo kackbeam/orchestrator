@@ -2298,7 +2298,10 @@ def reverse_job():
 
 def reverse_info(handler):
     import reverse
-    return {"tools": reverse.tools_info(), "job": reverse_job(), "here": on_this_pc(handler)}
+    base = str(reverse.HERE.parent)
+    roots = [str(d.parent) for _, d in projects() if d.parent.is_dir() and "\\Temp\\" not in str(d)]
+    return {"tools": reverse.tools_info(), "job": reverse_job(), "here": on_this_pc(handler),
+            "root": base, "roots": list(dict.fromkeys([base, *roots]))}
 
 
 def reverse_post(handler, path, body):
@@ -2308,6 +2311,8 @@ def reverse_post(handler, path, body):
         if not on_this_pc(handler):
             return 409, {"error": "Browse åbner et vindue på pc'en. Skriv filens sti i stedet."}
         try:
+            if body.get("folder"):
+                return 200, {"ok": True, "path": reverse.pick_folder(str(body.get("start") or ""))}
             return 200, {"ok": True, "path": reverse.pick_file()}
         except (OSError, subprocess.SubprocessError) as e:
             return 500, {"error": f"Vinduet kunne ikke åbnes: {e}"}
@@ -2317,7 +2322,11 @@ def reverse_post(handler, path, body):
             return 400, {"error": "Filen findes ikke på pc'en"}
         if not question:
             return 400, {"error": "Skriv, hvad du gerne vil vide"}
-        args = ["create"] + (["--local"] if body.get("local") else [])
+        try:
+            root = reverse.check_root(body.get("root")) if body.get("root") else None
+        except (reverse.Problem, OSError) as e:
+            return 400, {"error": str(e)}
+        args = ["create"] + (["--local"] if body.get("local") else []) + ([f"--root={root}"] if root else [])
         name = str(body.get("name") or "").strip()[:60]
         args += ([f"--name={name}"] if name else []) + ["--", file, question]
     elif path == "/api/reverse/install":
@@ -4830,7 +4839,7 @@ setInterval(() => { if (!document.hidden) pjLoad(); }, 5000);
 pjLoad();
 // ---------------------------------------------------------------- 🔬 reverse engineering
 let revT = null, revSeen = "";
-const revKeep = {file: "", question: "", name: "", local: false};   // survives a redraw of the sheet
+const revKeep = {file: "", question: "", name: "", local: false, root: null};   // survives a redraw of the sheet
 // Start a project. Does another one run, the user picks: side by side, or pause the other first. null = regretted.
 let startPick = null;
 async function startProject(id, name){
@@ -4886,20 +4895,34 @@ function revDraw(d){
   box.innerHTML = `<div class="rev">${j && j.state === "error" ? `<div class="rerr">✘ ${esc(j.message)}</div>` : ""}
     <label for="rvfile">Program</label>
     <div class="rf"><input type="text" id="rvfile" placeholder="C:\\sti\\til\\program.exe" spellcheck="false">${d.here ? `<button id="rvbrowse">📂 Browse</button>` : ""}</div>
-    <div class="gnote">exe, dll, msi, apk, jar, zip … ${d.here ? "" : "Browse virker kun på selve pc'en. "}Programmet bliver kun læst, aldrig startet eller installeret.</div>
+    <div class="gnote">exe, dll, msi, apk, jar, zip … ${d.here ? "" : "Browse virker kun på selve pc'en, når siden er åbnet via localhost. "}Programmet bliver kun læst, aldrig startet eller installeret.</div>
     <label for="rvq">Hvad vil du gerne vide?</label>
     <textarea id="rvq" placeholder="Fx: Hvordan beregner programmet …?"></textarea>
     <label for="rvname">Projektnavn (valgfrit)</label><input type="text" id="rvname" spellcheck="false">
+    <label for="rvroot">Arbejdsmappe</label>
+    <div class="rf"><input type="text" id="rvroot" list="rvroots" placeholder="${esc(d.root)}" spellcheck="false"><datalist id="rvroots">${d.roots.map(r => `<option value="${esc(r)}">`).join("")}</datalist>${d.here ? `<button id="rvfolder">📂 Browse</button>` : ""}</div>
+    <div class="gnote" id="rvdest"></div>
     <label class="revl"><input type="checkbox" id="rvlocal"> Brug kun den lokale model, så intet af koden sendes til skyen</label>
     <button class="pri rgo" id="rvgo">🔬 Gør klar til analyse</button>
     <label>Værktøjer (vælges automatisk efter filtypen)</label>
     ${d.tools.map(t => `<div class="rt">${t.ok ? "✅" : t.optional ? "➖" : "⚠️"}<span>${esc(t.label)}<small>${esc(t.use)}${t.ok ? "" : " · fra " + esc(t.source)}</small></span>${t.ok ? "" : `<button data-t="${esc(t.id)}">⬇ Hent</button>`}</div>`).join("")}</div>`;
-  const f = {rvfile: "file", rvq: "question", rvname: "name"};
-  for (const id in f) { const e = $("#" + id); e.value = revKeep[f[id]]; e.oninput = () => { revKeep[f[id]] = e.value; }; }
+  if (revKeep.root == null) { try { revKeep.root = localStorage.orchRevRoot || d.root; } catch (e) { revKeep.root = d.root; } }
+  const slug = t => t.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "program";   // as slug() in reverse.py
+  const dest = () => { const stem = revKeep.file.replace(/"/g, "").split(/[\\/]/).pop().replace(/(.)\.[^.]*$/, "$1"), root = (revKeep.root.trim() || d.root).replace(/"/g, "").replace(/[\\/]+$/, "");
+    $("#rvdest").textContent = `Projektet får sin egen mappe: ${root}\\${revKeep.name.trim() ? slug(revKeep.name) : stem ? slug("re-" + stem) : "re-<program>"}. Findes arbejdsmappen ikke, bliver den oprettet.`; };
+  const f = {rvfile: "file", rvq: "question", rvname: "name", rvroot: "root"};
+  for (const id in f) { const e = $("#" + id); e.value = revKeep[f[id]]; e.oninput = () => { revKeep[f[id]] = e.value; dest(); }; }
+  dest();
+  if ($("#rvfolder")) $("#rvfolder").onclick = async e => {
+    e.target.disabled = true;
+    try { const r = await post("/api/reverse/browse", {folder: true, start: revKeep.root}); if (r.path) { revKeep.root = r.path; if ($("#rvroot")) { $("#rvroot").value = r.path; dest(); } } }
+    catch (x) { toast("Fejl: " + x.message); }
+    e.target.disabled = false;
+  };
   const lc = $("#rvlocal"); lc.checked = revKeep.local; lc.onchange = () => { revKeep.local = lc.checked; };
   if ($("#rvbrowse")) $("#rvbrowse").onclick = async e => {
     e.target.disabled = true;
-    try { const r = await post("/api/reverse/browse", {}); if (r.path) { revKeep.file = r.path; if ($("#rvfile")) $("#rvfile").value = r.path; } }
+    try { const r = await post("/api/reverse/browse", {}); if (r.path) { revKeep.file = r.path; if ($("#rvfile")) { $("#rvfile").value = r.path; dest(); } } }
     catch (x) { toast("Fejl: " + x.message); }
     e.target.disabled = false;
   };
@@ -4907,7 +4930,8 @@ function revDraw(d){
     b.disabled = true;
     try { await post(path, body); revKeep.again = false; revSeen = ""; revPoll(); } catch (x) { toast("Fejl: " + x.message); b.disabled = false; }
   };
-  $("#rvgo").onclick = e => go("/api/reverse/create", {file: revKeep.file, question: revKeep.question, name: revKeep.name, local: revKeep.local}, e.target);
+  $("#rvgo").onclick = e => { try { localStorage.orchRevRoot = revKeep.root.trim(); } catch (x) {}
+    go("/api/reverse/create", {file: revKeep.file, question: revKeep.question, name: revKeep.name, local: revKeep.local, root: revKeep.root.trim()}, e.target); };
   box.querySelectorAll("button[data-t]").forEach(b => b.onclick = () => go("/api/reverse/install", {tool: b.dataset.t}, b));
 }
 $("#revbtn").addEventListener("click", revOpen);
