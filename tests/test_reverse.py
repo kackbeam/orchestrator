@@ -171,6 +171,10 @@ class WorkerTest(unittest.TestCase):
         for bad in ("x", ":a", "claude:sonnet", "nvidia", "nvidia:none", "deepseek:x", "local:a b", "local:x\ny"):
             self.assertRaises(reverse.Problem, ws, bad)
 
+    def test_tests_are_reviewed_in_new_projects(self):
+        s = json.loads((reverse.TEMPLATE / "settings.json").read_text(encoding="utf-8"))
+        self.assertEqual((s["review_tests"], s["review_milestone"]), ("1", "0"))
+
     def test_settings_are_accepted_by_the_page(self):
         for c in ("deepseek", "claude:haiku", "nvidia:" + reverse.CLOUD_MODELS["nvidia"][0], "local:q:latest"):
             for k, v in reverse.worker_settings(c).items():

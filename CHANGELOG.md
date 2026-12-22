@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Test review is on in new reverse engineering projects.** It only runs when the worker writes or changes a test; the reports
+  themselves are still checked by `tests/check_report.py`. Projects that keep everything on the PC still send nothing.
 - **Learned rules now come from the test reviews.** When the same kind of fault gets a model's tasks sent back at least three
   times, in at least two milestones, a rule against it is suggested. It may sharpen one of the fixed worker rules for that model.
   You still approve every rule, and it shows how many tasks were sent back before and after.

@@ -7,6 +7,6 @@
  "cloud_effort": "high",
  "claude_escalate": "0",
  "review_milestone": "0",
- "review_tests": "0",
+ "review_tests": "1",
  "worker_timeout_min": "30"
 }
