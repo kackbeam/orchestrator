@@ -138,7 +138,7 @@ hvor du slap.
 | ⏭️ **Projektkø** | Flere projekter i kø, der starter af sig selv, når det kørende stopper. |
 | 👆 **Svar fra push** | Spørgsmålets valg (fx Ja / Commit) er knapper i push-beskeden, med engangskoder. |
 | 🧪 **Modeltest** | Giv planlægger- og worker-modeller de samme testopgaver, få point og sammenlign dem på en resultattavle. En tabel sammenligner alle testede modeller, og **Brug de bedste** sætter de bedste som planlægger og worker. Mens en test kører, vises modellens output og reasoning i et stort, automatisk rullende vindue. Undervejs advarer den (log, push og en kort forklaring), hvis en worker-model er stille i 3 min., eller loggen viser fejl. |
-| 📟 **Modelstatus** | Øverst på siden: hvad workeren laver i almindeligt sprog, og en bjælke med ur, når den venter på et job. Til højre i kortet fem ringe: workerens kontekst, grafikkortets belastning, temperatur og hukommelse (VRAM og RAM). |
+| 📟 **Modelstatus** | Øverst på siden: hvad workeren laver i almindeligt sprog, og en bjælke med ur, når den venter på et job. Til højre i kortet fem ringe: workerens kontekst, grafikkortets belastning, temperatur og hukommelse (VRAM og RAM). På telefonen to ringe: workerens kontekst og planlæggerens kontekst i dens seneste kald. |
 | 🗑 **Slet et projekt** | **🗑 Slet** i projektvælgeren fjerner et stoppet projekt fra listen eller lægger også dets mappe i Papirkurven. |
 | 🔬 **Reverse engineering** | Vælg et program (exe, dll, msi, apk, jar, zip …) i projektvælgeren eller øverst på Orchestrator-fanen, og skriv, hvad du vil vide. Filtypen vælger værktøjet: 7-Zip pakker ud, ILSpy eller jadx oversætter til kildekode, Ghidra analyserer maskinkode. Du vælger selv arbejdsmappen, og hver analyse får sin egen undermappe i den. Du vælger også, hvilken planlægger der starter analysen, og hvilken worker der løser opgaverne: DeepSeek, Claude, NVIDIA eller en lokal model (du vælger selv hvilken lokal model). Du kan skrive dine egne regler til workeren. Browse virker også fra telefonen, og du kan sende en fil fra telefonens eget lager i stykker på 4 MB med statuslinje og Annuller. Programmet bliver kun læst, aldrig startet eller installeret, og manglende værktøjer hentes med et klik. Mere i [Reverse engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering-da). |
 | 🎤 **Tal i stedet for at skrive** | Alle felter til fri tekst på siden har en mikrofon: tryk på den, tal dansk, og tryk igen for at stoppe. Den bruger browserens egen talegenkendelse (Chrome, Edge eller Safari, via https eller localhost), som kan sende lyden til browserens producent. |
@@ -264,7 +264,9 @@ viser alle projekter.
   sidder fem ringe, der fyldes som en måler: den udfyldte del skifter grøn → gul → rød langs
   ringen. Det gælder workerens kontekst (dæmpet når ingen model kører), grafikkortets
   belastning, hukommelsen (VRAM), systemets RAM og grafikkortets temperatur (hele ringen ved
-  100 °C). VRAM, RAM og temperatur er skjult på telefonen. Hold musen over en ring for at se
+  100 °C). På telefonen vises kun to ringe: workerens kontekst (**WORKER**) og planlæggerens
+  kontekst i dens seneste kald (**PLANNER**, gemt i `.orch/logs/planner-context.json` for alle
+  planlæggere; reviews tæller ikke med). VRAM, RAM, belastning og temperatur er skjult på telefonen. Hold musen over en ring for at se
   kontekstens tokens og tok/s, grafikkortets navn, VRAM, temperatur og watt, eller
   RAM-forbruget – også hvor mange GB af modellen der ikke kunne være i VRAM.
 - **☀️ Skærm:** holder telefonens skærm tændt, mens siden er åben (kræver https via Tailscale).
