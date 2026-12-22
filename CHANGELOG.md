@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **An old error no longer stays on the reverse engineering sheet.** The error from the last try goes away when you choose other
+  files or edit the list, so it does not look like the new files failed. If the next try fails, its own error is shown.
 - **Pick a whole folder in reverse engineering.** On the PC, in the page's file list or from another computer. The programs in the
   folder are found automatically, with the main program first and common libraries and uninstallers left out. Up to 8 are put in the
   field, where you can edit the list. From another computer only the chosen programs are sent, not the whole folder.

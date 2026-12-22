@@ -5443,7 +5443,11 @@ async function removeProject(id, name){
 }
 // ---------------------------------------------------------------- 🔬 reverse engineering
 let revT = null, revSeen = "";
-const revKeep = {file: "", note: "", question: "", name: "", local: false, root: null, planner: null, plannerLocal: "", worker: null, workerLocal: "", rules: null};   // survives a redraw of the sheet
+const revKeep = {file: "", note: "", question: "", name: "", local: false, root: null, planner: null, plannerLocal: "", worker: null, workerLocal: "", rules: null, seenErr: null};   // survives a redraw of the sheet
+// An error is about the files it was made with, so it goes away when other files are chosen. A new job has a new time, so its error shows.
+let revJob = null;   // the job on the sheet
+const revErr = j => j && j.state === "error" && j.at !== revKeep.seenErr ? `<div class="rerr">✘ ${esc(j.message)}</div>` : "";
+function revNewFiles(){ if (revJob && revJob.state === "error") revKeep.seenErr = revJob.at; const e = $("#gbody .rerr"); if (e) e.remove(); }
 // Start a project. Does another one run, the user picks: side by side, or pause the other first. null = regretted.
 let startPick = null;
 async function startProject(id, name){
@@ -5525,7 +5529,7 @@ async function revSendAll(files, note = ""){   // all or nothing: a stop or an e
     if (!path) { ids.forEach(id => post("/api/reverse/upload-cancel", {id}).catch(() => {})); return; }
     paths.push(path); ids.push(u.id);
   }
-  revUp.done = true; revKeep.file = revKeep.sent = paths.join("\n");
+  revUp.done = true; revKeep.file = revKeep.sent = paths.join("\n"); revNewFiles();
   const e = $("#rvfile"); if (e) { e.value = revKeep.file; e.oninput(); $("#rvnote").textContent = note; }
   revKeep.note = note;
   revUpDraw(); toast("📱 " + (files.length > 1 ? files.length + " filer" : files[0].name) + " er sendt til pc'en");
@@ -5582,7 +5586,7 @@ async function revPoll(){
   if (j && j.state === "working") revT = setTimeout(revPoll, 1500);
 }
 function revDraw(d){
-  const j = d.job, box = $("#gbody"), work = j && j.state === "working";
+  const j = revJob = d.job, box = $("#gbody"), work = j && j.state === "working";
   if (work) {
     box.innerHTML = `<div class="rev">${j.steps.map((s, i) => `<div class="rs${i < j.steps.length - 1 ? " old" : ""}">${i < j.steps.length - 1 ? "✔" : "⏳"} ${esc(s)}</div>`).join("")}
       <div class="gnote">Du kan lukke vinduet. Arbejdet fortsætter på pc'en.</div></div>`;
@@ -5607,7 +5611,7 @@ function revDraw(d){
     };
     return;
   }
-  box.innerHTML = `<div class="rev">${j && j.state === "error" ? `<div class="rerr">✘ ${esc(j.message)}</div>` : ""}
+  box.innerHTML = `<div class="rev">${revErr(j)}
     <div class="rsec">📦 Programmet</div>
     <label for="rvfile">Program (flere: én sti pr. linje)</label>
     <div class="rf"><textarea id="rvfile" rows="1" wrap="off" placeholder="C:\\sti\\til\\program.exe" spellcheck="false"></textarea><button id="rvbrowse">📂 ${d.here ? "Browse" : "På pc'en"}</button></div><div class="fb" id="rvfb1"></div>
@@ -5645,9 +5649,9 @@ function revDraw(d){
     $("#rvdest").textContent = `Projektet får sin egen mappe: ${root}\\${revKeep.name.trim() ? slug(revKeep.name) : stem ? slug("re-" + stem) : "re-<program>"}. Findes arbejdsmappen ikke, bliver den oprettet.`; };
   if (revKeep.rules == null) { try { revKeep.rules = localStorage.orchRevRules || ""; } catch (e) { revKeep.rules = ""; } }
   const f = {rvrules: "rules", rvfile: "file", rvq: "question", rvname: "name", rvroot: "root"};
-  for (const id in f) { const e = $("#" + id); e.value = revKeep[f[id]]; e.oninput = () => { revKeep[f[id]] = e.value; if (id === "rvfile") $("#rvnote").textContent = revKeep.note = ""; dest(); }; }
+  for (const id in f) { const e = $("#" + id); e.value = revKeep[f[id]]; e.oninput = () => { revKeep[f[id]] = e.value; if (id === "rvfile") { $("#rvnote").textContent = revKeep.note = ""; revNewFiles(); } dest(); }; }
   dest();
-  const setFiles = (l, note = "") => { if (l.folder) return setFolder(l.folder); revKeep.file = l.join("\n"); revKeep.note = note; if ($("#rvfile")) { $("#rvfile").value = revKeep.file; $("#rvnote").textContent = note; dest(); } };
+  const setFiles = (l, note = "") => { if (l.folder) return setFolder(l.folder); revKeep.file = l.join("\n"); revKeep.note = note; revNewFiles(); if ($("#rvfile")) { $("#rvfile").value = revKeep.file; $("#rvnote").textContent = note; dest(); } };
   const setFolder = async path => { $("#rvnote").textContent = "Finder programmerne i mappen …";
     try { const r = await post("/api/reverse/folder", {path}); setFiles(r.paths, revFound(r.paths.length, r.found)); }
     catch (x) { if ($("#rvnote")) $("#rvnote").textContent = "✘ " + x.message; } };
