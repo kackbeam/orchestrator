@@ -281,6 +281,7 @@ viser alle projekter.
 - **⚙ Indstillinger:** cloud-worker, planlægger (DeepSeek, Claude, NVIDIA eller lokal), Claude-model til planlæggeren, worker (dsh, Hermes eller Claude med Opus eller Haiku), modeller, reviews, timeouts og dagsbudget. Planlæggeren og
   workeren kan også vælges med de to knapper øverst, mens et projekt kører. Forvalgene (Kun lokalt, Standard, Maks kvalitet) sætter også planlæggeren. Fanerne øverst deler dem i ⚙ Kørsel, 🧪 Modeller og test og 🖥 System (eller Alle). Ændringer
   slår igennem fra næste opgave. Her ligger også **🧪 Modeltest** (se nedenfor) og **⚡ Hastighedstest**.
+  Under modeltesten måler **⚡ Test nu** én valgt model lige nu (tokens pr. sekund) og sammenligner med, hvad modellen plejer at give.
   Under ⚙ Kørsel ligger **🧭 Stående instrukser**: faste regler til planlæggeren (fx "commit efter
   hver milepæl"), som også milepæls-reviewet skal respektere.
 - **Spørgsmål:** knapper til godkendelse, et felt til rettelser og **🧭 Spørg planlæggeren, hvad du skal svare**, som forklarer spørgsmålet og markerer det svar, den anbefaler. Du svarer stadig selv.

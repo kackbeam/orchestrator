@@ -1217,6 +1217,38 @@ _BENCH_LOCK = threading.RLock()   # the queue loop calls bench_stop while it hol
 SPEED_LOG = BENCH_DIR / "speed.log"
 
 
+def speed_error(why):
+    """Why a speed test run failed, in plain words."""
+    w = str(why or "")
+    if re.search(r"timed? ?out", w, re.I):
+        return "Svarer ikke (ventede 90 sekunder)"
+    if "DEGRADED" in w or re.search(r"Error 5\d\d", w):
+        return "Nede eller overbelastet hos udbyderen lige nu"
+    if re.search(r"Error 40[13]\b", w):
+        return "API-nøglen mangler eller bliver afvist"
+    if re.search(r"Error 404\b", w):
+        return "Kan ikke bruges med din konto (404)"
+    if re.search(r"Error 429\b", w):
+        return "For mange kald lige nu (429). Prøv igen om lidt"
+    return w[:160] or "Ukendt fejl"
+
+
+def speed_latest(rows):
+    """One model's newest test, what it usually does (up to 20 good runs before that test) and its days."""
+    start = max((i for i, r in enumerate(rows) if r.get("run") == 1), default=0)
+    avg = lambda rs, k: round(sum(r.get(k) or 0 for r in rs) / len(rs), 1) if rs else None
+    good = lambda rs: [r for r in rs if r.get("tps")]
+    now, before = rows[start:], good(rows[:start])[-20:]
+    days = {}
+    for r in rows:
+        days.setdefault(str(r.get("time") or "")[:10], []).append(r)
+    err = next((r["error"] for r in reversed(now) if r.get("error")), None)
+    return {"now": {"time": now[-1].get("time"), "tps": avg(good(now), "tps"), "t_first": avg(good(now), "t_first"),
+                    "runs": [r.get("tps") for r in now], "error": speed_error(err) if err else None},
+            "usual": avg(before, "tps"),
+            "days": [{"day": d, "tps": avg(good(rs), "tps"), "runs": len(good(rs))} for d, rs in sorted(days.items())[-7:]]}
+
+
 def speed_info():
     """The speed test's state, its log tail and the average tok/s per model (last 20 runs each)."""
     st = read_json(BENCH_DIR / "speed_status.json") or {}
@@ -1237,14 +1269,15 @@ def speed_info():
         pass
     res = []
     for m, rows in by.items():
+        latest = speed_latest(rows)
         rows = rows[-20:]
         ok = [r for r in rows if r.get("tps")]
         res.append({"model": m, "provider": rows[-1].get("provider"), "last": rows[-1].get("time"),
                     "runs": len(ok), "errors": len(rows) - len(ok),
                     "tps": round(sum(r["tps"] for r in ok) / len(ok), 1) if ok else None,
-                    "t_first": round(sum(r.get("t_first") or 0 for r in ok) / len(ok), 1) if ok else None})
+                    "t_first": round(sum(r.get("t_first") or 0 for r in ok) / len(ok), 1) if ok else None, **latest})
     res.sort(key=lambda x: -(x["tps"] or 0))
-    return {"running": running, "started": st.get("started"), "models": st.get("models"), "log": log, "results": res}
+    return {"running": running, "runs": st.get("runs"), "started": st.get("started"), "models": st.get("models"), "log": log, "results": res}
 
 
 def speed_start(body):
@@ -1270,7 +1303,8 @@ def speed_start(body):
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
     out.close()
     (BENCH_DIR / "speed_status.json").write_text(json.dumps({"pid": p.pid, "started": time.time(),
-                                                              "models": models + ([local] if local else [])}), encoding="utf-8")
+                                                              "models": models + ([local] if local else []),
+                                                              "runs": runs}), encoding="utf-8")
     return 200, "Hastighedstesten er startet"
 
 
@@ -4221,6 +4255,15 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .brun .bs{margin-top:8px;padding:6px 12px;border-radius:9px;font-size:12.5px;background:#3a2222;color:#ffc9c9;border:1px solid #6a2c2c}
 .bboard{margin-top:12px}
 #speed{margin-top:12px}
+#speed1{margin-top:12px;padding:12px;border-radius:13px;background:#1b2028;border:1px solid var(--line)}
+#speed1 h4{margin:0;font-size:15px} #speed1 .s1r{display:flex;gap:8px;margin-top:10px} #speed1 select{flex:1;min-width:0}
+#speed1 .s1r button{flex:none} #speed1 .s1n{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-top:12px}
+#speed1 .s1run{display:flex;align-items:center;gap:12px;margin-top:12px;padding:12px;border-radius:11px;background:#16243a;border:1px solid #2e5478}
+#speed1 .s1run>span{flex:1;min-width:0} #speed1 .s1run b{display:block;font-size:15px} #speed1 .s1run small{color:var(--dim);font-size:12.5px}
+#speed1 .s1run button{flex:none} #speed1 .s1run time{font-variant-numeric:tabular-nums;font-weight:600}
+#speed1 .spin{flex:none;width:30px;height:30px;border-radius:50%;border:4px solid #2e5478;border-top-color:var(--blue);animation:s1spin .9s linear infinite}
+@keyframes s1spin{to{transform:rotate(360deg)}}
+#speed1 .s1n b{font-size:30px;line-height:1.1} #speed1 .s1v{font-weight:600} #speed1 .up{color:#7ee2a0} #speed1 .dn{color:#ff9b9b} #speed1 .eq{color:#d0d7e0}
 .sptab{margin-top:10px;display:flex;flex-direction:column;gap:8px}
 .sprow{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(60px,1fr) auto;gap:4px 10px;align-items:center}
 .sprow small{grid-column:1/-1;color:var(--dim);font-size:12px}
@@ -4395,7 +4438,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
     <div id="orchc"></div></div>
   <div class="pane" id="p-set"><div id="set"><div id="setstat"><span class="si">⏳</span><span>Henter indstillinger …</span></div>
     <div id="setgrp"><button data-g="run">⚙ Kørsel</button><button data-g="test">🧪 Modeller og test</button><button data-g="sys">🖥 System</button><button data-g="all">Alle</button></div>
-    <div id="sysc" data-g="sys"></div><div id="push" data-g="sys"></div><div id="spend" data-g="sys"></div><div id="mstat" data-g="sys"></div><div id="bench" data-g="test"></div><div id="speed" data-g="test"></div><div class="presets" id="presets" data-g="run"></div><div id="setform" data-g="run"></div><div id="notec" data-g="run"></div><div id="setdiff"></div><button class="sreset" id="setreset">Nulstil alt til standard</button>
+    <div id="sysc" data-g="sys"></div><div id="push" data-g="sys"></div><div id="spend" data-g="sys"></div><div id="mstat" data-g="sys"></div><div id="bench" data-g="test"></div><div id="speed1" data-g="test"></div><div id="speed" data-g="test"></div><div class="presets" id="presets" data-g="run"></div><div id="setform" data-g="run"></div><div id="notec" data-g="run"></div><div id="setdiff"></div><button class="sreset" id="setreset">Nulstil alt til standard</button>
     <div id="setbar"><span class="n">Ingen ændringer</span><button id="setundo" disabled>Fortryd</button>
       <button class="pri" id="setsave" disabled>Gem</button></div></div></div>
   <button id="jump">↓ nyeste</button>
@@ -6524,7 +6567,66 @@ async function loadSpeed(){
   try { const r = await fetch("/api/speed", {cache: "no-store"}); if (r.ok) { speedData = await r.json(); renderSpeed(); } } catch (e) {}
 }
 setInterval(() => { if (pane === "set" && !document.hidden) loadSpeed(); }, 3000);
+const spName = (m, cloud) => m === "deepseek-flash" ? "☁ DeepSeek Flash" : (cloud.includes(m) ? "☁ NVIDIA · " : "🖥 ") + hcap((m.split("/").pop() || m).replace(/-/g, " "));
+// ⚡ One model, right now: three runs, compared with what the model usually does.
+function speed1Tick(){ const t = $("#s1t"); if (t && speedData) t.textContent = "⏱ " + mmss(Date.now() / 1000 - speedData.started); }
+setInterval(speed1Tick, 1000);
+function renderSpeed1(){
+  const e = $("#speed1"); if (!e || !setData || !speedData) return;
+  if (document.activeElement && document.activeElement.id === "s1m") return;   // the list is open
+  const nv = ((setData.options || {}).cloud_models || {}).nvidia || [], all = nv.concat("deepseek-flash");
+  let m = ""; try { m = localStorage.orchSpeed1 || ""; } catch (x) {}
+  if (!all.includes(m)) m = all[0];
+  const res = speedData.results || [], of = x => res.find(r => r.model === x), nm = x => spName(x, all);
+  const num = v => String(Math.round(v * 10) / 10).replace(".", ","), dm = d => `${+d.slice(8, 10)}/${+d.slice(5, 7)}`;
+  const run = speedData.running, mine = run && (speedData.models || []).length === 1 && speedData.models[0] === m;
+  const o = x => { const r = of(x), n = r && r.now; return `<option value="${esc(x)}"${x === m ? " selected" : ""}>${esc(nm(x).replace(/^☁ (NVIDIA · )?/, ""))}${n ? n.tps ? ` · sidst ${num(n.tps)} tok/s` : " · svarede ikke sidst" : ""}</option>`; };
+  let h = `<h4>⚡ Hvor hurtig er modellen nu?</h4><div class="bhint">Sender den samme tekst-opgave 3 gange og måler tokens pr. sekund. Tager typisk under et minut, med en langsom model et par minutter.</div>` +
+    `<div class="s1r"><select id="s1m" aria-label="Model"${mine ? " disabled" : ""}><optgroup label="Gratis (NVIDIA)">${nv.map(o).join("")}</optgroup><optgroup label="Betalt">${o("deepseek-flash")}</optgroup></select>` +
+    (mine ? `<button class="warn" id="s1stop">⛔ Stop</button>` : `<button class="pri" id="s1go"${run ? " disabled" : ""}>⚡ Test nu</button>`) + `</div>`;
+  if (mine) {
+    const done = (speedData.log || []).filter(l => / #\d+: /.test(l)), tot = speedData.runs || 3;
+    h += `<div class="s1run"><i class="spin"></i><span><b>Tester nu · kørsel ${Math.min(done.length + 1, tot)} af ${tot}</b>` +
+      `<small>${done.length ? "Indtil nu: " + done.map(l => { const t = l.match(/: ([\d.]+) tok\/s/); return t ? num(+t[1]) + " tok/s" : "fejl"; }).join(" · ") : "Svarer modellen ikke inden for 90 sekunder, stopper testen selv."}</small></span><time id="s1t"></time></div>`;
+  } else {
+    if (run) {
+      const ms = speedData.models || [], one = ms.length === 1 && all.includes(ms[0]);
+      h += `<div class="s1run"><i class="spin"></i><span><b>${ms.length === 1 ? `Tester ${esc(nm(ms[0]).replace(/^☁ (NVIDIA · )?/, ""))}` : `Tester ${ms.length} modeller`}</b>` +
+        `<small>Du kan teste denne model, når den er færdig.</small></span><time id="s1t"></time>${one ? `<button id="s1see">Vis</button>` : ""}</div>`;
+    }
+    const r = of(m), n = r && r.now;
+    if (!n) h += `<div class="bhint">Modellen er ikke målt endnu.</div>`;
+    else {
+      const when = `${n.time.slice(0, 10) === new Date().toLocaleDateString("sv-SE") ? "i dag" : dm(n.time)} kl. ${n.time.slice(11, 16)}`;
+      if (n.tps) {
+        const q = r.usual ? n.tps / r.usual : 0, pct = Math.round(Math.abs(q - 1) * 100);
+        const [c, t] = !q ? ["eq", "første måling"] : q >= 1.15 ? ["up", `▲ ${pct} % hurtigere end normalt`] : q <= .85 ? ["dn", `▼ ${pct} % langsommere end normalt`] : ["eq", "● som normalt"];
+        h += `<div class="s1n"><b>${num(n.tps)}</b><span>tok/s</span><span class="s1v ${c}">${t}</span></div>` +
+          `<div class="bhint">Målt ${when} · første ord efter ${num(n.t_first)} s · kørsler: ${n.runs.map(v => v ? num(v) : "fejl").join(", ")}${r.usual ? ` · normalt ${num(r.usual)} tok/s` : ""}</div>`;
+      } else h += `<div class="s1n"><span class="s1v dn">✘ ${esc(n.error || "Ingen måling")}</span></div><div class="bhint">Prøvet ${when}${r.usual ? ` · plejer at give ${num(r.usual)} tok/s` : ""}</div>`;
+      if (n.tps && n.error) h += `<div class="bhint dn">En kørsel fejlede: ${esc(n.error)}</div>`;
+      if (r.days.length > 1) {
+        const max = Math.max(...r.days.map(d => d.tps || 0), 1);
+        h += `<div class="sptab">` + r.days.slice().reverse().map(d => `<div class="sprow"><span class="spn">${dm(d.day)}</span><span class="spbar"><i style="width:${Math.round(100 * (d.tps || 0) / max)}%"></i></span><b>${d.tps ? num(d.tps) + " tok/s" : "svarede ikke"}</b></div>`).join("") + `</div>`;
+      }
+    }
+  }
+  if (h === e._last) return;
+  const sp = scrollParent(e), keep = sp.scrollTop;
+  e._last = h; e.innerHTML = h; sp.scrollTop = keep; speed1Tick();
+  if ($("#s1see")) $("#s1see").onclick = () => { try { localStorage.orchSpeed1 = speedData.models[0]; } catch (x) {} renderSpeed1(); };
+  $("#s1m").onchange = ev => { try { localStorage.orchSpeed1 = ev.target.value; } catch (x) {} ev.target.blur(); renderSpeed1(); };
+  if ($("#s1go")) $("#s1go").onclick = async ev => {
+    ev.target.disabled = true;
+    try { await post("/api/speed-start", {models: [$("#s1m").value], runs: 3}); await loadSpeed(); }
+    catch (x) { toast("Fejl: " + x.message); ev.target.disabled = false; }
+  };
+  if ($("#s1stop")) $("#s1stop").onclick = async () => {
+    try { await post("/api/speed-stop", {}); toast("Hastighedstesten er stoppet"); setTimeout(loadSpeed, 500); } catch (x) { toast("Fejl: " + x.message); }
+  };
+}
 function renderSpeed(){
+  renderSpeed1();
   const e = $("#speed"); if (!e || !setData || !speedData) return;
   if (e.contains(document.activeElement) && document.activeElement.tagName === "SELECT") return;
   const cm = (setData.options && setData.options.cloud_models) || {};
@@ -6532,8 +6634,8 @@ function renderSpeed(){
   const ol = ((setData.options && setData.options.ollama) || []).filter(m => !/vl:|vision/i.test(m));
   if (!speedSel) speedSel = new Set(cloud);
   const run = speedData.running;
-  const nm = m => m === "deepseek-flash" ? "☁ DeepSeek Flash" : (cloud.includes(m) ? "☁ NVIDIA · " : "🖥 ") + hcap((m.split("/").pop() || m).replace(/-/g, " "));
-  let h = `<details class="bq" id="spdet"${speedOpen || run ? " open" : ""}><summary>⚡ Hastighedstest (tokens pr. sekund)${run ? " · kører" : ""}</summary>`;
+  const nm = m => spName(m, cloud), many = run && (speedData.models || []).length > 1;   // a test of one model shows in the card above
+  let h = `<details class="bq" id="spdet"${speedOpen || many ? " open" : ""}><summary>⚡ Hastighedstest af flere modeller${run ? " · kører" : ""}</summary>`;
   h += `<div class="bhint">Sender den samme tekst-opgave til hver model og måler, hvor hurtigt den skriver. Ingen værktøjer og ingen bedømmelse. Kør den helst, mens modeltesten ikke bruger de samme modeller.</div>`;
   if (!run) {
     h += `<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:13px;margin:6px 0">` + cloud.map(m => `<label><input type="checkbox" class="spc" value="${esc(m)}"${speedSel.has(m) ? " checked" : ""}> ${esc(nm(m))}</label>`).join("") + `</div>`;
