@@ -279,8 +279,8 @@ running and shows all projects. The interface is in Danish.
   command shows all of it.
 - **Live:** the model's thoughts and actions as it writes. Tool calls have coloured chips, and
   a JSON answer (e.g. a review or a plan) is shown as quiet code with the field names
-  highlighted. On the phone 💭 Overvejelser has a tab of its own, and 📋 To-do stands beside
-  🛠 Handlinger. Each thinking round is a card that folds; folded, its header shows the start
+  highlighted. On the phone 📋 To-do has a tab of its own, Live shows 🛠 Handlinger only, and
+  💭 Overvejelser is not shown. Each thinking round is a card that folds; folded, its header shows the start
   of the first thought.
 - **Plan:** a tree of milestones and tasks on the left and a large info window on the right.
   Choose a milestone to read in plain words how it went, why it was made, what each task gave,
@@ -330,8 +330,8 @@ centred column, and Live shows its three panes side by side.
 | ![Plan](docs/screenshots/phone-plan.png) | ![Live](docs/screenshots/phone-live.png) | ![Settings](docs/screenshots/phone-settings.png) |
 
 **Live** shows the model's thoughts, its actions (read, edit, run) and a to-do list. On a
-computer they are three equal panes side by side. On the phone 📋 To-do stands beside
-🛠 Handlinger, and 💭 Overvejelser has a tab of its own.
+computer they are three equal panes side by side. On the phone Live shows 🛠 Handlinger alone,
+📋 To-do has a tab of its own, and 💭 Overvejelser is not shown.
 
 ![Live view on a computer](docs/screenshots/desktop-live.png)
 

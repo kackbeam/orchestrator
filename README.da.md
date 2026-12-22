@@ -274,7 +274,7 @@ viser alle projekter.
   den hele.
 - **Live:** modellens overvejelser og handlinger, mens den skriver. Værktøjskald har farvede
   mærker, og svar i JSON (fx reviews og planer) vises som dæmpet kode med fremhævede feltnavne.
-  På telefonen har 💭 Overvejelser sin egen fane, og 📋 To-do står ved siden af 🛠 Handlinger.
+  På telefonen har 📋 To-do sin egen fane, Live viser kun 🛠 Handlinger, og 💭 Overvejelser vises ikke.
   Hver tankerunde er et kort, der kan foldes sammen; foldet viser overskriften begyndelsen af
   den første tanke.
 - **Plan:** et træ med milepæle og opgaver til venstre og et stort infovindue til højre. Vælg
@@ -324,8 +324,8 @@ alle faner i én fælles kolonne på midten, og Live viser sine tre vinduer side
 | ![Plan](docs/screenshots/phone-plan.png) | ![Live](docs/screenshots/phone-live.png) | ![Indstillinger](docs/screenshots/phone-settings.png) |
 
 **Live** viser modellens overvejelser, dens handlinger (læs, ret, kør) og en to-do-liste. På
-computeren står de som tre lige store vinduer side om side. På telefonen står 📋 To-do ved
-siden af 🛠 Handlinger, og 💭 Overvejelser har sin egen fane.
+computeren står de som tre lige store vinduer side om side. På telefonen viser Live kun
+🛠 Handlinger, 📋 To-do har sin egen fane, og 💭 Overvejelser vises ikke.
 
 ![Live-visning på en computer](docs/screenshots/desktop-live.png)
 
