@@ -3186,7 +3186,8 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #qpick .qg{margin:10px 6px 4px;font-size:11.5px;letter-spacing:.05em;color:var(--dim);text-transform:uppercase}
 #qpick .qo{display:flex;width:100%;align-items:center;gap:8px;text-align:left;padding:9px 10px;margin:2px 0;border-radius:10px;border:1px solid transparent;background:none;color:var(--text);font:inherit;font-size:14px;cursor:pointer}
 #qpick .qo:hover{background:#232833} #qpick .qo.cur{border-color:#3b5f8a;background:#1c2634}
-#qpick .qo small{margin-left:auto;color:var(--dim);font-size:11.5px}
+#qpick .qo small{color:var(--dim);font-size:11.5px} #qpick .qr{margin-left:auto;display:flex;align-items:center;gap:10px;flex:none}
+#qpick .qo em{font-style:normal;font-size:12px;font-weight:600;min-width:86px;text-align:right;color:var(--green);font-variant-numeric:tabular-nums} #qpick .qo em.slow{color:var(--amber)} #qpick .qo em.bad{color:#ff9b9b;font-weight:400}
 @media (max-width:640px){ #hpw{font-size:11.5px;gap:3px} #hpw .pw,#hpw button.pw{padding:2px 7px} #hpw .lb{display:none} }
 #pj{position:fixed;left:0;right:0;top:0;z-index:41;max-height:85vh;overflow:auto;background:var(--panel);
   border-bottom:1px solid var(--line);border-radius:0 0 16px 16px;padding:12px 12px 14px;
@@ -5457,10 +5458,19 @@ async function qpOpen(kind){
     for (const m of (o.dsh || [])) add("🖥 " + niceModel(m), {cloud: "off", worker: "dsh", dsh_model: m}, cl === "off" && st.dsh_model === m);
     for (const m of (o.dsh || []).slice(0, 3)) add("🖥 " + niceModel(m) + " + sky ved fejl", {cloud: "auto", worker: "dsh", dsh_model: m}, cl === "auto" && st.dsh_model === m, "skyen tager over");
   }
+  let sp = []; try { sp = (await (await fetch("/api/speed", {cache: "no-store"})).json()).results || []; } catch (e) {}
+  const tag = ch => {   // the model's newest speed test
+    const m = ch.nvidia_planner_model || ch.dsh_model || ch.cloud_model || (ch.planner === "deepseek" ? st.deepseek_model || "deepseek-flash" : ch.planner === "local" ? st.local_model : ch.cloud_provider === "deepseek" ? "deepseek-flash" : "");
+    const x = m && sp.find(v => v.model === m), n = x && x.now; if (!n || !n.time) return "";
+    const d = new Date(n.time.replace(" ", "T")), old = d.toDateString() !== new Date().toDateString() ? ` · ${d.getDate()}/${d.getMonth() + 1}` : "";
+    const tip = `Hastighedstest ${n.time.slice(0, 16)}` + (n.error ? `: ${n.error}` : "") + (x.usual ? `. Normalt ${Math.round(x.usual)} tok/s` : "");
+    const bad = /^Svarer ikke/.test(n.error || "") ? "svarede ikke" : /^Nede/.test(n.error || "") ? "nede" : "fejlede";
+    return `<em class="${!n.tps ? "bad" : n.tps < 15 ? "slow" : ""}" title="${esc(tip)}">${n.tps ? `⚡ ${n.tps < 10 ? n.tps.toFixed(1).replace(".", ",") : Math.round(n.tps)} tok/s` : bad}${old}</em>`;
+  };
   $("#qpb").innerHTML = `<h3>${kind === "planner" ? "🧠 Vælg planlægger" : "🛠 Vælg worker"}</h3>` +
-    `<div class="qn">Gemmes nu og bruges fra næste opgave. Den opgave, der kører, gøres færdig først.</div>` +
+    `<div class="qn">Gemmes nu og bruges fra næste opgave. Den opgave, der kører, gøres færdig først.${sp.length ? " ⚡ er farten i den seneste hastighedstest." : ""}</div>` +
     items.map((x, i) => x.g ? `<div class="qg">${esc(x.g)}</div>` :
-      `<button class="qo${x.cur ? " cur" : ""}" data-i="${i}">${esc(x.label)}${x.cur ? " ✓" : ""}${x.note ? `<small>${esc(x.note)}</small>` : ""}</button>`).join("");
+      `<button class="qo${x.cur ? " cur" : ""}" data-i="${i}">${esc(x.label)}${x.cur ? " ✓" : ""}<span class="qr">${x.note ? `<small>${esc(x.note)}</small>` : ""}${tag(x.ch)}</span></button>`).join("");
   $("#qpb").querySelectorAll(".qo").forEach(b => b.onclick = async () => {
     const x = items[+b.dataset.i];
     try { await post("/api/settings", {changes: x.ch}); setData = null; setLoaded = false;
