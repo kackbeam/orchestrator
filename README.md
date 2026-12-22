@@ -287,7 +287,7 @@ running and shows all projects. The interface is in Danish.
   the worker can also be chosen with the two pills at the top while a project runs. The presets (Kun lokalt, Standard, Maks kvalitet) set the planner too. The tabs at the top split them into
   ⚙ Kørsel, 🧪 Modeller og test and 🖥 System (or Alle). Changes take
   effect from the next task. The **🧪 Model test** and **⚡ Speed test** live here too (see below).
-  Below the model test, **⚡ Test nu** measures one chosen model right now (tokens per second) and compares it with what the model usually does.
+  Under **⚡ Hvor hurtig er modellen nu?**, **⚡ Test nu** measures one chosen model right now (3 runs, tokens per second), says whether it is faster or slower than usual and shows the result per day.
   Under ⚙ Kørsel are the **🧭 Stående instrukser** (standing instructions): fixed rules for the
   planner (e.g. "commit after every milestone") that the milestone review must respect too.
 - **Questions:** buttons for approval, a field for corrections and **🧭 Spørg planlæggeren, hvad du skal svare** (ask the planner what to answer), which explains the question and marks the answer it recommends. You still answer yourself.
