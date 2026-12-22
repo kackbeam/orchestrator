@@ -492,6 +492,7 @@ def project_state(orch):
         "goal": str(plan.get("goal") or "")[:20000],
         "user_note": user_note(orch).strip(),
         "cloud_usd": spent.get("usd"),
+        "planner_context": read_json(orch / "logs" / "planner-context.json") or None,
         "task_spent": {"id": spent.get("task_id"), "usd": spent.get("task_usd")},
         "timeout_min": _timeout_min(orch, run),
         "settings_pending": bool(running and run.get("settings", "") != settings_sig(orch)),
@@ -3563,6 +3564,7 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
   color:var(--text);font-variant-numeric:tabular-nums;padding-bottom:7px}
 .hring small{position:absolute;left:0;right:0;bottom:13px;text-align:center;font-size:9px;letter-spacing:.06em;color:var(--dim)}
 .hring.off{opacity:.35}
+#planng,.gl-phone{display:none}   /* the phone shows two gauges: the worker's and the planner's context */
 @property --p{syntax:'<number>';inherits:false;initial-value:0}
 /* the filled part runs green -> yellow -> red along the ring, like a real gauge */
 .hring .gv{display:none}
@@ -3570,7 +3572,7 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
   background:conic-gradient(#3fcf6e 0%,#3fcf6e 45%,#f2c84b 62%,#f2c84b 74%,#ef5350 88%,#ef5350 100%);
   -webkit-mask:radial-gradient(farthest-side,transparent 69%,#000 71%,#000 92%,transparent 94%),conic-gradient(#000 calc(var(--p)*1%),transparent 0);
   -webkit-mask-composite:source-in;mask-composite:intersect;transition:--p .8s}
-@media (max-width:640px){ #hnow{padding-right:112px} #ramg,#tmpg{display:none} #ctxg small{font-size:6.5px} #vramg{display:none} .hring{width:48px;height:48px} #rings{right:7px} .hring b{font-size:12px;padding-bottom:6px} .hring small{bottom:10px;font-size:8px} }
+@media (max-width:640px){ #hnow{padding-right:112px} #ramg,#tmpg{display:none} #vramg,#gpug,.gl-pc{display:none} #planng{display:block} .gl-phone{display:inline} #ctxg small,#planng small{font-size:7px;letter-spacing:.02em} .hring{width:48px;height:48px} #rings{right:7px} .hring b{font-size:12px;padding-bottom:6px} .hring small{bottom:10px;font-size:8px} }
 #hnow .hwt:empty{display:none}
 #hnow .hwt .wb{flex:1;min-width:60px;max-width:520px;height:9px;border-radius:5px;background:#2a2e36;overflow:hidden;position:relative}
 #hnow .hwt .wb i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:linear-gradient(90deg,#b8862a,var(--amber));transition:width .9s linear}
@@ -4699,7 +4701,7 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
     <span class="hc" id="hel"></span><span class="hctx" id="hctx"></span></div>
     <div class="hdo" id="hdo"><span class="hact" id="hact"></span><span class="hwhim" id="hwhim"></span></div>
     <div class="hwt" id="hwt"></div>
-    <div id="rings"><div class="hring off" id="ctxg" title="Workerens kontekst"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="ctxv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="ctxp">–</b><small>KONTEKST</small></div><div class="hring" id="vramg" title="Grafikkortets hukommelse"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="vramv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="vramp">–</b><small>VRAM</small></div><div class="hring" id="ramg" title="Arbejdshukommelse (RAM)"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="ramv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="ramp">–</b><small>RAM</small></div><div class="hring" id="gpug" title="Grafikkort"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="gpuv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="gpup">–</b><small>GPU</small></div><div class="hring" id="tmpg" title="Grafikkortets temperatur"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="tmpv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="tmpp">–</b><small>TEMP</small></div></div></div>
+    <div id="rings"><div class="hring off" id="ctxg" title="Workerens kontekst"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="ctxv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="ctxp">–</b><small><span class="gl-pc">KONTEKST</span><span class="gl-phone">WORKER</span></small></div><div class="hring off" id="planng" title="Planlæggerens kontekst"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="plannp">–</b><small>PLANNER</small></div><div class="hring" id="vramg" title="Grafikkortets hukommelse"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="vramv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="vramp">–</b><small>VRAM</small></div><div class="hring" id="ramg" title="Arbejdshukommelse (RAM)"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="ramv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="ramp">–</b><small>RAM</small></div><div class="hring" id="gpug" title="Grafikkort"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="gpuv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="gpup">–</b><small>GPU</small></div><div class="hring" id="tmpg" title="Grafikkortets temperatur"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="tmpv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="tmpp">–</b><small>TEMP</small></div></div></div>
   <div id="xp" class="none"><div id="xpw"><span id="xpt"></span><div id="xps"></div></div><span id="xpn"></span></div>
 </header>
 <div id="qback"></div>
@@ -5055,6 +5057,7 @@ function hnow(){
       $("#ctxp").textContent = on ? Math.round(p) + "%" : "–";
       hset("ctx", p);
       g.title = on ? `Workerens kontekst: ${c[1]}k af ${c[2]}k tokens` + (lstat.tps ? ` · ${lstat.tps} tok/s` : "") : "Workerens kontekst (ingen model i gang)"; } }
+  hplan(s, run);
   $("#hact").textContent = hcap(act);
   $("#hdo").title = (t ? t.id + " " + (t.title || "") : hsub) + (tip ? "\n" + tip : "");
   const wh = $("#hwhim"); wh.textContent = fun ? hwhim(ph) : ""; wh.className = "hwhim" + (ph === "idle" ? " plain" : "");
@@ -7780,6 +7783,14 @@ async function loadGpu(){
 }
 setInterval(() => { if (!document.hidden) loadGpu(); }, 5000);
 setTimeout(loadGpu, 500);
+function hplan(s, run){   // the planner's context in its newest call (each call starts empty); phone only
+  const g = $("#planng"), c = s.planner_context, on = !!(run && c && c.used && c.of && s.run && c.planner === s.run.planner);
+  const p = on ? Math.min(100, c.used / c.of * 100) : 0, k = n => Math.round(n / 1024) + "k";
+  g.classList.toggle("off", !on);
+  $("#plannp").textContent = !on ? "–" : p < 1 ? "<1%" : Math.round(p) + "%";
+  hset("plann", p);
+  g.title = on ? `Planlæggerens kontekst i seneste kald: ${k(c.used)} af ${k(c.of)} tokens · ${c.model} · ${c.label}` : "Planlæggerens kontekst (intet kald endnu)";
+}
 function hset(id, pct){   // fill a header gauge to pct %
   const a = document.querySelector(`#${id}g .arc`); if (a) a.style.setProperty("--p", Math.max(0, Math.min(100, +pct || 0)).toFixed(1));
 }

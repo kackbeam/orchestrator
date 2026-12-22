@@ -16,7 +16,7 @@ Usage:
 import base64, argparse, datetime, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, urllib.error, urllib.request
 from pathlib import Path
 import urllib.parse
-from orch_common import cloud_config, WORKER_RULES, parse_cloud_pool, bench_score, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
+from orch_common import cloud_config, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
 
 # ---------------------------------------------------------------- settings from the web page
 # The phone page's ⚙ tab saves <project>/.orch/settings.json. The `run` child reads it here,
@@ -929,10 +929,10 @@ def claude_live_line(live, line):
     live.tick()
 
 
-def claude_cli_call(system, user, schema, timeout=600, model=None, live=True):
+def claude_cli_call(system, user, schema, timeout=600, model=None, live=True, on_result=None):
     """One question to Claude through the Claude Code CLI (claude -p), which runs on the user's
     Claude subscription. No tools, no MCP, no session saved; the prompt goes in on stdin.
-    Returns the parsed JSON answer, or raises RuntimeError."""
+    Returns the parsed JSON answer, or raises RuntimeError. on_result gets Claude Code's whole result (tokens, model)."""
     exe = shutil.which("claude")
     if not exe:
         raise RuntimeError("Claude Code (claude) er ikke installeret")
@@ -957,6 +957,8 @@ def claude_cli_call(system, user, schema, timeout=600, model=None, live=True):
         raise RuntimeError("Claude Code gav ikke et brugbart svar")
     if r.get("type") != "result":   # plain json with a schema: newer versions print the answer itself
         return r
+    if on_result:
+        on_result(r)
     if r.get("is_error"):
         raise RuntimeError(f"Claude Code: {r.get('result') or r.get('terminal_reason')}")
     out = r.get("structured_output")
@@ -2207,6 +2209,17 @@ def ollama_chat(body, timeout):
     return out
 
 
+def claude_context(r, model=""):
+    """How much context a Claude Code call used, from its result object: {"used", "of", "model"} or None."""
+    u = r.get("usage") if isinstance(r.get("usage"), dict) else {}
+    used = sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"))
+    models = r.get("modelUsage") if isinstance(r.get("modelUsage"), dict) else {}
+    name, info = max(((k, v) for k, v in models.items() if isinstance(v, dict)),
+                     key=lambda x: x[1].get("outputTokens") or 0, default=(model, {}))
+    of = info.get("contextWindow") or MODEL_CONTEXT_K.get(model, 0) * 1024
+    return {"used": used, "of": of, "model": name or model} if used and of else None
+
+
 class ClaudePlanner:
     name = "claude"
 
@@ -2222,7 +2235,8 @@ class ClaudePlanner:
         # First the Claude Code CLI (the user's subscription, no API credit needed), then the API key
         try:
             say(f"  claude: via Claude Code (abonnement), model: {self.model or 'Claude Codes standard'}")
-            return claude_cli_call(system, user, schema, model=self.model or None)
+            return claude_cli_call(system, user, schema, model=self.model or None,
+                                   on_result=lambda r: setattr(self, "context", claude_context(r, self.model)))
         except Exception as e:
             say(f"  claude CLI kunne ikke svare ({str(e)[:160]}), prøver API-nøglen")
         try:
@@ -2245,6 +2259,7 @@ class ClaudePlanner:
         if r.stop_reason == "max_tokens":
             raise RuntimeError("Claude-svaret blev afskåret (max_tokens)")
         u = r.usage
+        self.context = {"used": u.input_tokens + u.output_tokens, "of": MODEL_CONTEXT_K["opus"] * 1024, "model": CLAUDE_MODEL}
         self.cost += u.input_tokens * 4e-6 + u.output_tokens * 20e-6
         say(f"  claude: {u.input_tokens} ind / {u.output_tokens} ud tokens "
             f"(ca. ${self.cost:.2f} i alt denne kørsel)")
@@ -2321,6 +2336,9 @@ class LocalPlanner:
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": user}],
         }, self.timeout)
+        if self.num_ctx:
+            self.context = {"used": (out.get("prompt_eval_count") or 0) + (out.get("eval_count") or 0),
+                            "of": self.num_ctx, "model": self.model}
         say(f"  lokal planner: {out.get('prompt_eval_count')} ind / {out.get('eval_count')} ud tokens")
         return out
 
@@ -2509,6 +2527,8 @@ class DeepSeekPlanner:
             out = self._chat(body)
             u = out.get("usage", {})
             self.last_usage = u
+            self.context = {"used": (u.get("prompt_tokens") or 0) + (u.get("completion_tokens") or 0),
+                            "of": MODEL_CONTEXT_K.get(self.model, 0) * 1024, "model": self.model}
             cost = ""
             if type(self) is DeepSeekPlanner:   # reviews add their own cost
                 hit = u.get("prompt_cache_hit_tokens", 0)
@@ -3924,7 +3944,25 @@ def pcall(planner, label, *args, **kw):
     """planner.call with a label for the live view."""
     global PLANNER_LABEL
     PLANNER_LABEL = label
-    return planner.call(*args, **kw)
+    planner.context = None   # set by the call: {"used": tokens in and out, "of": the context window, "model"}
+    try:
+        return planner.call(*args, **kw)
+    finally:
+        save_planner_context(planner, label)
+
+
+def save_planner_context(planner, label):
+    """The context the planner's newest call used, for the gauge on the phone. Reviews (their own names) do not count."""
+    c = getattr(planner, "context", None)
+    name = getattr(planner, "name", "")
+    if not PLANNER_LIVE_DIR or name not in PLANNER_NAMES or not isinstance(c, dict) or not c.get("used") or not c.get("of"):
+        return
+    try:
+        tmp = PLANNER_LIVE_DIR / "planner-context.tmp"
+        tmp.write_text(json.dumps({**c, "planner": name, "label": label, "at": time.time()}, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, PLANNER_LIVE_DIR / "planner-context.json")
+    except OSError:   # only a gauge
+        pass
 
 
 def claude_worker_note():

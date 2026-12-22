@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Planner context gauge on the phone:** the two gauges at the top are now WORKER and PLANNER context. PLANNER shows how much
+  of its context window the planner used in its newest call. The GPU gauge is only on the computer now.
 - **Swipe between the tabs on the phone:** left for the next tab, right for the previous one. Code blocks and tables that
   scroll sideways, text fields and the edges of the screen are left alone.
 - **Simpler phone tabs:** 📋 To-do has its own tab, 🛠 Handlinger has the full width in Live, and the 💭 Overvejelser tab is
