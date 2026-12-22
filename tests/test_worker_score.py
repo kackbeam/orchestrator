@@ -125,6 +125,24 @@ class RunTest(unittest.TestCase):
                 mock.patch.object(o, "run_capped", return_value=(0, json.dumps({"type": "result", "is_error": True, "result": "limit"}), "")):
             self.assertRaises(RuntimeError, o.claude_cli_call, "s", "u", {}, live=False)
 
+    def test_scores_from_outside_are_saved_by_the_run(self):
+        import orchestrator as o
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "worker_scores.json"
+            sc = {"by": "Claude", "workers": [{"model": "x", "score": 8}]}
+            st = mock.Mock(logs=Path(d), data={"milestones": [
+                {"title": "A", "status": "done"}, {"title": "B", "status": "approved"}, {"title": "C", "status": "done", "worker_score": {"old": 1}}]})
+            f.write_text(json.dumps([{"title": t, "score": sc} for t in "ABC"]), encoding="utf-8")
+            with mock.patch.object(o, "say"):
+                o.import_scores(st)
+                self.assertEqual([m.get("worker_score") for m in st.data["milestones"]], [sc, None, {"old": 1}])
+                st.save.assert_called_once()
+                self.assertFalse(f.exists())
+                f.write_text("{broken", encoding="utf-8")
+                o.import_scores(st)
+            self.assertFalse(f.exists())
+            st.save.assert_called_once()
+
     def test_saved_on_the_milestone(self):
         o, m, _ = self.run_it()
         self.assertEqual(o.score_text(m), "m 7/10")

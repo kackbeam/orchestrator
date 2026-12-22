@@ -1305,6 +1305,32 @@ def score_workers(st, m):
         return None
 
 
+def import_scores(st):
+    """Scores given from outside while the project runs (.orch/logs/worker_scores.json: [{"title", "score"}]).
+    The run keeps the plan in memory, so only the run itself may save them on the milestones."""
+    f = st.logs / "worker_scores.json"
+    if not f.is_file():
+        return
+    try:
+        n = 0
+        for x in json.loads(f.read_text(encoding="utf-8-sig")):
+            for m in (st.data or {}).get("milestones") or []:
+                if m.get("title") == x["title"] and m.get("status") == "done" and not m.get("worker_score") \
+                        and isinstance(x["score"].get("workers"), list):
+                    m["worker_score"] = x["score"]
+                    n += 1
+        if n:
+            st.save()
+            say(f"⭐ Karakter til workeren hentet for {n} tidligere milepæl{'e' if n > 1 else ''}")
+        f.unlink()
+    except Exception as e:   # extra information only
+        say(f"  worker_scores.json kunne ikke bruges: {e}")
+        try:
+            os.replace(f, f.with_suffix(".bad"))
+        except OSError:
+            pass
+
+
 def score_text(m):
     ws = (m.get("worker_score") or {}).get("workers") or []
     return ", ".join(f"{w['model']} {w['score']}/10" for w in ws)
@@ -4362,6 +4388,7 @@ def cmd_run(st, planner):
     global ACTIVE_PLANNER
     ACTIVE_PLANNER = planner
     while True:
+        import_scores(st)
         m = st.current()
         if m is None:
             if check_pause(st):
