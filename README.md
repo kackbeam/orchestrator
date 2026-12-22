@@ -256,7 +256,7 @@ running and shows all projects. The interface is in Danish.
   top, next to the project name, two small pills show the planner and the worker on the current
   task, e.g. 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B. Tap a pill to switch planner or
   worker; the choice is saved at once and used from the next task, and the list shows each
-  model's speed from the latest speed test. The worker pill also shows
+  model's context window and speed from the latest speed test. The worker pill also shows
   the worker's speed on its last model call, e.g. ⚡ 42 tok/s – with ≈ in front when it is
   approximate. On the
   right of the card are five rings that fill like a gauge: the filled part runs green →
