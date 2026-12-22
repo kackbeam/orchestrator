@@ -118,6 +118,7 @@ left off.
 | 🟠 **Claude Code as worker** | Choose Claude (Opus or Haiku) as the worker for every task: it runs on your Claude subscription, with no API cost. DeepSeek is then only used for reviews. If the subscription limit is reached, the run waits; if Claude isn't signed in, it asks you. |
 | 🕵️ **Cheat guard** | Stops if test files are changed without permission or diagnostic/mock code shows up. |
 | 🔍 **Review** | A cloud model reviews new tests, every finished milestone, and a worker that goes in circles. |
+| ⭐ **Worker score** | After each milestone the worker model gets a short review and a 1–10 score, shown in the Plan tab with the counted facts behind it. Claude grades it by default (`ORCH_WORKER_SCORE`, or under ⚙); a project that keeps everything local gets a score calculated from the numbers. |
 | 📱 **Phone web view** | Log, live view of the model, plan, answering questions, pause and settings. |
 | 🔔 **Push notifications** | Notification via ntfy when it stops, asks something or gets stuck. |
 | 🗂️ **Multiple projects** | One shared web page for all projects. Start and pause from the phone. |
@@ -130,7 +131,7 @@ left off.
 | 💡 **Feature wish** | Ask for a new feature from the web view or with `ønske`. The planner takes it into the next milestone with code, test and documentation; a planned wish is written into the goal. **✨ Gør ønsket mere præcist** lets the planner turn a short wish into a precise order first, which you can change before you send it. |
 | 🌅 **Morning report** | Push and a foldable card on the web view with the night's result: passed, failed, cost and whether anything is waiting. |
 | 🧾 **Task details and timeline** | Commit diff, test output and review per task, a timeline of the attempts and one of the milestones in Plan. |
-| 📜 **Orchestrator tab** | Shows the worker's fixed rules and the latest worker prompts with the worker and model each attempt got (and whether the model changed), lets you add your own rules to every worker attempt from the next one, and set the worker timeout, daily DeepSeek budget, milestone and test review, max ☁ tasks per milestone, cloud worker, cloud thinking, a cloud model pool to pick from per cloud task and when Claude takes over as worker after failures. |
+| 📜 **Orchestrator tab** | Shows the worker's fixed rules and the latest worker prompts with the worker and model each attempt got (and whether the model changed), lets you add your own rules to every worker attempt from the next one, and set the worker timeout, daily DeepSeek budget, milestone and test review, the worker score, max ☁ tasks per milestone, cloud worker, cloud thinking, a cloud model pool to pick from per cloud task and when Claude takes over as worker after failures. |
 | 📄 **Documentation** | The **Dokumentation** tab shows a file tree of the project's and the orchestrator's doc files and wiki copies and reads each one: Markdown rendered, links between docs and pictures working, and a filter to find files. Only doc files can be read. |
 | ⏭️ **Project queue** | Several projects in a queue that start by themselves when the running one stops. |
 | 👆 **Answer from the push** | The question's choices (e.g. Yes / Commit) are buttons in the push, with one-time codes. |
@@ -286,7 +287,7 @@ running and shows all projects. The interface is in Danish.
   [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#plan).
 - **Orchestrator:** the worker's fixed rules as they are written, your own extra rules (saved with the settings and added to every worker prompt from the next attempt), the worker timeout, daily DeepSeek budget, milestone and test review on/off, max ☁ tasks per milestone, the cloud worker (on / off / cloud only), the cloud thinking level, when Claude takes over as worker after failed attempts, a cloud model pool the orchestrator picks from per cloud task, and the prompt each worker attempt got.
 - **Dokumentation:** a file tree of the project's and the orchestrator's Markdown documentation and wiki copies, with a reader for each file (see [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#dokumentation)).
-- **⚙ Settings:** cloud worker, planner (DeepSeek, Claude, NVIDIA or local), Claude model for the planner, worker (dsh, Hermes or Claude with Opus or Haiku), models, reviews, timeouts and daily budget. The planner and
+- **⚙ Settings:** cloud worker, planner (DeepSeek, Claude, NVIDIA or local), Claude model for the planner, worker (dsh, Hermes or Claude with Opus or Haiku), models, reviews, the worker score, timeouts and daily budget. The planner and
   the worker can also be chosen with the two pills at the top while a project runs. The presets (Kun lokalt, Standard, Maks kvalitet) set the planner too. The tabs at the top split them into
   ⚙ Kørsel, 🧪 Modeller og test and 🖥 System (or Alle). Changes take
   effect from the next task. The **🧪 Model test** and **⚡ Speed test** live here too (see below).
@@ -478,6 +479,7 @@ important:
 | `ORCH_REVIEW_TESTS` | 1 | `0` turns test review off |
 | `ORCH_REVIEW_MILESTONE` | 1 | `0` turns milestone review off |
 | `ORCH_DOC_GATE` | 1 | `0` turns off re-running the milestone's gate after the documentation step |
+| `ORCH_WORKER_SCORE` | `claude` | Who grades the worker model after each milestone: `claude`, `deepseek` or `0` (off) |
 | `ORCH_WEB_PORT` | 8765 | The web view's port |
 | `ORCH_WEB_HOST` | `0.0.0.0` | `127.0.0.1` hides the page from the home network |
 | `ORCH_NTFY` | | ntfy topic or address instead of `notify.txt` |

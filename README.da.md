@@ -117,6 +117,7 @@ hvor du slap.
 | 🟠 **Claude Code som worker** | Vælg Claude (Opus eller Haiku) som worker til alle opgaver: den kører på dit Claude-abonnement uden API-pris. DeepSeek bruges så kun til reviews. Er abonnementets grænse nået, venter kørslen; mangler login, spørger den. |
 | 🕵️ **Snyd-vagt** | Stopper, hvis testfiler ændres uden lov, eller der dukker diagnose- og mock-kode op. |
 | 🔍 **Review** | En cloud-model gennemgår nye tests, hver færdig milepæl og en worker, der går i ring. |
+| ⭐ **Worker-karakter** | Efter hver milepæl får worker-modellen et kort review og en karakter fra 1 til 10, vist på Plan-fanen med tallene bag. Claude bedømmer som standard (`ORCH_WORKER_SCORE`, eller under ⚙); et projekt, der kun kører lokalt, får en karakter regnet ud fra tallene. |
 | 📱 **Webside til telefonen** | Log, live-visning af modellen, plan, svar på spørgsmål, pause og indstillinger. |
 | 🔔 **Push-beskeder** | Besked via ntfy, når den stopper, spørger om noget eller sidder fast. |
 | 🗂️ **Flere projekter** | Én fælles webside til alle projekter. Start og pause fra telefonen. |
@@ -129,7 +130,7 @@ hvor du slap.
 | 💡 **Ønske** | Bed om en ny funktion fra websiden eller med `ønske`. Planlæggeren tager den med i næste milepæl med kode, test og dokumentation; et planlagt ønske skrives ind i målet. **✨ Gør ønsket mere præcist** lader først planlæggeren skrive et kort ønske om til en præcis bestilling, som du kan rette, før du sender den. |
 | 🌅 **Morgenrapport** | Push og et sammenklappeligt kort på websiden med nattens resultat: bestået, fejlet, pris og om noget venter. |
 | 🧾 **Opgavedetaljer og tidslinje** | Commit-diff, testoutput og review pr. opgave, en tidslinje over forsøgene og en over milepælene i Plan. |
-| 📜 **Orchestrator-fane** | Viser workerens faste regler og de seneste worker-prompts med worker og model pr. forsøg (og om modellen er skiftet), lader dig tilføje egne regler til hvert worker-forsøg fra det næste, og sætte worker-timeout, dagsbudget for DeepSeek, milepæls- og test-review, højst antal ☁-opgaver pr. milepæl, cloud-worker, cloud-tænkning, en cloud-modelpulje at vælge fra pr. cloud-opgave og hvornår Claude tager over som worker efter fejl. |
+| 📜 **Orchestrator-fane** | Viser workerens faste regler og de seneste worker-prompts med worker og model pr. forsøg (og om modellen er skiftet), lader dig tilføje egne regler til hvert worker-forsøg fra det næste, og sætte worker-timeout, dagsbudget for DeepSeek, milepæls- og test-review, karakter til workeren, højst antal ☁-opgaver pr. milepæl, cloud-worker, cloud-tænkning, en cloud-modelpulje at vælge fra pr. cloud-opgave og hvornår Claude tager over som worker efter fejl. |
 | 📄 **Dokumentation** | Fanen **Dokumentation** viser et filtræ over projektets og orchestratorens dokumentfiler og wiki-kopier og læser hver enkelt: Markdown vist, links mellem dokumenter og billeder virker, og et filter finder filer. Kun dokumentfiler kan læses. |
 | ⏭️ **Projektkø** | Flere projekter i kø, der starter af sig selv, når det kørende stopper. |
 | 👆 **Svar fra push** | Spørgsmålets valg (fx Ja / Commit) er knapper i push-beskeden, med engangskoder. |
@@ -281,7 +282,7 @@ viser alle projekter.
   [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#plan).
 - **Orchestrator:** workerens faste regler som de står, dine egne ekstra regler (gemmes med indstillingerne og føjes til hver worker-prompt fra næste forsøg), worker-timeout, dagsbudget for DeepSeek, milepæls- og test-review til/fra, højst antal ☁-opgaver pr. milepæl, cloud-worker (Til / Fra / Kun sky), cloud-tænkning, hvornår Claude tager over som worker efter fejlede forsøg, en cloud-modelpulje, som orchestratoren vælger model fra pr. cloud-opgave, og prompten, som hvert worker-forsøg fik.
 - **Dokumentation:** et filtræ over projektets og orchestratorens Markdown-dokumentation og wiki-kopier med en læsevisning til hver fil (se [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#dokumentation)).
-- **⚙ Indstillinger:** cloud-worker, planlægger (DeepSeek, Claude, NVIDIA eller lokal), Claude-model til planlæggeren, worker (dsh, Hermes eller Claude med Opus eller Haiku), modeller, reviews, timeouts og dagsbudget. Planlæggeren og
+- **⚙ Indstillinger:** cloud-worker, planlægger (DeepSeek, Claude, NVIDIA eller lokal), Claude-model til planlæggeren, worker (dsh, Hermes eller Claude med Opus eller Haiku), modeller, reviews, karakteren til workeren, timeouts og dagsbudget. Planlæggeren og
   workeren kan også vælges med de to knapper øverst, mens et projekt kører. Forvalgene (Kun lokalt, Standard, Maks kvalitet) sætter også planlæggeren. Fanerne øverst deler dem i ⚙ Kørsel, 🧪 Modeller og test og 🖥 System (eller Alle). Ændringer
   slår igennem fra næste opgave. Her ligger også **🧪 Modeltest** (se nedenfor) og **⚡ Hastighedstest**.
   Under **⚡ Hvor hurtig er modellen nu?** måler **⚡ Test nu** én valgt model lige nu (3 kørsler, tokens pr. sekund), siger om den er hurtigere eller langsommere end normalt og viser resultatet pr. dag.
@@ -471,6 +472,7 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_REVIEW_TESTS` | 1 | `0` slår test-review fra |
 | `ORCH_REVIEW_MILESTONE` | 1 | `0` slår milepæls-review fra |
 | `ORCH_DOC_GATE` | 1 | `0` slår genkørslen af milepælens gate efter dokumentationstrinnet fra |
+| `ORCH_WORKER_SCORE` | `claude` | Hvem der giver worker-modellen karakter efter hver milepæl: `claude`, `deepseek` eller `0` (fra) |
 | `ORCH_WEB_PORT` | 8765 | Websidens port |
 | `ORCH_WEB_HOST` | `0.0.0.0` | `127.0.0.1` gør siden usynlig på hjemmenettet |
 | `ORCH_NTFY` | | ntfy-emne eller -adresse i stedet for `notify.txt` |
