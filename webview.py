@@ -3170,10 +3170,13 @@ h1#pjbtn span{overflow:hidden;text-overflow:ellipsis}
 h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #pjq{font-size:12px;color:var(--amber);white-space:nowrap}
 #hpw{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;font-size:13px;color:var(--dim);white-space:nowrap}
-#hpw:empty{display:none}
+#hpw:empty{display:none} #hpw{padding:4px 5px 10px;margin:-4px -5px -10px}   /* room for the buttons' shadow, which overflow:hidden would cut */
 #hpw .pw{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:99px;background:#1c2028;border:1px solid var(--line);overflow:hidden;text-overflow:ellipsis}
 #hpw .pw b{color:var(--text);font-weight:600} #hpw .ar{color:#5c6370}
-#hpw button.pw{font:inherit;color:inherit;cursor:pointer} #hpw button.pw:hover{border-color:#4a5262;background:#232833}
+#hpw button.pw{font:inherit;color:inherit;cursor:pointer;padding:4px 12px;border-color:#434c5a;background:linear-gradient(180deg,#363e4a,#232932);
+  box-shadow:0 3px 8px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.14),inset 0 -2px 3px rgba(0,0,0,.25);transition:background .15s,box-shadow .15s,transform .1s}
+#hpw button.pw:hover{border-color:#5b6b80;background:linear-gradient(180deg,#414b59,#2a313c)}
+#hpw button.pw:active{transform:translateY(1px);box-shadow:0 1px 3px rgba(0,0,0,.5),inset 0 2px 4px rgba(0,0,0,.35)}
 #hpw .pw i{font-style:normal;font-size:10px;color:#6b7380}
 #hpw .pw .tps{margin-left:4px;padding-left:7px;border-left:1px solid #3a404c;color:#f2c84b;font-weight:600;font-variant-numeric:tabular-nums}
 #qpick{position:fixed;inset:0;z-index:60;display:none;background:#0008;align-items:flex-start;justify-content:center;padding-top:70px}
@@ -3184,7 +3187,7 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #qpick .qo{display:flex;width:100%;align-items:center;gap:8px;text-align:left;padding:9px 10px;margin:2px 0;border-radius:10px;border:1px solid transparent;background:none;color:var(--text);font:inherit;font-size:14px;cursor:pointer}
 #qpick .qo:hover{background:#232833} #qpick .qo.cur{border-color:#3b5f8a;background:#1c2634}
 #qpick .qo small{margin-left:auto;color:var(--dim);font-size:11.5px}
-@media (max-width:640px){ #hpw{font-size:11.5px;gap:3px} #hpw .pw{padding:1px 6px} #hpw .lb{display:none} }
+@media (max-width:640px){ #hpw{font-size:11.5px;gap:3px} #hpw .pw,#hpw button.pw{padding:2px 7px} #hpw .lb{display:none} }
 #pj{position:fixed;left:0;right:0;top:0;z-index:41;max-height:85vh;overflow:auto;background:var(--panel);
   border-bottom:1px solid var(--line);border-radius:0 0 16px 16px;padding:12px 12px 14px;
   padding-top:max(12px,env(safe-area-inset-top));transform:translateY(-105%);visibility:hidden;
