@@ -117,7 +117,7 @@ hvor du slap.
 | 🟠 **Claude Code som worker** | Vælg Claude (Opus eller Haiku) som worker til alle opgaver: den kører på dit Claude-abonnement uden API-pris. DeepSeek bruges så kun til reviews. Er abonnementets grænse nået, venter kørslen; mangler login, spørger den. |
 | 🕵️ **Snyd-vagt** | Stopper, hvis testfiler ændres uden lov, eller der dukker diagnose- og mock-kode op. |
 | 🔍 **Review** | En cloud-model gennemgår nye tests, hver færdig milepæl og en worker, der går i ring. |
-| ⭐ **Worker-karakter** | Efter hver milepæl får worker-modellen et kort review og en karakter fra 1 til 10, vist på Plan-fanen med tallene bag. Claude bedømmer som standard (`ORCH_WORKER_SCORE`, eller under ⚙); et projekt, der kun kører lokalt, får en karakter regnet ud fra tallene. |
+| ⭐ **Worker-karakter** | Efter hver milepæl får worker-modellen et kort review og en karakter fra 1 til 10, vist på Plan-fanen med tallene bag. Claude bedømmer som standard (`ORCH_WORKER_SCORE`, eller under ⚙); et projekt, der kun kører lokalt, får en karakter regnet ud fra tallene. Modellens gennemsnit på tværs af alle projekter vises ved den i worker-listerne. |
 | 📱 **Webside til telefonen** | Log, live-visning af modellen, plan, svar på spørgsmål, pause og indstillinger. |
 | 🔔 **Push-beskeder** | Besked via ntfy, når den stopper, spørger om noget eller sidder fast. |
 | 🗂️ **Flere projekter** | Én fælles webside til alle projekter. Start og pause fra telefonen. |
@@ -253,7 +253,8 @@ viser alle projekter.
   projektnavnet viser to små mærker planlæggeren og den worker, der kører den aktuelle opgave,
   fx 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B. Tryk på et mærke for at skifte planlægger eller
   worker; valget gemmes med det samme og bruges fra næste opgave, og listen viser hver models
-  kontekstvindue og fart fra den seneste hastighedstest. Worker-mærket viser også
+  kontekstvindue og fart fra den seneste hastighedstest, og for workeren dens gennemsnitskarakter
+  på tværs af alle projekter med antal milepæle (⭐ 7,5 (4)). Worker-mærket viser også
   workerens hastighed på det seneste modelkald, fx ⚡ 42 tok/s – med ≈ foran, når den er
   omtrentlig. I højre side af kortet
   sidder fem ringe, der fyldes som en måler: den udfyldte del skifter grøn → gul → rød langs
