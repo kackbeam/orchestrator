@@ -2303,7 +2303,7 @@ def reverse_info(handler):
     base = str(reverse.HERE.parent)
     roots = [str(d.parent) for _, d in projects() if d.parent.is_dir() and "\\Temp\\" not in str(d)]
     return {"tools": reverse.tools_info(), "job": reverse_job(), "here": on_this_pc(handler),
-            "nvidia": list(CLOUD_MODELS["nvidia"]), "dsh": _dsh_models()[0], "root": base, "roots": list(dict.fromkeys([base, *roots]))}
+            "nvidia": list(CLOUD_MODELS["nvidia"]), "dsh": _dsh_models()[0], "rules": WORKER_RULES, "root": base, "roots": list(dict.fromkeys([base, *roots]))}
 
 
 def reverse_post(handler, path, body):
@@ -2341,6 +2341,10 @@ def reverse_post(handler, path, body):
             return 400, {"error": str(e)}
         args = ["create"] + (["--local"] if body.get("local") else []) + ([f"--root={root}"] if root else [])
         args += ([f"--planner={planner}"] if planner else []) + ([f"--worker={worker}"] if worker else [])
+        rules = str(body.get("rules") or "").replace("\0", "").strip()
+        if len(rules) > 4000:
+            return 400, {"error": "Reglerne må højst fylde 4000 tegn"}
+        args += [f"--rules={rules}"] if rules else []
         name = str(body.get("name") or "").strip()[:60]
         args += ([f"--name={name}"] if name else []) + ["--", file, question]
     elif path == "/api/reverse/install":
@@ -3225,6 +3229,7 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 .fbr:hover{background:#222a35} .fbr i{font-style:normal;flex:none} .fbr span{flex:1;min-width:0;overflow-wrap:anywhere} .fbr small{color:var(--dim);flex:none}
 .fbf{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px} .fbf[hidden]{display:none} .fbf input{flex:1 1 160px!important;width:auto!important;min-width:0} .fbf button{flex:none}
 .rev .revl{display:flex;gap:9px;align-items:center;color:var(--text);font-size:14px}
+.rev .orules{max-height:230px;font-size:12px;color:#b9c2cd}
 .rev .rgo{width:100%;padding:12px;margin-top:14px;font-size:15px}
 .rev .rt{display:flex;gap:9px;align-items:center;padding:7px 2px;border-top:1px solid var(--line);font-size:13.5px}
 .rev .rt span{flex:1;min-width:0} .rev .rt small{display:block;color:var(--dim)}
@@ -4874,7 +4879,7 @@ setInterval(() => { if (!document.hidden) pjLoad(); }, 5000);
 pjLoad();
 // ---------------------------------------------------------------- 🔬 reverse engineering
 let revT = null, revSeen = "";
-const revKeep = {file: "", question: "", name: "", local: false, root: null, planner: null, plannerLocal: "", worker: null, workerLocal: ""};   // survives a redraw of the sheet
+const revKeep = {file: "", question: "", name: "", local: false, root: null, planner: null, plannerLocal: "", worker: null, workerLocal: "", rules: null};   // survives a redraw of the sheet
 // Start a project. Does another one run, the user picks: side by side, or pause the other first. null = regretted.
 let startPick = null;
 async function startProject(id, name){
@@ -4974,6 +4979,10 @@ function revDraw(d){
     <div class="gnote" id="rvplnote"></div>
     <label for="rvwork">Worker</label><select id="rvwork"></select>
     <div class="gnote" id="rvwknote"></div>
+    <label for="rvrules">Ekstra regler til workeren (valgfrit)</label>
+    <textarea id="rvrules" maxlength="4000" placeholder="Fx: Brug kun ILSpy-kildekoden. Brug ikke REA. Skriv korte svar."></textarea>
+    <div class="gnote">Sættes ind i hver opgave, sammen med de faste regler herunder. Kan rettes senere på fanen Orchestrator.</div>
+    <label>📜 Workerens faste regler</label><pre class="orules">${esc(d.rules)}</pre>
     <label class="revl"><input type="checkbox" id="rvlocal"> Brug kun den lokale model, så intet af koden sendes til skyen</label>
     <button class="pri rgo" id="rvgo">🔬 Gør klar til analyse</button>
     <label>Værktøjer (vælges automatisk efter filtypen)</label>
@@ -4982,7 +4991,8 @@ function revDraw(d){
   const slug = t => t.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "program";   // as slug() in reverse.py
   const dest = () => { const stem = revKeep.file.replace(/"/g, "").split(/[\\/]/).pop().replace(/(.)\.[^.]*$/, "$1"), root = (revKeep.root.trim() || d.root).replace(/"/g, "").replace(/[\\/]+$/, "");
     $("#rvdest").textContent = `Projektet får sin egen mappe: ${root}\\${revKeep.name.trim() ? slug(revKeep.name) : stem ? slug("re-" + stem) : "re-<program>"}. Findes arbejdsmappen ikke, bliver den oprettet.`; };
-  const f = {rvfile: "file", rvq: "question", rvname: "name", rvroot: "root"};
+  if (revKeep.rules == null) { try { revKeep.rules = localStorage.orchRevRules || ""; } catch (e) { revKeep.rules = ""; } }
+  const f = {rvrules: "rules", rvfile: "file", rvq: "question", rvname: "name", rvroot: "root"};
   for (const id in f) { const e = $("#" + id); e.value = revKeep[f[id]]; e.oninput = () => { revKeep[f[id]] = e.value; dest(); }; }
   dest();
   const setFile = p => { revKeep.file = p; if ($("#rvfile")) { $("#rvfile").value = p; dest(); } };
@@ -5038,8 +5048,8 @@ function revDraw(d){
     b.disabled = true;
     try { await post(path, body); revKeep.again = false; revSeen = ""; revPoll(); } catch (x) { toast("Fejl: " + x.message); b.disabled = false; }
   };
-  $("#rvgo").onclick = e => { try { localStorage.orchRevRoot = revKeep.root.trim(); localStorage.orchRevPlanner = revKeep.planner; localStorage.orchRevWorker = revKeep.worker; } catch (x) {}
-    go("/api/reverse/create", {file: revKeep.file, question: revKeep.question, name: revKeep.name, local: revKeep.local, root: revKeep.root.trim(), planner: ps.value, worker: ws.value}, e.target); };
+  $("#rvgo").onclick = e => { try { localStorage.orchRevRoot = revKeep.root.trim(); localStorage.orchRevPlanner = revKeep.planner; localStorage.orchRevWorker = revKeep.worker; localStorage.orchRevRules = revKeep.rules.trim(); } catch (x) {}
+    go("/api/reverse/create", {file: revKeep.file, question: revKeep.question, name: revKeep.name, local: revKeep.local, root: revKeep.root.trim(), planner: ps.value, worker: ws.value, rules: revKeep.rules.trim()}, e.target); };
   box.querySelectorAll("button[data-t]").forEach(b => b.onclick = () => go("/api/reverse/install", {tool: b.dataset.t}, b));
 }
 $("#revbtn").addEventListener("click", revOpen);
@@ -5909,7 +5919,7 @@ $("#qpill").onclick = () => qMinimize(false);
 })();
 // 🎤 dictate into any text field: the browser's own speech recognition (Chrome, Edge, Safari). It needs
 // https or localhost, and the browser may send the sound to its maker to turn it into text.
-const MIC_FIELDS = "#rvq,#rvname,#tipt,#ptipq,#wisht,#notet,#oxtra,#lq,#pfind,#dfilter,#msearch,.fbf input";
+const MIC_FIELDS = "#rvq,#rvname,#rvrules,#tipt,#ptipq,#wisht,#notet,#oxtra,#lq,#pfind,#dfilter,#msearch,.fbf input";
 (() => {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) return;

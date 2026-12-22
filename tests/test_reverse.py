@@ -277,6 +277,9 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(post("create", file=str(f), question="x", worker="claude:sonnet"), 400)
             self.assertEqual(post("create", file=str(f), question="x", planner="claude:opus", worker="local:a-64k:latest"), 200)
             self.assertEqual(spawn.call_args[0][0], ["create", "--planner=claude:opus", "--worker=local:a-64k:latest", "--", str(f), "x"])
+            self.assertEqual(post("create", file=str(f), question="x", rules="a" * 4001), 400)
+            self.assertEqual(post("create", file=str(f), question="x", rules=' --local\nBrug ikke "REA" '), 200)
+            self.assertEqual(spawn.call_args[0][0], ["create", '--rules=--local\nBrug ikke "REA"', "--", str(f), "x"])
             reverse.write_job({"state": "working", "at": webview.time.time()})
             self.assertEqual(post("install", tool="jadx"), 409)
             reverse.write_job({"state": "working", "at": 1})     # never got going

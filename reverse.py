@@ -1,7 +1,7 @@
 """Reverse engineering projects: turn a chosen file into a project the orchestrator can analyse.
 
   python reverse.py create FILE "QUESTION" [--name NAME] [--root FOLDER] [--planner KIND[:MODEL]]
-                    [--worker KIND[:MODEL]] [--local]
+                    [--worker KIND[:MODEL]] [--rules TEXT] [--local]
   python reverse.py install TOOL
   python reverse.py tools
 
@@ -423,13 +423,15 @@ def worker_settings(choice):
     raise Problem(f"Ukendt worker: {str(choice)[:80]}")
 
 
-def create(file, question, name=None, local=False, dest_root=None, step=print, planner=None, worker=None):
+def create(file, question, name=None, local=False, dest_root=None, step=print, planner=None, worker=None, rules=None):
     file = Path(file)
     if not file.is_file():
         raise Problem(f"Filen findes ikke: {file}")
     if not question.strip():
         raise Problem("Skriv, hvad du gerne vil vide om programmet.")
     chosen = {**planner_settings(planner), **worker_settings(worker)}
+    if (rules or "").strip():
+        chosen["worker_extra_rules"] = rules.strip()[:4000]     # as "Ekstra regler til workeren" on the page
     root = check_root(dest_root)
     dest = root / slug(name or "re-" + file.stem)
     if dest.exists():
@@ -519,7 +521,7 @@ def _build(file, question, dest, local, step, chosen):
     settings = json.loads((dest / "settings.json").read_text(encoding="utf-8"))
     settings.update(chosen)
     if local:       # wins over a chosen planner and worker: nothing may leave the PC
-        model = {k: chosen[k] for k in ("local_model", "dsh_model") if chosen.get(k)}
+        model = {k: chosen[k] for k in ("local_model", "dsh_model", "worker_extra_rules") if chosen.get(k)}
         settings = {"planner": "local", "worker": "dsh", "cloud": "off", "claude_escalate": "0",
                     "review_milestone": "0", "review_tests": "0", **model}
     git(dest, "init", "-q", "-b", "main")
@@ -646,6 +648,7 @@ def main():
     c.add_argument("--root", help="arbejdsmappe; projektet får sin egen undermappe i den")
     c.add_argument("--planner", help="deepseek, claude[:opus|sonnet|haiku], nvidia[:model] eller local[:model]")
     c.add_argument("--worker", help="deepseek, claude[:opus|haiku], nvidia:model eller local[:model]")
+    c.add_argument("--rules", help="dine egne regler til workeren")
     c.add_argument("--local", action="store_true", help="brug kun den lokale model")
     i = sub.add_parser("install")
     i.add_argument("tool", choices=list(TOOLS))
@@ -671,7 +674,7 @@ def main():
             install(a.tool, step)
             job.update(state="done", message=f"{TOOLS[a.tool]['label']} er klar")
         else:
-            dest = create(a.file, a.question, a.name, a.local, a.root, step=step, planner=a.planner, worker=a.worker)
+            dest = create(a.file, a.question, a.name, a.local, a.root, step=step, planner=a.planner, worker=a.worker, rules=a.rules)
             job.update(state="done", project=str(dest), name=dest.name, message=f"{dest.name} er klar")
     except Problem as e:
         job.update(state="error", message=str(e))
