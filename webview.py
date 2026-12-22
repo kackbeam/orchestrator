@@ -3607,6 +3607,8 @@ b.mdl{font-weight:600}
 #pinfo h2{font-size:24px;line-height:1.28;margin:4px 0 8px;overflow-wrap:anywhere} #pinfo .plead{font-size:16px;line-height:1.55;color:#ccd4de;margin:0 0 4px;overflow-wrap:anywhere}
 #pinfo .tile{padding:11px 13px;border-radius:13px} #pinfo .tile b{font-size:20px} #pinfo .tile small{font-size:12.5px;margin-top:2px}
 .pc{margin-top:14px;padding:14px 16px 15px;border-radius:14px;background:#171b21;border:1px solid var(--line);box-shadow:0 2px 8px #0003}
+.plv pre{margin:0;height:min(52vh,520px);overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12.5px;line-height:1.5;color:#c9d2dc;background:#101318;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.plv.busy{border-color:#3d5a78} .plv.busy h3 i{animation:pulse 1.6s ease-in-out infinite}
 .pc h3{display:flex;align-items:baseline;gap:8px;margin:0 0 9px;font-size:16px} .pc h3 i{font-style:normal} .pc h3 small{margin-left:auto;font-size:12px;font-weight:400;color:var(--dim)}
 .ptx{font-size:15px;line-height:1.6;color:#c9d1db;white-space:pre-wrap;overflow-wrap:anywhere} .ptx.sm{font-size:13.5px;line-height:1.5} .phint{font-size:12.5px;color:var(--dim);margin:-3px 0 9px}
 .ptk{width:100%;display:flex;gap:12px;align-items:flex-start;text-align:left;padding:11px 12px;margin-top:7px;border-radius:12px;background:#1c2027;border:1px solid var(--line);color:var(--text);cursor:pointer}
@@ -5680,10 +5682,42 @@ function renderPlan(s){
         `<i>${now ? "▶" : T_ICON[t.status] || ""}</i><span>${esc(t.title || t.id)}</span></button>`; }).join("") + `</div>`;
     h += `</div>`;
   }
-  if (!ms.length) h += `<div class="pempty">Ingen milepæle endnu. Planlæggeren laver den første, når projektet startes.</div>`;
+  if (!ms.length) h += `<div class="pempty">Ingen milepæle endnu. ${s.running ? "Planlæggeren er i gang med den første." : "Planlæggeren laver den første, når projektet startes."}</div>`;
   else if (pFind && !h.includes('class="pm ')) h += `<div class="pempty">Intet passer til søgningen.</div>`;
   if (h !== pTree) { pTree = h; $("#plist").innerHTML = h; }
   if (pane === "plan") planInfo(s, sel);
+}
+// The planner's own words, shown in the Plan tab while it plans (the same live file as the Live tab reads)
+const pLive = {name: "", text: "", age: 0, el: null, shown: null, follow: true};
+function planLiveFeed(l){
+  pLive.text = l.reset || l.name !== pLive.name ? l.text : pLive.text + l.text;
+  if (pLive.text.length > 80000) pLive.text = pLive.text.slice(-60000);
+  pLive.name = l.name; pLive.age = l.age || 0;
+}
+function planLiveShow(s){
+  const m = s.milestone, t = pLive.text, done = /\n===== slut: |\n\(afbrudt efter /.test(t);
+  const working = m && !["proposed", "done"].includes(m.status) && curTask(s);   // the tasks have taken over
+  const on = s.running && s.live && /^planner-/.test(pLive.name) && !(done && working) && (!pSel || pSel.k === "o");
+  let e = pLive.el;
+  if (!on) { if (e) e.remove(); return; }
+  if (!e) {
+    e = pLive.el = document.createElement("section"); e.className = "pc plv";
+    e.innerHTML = `<h3><i>🧠</i><span></span><small></small></h3><pre></pre>`;
+    const p = e.querySelector("pre"); p.onscroll = () => { if (p.clientHeight) pLive.follow = p.scrollHeight - p.scrollTop - p.clientHeight < 40; };
+  }
+  const box = $("#pinfo"), pre = e.querySelector("pre"), top = pre.scrollTop;
+  let moved = false;
+  if (!box.contains(e)) { const c = box.querySelector(".pc"); c ? c.before(e) : box.append(e); moved = true; }
+  const head = t.match(/^Live: (.+?) \((.+)\) kl\. /m), i = t.lastIndexOf("--- skriver ---"), words = t.replace(/^#####.*\n/, "").replace(/^\s*Live: .*\n?/, "").trim();
+  // the answer is JSON: line breaks and quotes inside its texts are shown as such
+  const txt = !words ? "" : i < 0 ? words : (t.slice(0, i).replace(/^\s*Live: .*\n?/, "") + t.slice(i).replace(/\\r?\\n|\\n/g, "\n").replace(/\\"/g, '"')).trim();
+  e.querySelector("h3 span").textContent = done ? `${hcap(head ? head[1] : "planlæggeren")}: svaret er færdigt` : words ? (i < 0 ? "Planlæggeren tænker" : "Planlæggeren skriver") : "Planlæggeren læser opgaven";
+  e.querySelector("small").textContent = (head ? niceModel(head[2]) : "") + (!done && pLive.age > 20 ? ` · sidst nyt for ${dur(pLive.age)} siden` : "");
+  e.classList.toggle("busy", !done);
+  if (txt !== pLive.shown || moved) {
+    pLive.shown = txt; pre.textContent = txt || "Det første ord er ikke kommet endnu. En lokal model skal først indlæses og kan være et par minutter om det.";
+    pre.scrollTop = pLive.follow ? pre.scrollHeight : top;
+  }
 }
 async function planInfo(s, sel){   // fetches the details when something about the chosen item has changed, and draws them
   const x = (s.milestones || []).find(y => y.number === sel.n), isCur = sel.n === pCurrent(s), now = s.running && curTask(s);
@@ -5709,6 +5743,7 @@ async function planInfo(s, sel){   // fetches the details when something about t
     pHtml = h; e.innerHTML = h; e.dataset.at = sel.k + (sel.id || sel.n || "");
     e.querySelectorAll("details[data-k]").forEach(d => { const o = was.get(e.dataset.at + d.dataset.k); if (o !== undefined) d.open = o; });
   }
+  planLiveShow(s);
   const live = $("#pnow");
   if (live) { const lt = [...document.querySelectorAll("#lact .k-tool .tx")].pop();
     live.innerHTML = `<span class="ph">${esc(LPH[lphase] || "")}</span><span class="w">${lt ? nowTool(lt) : ""}</span>`; }
@@ -5721,7 +5756,7 @@ function planOverview(s){
   const ms = s.milestones || [], L = ms.filter(x => x.work > 0), max = Math.max(1, ...L.map(x => x.work)), m = s.milestone;
   const work = L.reduce((a, x) => a + x.work, 0), usd = ms.reduce((a, x) => a + (x.usd || 0), 0), tasks = ms.flatMap(x => x.list || []);
   const ok = tasks.filter(t => t.status === "done").length, bad = tasks.filter(t => t.status === "failed").length;
-  const lead = !ms.length ? "Projektet har ingen milepæle endnu." : `${s.milestones_done} af ${cnt(ms.length, "milepæl", "milepæle")} er færdige, og ${ok} af ${cnt(tasks.length, "opgave", "opgaver")} er bestået.` +
+  const lead = !ms.length ? "Projektet har ingen milepæle endnu. " + (s.running ? "Planlæggeren er i gang med den første." : "Tryk ▶ Start, så laver planlæggeren den første.") : `${s.milestones_done} af ${cnt(ms.length, "milepæl", "milepæle")} er færdige, og ${ok} af ${cnt(tasks.length, "opgave", "opgaver")} er bestået.` +
     (m && m.status !== "done" ? ` ${s.running ? "Lige nu arbejdes der på" : "Næste skridt er"} M${m.number}: ${shortTitle(m.title, m.number)}.` : "");
   const rows = L.map(x => { const per = x.tasks ? x.attempts / x.tasks : 0;
     return `<button class="tlr" data-m="${x.number}"><span class="tln">M${x.number}</span><span class="tlt">${esc(shortTitle(x.title, x.number))}</span><span class="tlb"><i class="${per >= 2.5 ? "max" : per >= 1.5 ? "hi" : ""}" style="width:${Math.max(2, x.work / max * 100).toFixed(1)}%"></i></span>` +
@@ -5818,6 +5853,7 @@ async function poll(){
       try { liveFeed(s.live.reset ? `##### ${s.live.name} #####\n` + s.live.text : s.live.text, s.live.reset); }
       catch (e) { console.error("liveFeed", e); }
       livePos = s.live.pos;
+      try { planLiveFeed(s.live); } catch (e) { console.error("planLiveFeed", e); }
     }
     try { todoTick(s.live); } catch (e) { console.error("todoTick", e); }
     render(s); fails = 0;
