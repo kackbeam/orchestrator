@@ -269,7 +269,10 @@ running and shows all projects. The interface is in Danish.
   highlighted. On the phone 💭 Overvejelser has a tab of its own, and 📋 To-do stands beside
   🛠 Handlinger. Each thinking round is a card that folds; folded, its header shows the start
   of the first thought.
-- **Plan:** the milestone's tasks with status.
+- **Plan:** the milestone's tasks with status. On the current milestone, **↺ Start forfra**
+  (start over) runs all its tasks again, either with the files rolled back to how they were before
+  the milestone (a new git commit; uncommitted changes are stashed) or kept as they are. See
+  [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#plan).
 - **Orchestrator:** the worker's fixed rules as they are written, your own extra rules (saved with the settings and added to every worker prompt from the next attempt), the worker timeout, daily DeepSeek budget, milestone and test review on/off, max ☁ tasks per milestone, the cloud worker (on / off / cloud only), the cloud thinking level, when Claude takes over as worker after failed attempts, a cloud model pool the orchestrator picks from per cloud task, and the prompt each worker attempt got.
 - **Dokumentation:** a file tree of the project's and the orchestrator's Markdown documentation and wiki copies, with a reader for each file (see [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#dokumentation)).
 - **⚙ Settings:** cloud worker, models, reviews, timeouts and daily budget. The planner and
@@ -492,6 +495,7 @@ NIM as the cloud worker no cost is shown (it is unknown).
 |---|---|
 | `orchestrator.py` | The orchestrator itself: commands, planning, worker, test, guard, review and commit. |
 | `webview.py` | The web view (one Python module with HTML, CSS and JS built in). |
+| `milestone_restart.py` | Starts the newest milestone over from the Plan tab, with or without rolling the project's files back. |
 | `docfiles.py` | Lists and reads the documentation files behind the Dokumentation tab. |
 | `liveproxy.py` | Proxy between worker and Ollama, so the live view can watch the model write. |
 | `kontekst.mjs` | Shows how much context the worker has used. |

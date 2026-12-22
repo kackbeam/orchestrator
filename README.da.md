@@ -264,7 +264,10 @@ viser alle projekter.
   På telefonen har 💭 Overvejelser sin egen fane, og 📋 To-do står ved siden af 🛠 Handlinger.
   Hver tankerunde er et kort, der kan foldes sammen; foldet viser overskriften begyndelsen af
   den første tanke.
-- **Plan:** milepælens opgaver med status.
+- **Plan:** milepælens opgaver med status. På den aktuelle milepæl kører **↺ Start forfra**
+  alle dens opgaver igen, enten med filerne rullet tilbage til før milepælen (et nyt
+  git-commit; ændringer uden commit gemmes med git stash) eller som de er. Se
+  [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#plan).
 - **Orchestrator:** workerens faste regler som de står, dine egne ekstra regler (gemmes med indstillingerne og føjes til hver worker-prompt fra næste forsøg), worker-timeout, dagsbudget for DeepSeek, milepæls- og test-review til/fra, højst antal ☁-opgaver pr. milepæl, cloud-worker (Til / Fra / Kun sky), cloud-tænkning, hvornår Claude tager over som worker efter fejlede forsøg, en cloud-modelpulje, som orchestratoren vælger model fra pr. cloud-opgave, og prompten, som hvert worker-forsøg fik.
 - **Dokumentation:** et filtræ over projektets og orchestratorens Markdown-dokumentation og wiki-kopier med en læsevisning til hver fil (se [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#dokumentation)).
 - **⚙ Indstillinger:** cloud-worker, modeller, reviews, timeouts og dagsbudget. Planlæggeren og
@@ -483,6 +486,7 @@ cloud-worker vises ingen pris (den er ukendt).
 |---|---|
 | `orchestrator.py` | Selve orchestratoren: kommandoer, planlægning, worker, test, vagt, review og commit. |
 | `webview.py` | Websiden (ét Python-modul med HTML, CSS og JS indbygget). |
+| `milestone_restart.py` | Starter den nyeste milepæl forfra fra Plan-fanen, med eller uden at rulle projektets filer tilbage. |
 | `docfiles.py` | Viser og læser dokumentationsfilerne bag Dokumentation-fanen. |
 | `liveproxy.py` | Proxy mellem worker og Ollama, så live-visningen kan se modellen skrive. |
 | `kontekst.mjs` | Viser, hvor meget kontekst workeren har brugt. |
