@@ -159,6 +159,24 @@ class PlannerTest(unittest.TestCase):
             self.assertRaises(reverse.Problem, ps, bad)
 
 
+class WorkerTest(unittest.TestCase):
+    def test_choices(self):
+        ws, m = reverse.worker_settings, reverse.CLOUD_MODELS["nvidia"][0]
+        self.assertEqual(ws(""), {})
+        self.assertEqual(ws("claude"), {"worker": "claude", "claude_worker_model": "opus"})
+        self.assertEqual(ws("deepseek")["cloud_provider"], "deepseek")
+        self.assertEqual(ws(f"nvidia:{m}"), {"worker": "dsh", "cloud": "only", "cloud_provider": "nvidia", "cloud_model": m})
+        self.assertEqual(ws("local:q-64k:latest"), {"worker": "dsh", "cloud": "off", "dsh_model": "q-64k:latest"})
+        for bad in ("x", ":a", "claude:sonnet", "nvidia", "nvidia:none", "deepseek:x", "local:a b", "local:x\ny"):
+            self.assertRaises(reverse.Problem, ws, bad)
+
+    def test_settings_are_accepted_by_the_page(self):
+        for c in ("deepseek", "claude:haiku", "nvidia:" + reverse.CLOUD_MODELS["nvidia"][0], "local:q:latest"):
+            for k, v in reverse.worker_settings(c).items():
+                kind, allowed = webview.SETTINGS_SPEC[k]
+                self.assertTrue(v in allowed if kind == "choice" else webview.MODEL_RE.match(v), (c, k, v))
+
+
 class BrowseTest(unittest.TestCase):
     def test_lists_folders_and_programs_only(self):
         with tempfile.TemporaryDirectory() as t:
@@ -255,8 +273,9 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(post("create", file=str(f), question="x", root=str(Path(d) / "-- ny")), 200)
             self.assertEqual(spawn.call_args[0][0], ["create", f"--root={(Path(d) / '-- ny').resolve()}", "--", str(f), "x"])
             self.assertEqual(post("create", file=str(f), question="x", planner="claude:evil"), 400)
-            self.assertEqual(post("create", file=str(f), question="x", planner="claude:opus"), 200)
-            self.assertEqual(spawn.call_args[0][0], ["create", "--planner=claude:opus", "--", str(f), "x"])
+            self.assertEqual(post("create", file=str(f), question="x", worker="claude:sonnet"), 400)
+            self.assertEqual(post("create", file=str(f), question="x", planner="claude:opus", worker="local:a-64k:latest"), 200)
+            self.assertEqual(spawn.call_args[0][0], ["create", "--planner=claude:opus", "--worker=local:a-64k:latest", "--", str(f), "x"])
             reverse.write_job({"state": "working", "at": webview.time.time()})
             self.assertEqual(post("install", tool="jadx"), 409)
             reverse.write_job({"state": "working", "at": 1})     # never got going

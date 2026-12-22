@@ -2303,7 +2303,7 @@ def reverse_info(handler):
     base = str(reverse.HERE.parent)
     roots = [str(d.parent) for _, d in projects() if d.parent.is_dir() and "\\Temp\\" not in str(d)]
     return {"tools": reverse.tools_info(), "job": reverse_job(), "here": on_this_pc(handler),
-            "nvidia": list(CLOUD_MODELS["nvidia"]), "root": base, "roots": list(dict.fromkeys([base, *roots]))}
+            "nvidia": list(CLOUD_MODELS["nvidia"]), "dsh": _dsh_models()[0], "root": base, "roots": list(dict.fromkeys([base, *roots]))}
 
 
 def reverse_post(handler, path, body):
@@ -2335,10 +2335,12 @@ def reverse_post(handler, path, body):
             root = reverse.check_root(body.get("root")) if body.get("root") else None
             planner = str(body.get("planner") or "")
             reverse.planner_settings(planner)
+            worker = str(body.get("worker") or "")
+            reverse.worker_settings(worker)
         except (reverse.Problem, OSError) as e:
             return 400, {"error": str(e)}
         args = ["create"] + (["--local"] if body.get("local") else []) + ([f"--root={root}"] if root else [])
-        args += [f"--planner={planner}"] if planner else []
+        args += ([f"--planner={planner}"] if planner else []) + ([f"--worker={worker}"] if worker else [])
         name = str(body.get("name") or "").strip()[:60]
         args += ([f"--name={name}"] if name else []) + ["--", file, question]
     elif path == "/api/reverse/install":
@@ -4861,7 +4863,7 @@ setInterval(() => { if (!document.hidden) pjLoad(); }, 5000);
 pjLoad();
 // ---------------------------------------------------------------- 🔬 reverse engineering
 let revT = null, revSeen = "";
-const revKeep = {file: "", question: "", name: "", local: false, root: null, planner: null};   // survives a redraw of the sheet
+const revKeep = {file: "", question: "", name: "", local: false, root: null, planner: null, worker: null, workerLocal: ""};   // survives a redraw of the sheet
 // Start a project. Does another one run, the user picks: side by side, or pause the other first. null = regretted.
 let startPick = null;
 async function startProject(id, name){
@@ -4959,6 +4961,8 @@ function revDraw(d){
     <div class="gnote" id="rvdest"></div>
     <label for="rvplan">Planlægger</label><select id="rvplan"></select>
     <div class="gnote" id="rvplnote"></div>
+    <label for="rvwork">Worker</label><select id="rvwork"></select>
+    <div class="gnote" id="rvwknote"></div>
     <label class="revl"><input type="checkbox" id="rvlocal"> Brug kun den lokale model, så intet af koden sendes til skyen</label>
     <button class="pri rgo" id="rvgo">🔬 Gør klar til analyse</button>
     <label>Værktøjer (vælges automatisk efter filtypen)</label>
@@ -4984,7 +4988,23 @@ function revDraw(d){
   ps.innerHTML = op("deepseek", "☁ DeepSeek") + `<optgroup label="Claude (dit abonnement)">${[["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]].map(([k, n]) => op("claude:" + k, "🟠 Claude · " + n)).join("")}</optgroup>` +
     `<optgroup label="NVIDIA (gratis)">${d.nvidia.map(m => op("nvidia:" + m, "☁ " + niceModel(m))).join("")}</optgroup>` + op("local", "🖥 Lokal model");
   if (![...ps.options].some(o => o.value === revKeep.planner)) revKeep.planner = "deepseek";   // a remembered model that is gone
-  const plan = () => { ps.disabled = lc.checked; ps.value = lc.checked ? "local" : revKeep.planner;
+  const ws = $("#rvwork"), locs = d.dsh.length ? d.dsh.map(m => ["local:" + m, "🖥 " + niceModel(m)]) : [["local", "🖥 Lokal model"]];
+  const drawW = () => {   // with "only the local model" the list holds nothing else
+    const lo = lc.checked, has = v => [...ws.options].some(o => o.value === v);
+    ws.innerHTML = (lo ? "" : op("deepseek", "☁ DeepSeek Flash") + `<optgroup label="Claude (dit abonnement)">${op("claude:opus", "🟠 Claude · Opus")}${op("claude:haiku", "🟠 Claude · Haiku")}</optgroup>` +
+      `<optgroup label="NVIDIA (gratis)">${d.nvidia.map(m => op("nvidia:" + m, "☁ " + niceModel(m))).join("")}</optgroup>`) +
+      `<optgroup label="Lokal (dit grafikkort)">${locs.map(l => op(...l)).join("")}</optgroup>`;
+    if (lo) { if (!has(revKeep.workerLocal)) revKeep.workerLocal = has(revKeep.worker) ? revKeep.worker : locs[0][0]; }
+    else if (!has(revKeep.worker)) revKeep.worker = "deepseek";
+    ws.value = lo ? revKeep.workerLocal : revKeep.worker;
+    noteW();
+  };
+  const noteW = () => { const v = ws.value;
+    $("#rvwknote").textContent = "Undersøger koden og løser opgaverne i planen. " + (v.startsWith("claude") ? "Bruger dit abonnement, og Claude kører uden sandkasse."
+      : v.startsWith("nvidia") ? "Gratis, men modellerne kan være langsomme eller nede." : v.startsWith("local") ? "Kører på dit grafikkort." : "Koster lidt API-kredit."); };
+  if (revKeep.worker == null) { try { revKeep.worker = localStorage.orchRevWorker || "deepseek"; } catch (e) { revKeep.worker = "deepseek"; } }
+  ws.onchange = () => { revKeep[lc.checked ? "workerLocal" : "worker"] = ws.value; noteW(); };
+  const plan = () => { drawW(); ps.disabled = lc.checked; ps.value = lc.checked ? "local" : revKeep.planner;
     $("#rvplnote").textContent = lc.checked ? "Låst til den lokale model, fordi intet må sendes til skyen."
       : "Læser programmets overblik og dit spørgsmål og laver planen. Du kan skifte senere under ⚙ → Kørsel."; };
   ps.onchange = () => { revKeep.planner = ps.value; };
@@ -5001,8 +5021,8 @@ function revDraw(d){
     b.disabled = true;
     try { await post(path, body); revKeep.again = false; revSeen = ""; revPoll(); } catch (x) { toast("Fejl: " + x.message); b.disabled = false; }
   };
-  $("#rvgo").onclick = e => { try { localStorage.orchRevRoot = revKeep.root.trim(); localStorage.orchRevPlanner = revKeep.planner; } catch (x) {}
-    go("/api/reverse/create", {file: revKeep.file, question: revKeep.question, name: revKeep.name, local: revKeep.local, root: revKeep.root.trim(), planner: revKeep.local ? "local" : revKeep.planner}, e.target); };
+  $("#rvgo").onclick = e => { try { localStorage.orchRevRoot = revKeep.root.trim(); localStorage.orchRevPlanner = revKeep.planner; localStorage.orchRevWorker = revKeep.worker; } catch (x) {}
+    go("/api/reverse/create", {file: revKeep.file, question: revKeep.question, name: revKeep.name, local: revKeep.local, root: revKeep.root.trim(), planner: revKeep.local ? "local" : revKeep.planner, worker: ws.value}, e.target); };
   box.querySelectorAll("button[data-t]").forEach(b => b.onclick = () => go("/api/reverse/install", {tool: b.dataset.t}, b));
 }
 $("#revbtn").addEventListener("click", revOpen);
