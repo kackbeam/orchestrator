@@ -388,18 +388,34 @@ def user_note_save(orch, text):
     return text
 
 
-def task_rows(m):
+def claude_worker_of(orch):
+    """"claude-opus" when Claude Code does every task in this project, else ""."""
+    s = read_json(orch / "settings.json") or {}
+    if s.get("worker") != "claude":
+        return ""
+    return "claude-" + str(s.get("claude_worker_model") or "opus")
+
+
+def ran_where(t, claude=""):
+    """Where a task ran, or will run: {"cloud": bool, "claude": model name or ""}. The planner's "cloud"
+    mark does not count when Claude Code took the task. `claude` = claude_worker_of(), for tasks to come."""
+    runs = t.get("runs") or []
+    c = str(runs[-1].get("claude") or "") if runs else claude if t.get("status") == "pending" else ""
+    return {"cloud": t.get("worker") == "cloud" and not c, "claude": c}
+
+
+def task_rows(m, claude=""):
     """The tasks of one milestone as the page shows them."""
     ts = m.get("tasks") or []
     return [{"id": t.get("id"), "title": t.get("title"), "status": task_status(ts, i),
-             "cloud": t.get("worker") == "cloud", "done_when": t.get("done_when", ""),
+             **ran_where(t, claude), "done_when": t.get("done_when", ""),
              "attempts": t.get("attempts") or 0, "test": t.get("test") or "",
              "files": [str(f) for f in (t.get("files") or [])][:20],
              "result": str(t.get("result") or "")[:1500],
              "started": t.get("started_at") if t.get("in_progress") else None,
              "began": t.get("started_at"), "finished": t.get("finished_at") or t.get("ended_at"),
              "usd": t.get("usd"), "fails": t.get("fails") or 0,
-             "runs": [{k: r.get(k) for k in ("t0", "t1", "cloud", "ok")} for r in (t.get("runs") or [])][-12:],
+             "runs": [{k: r.get(k) for k in ("t0", "t1", "cloud", "claude", "ok")} for r in (t.get("runs") or [])][-12:],
              "notes": _findings(t.get("review_notes"))}
             for i, t in enumerate(ts)]
 
@@ -421,7 +437,7 @@ def milestone_detail(orch, number):
     texts = {x.get("id"): x.get("text") for x in wishes_state(orch)}
     rv = m.get("review") if isinstance(m.get("review"), dict) else None
     return {"number": number, "title": m.get("title", ""), "status": m.get("status", ""),
-            "rationale": m.get("rationale", ""), "finished": m.get("finished_at"), "tasks": task_rows(m),
+            "rationale": m.get("rationale", ""), "finished": m.get("finished_at"), "tasks": task_rows(m, claude_worker_of(orch)),
             "wishes": [{"text": str(texts[w["id"]])[:600], "planned": bool(w.get("planned")), "reason": w.get("reason") or ""}
                        for w in (m.get("wishes") or []) if isinstance(w, dict) and texts.get(w.get("id"))],
             "review": rv and {"summary": str(rv.get("summary") or "")[:3000], "findings": _findings(rv.get("findings"))}}
@@ -436,7 +452,8 @@ def project_state(orch):
         q = None
     ms = plan.get("milestones") or []
     cur = next((m for m in ms if m.get("status") != "done"), None) or (ms[-1] if ms else None)
-    tasks = task_rows(cur) if cur else []
+    claude = claude_worker_of(orch)
+    tasks = task_rows(cur, claude) if cur else []
     spent = read_json(orch / "logs" / "cloud-spent.json") or {}
     return {
         "project": orch.parent.name,
@@ -462,7 +479,7 @@ def project_state(orch):
                         "status": m.get("status"), "tasks": len(m.get("tasks") or []),
                         **_ms_stats(m),
                         "list": [{"id": t.get("id"), "title": t.get("title"), "status": task_status(m.get("tasks") or [], ti),
-                                  "cloud": t.get("worker") == "cloud"} for ti, t in enumerate(m.get("tasks") or [])]}
+                                  **ran_where(t, claude)} for ti, t in enumerate(m.get("tasks") or [])]}
                        for i, m in enumerate(ms)],
         "goal": str(plan.get("goal") or "")[:20000],
         "user_note": user_note(orch).strip(),
@@ -615,7 +632,7 @@ def task_detail(orch, tid):
     mt = m.get("tasks") or []
     return {"id": tid, "title": t.get("title", ""), "status": task_status(mt, mt.index(t)) if t in mt else t.get("status", ""), "milestone": num,
             "milestone_title": m.get("title", ""), "attempts": t.get("attempts") or 0, "fails": t.get("fails") or 0,
-            "cloud": t.get("worker") == "cloud", "escalated": bool(t.get("escalated")),
+            **ran_where(t, claude_worker_of(orch)), "escalated": bool(t.get("escalated")),
             "began": t.get("started_at"), "finished": t.get("finished_at") or t.get("ended_at"),
             "usd": t.get("usd"), "runs": t.get("runs") or [], "done_when": t.get("done_when", ""),
             "prompt": str(t.get("prompt") or "")[:8000], "test_cmd": t.get("test", ""), "files_planned": [str(f) for f in (t.get("files") or [])][:20],
@@ -669,7 +686,7 @@ def night_report(since):
                 if end < since:
                     continue
                 e = {"id": t.get("id"), "title": t.get("title", ""), "attempts": t.get("attempts") or 0,
-                     "fails": t.get("fails") or 0, "usd": t.get("usd"), "cloud": t.get("worker") == "cloud",
+                     "fails": t.get("fails") or 0, "usd": t.get("usd"), **ran_where(t),
                      "min": round((end - (t.get("started_at") or end)) / 60)}
                 if t.get("status") == "done":
                     passed.append(e)
@@ -991,7 +1008,8 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "nvidia_planner_model": ("model", None),
     "claude_model": ("choice", ["", "opus", "sonnet", "haiku"]),
     "claude_escalate": ("choice", ["", "0", "2", "3", "4", "5"]),
-    "worker": ("choice", ["", "dsh", "hermes"]),
+    "worker": ("choice", ["", "dsh", "hermes", "claude"]),
+    "claude_worker_model": ("choice", ["", "opus", "haiku"]),   # with worker = claude; "" = opus
     "cloud": ("choice", ["", "auto", "off", "only"]),
     "cloud_provider": ("choice", ["", "deepseek", "nvidia"]),
     "dsh_model": ("model", None), "hermes_model": ("model", None), "local_model": ("model", None),
@@ -1589,7 +1607,7 @@ def system_info():
 
 
 _STATS = {}   # log path -> (mtime, size, attempts)
-_TASK_RE = re.compile(r"^\[(\d\d):(\d\d):(\d\d)\] ▶ (M\d+\.T\d+) .*?\(forsøg (\d+)\)(?:\s*☁ (\S+))?(?:\s*🛠 (\w+) · (\S+))?\s*$")
+_TASK_RE = re.compile(r"^\[(\d\d):(\d\d):(\d\d)\] ▶ (M\d+\.T\d+) .*?\(forsøg (\d+)\)(?:\s*☁ (\S+))?(?:\s*🛠 (\w+) · (\S+))?(?:\s*🟠 (claude\S*))?\s*$")
 
 
 def _parse_attempts(path, dsh_models, dsh_default):
@@ -1627,6 +1645,8 @@ def _parse_attempts(path, dsh_models, dsh_default):
             if m:
                 close("tilbage")
                 cloud, wk, mdl = m.group(6), m.group(7), m.group(8)
+                if m.group(9):   # Claude Code, chosen as worker or by escalation
+                    wk, mdl = "claude", m.group(9)
                 cur = {"task": m.group(4), "n": int(m.group(5)), "cloud": bool(cloud), "worker": "☁" if cloud else (wk or worker),
                        "model": cloud or mdl or (run_model if worker == "dsh" else None), "run_worker": worker,
                        "t0": ts.timestamp() if ts else None, "tps": [], "ctxk": None, "steps": None, "usd": 0.0,
@@ -1640,7 +1660,7 @@ def _parse_attempts(path, dsh_models, dsh_default):
             mm = re.search(r"kontekst \d+k/(\d+)k", line)
             if mm:
                 cur["ctxk"] = int(mm.group(1))
-            mm = re.search(r"worker brugte (\d+) trin", line)
+            mm = re.search(r"(?:worker brugte|🟠 Claude Code:) (\d+) trin", line)
             if mm:
                 cur["steps"] = int(mm.group(1))
             mm = re.search(r"☁ DeepSeek: .*?ca\. \$([\d.]+)", line)
@@ -3824,7 +3844,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .tdd pre.tout{margin:0;max-height:46vh;overflow:auto;font:11.5px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:#cfd6df}
 .tdd .note{margin:6px 0}
 .tdruns{display:flex;gap:3px;height:12px;margin:8px 0 2px}
-.tdruns i,.tdruns i.now{flex:1;height:auto;margin:0;padding:0;border:0} .tdruns i{border-radius:3px;background:#2f6b45} .tdruns i.cl{background:#3a5f8f} .tdruns i.bad{background:#7a3434} .tdruns i.now{background:repeating-linear-gradient(45deg,#3a5f8f,#3a5f8f 4px,#2a4466 4px,#2a4466 8px)}
+.tdruns i,.tdruns i.now{flex:1;height:auto;margin:0;padding:0;border:0} .tdruns i{border-radius:3px;background:#2f6b45} .tdruns i.cl{background:#3a5f8f} .tdruns i.ca{background:#a8683a} .tdruns i.bad{background:#7a3434} .tdruns i.now{background:repeating-linear-gradient(45deg,#3a5f8f,#3a5f8f 4px,#2a4466 4px,#2a4466 8px)}
 .tdempty{color:var(--dim);font-size:13.5px;padding:18px 6px;text-align:center}
 /* plan: timeline */
 .gax{position:relative;height:16px;margin:8px 0 2px 46px;font-size:11px;color:var(--dim)}
@@ -3833,7 +3853,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .grow .gl{width:40px;flex:none;font:600 11.5px ui-monospace,Consolas,monospace;color:var(--dim);text-align:right}
 .grow .gt2{position:relative;flex:1;height:12px;border-radius:4px;background:#22252c}
 .grow .gb{position:absolute;top:0;bottom:0;min-width:3px;border-radius:3px;background:#2f8a55}
-.grow .gb.cl{background:#4a7fc0} .grow .gb.bad{background:#a84444} .grow .gb.skip{background:#555c66}
+.grow .gb.cl{background:#4a7fc0} .grow .gb.ca{background:#c0763e} .grow .gb.bad{background:#a84444} .grow .gb.skip{background:#555c66}
 .grow .gb.now{margin:0;padding:0;border:0;background:repeating-linear-gradient(45deg,#4a7fc0,#4a7fc0 4px,#35618f 4px,#35618f 8px);animation:pulse 1.6s ease-in-out infinite}
 .grow .gb.now.lo{background:repeating-linear-gradient(45deg,#2f8a55,#2f8a55 4px,#22663f 4px,#22663f 8px)}
 .glg{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 0 46px;font-size:11.5px;color:var(--dim)}
@@ -4951,7 +4971,7 @@ function logRow(line){
     if (pm) html = `<span class="dir">${escPath(pm[1])}</span><b>${esc(pm[2])}</b>`;
   }
   if (k.c.startsWith("k-task")) {
-    const tm2 = txt.match(/^(M\d+\.T\d+)\s+(.*?)(\s*\((forsøg \d+)\))?(?:\s*(☁|🛠)\s*(.+))?$/);
+    const tm2 = txt.match(/^(M\d+\.T\d+)\s+(.*?)(\s*\((forsøg \d+)\))?(?:\s*(☁|🛠|🟠)\s*(.+))?$/u);
     if (tm2) html = `<span class="tid">${esc(tm2[1])}</span>${esc(tm2[2])}${tm2[4] ? `<span class="try">${esc(tm2[4])}</span>` : ""}` +
       "";   // the model is shown on the chip row (.tsm .wm)
   }
@@ -5140,10 +5160,14 @@ async function qpOpen(kind){
     g("Lokal");
     add("🖥 Lokal model", {planner: "local"}, p === "local", st.local_model ? niceModel(st.local_model) : "");
   } else {
-    const cl = st.cloud || (lastRun && lastRun.cloud_only ? "only" : "auto"), pr = st.cloud_provider || "deepseek";
+    const onC = (st.worker || (lastRun && lastRun.worker)) === "claude";
+    const cl = onC ? "claude" : st.cloud || (lastRun && lastRun.cloud_only ? "only" : "auto"), pr = st.cloud_provider || "deepseek";
+    g("Claude Code (alle opgaver)");
+    for (const [k, n, t] of [["opus", "Opus", "abonnement · stærkest"], ["haiku", "Haiku", "abonnement · hurtigst"]])
+      add("🟠 Claude · " + n, {worker: "claude", claude_worker_model: k}, onC && (st.claude_worker_model || "opus") === k, t);
     g("Sky (alle opgaver)");
-    add("☁ DeepSeek Flash", {cloud: "only", cloud_provider: "deepseek", cloud_model: ""}, cl === "only" && pr === "deepseek");
-    for (const m of nv) add("☁ " + niceModel(m), {cloud: "only", cloud_provider: "nvidia", cloud_model: m}, cl === "only" && pr === "nvidia" && st.cloud_model === m, "NVIDIA");
+    add("☁ DeepSeek Flash", {worker: "dsh", cloud: "only", cloud_provider: "deepseek", cloud_model: ""}, cl === "only" && pr === "deepseek");
+    for (const m of nv) add("☁ " + niceModel(m), {worker: "dsh", cloud: "only", cloud_provider: "nvidia", cloud_model: m}, cl === "only" && pr === "nvidia" && st.cloud_model === m, "NVIDIA");
     g("Lokal (dit grafikkort)");
     for (const m of (o.dsh || [])) add("🖥 " + niceModel(m), {cloud: "off", worker: "dsh", dsh_model: m}, cl === "off" && st.dsh_model === m);
     for (const m of (o.dsh || []).slice(0, 3)) add("🖥 " + niceModel(m) + " + sky ved fejl", {cloud: "auto", worker: "dsh", dsh_model: m}, cl === "auto" && st.dsh_model === m, "skyen tager over");
@@ -5171,7 +5195,7 @@ function render(s){
   { const h = $("#hpw");   // "Planner DeepSeek → Worker Qwen4" in the header
     if (h) { if (s.running && s.run) {
         const pl = PLN[s.run.planner] || hcap(s.run.planner || "");
-        const wk = curWorker || (s.run.cloud_only ? "☁ Sky" : "🖥 " + niceModel(s.run.worker || ""));
+        const wk = curWorker || (s.run.worker === "claude" ? "🟠 Claude" : s.run.cloud_only ? "☁ Sky" : "🖥 " + niceModel(s.run.worker || ""));
         h.innerHTML = `<button class="pw" data-qp="planner" title="Skift planlægger (gælder fra næste opgave)">🧠 <span class="lb">Planner</span> <b>${esc(pl)}</b> <i>▾</i></button><span class="ar">→</span>` +
           `<button class="pw" data-qp="worker" title="Skift worker (gælder fra næste opgave)">🛠 <span class="lb">Worker</span> <b>${esc(wk)}</b>${(() => { const v = (lstat && lstat.tps) ? parseFloat(String(lstat.tps).replace(",", ".")) : liveTps;
           return v ? `<span class="tps" title="Workerens hastighed på det seneste modelkald${v < 0 ? " (omtrentlig)" : ""}">⚡ ${v < 0 ? "≈" : ""}${Math.round(Math.abs(v))} tok/s</span>` : ""; })()} <i>▾</i></button>`;
@@ -5302,7 +5326,7 @@ setInterval(() => { if (state && $("#xp").classList.contains("tst")) renderXP(st
 function renderFoot(s){
   const c = [], t = curTask(s), lines = sinceTask();
   const chip = (txt, cls, tip) => c.push(`<span class="fc ${cls || ""}"${tip ? ` title="${esc(tip)}"` : ""}>${txt}</span>`);
-  if (s.run) chip(`🧠 <b class="mdl">${esc(PLN[s.run.planner] || hcap(s.run.planner || ""))}</b> → ${s.run.cloud_only || (t && t.cloud) ? `☁ <b class="mdl">Sky</b>` : `🖥 <b class="mdl">${esc(s.run.worker || "")}</b>`}`,
+  if (s.run) chip(`🧠 <b class="mdl">${esc(PLN[s.run.planner] || hcap(s.run.planner || ""))}</b> → ${s.run.worker === "claude" || (t && t.claude) ? `🟠 <b class="mdl">${esc(niceModel((t && t.claude) || "claude"))}</b>` : s.run.cloud_only || (t && t.cloud) ? `☁ <b class="mdl">Sky</b>` : `🖥 <b class="mdl">${esc(s.run.worker || "")}</b>`}`,
                   t && t.cloud ? "sky" : "", "planlægger → worker");
   if (s.running && t && t.started) chip(`⏱ ${dur(s.now - t.started)}`, "", "tid på opgaven");
   if (s.running && t && +t.attempts) chip(`🔁 forsøg ${t.attempts}`, +t.attempts > 1 ? "hi" : "", "forsøg på opgaven");
@@ -5447,7 +5471,8 @@ function planMilestone(d, s){
     if (now) c.push(`<span class="chip live">i gang${w ? " · " + dur(w) : ""}</span>`); else if (t === nxt && isCur) c.push(`<span class="chip next">næste</span>`); else if (w && t.status !== "pending") c.push(`<span class="chip">⏱ ${dur(w)}</span>`);
     if (+t.attempts > 1) c.push(`<span class="chip warn">🔁 ${t.attempts} forsøg</span>`);
     if (t.notes.length) c.push(`<span class="chip warn">🔎 ${t.notes.length} fund</span>`);
-    if (t.cloud) c.push(`<span class="chip cloud">☁ sky</span>`);
+    if (t.claude) c.push(`<span class="chip">🟠 ${esc(niceModel(t.claude))}</span>`);
+    else if (t.cloud) c.push(`<span class="chip cloud">☁ sky</span>`);
     const res = t.status === "done" ? tResult(t.result) : "", sub = res || t.done_when;
     return `<button class="ptk ${now ? "isnow" : esc(t.status || "")}" data-t="${esc(t.id)}" data-n="${d.number}"><i>${now ? "▶" : T_ICON[t.status] || tShort(t.id).replace("T", "")}</i>` +
       `<span class="b"><b>${esc(t.title || t.id)}</b>${sub ? `<span class="s">${res ? "" : "Mål: "}${esc(firstSentence(sub, 230))}</span>` : ""}<span class="c">${c.join("")}</span></span><span class="go">›</span></button>` +
@@ -5475,7 +5500,7 @@ function planTask(d, s, sel){
     : d.status === "split" ? "Opgaven var for stor og blev delt op i mindre opgaver." : tr ? `Opgaven er prøvet ${tr} ${tr === 1 ? "gang" : "gange"} og fortsætter, når kørslen gør.${lost}` : "Opgaven er ikke begyndt endnu.";
   return `<div class="mtop"><button class="pcrumb" data-m="${sel.n}">M${esc(String(d.milestone))} · ${esc(shortTitle(d.milestone_title, d.milestone))}</button><span class="mstat ${st[1]}">${esc(st[0])}</span></div>` +
     `<h2>${esc(d.title)}</h2><p class="plead">${esc(lead)}</p>` + (now ? `<div class="now" id="pnow"></div>` : "") +
-    (tr ? `<div class="tiles">` + pTile(w ? dur(w) : "–", "⏱ arbejdstid") + pTile(tr, "🔁 forsøg", tr > 1 ? "warn" : "") + pTile(d.cloud ? "☁ Sky" : "🖥 Lokal", "model kørte her") + (+d.usd ? pTile(usdTxt(+d.usd), "💰 pris", "usd") : "") + `</div>` : "") +
+    (tr ? `<div class="tiles">` + pTile(w ? dur(w) : "–", "⏱ arbejdstid") + pTile(tr, "🔁 forsøg", tr > 1 ? "warn" : "") + pTile(d.claude ? "🟠 " + esc(niceModel(d.claude)) : d.cloud ? "☁ Sky" : "🖥 Lokal", "model kørte her") + (+d.usd ? pTile(usdTxt(+d.usd), "💰 pris", "usd") : "") + `</div>` : "") +
     pCard("🎯", "Hvad skal opgaven opnå?", d.done_when ? `<div class="ptx">${esc(d.done_when)}</div>` : "") +
     pCard("🏁", "Hvad kom der ud af det?", res ? `<div class="ptx">${esc(res)}</div>` : "") +
     pCard("🔎", "Fund fra gennemgangen", pNotes(d.notes)) +
@@ -5585,6 +5610,7 @@ function qType(text){
   if (/Godkend milepælen/i.test(text)) return ["🗺️", "Godkend ny milepæl", "t-ms"];
   if (/Milepælen er færdig/i.test(text)) return ["🏁", "Milepælen er færdig", "t-ok"];
   if (/commit alligevel/i.test(text)) return ["🕵️", "Mistænkelig ændring", ""];
+  if (/Claude Code er ikke logget ind/i.test(text)) return ["🔑", "Claude skal logges ind", ""];
   if (/ingen ændringer/i.test(text)) return ["🤔", "Bestået uden ændringer", ""];
   if (/ucommittede/i.test(text)) return ["📝", "Ucommittede ændringer", ""];
   if (/kan ikke løses|besked til workeren og prøv igen/i.test(text)) return ["🧩", "Opgaven sidder fast", "t-err"];
@@ -5599,7 +5625,7 @@ function buildQuestion(q, s){
   const pv = $("#qprev"), m = s && s.milestone;
   if (qc === "t-ms" && m && m.tasks && m.tasks.length) {
     pv.innerHTML = `<div class="pt"><span>M${m.number}</span>${esc(shortTitle(m.title, m.number))}</div>` +
-      m.tasks.map(t => `<div class="pr"><b>${esc(String(t.id || "").replace(/^M\d+\./, ""))}</b><span>${esc(t.title || "")}${t.cloud ? " ☁" : ""}</span></div>`).join("") +
+      m.tasks.map(t => `<div class="pr"><b>${esc(String(t.id || "").replace(/^M\d+\./, ""))}</b><span>${esc(t.title || "")}${t.claude ? " 🟠" : t.cloud ? " ☁" : ""}</span></div>`).join("") +
       (m.rationale ? `<details><summary>Hvorfor denne milepæl</summary><div class="why">${esc(m.rationale)}</div></details>` : "");
     pv.style.display = "";
   } else pv.style.display = "none";
@@ -5623,7 +5649,7 @@ function buildQuestion(q, s){
     const cs = [];
     if (+ct.attempts) cs.push(`🔁 forsøg ${ct.attempts}`);
     const t0 = +(ct.started || ct.began); if (t0) cs.push(`⏱ ${dur(s.now - t0)}`);
-    if (ct.cloud) cs.push("☁ sky");
+    if (ct.claude) cs.push("🟠 " + esc(niceModel(ct.claude))); else if (ct.cloud) cs.push("☁ sky");
     if (ct.test) cs.push(`🧪 ${esc(ct.test.replace(/^python\s+/, "").replace(/^tools[\\\/]/, ""))}`);
     tk.innerHTML = `<span class="id">${esc(ct.id)}</span><div style="min-width:0"><div class="tt2">${esc(ct.title || "")}</div>` +
       (cs.length ? `<div class="cs">${cs.map(c => `<span>${c}</span>`).join("")}</div>` : "") + `</div>`;
@@ -5676,6 +5702,8 @@ const QEXP = {
     m: "Workeren får Claudes forklaring af, hvad der skal rettes, og prøver igen"},
   "Bestået uden ændringer": {r: "Workeren får opgaven igen med besked om at lave selve opgaven",
     d: "Opgaven markeres som færdig uden ændringer", q: "Stopper. Opgaven prøves igen ved næste start"},
+  "Claude skal logges ind": {r: "Opgaven startes igen. Har du valgt en anden worker, bruges den",
+    q: "Stopper. Opgaven prøves igen ved næste start"},
   "Ucommittede ændringer": {c: "Committes som »Manuelle ændringer før orchestrator-opgave«", q: "Stopper, så du selv kan rydde op"},
   "Opgaven sidder fast": {s: "Opgaven springes over og markeres ⏭", q: "Stopper. Opgaven prøves igen ved næste start",
     _: "Workeren får din besked og starter forfra med nye forsøg"},
@@ -5960,7 +5988,7 @@ function renderOrch(){
       ${orchSet("obudget", "Dagsbudget for DeepSeek ($)", "Når det er brugt, kører resten af døgnet lokalt. Tæller alle projekter. Tom = intet loft.", num(0, 1000, 0.5, "Intet loft", d.budget_day))}
       ${orchSet("oescal", "Claude som worker efter fejl", "Efter så mange fejlede forsøg tager Claude Code over (dit abonnement, ingen API-pris). Standard: 3.", sel(d.claude_escalate, [["", "Standard"], ["0", "Aldrig"], ["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"]]))}
       <h4>Sky</h4>
-      ${orchSet("ocloud", "Cloud-worker", "Til: svære opgaver og efter 2 fejl. Koster API-kredit.", sel(d.cloud, [["", "Standard"], ["auto", "Til"], ["off", "Fra"], ["only", "Kun sky"]]))}
+      ${orchSet("ocloud", "Cloud-worker", "Til: svære opgaver og efter 2 fejl. Koster API-kredit. Med Claude som worker bruges skyen kun til reviews.", sel(d.cloud, [["", "Standard"], ["auto", "Til"], ["off", "Fra"], ["only", "Kun sky"]]))}
       ${orchSet("ocloudeff", "Cloud-tænkning", "Hvor meget der tænkes i cloud-modellen. Standard: Høj.", sel(d.cloud_effort, [["", "Standard"], ["off", "Fra"], ["low", "Lav"], ["high", "Høj"], ["max", "Maks"]]))}
       ${orchSet("ocloudmax", "Højst ☁-opgaver pr. milepæl", "Standard: 4.", num(0, 50, 1, "Standard", d.cloud_max))}
       <h4>Review</h4>
@@ -6157,7 +6185,9 @@ $("#jump").onclick = () => { if (pane === "live") { lfollow.think = lfollow.act 
 // kind: seg (buttons), dsh/ollama/deepseek (model list), int/num (stepper). "" = standard.
 const SET = [
   ["👥", "Hvem gør arbejdet"],
-  ["cloud", "☁️", "Cloud-worker", "seg", [["auto","Til"],["off","Fra"],["only","Kun sky"]], "Til: svære opgaver og efter 2 fejl. Koster API-kredit."],
+  ["worker", "🛠", "Worker", "seg", [["dsh","dsh"],["hermes","Hermes"],["claude","Claude"]], "dsh: lokal model eller sky. Claude: Claude Code løser alle opgaver på dit abonnement (ingen API-pris). Mens et projekt kører, kan du også vælge worker i toppen."],
+  ["claude_worker_model", "🟠", "Claude-model som worker", "seg", [["opus","Opus"],["haiku","Haiku"]], "Kun med worker = Claude. Opus er stærkest, Haiku er hurtigst og bruger mindst af abonnementet. Standard: Opus."],
+  ["cloud", "☁️", "Cloud-worker", "seg", [["auto","Til"],["off","Fra"],["only","Kun sky"]], "Til: svære opgaver og efter 2 fejl. Koster API-kredit. Med Claude som worker bruges skyen kun til reviews."],
   ["🤖", "Modeller"],
   ["hermes_model", "🪶", "Lokal model til Hermes", "ollama", null, ""],
   ["deepseek_model", "🧠", "Planlægger-model (DeepSeek)", "deepseek", null, "Standard: DeepSeek Flash."],
@@ -6324,7 +6354,7 @@ function renderStats(){
       if (s.steps) ch.push(`<span>👣 ${s.steps} trin</span>`);
       if (s.usd_task) ch.push(`<span>💰 $${s.usd_task.toFixed(3)} pr. opgave</span>`);
       const last = s.last ? new Date(s.last * 1000) : null;
-      return `<div class="mst${s === best ? " best" : ""}"><div class="mn">${s.cloud ? "☁" : "🖥"} <b class="mdl" title="${esc(s.model)}">${esc(mDisp(s.model))}</b>` +
+      return `<div class="mst${s === best ? " best" : ""}"><div class="mn">${s.cloud ? "☁" : /^claude/.test(s.model) ? "🟠" : "🖥"} <b class="mdl" title="${esc(s.model)}">${esc(mDisp(s.model))}</b>` +
         `${s === best ? ` <span class="crown">bedst lokalt</span>` : ""}` +
         `<small>${last ? "sidst " + last.toLocaleDateString("da-DK", {day: "numeric", month: "short"}) : ""}</small></div>` +
         `<div class="ch">${ch.join("")}</div>` +
@@ -6476,10 +6506,10 @@ function bestChanges(type, m){
     if (k === "local") return {planner: "local", local_model: model};
     return {planner: "deepseek", deepseek_model: model && model !== "deepseek" && model !== "cloud" ? model : ""};
   }
-  if (k === "nvidia") return {cloud_provider: "nvidia", cloud_model: model};
-  if (k === "local") return {dsh_model: model};
+  if (k === "nvidia") return {worker: "dsh", cloud_provider: "nvidia", cloud_model: model};
+  if (k === "local") return {worker: "dsh", dsh_model: model};
   if (k === "claude") return {};
-  return {cloud_provider: "deepseek", cloud_model: model && model !== "deepseek" && model !== "cloud" ? model : ""};
+  return {worker: "dsh", cloud_provider: "deepseek", cloud_model: model && model !== "deepseek" && model !== "cloud" ? model : ""};
 }
 async function benchApplyBest(){
   const bp = benchBest("planner"), bw = benchBest("worker");
@@ -6842,10 +6872,10 @@ async function warmClick(btn){
 }
 function opt(v, label, cur){ return `<option value="${esc(v)}"${v===cur?" selected":""}>${esc(label)}</option>`; }
 const PRESETS = [
-  ["🏠", "Kun lokalt", "Gratis: ingen DeepSeek-kald", {planner: "local", cloud: "off", review_milestone: "0", review_tests: "0"}],
+  ["🏠", "Kun lokalt", "Gratis: ingen DeepSeek-kald", {worker: "dsh", planner: "local", cloud: "off", review_milestone: "0", review_tests: "0"}],
   ["⚖️", "Standard", "Som orchestratoren blev startet", {}],
   ["🚀", "Maks kvalitet", "Stærkeste modeller, koster mere",
-   {planner: "deepseek", cloud: "auto", cloud_effort: "max", deepseek_model: "deepseek-v4-pro", cloud_model: "deepseek-v4-pro",
+   {worker: "dsh", planner: "deepseek", cloud: "auto", cloud_effort: "max", deepseek_model: "deepseek-v4-pro", cloud_model: "deepseek-v4-pro",
     review_milestone: "1", review_tests: "1"}],
 ];
 const MDESC = {"deepseek-flash": "hurtig og billig", "deepseek-v4-pro": "stærkest · dyrere",
@@ -7025,10 +7055,11 @@ function setStat(){
   const pl = v.planner || run.planner || "deepseek", wk = v.worker || run.worker || "dsh";
   const PLN = {deepseek: "DeepSeek", nvidia: "NVIDIA", claude: "Claude", local: "Lokal"};
   const plm = pl === "deepseek" ? (v.deepseek_model || "deepseek-flash") : pl === "nvidia" ? (v.nvidia_planner_model || "nvidia/nemotron-3.5-super-vl-120b-a12b") : pl === "local" ? (v.local_model || "qwen4-35b-64k") : pl === "claude" ? (v.claude_model || "") : "";
-  const wm = wk === "hermes" ? (v.hermes_model || "") : (v.dsh_model || o.dsh_default || "");
+  const wm = wk === "claude" ? "claude-" + (v.claude_worker_model || "opus") : wk === "hermes" ? (v.hermes_model || "") : (v.dsh_model || o.dsh_default || "");
   const cl = v.cloud || (run.cloud_only ? "only" : run.no_cloud ? "off" : "auto");
   const mb = x => ` · <b class="mdl">${esc(mDisp(x))}</b>`;
   const sx = [`🧠 ${esc(PLN[pl] || pl)}${plm ? mb(plm) : ""}`, `🛠 ${esc(wk)}${wm ? mb(wm) : ""}`,
+    wk === "claude" ? (cl === "off" ? "☁ fra" : "☁ kun til reviews") :
     esc(`☁ ${{auto: "til", off: "fra", only: "kun sky"}[cl] || cl}${cl !== "off" ? " · maks " + (v.cloud_max || 4) : ""}`)];
   const sv = setData.saved ? new Date(setData.saved * 1000) : null;
   e.className = cls; e.innerHTML = `<div class="sr"><span class="si">${ic}</span><span>${esc(txt)}</span></div>` +
@@ -7286,11 +7317,11 @@ function tdHtml(d, wide){
   if (d.attempts) c.push(`<span>🔁 ${d.attempts} forsøg${d.fails ? ` · ${d.fails} fejlede tests` : ""}</span>`);
   if (+d.began && +d.finished) c.push(`<span>⏱ ${dur(d.finished - d.began)}</span>`);
   else if (+d.began && run && state) c.push(`<span>⏱ ${dur(state.now - d.began)}</span>`);
-  c.push(d.cloud ? `<span>☁ sky${d.escalated ? " (eskaleret)" : ""}</span>` : `<span>🖥 lokal</span>`);
+  c.push(d.claude ? `<span>🟠 ${esc(niceModel(d.claude))}</span>` : d.cloud ? `<span>☁ sky${d.escalated ? " (eskaleret)" : ""}</span>` : `<span>🖥 lokal</span>`);
   if (+d.usd) c.push(`<span>💰 $${(+d.usd).toFixed(3)}</span>`);
   if (d.commit) c.push(`<span title="${esc(d.commit.subject)}">🔖 ${esc(d.commit.hash.slice(0, 7))}</span>`);
-  const runs = (d.runs || []).length ? `<div class="tdruns" title="forsøg: grøn = lokal, blå = sky, rød = testen fejlede">` +
-    d.runs.map(r => `<i class="${r.t1 == null ? "now" : r.ok === false ? "bad" : r.cloud ? "cl" : ""}"></i>`).join("") + `</div>` : "";
+  const runs = (d.runs || []).length ? `<div class="tdruns" title="forsøg: grøn = lokal, blå = sky, orange = Claude, rød = testen fejlede">` +
+    d.runs.map(r => `<i class="${r.t1 == null ? "now" : r.ok === false ? "bad" : r.claude ? "ca" : r.cloud ? "cl" : ""}"></i>`).join("") + `</div>` : "";
   return `<div class="tdh"><span class="tid2">${esc(d.id)}</span><b>${esc(d.title)}</b></div>` +
     `<div class="gnote" style="margin:3px 0 0">M${esc(String(d.milestone))} · ${esc(d.milestone_title || "")}</div><div class="tdc">${c.join("")}</div>` + runs + tdSecs(d, run, wide);
 }
@@ -7350,7 +7381,7 @@ function gantt(m, s){
   const now = s.now || Date.now() / 1000, ct = s.running ? curTask(s) : null, cur = ct && m.tasks.find(t => t.id === ct.id);
   const spans = t => {
     if ((t.runs || []).length) return t.runs.map((r, i) => ({a: +r.t0, b: r.t1 != null ? +r.t1 : (t === cur && i === t.runs.length - 1 ? now : +r.t0 + 60),
-      cls: (r.t1 == null && t === cur ? "now" + (r.cloud ? "" : " lo") : r.ok === false ? "bad" : r.cloud ? "cl" : ""), tip: `forsøg ${i + 1}${r.cloud ? " ☁" : ""}${r.ok === false ? " · testen fejlede" : r.ok ? " · bestået" : ""}`}));
+      cls: (r.t1 == null && t === cur ? "now" + (r.cloud ? "" : " lo") : r.ok === false ? "bad" : r.claude ? "ca" : r.cloud ? "cl" : ""), tip: `forsøg ${i + 1}${r.claude ? " 🟠" : r.cloud ? " ☁" : ""}${r.ok === false ? " · testen fejlede" : r.ok ? " · bestået" : ""}`}));
     const a = +t.began, b = +t.finished || (t === cur ? now : a + 60);
     return [{a, b, cls: t === cur ? "now" + (t.cloud ? "" : " lo") : t.status === "done" ? (t.cloud ? "cl" : "") : t.status === "skipped" || t.status === "split" ? "skip" : t.status === "failed" ? "bad" : "", tip: ""}];
   };

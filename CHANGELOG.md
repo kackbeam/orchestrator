@@ -2,6 +2,7 @@
 
 ## Since 1.5 (not released yet)
 
+- **Claude as the worker (Opus or Haiku):** click Worker at the top, or use ⚙ → Worker, and Claude Code does every task on your subscription. No local model and no paid cloud worker is used; DeepSeek still does the reviews unless Cloud-worker is off. When the limit of the subscription is reached, the run waits until it opens again, and you can pick another worker meanwhile. If Claude Code is logged out, the page asks you to log in. Neither counts as a failed attempt. From the command line: `--worker claude`.
 - **New Plan tab:** a tree of milestones and tasks on one side and a large info window on the other. It explains each milestone in plain words: how it went, why it was made, what each task gave, your wishes, the review, and time, attempts and price. Older milestones now show the same details as the current one. A search field finds a milestone or task, and on a phone the tree and the info window are shown one at a time.
 - **Make a wish precise (💡 Ønske):** the button **✨ Gør ønsket mere præcist** sends your wish to the planner, which knows the project and writes it as a precise order. It also lists what it chose itself and what you should decide. You can change the text before you send it; nothing is sent until you do.
 - **Dark scroll bars** on the whole page.

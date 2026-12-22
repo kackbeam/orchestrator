@@ -59,6 +59,7 @@ python .orch\logs\bridge\koer_test.py
 python orchestrator.py init <projekt> --goal-file mål.md [--offset 2]
 python orchestrator.py run <projekt>
 python orchestrator.py run <projekt> --worker hermes
+python orchestrator.py run <projekt> --worker claude
 python orchestrator.py run <projekt> --planner local
 python orchestrator.py status <projekt>
 python orchestrator.py pause <projekt>
@@ -79,8 +80,9 @@ python orchestrator.py web <projekt>
 
 | Variabel | Standard | Betydning |
 |---|---|---|
-| `ORCH_WORKER_TIMEOUT_MIN` | 150 (dsh) / 90 (hermes) | Maks. minutter pr. worker-forsøg |
-| `ORCH_WORKER_CONTEXT_K` | 256 (dsh) / 64 (hermes) | Workerens kontekst i k tokens, som prompterne oplyser |
+| `ORCH_WORKER_TIMEOUT_MIN` | 150 (dsh, claude) / 90 (hermes) | Maks. minutter pr. worker-forsøg |
+| `ORCH_CLAUDE_WORKER_MODEL` | `opus` | Model til `--worker claude`: `opus` eller `haiku` |
+| `ORCH_WORKER_CONTEXT_K` | 256 (dsh) / 64 (hermes) / 200 (claude) | Workerens kontekst i k tokens, som prompterne oplyser |
 | `ORCH_DSH_MODEL_TIMEOUT_MIN` | 60 | Maks. minutter pr. modelkald fra dsh til Ollama (via live-proxyen) |
 | `ORCH_BRIDGE_MAX_RUNS` | 20 | Maks. testkørsler uden sandkasse pr. worker-forsøg |
 | `ORCH_BRIDGE_WAIT_S` | 540 | Sekunder hjælperen venter på en testkørsel |
@@ -432,7 +434,8 @@ orchestratoren skriver sin egen `.orch\logs\dsh-cloud.patch.yml`.
 
 - `--no-cloud` kører alt lokalt.
 - `ORCH_CLOUD_MAX` (standard 4) er antal ☁-opgaver pr. milepæl.
-- **Claude Code som worker:** Når en opgave er eskaleret til Claude (🟠), bliver Claudes session gemt. Loggen skriver `🟠 Claude-session: <id>`, og du kan åbne hele samtalen bagefter med `claude --resume <id>` i en terminal i projektmappen.
+- **Claude som fast worker:** Vælg Claude · Opus eller Claude · Haiku under Worker i toppen (eller ⚙ → Worker). Claude Code løser så alle opgaver på dit abonnement, uden sandkasse. DeepSeek laver stadig reviews, medmindre Cloud-worker er slået fra. Når abonnementets grænse er nået, venter kørslen, til den åbner igen; vælg en anden worker for at fortsætte med det samme. Er Claude Code ikke logget ind, spørger siden (log ind med `claude auth login`).
+- **Claude Code ved eskalering:** Når en opgave er eskaleret til Claude (🟠), bliver Claudes session gemt. Loggen skriver `🟠 Claude-session: <id>`, og du kan åbne hele samtalen bagefter med `claude --resume <id>` i en terminal i projektmappen.
 - `--cloud-only` (eller `ORCH_CLOUD_ONLY=1`): alle opgaver kører på DeepSeek, og den lokale model bruges ikke af workeren. Planlæggeren markerer alle opgaver med ☁, og der er ingen eskalering. Kan DeepSeek-workeren ikke startes (fx ingen API-nøgle), stopper den i stedet for at falde tilbage til den lokale model.
 - `ORCH_CLOUD_EFFORT` er tænkeniveau: `off`, `low`, `high` (standard) eller `max`.
 - `ORCH_CLOUD_MODEL` vælger en anden model (fx `deepseek-v4-pro`, dyrere).

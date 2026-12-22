@@ -7,7 +7,7 @@ of context: every planner call starts fresh from the files.
 
 Usage:
   python orchestrator.py init   <project> --goal-file goal.md
-  python orchestrator.py run    <project> [--planner deepseek|claude|local] [--worker dsh|hermes]
+  python orchestrator.py run    <project> [--planner deepseek|claude|local] [--worker dsh|hermes|claude]
   python orchestrator.py status <project>
   python orchestrator.py live   <project>   # følg modellens tekst, mens den skriver
   python orchestrator.py notify            # opsæt/test push-beskeder til telefonen (ntfy)
@@ -29,6 +29,7 @@ SETTINGS_ENV = {
     "cloud_model": "ORCH_CLOUD_MODEL", "cloud_effort": "ORCH_CLOUD_EFFORT",
     "cloud_provider": "ORCH_CLOUD_PROVIDER", "nvidia_planner_model": "ORCH_NVIDIA_PLANNER_MODEL",
     "claude_model": "ORCH_CLAUDE_MODEL", "claude_escalate": "ORCH_CLAUDE_ESCALATE_AFTER",
+    "claude_worker_model": "ORCH_CLAUDE_WORKER_MODEL",
     "cloud_max": "ORCH_CLOUD_MAX", "review_milestone": "ORCH_REVIEW_MILESTONE",
     "review_tests": "ORCH_REVIEW_TESTS", "worker_timeout_min": "ORCH_WORKER_TIMEOUT_MIN",
     "notify_hours": "ORCH_NOTIFY_HOURS", "vision_model": "ORCH_VISION_MODEL",
@@ -93,7 +94,7 @@ def _apply_settings():
         os.environ["ORCH_CLOUD_ONLY"] = "1"
     elif s.get("cloud") in ("auto", "off"):
         os.environ.pop("ORCH_CLOUD_ONLY", None)
-    if s.get("dsh_model") and not os.environ.get("ORCH_WORKER_CONTEXT_K"):
+    if s.get("dsh_model") and s.get("worker") != "claude" and not os.environ.get("ORCH_WORKER_CONTEXT_K"):
         os.environ["ORCH_WORKER_CONTEXT_K"] = str(dsh_model_context_k(s["dsh_model"]))
     return s
 
@@ -122,15 +123,18 @@ VISION_MODEL = os.environ.get("ORCH_VISION_MODEL", "qwen2.5vl:7b")
 VISION_MAX = int(os.environ.get("ORCH_VISION_MAX", "15"))            # per attempt
 VISION_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp"}
 MAX_ATTEMPTS = 2
-WORKER = "dsh"  # or "hermes"; set from --worker
+WORKER = "dsh"  # or "hermes" or "claude"; set from --worker
 # After this many failed attempts at one task, the next attempt runs on Claude Code (claude -p,
 # the user's subscription) instead of dsh. 0 = never.
 # Context window of the worker model in k tokens: dsh headless runs qwen4-35b-256k,
 # Hermes runs qwen4-35b-64k. Override with ORCH_WORKER_CONTEXT_K.
-WORKER_CONTEXT_K = {"dsh": 256, "hermes": 64}
+WORKER_CONTEXT_K = {"dsh": 256, "hermes": 64, "claude": 200}
 # Task size the planner aims for, per worker: (tool calls, files, timeout in minutes).
 # Bigger tasks on the 256k model also need more time; ORCH_WORKER_TIMEOUT_MIN overrides.
-TASK_SIZE = {"dsh": (30, 5, 150), "hermes": (15, 3, 90)}
+TASK_SIZE = {"dsh": (30, 5, 150), "hermes": (15, 3, 90), "claude": (30, 5, 150)}
+# Claude Code as the worker for every task (--worker claude): opus takes bigger tasks than haiku.
+CLAUDE_WORKER_DEFAULT = "opus"
+CLAUDE_OPUS_TASK_SIZE = (60, 10, 150)
 # Live view (dsh only): a proxy between dsh and Ollama that logs the streamed text.
 # ORCH_NO_LIVE=1 turns it off. The same dsh overlay raises dsh's per-call timeout for
 # Ollama from the profile's 10 min to ORCH_DSH_MODEL_TIMEOUT_MIN (default 60): long
@@ -201,7 +205,23 @@ LIVE = None          # liveproxy.LiveProxy while running
 LIVE_PATCH = None    # dsh --patch overlay that points dsh at the proxy
 
 
+def claude_worker_model():
+    """The model Claude Code runs with as worker: its own setting when Claude is the worker for every
+    task, else (escalation) the Claude model chosen for the planner. "" = Claude Code's own default."""
+    if WORKER == "claude":
+        return os.environ.get("ORCH_CLAUDE_WORKER_MODEL", "").strip() or CLAUDE_WORKER_DEFAULT
+    return os.environ.get("ORCH_CLAUDE_MODEL", "").strip()
+
+
+def claude_worker_label():
+    """"opus" -> "claude-opus": the name in the log, the statistics and on the web page."""
+    m = claude_worker_model()
+    return m if m.startswith("claude") else f"claude-{m}" if m else "claude"
+
+
 def task_size():
+    if WORKER == "claude" and "opus" in claude_worker_model():
+        return CLAUDE_OPUS_TASK_SIZE
     return TASK_SIZE.get(WORKER, TASK_SIZE["hermes"])
 
 
@@ -211,6 +231,8 @@ def worker_timeout_min():
 
 def worker_model_name():
     """The local model the worker uses (named on the task line, so the web page can keep stats per model)."""
+    if WORKER == "claude":
+        return claude_worker_label()
     if WORKER == "hermes":
         return os.environ.get("ORCH_HERMES_MODEL") or "standard"
     if os.environ.get("ORCH_DSH_MODEL"):
@@ -504,6 +526,7 @@ def over_budget():
             except OSError:
                 pass
             what = "stopper kørslen (kun sky er valgt)" if CLOUD_ONLY else \
+                "reviews springes over resten af døgnet; Claude arbejder videre" if WORKER == "claude" else \
                 "resten af døgnet kører alt på den lokale model, og reviews springes over"
             say(f"💰 Dagsbudgettet på ${b:.2f} er brugt (${s:.2f} i dag): {what}")
             notify(f"💰 Dagsbudgettet på ${b:.2f} er brugt (${s:.2f}): {what}.", 4, "budget")
@@ -533,9 +556,24 @@ def cloud_price(model, tin, tcache, tout, provider="deepseek"):
     return (tcache * hit + tin * miss + tout * out) / 1e6
 
 
+def start_reviews():
+    global REVIEWER
+    if REVIEW_MILESTONE or REVIEW_TESTS:
+        REVIEWER = CloudReviewer(None)   # reviews always use the DeepSeek planner model
+        say("Cloud-review: " + ", ".join(n for n, on in (("milepæle", REVIEW_MILESTONE),
+                                                          ("nye/ændrede tests", REVIEW_TESTS)) if on))
+
+
 def start_cloud(st, enabled):
     """Check the key, pick the model, start a live proxy to the cloud API, write the overlay."""
     global CLOUD, CLOUD_MODEL, CLOUD_PATCH, LIVE_CLOUD, CLOUD_LABEL, CLOUD_PROVIDER
+    if WORKER == "claude":   # Claude does every task; DeepSeek only reviews
+        load_user_env("DEEPSEEK_API_KEY")
+        if enabled and os.environ.get("DEEPSEEK_API_KEY"):
+            start_reviews()
+        else:
+            say("Cloud-review: slået fra" + (" (DEEPSEEK_API_KEY mangler)" if enabled else ""))
+        return
     if not enabled or WORKER != "dsh":
         say("Cloud-worker: slået fra")
         return
@@ -579,11 +617,7 @@ def start_cloud(st, enabled):
         CLOUD_PATCH = st.logs / "dsh-cloud.patch.yml"
         CLOUD_PATCH.write_text(text, encoding="utf-8")
         CLOUD = True
-        global REVIEWER
-        if REVIEW_MILESTONE or REVIEW_TESTS:
-            REVIEWER = CloudReviewer(None)   # reviews always use the DeepSeek planner model
-            say("Cloud-review: " + ", ".join(n for n, on in (("milepæle", REVIEW_MILESTONE),
-                                                              ("nye/ændrede tests", REVIEW_TESTS)) if on))
+        start_reviews()
         say(f"Cloud-worker: {CLOUD_MODEL} (tænkning: {CLOUD_EFFORT if CLOUD_PROVIDER == 'deepseek' else 'fra'}) via {CLOUD_LABEL} API (højst {CLOUD_MAX} ☁-opgaver pr. "
             "milepæl + eskalering efter 2 lokale fejl; --no-cloud slår det fra)")
     except Exception as e:
@@ -2531,8 +2565,8 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
 {retry}
 {with_ctx(WORKER_RULES)}
 {worker_extra_rules_block()}"""
-    if claude_escalates(task):
-        write_worker_context(st, task, n, "claude", "claude", None)
+    if on_claude(task):
+        write_worker_context(st, task, n, "claude", claude_worker_label(), None)
         return run_claude_worker(st, task, prompt.replace(bridge_txt, CLAUDE_TEST_TXT), log)
     log(".prompt.txt").write_text(prompt, encoding="utf-8")
     if WORKER == "dsh" and is_cloud(task) and cloud_pool():
@@ -2639,11 +2673,18 @@ def claude_escalates(task):
     return bool(WORKER == "dsh" and k and task.get("attempts", 0) > k and shutil.which("claude"))
 
 
+def on_claude(task):
+    """Does this attempt run on Claude Code: as the chosen worker, or by escalation?"""
+    return WORKER == "claude" or claude_escalates(task)
+
+
 CLAUDE_TEST_TXT = """KØR TESTEN SELV: du kører uden sandkasse, så kør testkommandoen ovenfor direkte
   (PowerShell) og se output og exit-kode (0 = bestået). Ret fejl og kør igen, til den består."""
 
 CLAUDE_WORKER_RULES = """
-SÆRLIGT FOR DIG (Claude Code som worker, fordi tidligere forsøg fejlede):
+SÆRLIGT FOR DIG (Claude Code som worker):
+- Reglerne ovenfor om sandkassen og om billeder gælder ikke dig: du kører uden sandkasse, kører
+  selv testen og kan se billeder med Read.
 - Commit ikke, og rør ikke git-historikken (ingen commit, reset, rebase, checkout eller push).
   Orchestratoren tester og committer selv bagefter.
 - Arbejd kun i projektmappen. Ingen web-opslag.
@@ -2667,25 +2708,72 @@ def claude_cli_env():
     return env
 
 
+# Set by an attempt that hit the limit of the Claude subscription: when it opens again (epoch).
+CLAUDE_LIMIT_UNTIL = None
+CLAUDE_LOGIN = False   # set by an attempt that failed because Claude Code is not logged in
+CLAUDE_LOGIN_RE = re.compile(r"failed to authenticate|OAuth session expired|not logged in|run /login|invalid api key", re.I)
+CLAUDE_LIMIT_RE = re.compile(r"\b(usage|session|weekly|5-hour|hit your|opus|sonnet|haiku)\b.{0,40}\blimit\b", re.I)
+
+
+def claude_limit_until(final, rate, now_s=None):
+    """When the subscription limit that ended this attempt opens again (epoch), or None if the attempt
+    ended for another reason. `final` is the result event, `rate` the last rate_limit_info."""
+    if not final.get("is_error"):
+        return None
+    if rate.get("status") != "rejected" and not CLAUDE_LIMIT_RE.search(str(final.get("result") or "")):
+        return None
+    now_s = now_s or time.time()
+    try:
+        reset = float(rate.get("resetsAt") or 0)
+    except (TypeError, ValueError):
+        reset = 0
+    return reset + 60 if reset > now_s else now_s + 1800
+
+
+def wait_for_claude(st, task, until):
+    """Wait until the Claude subscription opens again. A pause stops the run, and new settings
+    (another worker, say) restart it, so the user is not locked in while it waits."""
+    at = datetime.datetime.fromtimestamp(until).strftime("%d-%m kl. %H:%M")
+    say(f"⚠ Grænsen for dit Claude-abonnement er nået. Venter til {at}; forsøget tæller ikke med. "
+        "Vælg en anden worker på websiden for at fortsætte nu.")
+    notify(f"{task['id']}: grænsen for Claude-abonnementet er nået. Venter til {at}, eller vælg en anden worker.",
+           4, "error")
+    beat = time.time()
+    while time.time() < until:
+        if check_pause(st):
+            sys.exit(0)
+        check_reload(st)
+        time.sleep(min(15, max(0.0, until - time.time())))
+        if time.time() - beat > 1800:
+            beat = time.time()
+            say(f"  venter stadig på Claude-abonnementet (til {at})")
+    say("✔ Claude-abonnementet er åbent igen: forsøget køres om")
+
+
 def run_claude_worker(st, task, prompt, log):
     """One attempt on Claude Code (claude -p, stream-json): live tool lines in the log, the
     final answer as the worker's result. Runs on the user's subscription: no API cost."""
+    global CLAUDE_LIMIT_UNTIL, CLAUDE_LOGIN
+    CLAUDE_LIMIT_UNTIL, CLAUDE_LOGIN = None, False
     n = task.get("attempts", 0)
     prompt += CLAUDE_WORKER_RULES
     log(".prompt.txt").write_text(prompt, encoding="utf-8")
-    model = os.environ.get("ORCH_CLAUDE_MODEL", "").strip()
-    say(f"    🟠 eskalering: forsøg {n} kører på Claude Code"
-        f"{' (' + model + ')' if model else ''} efter {n - 1} fejlede forsøg (dit abonnement)")
+    model = claude_worker_model()
+    if WORKER != "claude":
+        say(f"    🟠 eskalering: forsøg {n} kører på Claude Code"
+            f"{' (' + model + ')' if model else ''} efter {n - 1} fejlede forsøg (dit abonnement)")
     # The session is saved (no --no-session-persistence) so the user can open it afterwards
     # with `claude --resume <id>` in the project folder; the id is written to the log.
     cmd = [shutil.which("claude"), "-p", "--output-format", "stream-json", "--verbose",
            "--permission-mode", "acceptEdits",
            "--allowedTools", "Read", "Edit", "Write", "Glob", "Grep", "Bash", "PowerShell", "TodoWrite",
            "--disallowedTools", "WebFetch", "WebSearch", "Bash(git commit:*)", "Bash(git push:*)",
-           "Bash(git reset:*)", "Bash(git rebase:*)", "Bash(git checkout:*)"]
+           "Bash(git reset:*)", "Bash(git rebase:*)", "Bash(git checkout:*)",
+           "PowerShell(git commit:*)", "PowerShell(git push:*)", "PowerShell(git reset:*)",
+           "PowerShell(git rebase:*)", "PowerShell(git checkout:*)"]
     if model:
         cmd += ["--model", model]
-    final = {}
+    final, rate, last = {}, {}, {"t": time.time()}
     live_f = log(".live.txt")
     live_f.write_text(f"Live: {task['id']} forsøg {n} 🟠 Claude Code\n", encoding="utf-8")
     t0 = time.time()
@@ -2700,11 +2788,15 @@ def run_claude_worker(st, task, prompt, log):
         def reader():
             for line in p.stdout:
                 ev.write(line)
+                ev.flush()
+                last["t"] = time.time()
                 try:
                     e = json.loads(line)
                 except ValueError:
                     continue
-                if e.get("type") == "assistant":
+                if e.get("type") == "rate_limit_event":
+                    rate.update(e.get("rate_limit_info") or {})
+                elif e.get("type") == "assistant":
                     for c in (e.get("message") or {}).get("content") or []:
                         if c.get("type") == "tool_use":
                             say(f"    ▸ {_claude_tool_line(c.get('name', ''), c.get('input'))}")
@@ -2720,12 +2812,23 @@ def run_claude_worker(st, task, prompt, log):
                     final.update(e)
         th = threading.Thread(target=reader, daemon=True)
         th.start()
-        while p.poll() is None:
-            time.sleep(5)
-            if (time.time() - t0) / 60 > worker_timeout_min():
-                kill_tree(p.pid)
-                say(f"  Claude-worker stoppet efter {worker_timeout_min()} min (timeout)")
-                break
+        beat = t0
+        try:
+            while p.poll() is None:
+                time.sleep(2)
+                mins = (time.time() - t0) / 60
+                if mins > worker_timeout_min():
+                    kill_tree(p.pid)
+                    say(f"  Claude-worker stoppet efter {worker_timeout_min()} min (timeout)")
+                    break
+                check_long_task()
+                if time.time() - max(beat, last["t"]) > 120:
+                    beat = time.time()
+                    say(f"  worker arbejder ... {mins:.0f} min")
+        except KeyboardInterrupt:   # Ctrl+C: do not leave Claude running on its own
+            kill_tree(p.pid)
+            say("  afbrudt: worker stoppet")
+            raise
         th.join(timeout=10)
     result = str(final.get("result") or "")
     log(".out.txt").write_text(result, encoding="utf-8")
@@ -2734,6 +2837,8 @@ def run_claude_worker(st, task, prompt, log):
     say(f"    🟠 Claude Code: {final.get('num_turns', '?')} trin, "
         f"{dk((u.get('input_tokens') or 0) + (u.get('cache_read_input_tokens') or 0))} input-tokens, "
         f"{dk(u.get('output_tokens') or 0)} output-tokens, {round(time.time() - t0)} s (abonnement, ingen API-pris)")
+    CLAUDE_LIMIT_UNTIL = claude_limit_until(final, rate)
+    CLAUDE_LOGIN = bool(final.get("is_error") and CLAUDE_LOGIN_RE.search(result))
     if final.get("is_error") or not result.strip():
         result += "\n(intet svar fra Claude-worker)\n" + tail(read(log(".err.txt")), 15, 1500)
     return result
@@ -3328,6 +3433,17 @@ def pcall(planner, label, *args, **kw):
     return planner.call(*args, **kw)
 
 
+def claude_worker_note():
+    """For the planner's prompts, which describe the local model in its sandbox."""
+    return f"""
+
+CLAUDE WORKER: in this run every task is done by Claude Code ({claude_worker_label()}), not by the
+local 35B model, and what is said above about the local model and its sandbox does not apply. The
+worker runs with the user's normal rights, runs the task's `test` itself (browsers, emulators and
+programs with a window work) and can look at images. It still starts every task with an empty
+context, does no web lookups and never commits. The task size limits above still hold."""
+
+
 def plan_milestone(st, planner, feedback=""):
     say(f"Planlægger næste milepæl med {planner.name} ...")
     user = project_context(st)
@@ -3336,7 +3452,9 @@ def plan_milestone(st, planner, feedback=""):
     n = len([m for m in st.data["milestones"] if m["status"] == "done"]) + 1
     user += f"\nPlan the next milestone. Its id prefix is M{n + st.data.get('offset', 0)}."
     system = with_ctx(PLANNER_SYSTEM)
-    if CLOUD and CLOUD_ONLY:
+    if WORKER == "claude":
+        system += claude_worker_note() + '\nSet "worker": "local" on all tasks.'
+    elif CLOUD and CLOUD_ONLY:
         system += f"""
 
 CLOUD WORKER: every task in this run is done by the cloud model ({CLOUD_LABEL} {CLOUD_MODEL})
@@ -3372,14 +3490,14 @@ def show_milestone(m):
     print(f"\n=== {m['title']} ===\n{m['rationale']}\n")
     for t in m["tasks"]:
         mark = {"done": "✔", "failed": "✘", "skipped": "-"}.get(t.get("status"), " ")
-        cl = " ☁" if is_cloud(t) or t.get("worker") == "cloud" else ""
+        cl = " ☁" if WORKER != "claude" and (is_cloud(t) or t.get("worker") == "cloud") else ""
         print(f" [{mark}] {t['id']}  {t['title']}{cl}")
         print(f"        færdig når: {t['done_when']}")
     wt = {x["id"]: x["text"] for x in wishes_load()}
     for w in m.get("wishes") or []:
         print(f" 💡 {'med' if w['planned'] else 'udsat'}: {' '.join(str(wt.get(w['id'], w['id'])).split())[:90]}"
               + ("" if w["planned"] else f" ({w['reason'][:120]})"))
-    if not CLOUD_ONLY and any(t.get("worker") == "cloud" for t in m["tasks"]):
+    if WORKER != "claude" and not CLOUD_ONLY and any(t.get("worker") == "cloud" for t in m["tasks"]):
         print(" ☁ = køres af DeepSeek i skyen (koster credits). Skriv fx \"M5.T2 lokalt\" for at ændre.")
     print()
 
@@ -3551,7 +3669,8 @@ def review_failure(st, planner, m, task, result, test_out):
 
 # UNCOMMITTED CHANGES
 {git(st.proj, 'status', '--short', check=False)[:2000]}"""
-    return pcall(planner, f"vurdering af fejlet {task['id']}", with_ctx(REVIEW_SYSTEM), user,
+    system = with_ctx(REVIEW_SYSTEM) + (claude_worker_note() if WORKER == "claude" else "")
+    return pcall(planner, f"vurdering af fejlet {task['id']}", system, user,
                  REVIEW_SCHEMA, effort="high")
 
 
@@ -3559,7 +3678,7 @@ def review_failure(st, planner, m, task, result, test_out):
 # not an attempt: wait for the model and run it again. And a passing test is not enough to
 # call a task done when the worker changed nothing (that happened while Ollama was down).
 INFRA_RE = re.compile(r"SERVER: 5\d\d|SERVER: 429|Ollama ikke tilg|ECONNREFUSED|WinError 10061|"
-                      r"fetch failed|intet svar fra worker|DEGRADED|Function not found|"
+                      r"fetch failed|intet svar fra (?:Claude-)?worker|DEGRADED|Function not found|"
                       r"Gateway Time-?out|Service Unavailable|Too Many Requests", re.I)
 CLOUD_INFRA_STREAK = 0   # cloud attempts in a row that never got going
 CLOUD_FELL_BACK = False  # switched from NVIDIA to DeepSeek in this run
@@ -3598,7 +3717,7 @@ def wait_for_model(task):
 
 def execute_task(st, planner, m, task):
     global CURRENT_TASK
-    note = ""
+    note = resume = ""
     base = task_base(st, task)
     CURRENT_TASK = task
     if task.pop("in_progress", False) and task.get("attempts", 0) > 0:
@@ -3612,13 +3731,37 @@ def execute_task(st, planner, m, task):
         st.save()
         on_cloud = is_cloud(task)
         runs = task.setdefault("runs", [])
-        runs.append({"t0": round(time.time()), "cloud": on_cloud})
+        claude = claude_worker_label() if on_claude(task) else ""
+        runs.append({"t0": round(time.time()), "cloud": on_cloud and not claude, "claude": claude})
         del runs[:-20]
         say(f"▶ {task['id']} {task['title']} (forsøg {task['attempts']})"
-            + (" 🟠 Claude Code" if claude_escalates(task) else
+            + (f" 🟠 {claude}" if claude else
                f" ☁ {CLOUD_MODEL}" if on_cloud else f" 🛠 {WORKER} · {worker_model_name().removesuffix(':latest')}"))
-        result = run_worker(st, task, note)
+        result = run_worker(st, task, "\n".join(x for x in (note, resume) if x))
+        resume = ""
         task["result"] = tail(result, 20, 2500)
+        if WORKER == "claude" and CLAUDE_LOGIN:   # only the user can log in: not an attempt
+            task["attempts"] -= 1
+            task["in_progress"] = False
+            runs[-1]["t1"] = round(time.time())
+            st.save()
+            a = ask(f"{task['id']}: Claude Code er ikke logget ind. Skriv claude auth login i en terminal, og log ind. "
+                    "[r] prøv igen / [q] stop: ",
+                    push=f"{task['id']}: Claude Code er ikke logget ind. Log ind på pc'en, og prøv igen.")
+            if a.lower() == "q":
+                sys.exit(0)
+            check_reload(st)   # the user may have chosen another worker instead
+            continue
+        if WORKER == "claude" and CLAUDE_LIMIT_UNTIL:   # not an attempt: wait and run it again
+            task["attempts"] -= 1
+            task["in_progress"] = False
+            runs[-1]["t1"] = round(time.time())
+            st.save()
+            wait_for_claude(st, task, CLAUDE_LIMIT_UNTIL)
+            if has_changes(st, base):
+                resume = ("Et forsøg blev afbrudt undervejs, fordi grænsen for Claude-abonnementet var nået. "
+                          "Dets ucommittede ændringer ligger i projektet (git status/diff): fortsæt derfra.")
+            continue
         if INFRA_RE.search(result or "") and not has_changes(st, base) \
                 and task.get("_infra", 0) < INFRA_MAX:
             task["_infra"] = task.get("_infra", 0) + 1
@@ -3627,7 +3770,9 @@ def execute_task(st, planner, m, task):
             st.save()
             say(f"  ⚠ workeren kom ikke i gang (infrastrukturfejl, ingen ændringer): "
                 f"{tail(result, 2, 200).strip()}")
-            if not on_cloud:
+            if claude:
+                time.sleep(60)
+            elif not on_cloud:
                 wait_for_model(task)
             else:
                 global CLOUD_INFRA_STREAK
@@ -4095,7 +4240,7 @@ def main():
     r = sub.add_parser("run")
     r.add_argument("project")
     r.add_argument("--planner", choices=["claude", "deepseek", "local", "nvidia"], default="deepseek")
-    r.add_argument("--worker", choices=["dsh", "hermes"], default="dsh")
+    r.add_argument("--worker", choices=["dsh", "hermes", "claude"], default="dsh")
     r.add_argument("--no-cloud", action="store_true",
                    help="kør alle opgaver på den lokale model (ingen DeepSeek-worker)")
     r.add_argument("--cloud-only", action="store_true",
@@ -4203,22 +4348,27 @@ def main():
     if not os.environ.get("ORCH_CHILD"):
         supervise(st)
         return
-    global WORKER, CODE_SIG, ANSWER_DIR
+    global WORKER, CODE_SIG, ANSWER_DIR, CLOUD_ONLY
     CODE_SIG = code_sig()
     ANSWER_DIR = st.dir
     if SETTINGS.get("planner") in ("claude", "deepseek", "local", "nvidia"):
         a.planner = SETTINGS["planner"]
-    if SETTINGS.get("worker") in ("dsh", "hermes"):
+    if SETTINGS.get("worker") in ("dsh", "hermes", "claude"):
         a.worker = SETTINGS["worker"]
     if SETTINGS.get("cloud") in ("auto", "off", "only"):
         a.no_cloud, a.cloud_only = SETTINGS["cloud"] == "off", SETTINGS["cloud"] == "only"
+    if a.worker == "claude":   # every task runs on Claude, also with "Kun sky" left in the settings
+        a.cloud_only = CLOUD_ONLY = False
     exclude_pause_file(st)   # before start_log_copy writes RUN.json, so git never sees it
     start_log_copy(st, a)
     if SETTINGS:
         shown = {k: v for k, v in SETTINGS.items() if v not in (None, "")}
         say("⚙ Indstillinger fra websiden: " + ", ".join(f"{k}={v}" for k, v in shown.items()))
     WORKER = a.worker
-    say(f"Worker: {WORKER}")
+    say(f"Worker: {WORKER}" + (f" ({claude_worker_label()}, dit abonnement)" if WORKER == "claude" else ""))
+    if WORKER == "claude" and not shutil.which("claude"):
+        say("Claude Code (claude) er ikke installeret, så den kan ikke bruges som worker. Vælg en anden worker. Stopper.")
+        sys.exit(1)
     say("Push-beskeder: " + (notify_target() and "til" or "slået fra (opsæt med 'notify')"))
     exclude_pause_file(st)
     if os.environ.get("ORCH_RELOADED"):
@@ -4237,7 +4387,6 @@ def main():
     WISHES_FILE = st.dir / "WISHES.json"
     SPENT_FILE = st.logs / "cloud-spent.json"
     spend(0)   # the page shows this run's total from the start
-    global CLOUD_ONLY
     CLOUD_ONLY = (CLOUD_ONLY or a.cloud_only) and not a.no_cloud
     start_live(st)
     start_cloud(st, not a.no_cloud)

@@ -11,7 +11,8 @@ runs the task's test, reviews the result and commits it. A web page shows it all
 - **Planner**: DeepSeek API (default), NVIDIA NIM, Claude Code (`claude -p`, on the subscription) or a local Ollama model.
 - **Worker**: `dsh` (DeepSeek Harness) with a local Ollama model (Qwen4 etc.), or a cloud worker
   (DeepSeek or NVIDIA NIM through `liveproxy.py`). After N failed attempts a task can be escalated to
-  Claude Code as worker (`claude_escalate`).
+  Claude Code as worker (`claude_escalate`), or Claude Code does every task (`worker` = `claude`,
+  model in `claude_worker_model`: `opus` or `haiku`). Then `CLOUD` is off and DeepSeek only reviews.
 - **Reviews**: DeepSeek reviews new/changed tests, failed tests and whole milestones.
 - Each project has its own state in `<project>\.orch\` (`plan.json`, `settings.json`, `logs\`, `RUN.json`, `STOPPED.json`, `QUESTION.json`).
 
@@ -39,7 +40,7 @@ runs the task's test, reviews the result and commits it. A web page shows it all
 
 `<project>\.orch\settings.json`, edited from ⚙ or the header (click Planner / Worker).
 Keys: `planner`, `claude_model`, `nvidia_planner_model`, `deepseek_model`, `worker`, `cloud` (`auto`/`off`/`only`),
-`cloud_provider`, `cloud_model`, `dsh_model`, `cloud_max`, `claude_escalate`, `review_*`, `worker_timeout_min`, ...
+`cloud_provider`, `cloud_model`, `dsh_model`, `cloud_max`, `claude_escalate`, `claude_worker_model`, `review_*`, `worker_timeout_min`, ...
 They map to `ORCH_*` environment variables (`SETTINGS_ENV` in `orchestrator.py`).
 **A saved change is picked up between tasks**: the run restarts itself (`RELOAD_EXIT`) when the settings hash changes.
 
