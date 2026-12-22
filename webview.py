@@ -388,6 +388,45 @@ def user_note_save(orch, text):
     return text
 
 
+def task_rows(m):
+    """The tasks of one milestone as the page shows them."""
+    ts = m.get("tasks") or []
+    return [{"id": t.get("id"), "title": t.get("title"), "status": task_status(ts, i),
+             "cloud": t.get("worker") == "cloud", "done_when": t.get("done_when", ""),
+             "attempts": t.get("attempts") or 0, "test": t.get("test") or "",
+             "files": [str(f) for f in (t.get("files") or [])][:20],
+             "result": str(t.get("result") or "")[:1500],
+             "started": t.get("started_at") if t.get("in_progress") else None,
+             "began": t.get("started_at"), "finished": t.get("finished_at") or t.get("ended_at"),
+             "usd": t.get("usd"), "fails": t.get("fails") or 0,
+             "runs": [{k: r.get(k) for k in ("t0", "t1", "cloud", "ok")} for r in (t.get("runs") or [])][-12:],
+             "notes": _findings(t.get("review_notes"))}
+            for i, t in enumerate(ts)]
+
+
+def _findings(lst):
+    return [{"sev": n.get("severity", ""), "file": n.get("file", ""),
+             "problem": str(n.get("problem") or n.get("issue") or "")[:600],
+             "fix": str(n.get("fix") or n.get("suggestion") or "")[:400]}
+            for n in (lst or []) if isinstance(n, dict)][:12]
+
+
+def milestone_detail(orch, number):
+    """Everything the Plan tab shows about one milestone, or None."""
+    plan = read_plan(orch)
+    ms, i = plan.get("milestones") or [], number - 1 - int(plan.get("offset") or 0)
+    if not 0 <= i < len(ms):
+        return None
+    m = ms[i]
+    texts = {x.get("id"): x.get("text") for x in wishes_state(orch)}
+    rv = m.get("review") if isinstance(m.get("review"), dict) else None
+    return {"number": number, "title": m.get("title", ""), "status": m.get("status", ""),
+            "rationale": m.get("rationale", ""), "finished": m.get("finished_at"), "tasks": task_rows(m),
+            "wishes": [{"text": str(texts[w["id"]])[:600], "planned": bool(w.get("planned")), "reason": w.get("reason") or ""}
+                       for w in (m.get("wishes") or []) if isinstance(w, dict) and texts.get(w.get("id"))],
+            "review": rv and {"summary": str(rv.get("summary") or "")[:3000], "findings": _findings(rv.get("findings"))}}
+
+
 def project_state(orch):
     plan = read_plan(orch)
     run = read_json(orch / "RUN.json") or {}
@@ -397,23 +436,7 @@ def project_state(orch):
         q = None
     ms = plan.get("milestones") or []
     cur = next((m for m in ms if m.get("status") != "done"), None) or (ms[-1] if ms else None)
-    tasks = []
-    if cur:
-        ctasks = cur.get("tasks") or []
-        for ti, t in enumerate(ctasks):
-            tasks.append({"id": t.get("id"), "title": t.get("title"), "status": task_status(ctasks, ti),
-                          "cloud": t.get("worker") == "cloud", "done_when": t.get("done_when", ""),
-                          "attempts": t.get("attempts") or 0, "test": t.get("test") or "",
-                          "files": [str(f) for f in (t.get("files") or [])][:20],
-                          "result": str(t.get("result") or "")[:1500],
-                          "started": t.get("started_at") if t.get("in_progress") else None,
-                          "began": t.get("started_at"), "finished": t.get("finished_at") or t.get("ended_at"),
-                          "usd": t.get("usd"), "fails": t.get("fails") or 0,
-                          "runs": [{k: r.get(k) for k in ("t0", "t1", "cloud", "ok")} for r in (t.get("runs") or [])][-12:],
-                          "notes": [{"sev": n.get("severity", ""), "file": n.get("file", ""),
-                                     "problem": str(n.get("problem") or n.get("issue") or "")[:600],
-                                     "fix": str(n.get("fix") or n.get("suggestion") or "")[:400]}
-                                    for n in (t.get("review_notes") or []) if isinstance(n, dict)][:12]})
+    tasks = task_rows(cur) if cur else []
     spent = read_json(orch / "logs" / "cloud-spent.json") or {}
     return {
         "project": orch.parent.name,
@@ -595,7 +618,7 @@ def task_detail(orch, tid):
             "cloud": t.get("worker") == "cloud", "escalated": bool(t.get("escalated")),
             "began": t.get("started_at"), "finished": t.get("finished_at") or t.get("ended_at"),
             "usd": t.get("usd"), "runs": t.get("runs") or [], "done_when": t.get("done_when", ""),
-            "test_cmd": t.get("test", ""), "files_planned": [str(f) for f in (t.get("files") or [])][:20],
+            "prompt": str(t.get("prompt") or "")[:8000], "test_cmd": t.get("test", ""), "files_planned": [str(f) for f in (t.get("files") or [])][:20],
             "result": str(t.get("result") or "")[-2500:], "notes": notes, "commit": commit, "test": test}
 
 
@@ -2568,6 +2591,10 @@ def _route_get(self):
         if u.path == "/api/orch/prompt":
             d = orch_prompt(self.orch, (q.get("name") or [""])[0])
             return self._send(200, d) if d else self._send(404, {"error": "findes ikke"})
+        if u.path == "/api/milestone":
+            n = (q.get("n") or [""])[0]
+            d = milestone_detail(self.orch, int(n)) if re.fullmatch(r"\d{1,5}", n) else None
+            return self._send(200, d) if d else self._send(404, {"error": "ukendt milepæl"})
         if u.path == "/api/task":
             tid = (q.get("id") or [""])[0]
             if not TASK_ID_RE.match(tid):
@@ -3078,12 +3105,11 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 .bcmp td{padding:5px 6px;border-bottom:1px solid var(--line);white-space:nowrap;font-variant-numeric:tabular-nums}
 .bcmp td small{color:var(--dim);margin-left:3px;font-size:11px}
 .bcmp td .g{color:var(--green);font-weight:700} .bcmp td .y{color:var(--amber);font-weight:700} .bcmp td .r{color:var(--red);font-weight:700}
-.mtl .tlr{display:grid;grid-template-columns:42px 1fr auto;align-items:center;gap:8px;margin:5px 0;font-size:13px}
-.mtl .tln{color:var(--dim);font-weight:600}
-.mtl .tlb{height:9px;border-radius:5px;background:#2a2e36;overflow:hidden}
-.mtl .tlb i{display:block;height:100%;border-radius:5px;background:var(--green)}
-.mtl .tlb i.hi{background:var(--amber)} .mtl .tlb i.max{background:var(--red)}
-.mtl .tlv{color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums;font-size:12px}
+#pinfo .tln{color:var(--dim);font-weight:600}
+#pinfo .tlb{height:9px;border-radius:5px;background:#2a2e36;overflow:hidden}
+#pinfo .tlb i{display:block;height:100%;border-radius:5px;background:var(--green)}
+#pinfo .tlb i.hi{background:var(--amber)} #pinfo .tlb i.max{background:var(--red)}
+#pinfo .tlv{color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums;font-size:12px}
 #hnow{position:relative;padding-right:330px}
 #hnow .hctx{display:none}
 #rings{position:absolute;right:10px;top:50%;transform:translateY(-50%);display:flex;gap:8px}
@@ -3381,51 +3407,57 @@ b.mdl{font-weight:600}
 .lr.k-start{margin-top:12px;padding:6px 0;border-top:2px solid var(--line)} .k-start .tx{color:var(--violet);font-weight:600}
 .l-tool{color:var(--blue)} .l-err{color:var(--red)} .l-ok{color:var(--green)}
 .l-warn{color:var(--amber)} .l-say{color:var(--violet)} .l-beat{color:var(--dim)}
-#plan{padding:12px 12px 40px}
-.road{display:flex;align-items:center;overflow-x:auto;padding:4px 2px 12px;scrollbar-width:none}
-.road::-webkit-scrollbar{display:none}
-.road .rd{flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:42px}
-.rd .dot{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font:700 11.5px system-ui,sans-serif;
-  background:#2a2e36;color:var(--dim);border:2px solid #3a3f48}
-.rd.done .dot{background:#1f3a29;border-color:#2f6b45;color:var(--green)}
-.rd.cur .dot{background:#26364a;border-color:var(--blue);color:#dcebff;box-shadow:0 0 0 4px #6cb4ff22;animation:pulse 2s ease-in-out infinite}
-.rd small{font-size:11px;color:var(--dim)} .rd.cur small{color:var(--blue);font-weight:600}
-.rl{flex:1;min-width:14px;height:2px;background:#3a3f48;margin-bottom:18px} .rl.done{background:#2f6b45}
-.road.many .rd{min-width:30px} .road.many .rd .dot{width:20px;height:20px;font-size:10px}
-.road.many .rd.cur .dot{width:26px;height:26px;font-size:11.5px} .road.many .rl{min-width:6px;margin-bottom:16px}
-.road .rgap{flex:none;color:var(--dim);font-size:12px;padding:0 6px 16px}
+#p-plan{overflow:hidden}
+#plan{display:grid;grid-template-columns:350px minmax(0,1fr);height:100%;max-width:1500px;margin:0 auto;box-sizing:border-box}
+#ptree{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);padding:14px 0 0 12px}
+#ptree .pth{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:0 14px 9px 4px} #ptree .pth b{font-size:16px} #ptree .pth small{color:var(--dim);font-size:12.5px}
+#pfind{margin:0 12px 9px 0;font:14px system-ui,sans-serif;padding:8px 11px;border-radius:10px;border:1px solid var(--line);background:#14171c;color:var(--text)}
+#plist{flex:1;min-height:0;overflow:auto;padding:0 10px 24px 0}
+#plist button{width:100%;display:flex;gap:10px;align-items:flex-start;text-align:left;background:none;border:1px solid transparent;color:var(--text);cursor:pointer;box-sizing:border-box}
+#plist button>span{flex:1;min-width:0;overflow-wrap:anywhere} #plist small{display:block;font-size:12px;font-weight:400;color:var(--dim);margin-top:2px} #plist small b{color:var(--red);font-weight:600}
+#plist .pov{padding:9px 10px;border-radius:12px;font-size:14px;font-weight:600;margin-bottom:8px;background:#1a1e25;border-color:var(--line)} #plist .pov i{font-style:normal}
+#plist .pm{position:relative;margin-bottom:3px}
+#plist .pm::before{content:"";position:absolute;left:20px;top:22px;bottom:-14px;width:2px;background:#2b3039} #plist .pm:last-child::before{bottom:18px} #plist .pm:last-child:not(.open)::before{display:none}
+#plist .pm>button{position:relative;padding:8px 9px;border-radius:12px;font-size:14px;line-height:1.35;font-weight:600}
+#plist .pm em{font:700 11.5px system-ui,sans-serif;color:var(--dim);margin-right:7px}
+#plist .pd{flex:none;width:23px;height:23px;border-radius:50%;display:grid;place-items:center;font:700 11.5px system-ui,sans-serif;background:#23272f;border:2px solid #3f4550;color:var(--dim);box-sizing:border-box}
+#plist .done .pd{background:#1f3a29;border-color:#2f6b45;color:var(--green)} #plist .cur .pd{background:#26364a;border-color:var(--blue);color:#dcebff;box-shadow:0 0 0 4px #6cb4ff22} #plist .ask .pd{background:#3d3418;border-color:#8a6d22;color:var(--amber)}
+#plist .done>button{font-weight:500;color:#cfd6df} #plist .ask small{color:var(--amber)}
+#plist button:hover{background:#1c2129} #plist button.on{background:#22304a;border-color:#3d5f8c;color:#fff} #plist button.on em{color:#a9d4ff}
+#plist u{display:block;height:5px;border-radius:9px;background:#2a2e36;margin-top:7px;overflow:hidden;text-decoration:none} #plist u s{display:block;height:100%;border-radius:9px;background:linear-gradient(90deg,#4fa06d,#8fe0a8)}
+#plist .pts{margin:2px 0 8px 33px} #plist .pts button{padding:6px 9px;border-radius:9px;font-size:13.5px;line-height:1.35;gap:8px;color:#b9c1cc}
+#plist .pts i{flex:none;width:17px;height:17px;margin-top:1px;border-radius:50%;display:grid;place-items:center;font:700 9.5px system-ui,sans-serif;border:1.5px solid #4a515d;box-sizing:border-box;color:var(--dim)}
+#plist .pts .done i{background:#1f3a29;border-color:#2f6b45;color:var(--green)} #plist .pts .failed i{background:#3a2222;border-color:#8a3a3a;color:#ff9b9b} #plist .pts .isnow i{border-color:var(--blue);color:#a9d4ff}
+#plist .pts .isnow{color:#e4f1ff;font-weight:600} #plist .pts .on{color:#fff} .pempty{padding:26px 14px;color:var(--dim);font-size:14px;line-height:1.5}
+#pinfo{overflow:auto;min-height:0;padding:20px 24px 44px} #pinfo>*{max-width:1100px;box-sizing:border-box}
+#pinfo h2{font-size:24px;line-height:1.28;margin:4px 0 8px;overflow-wrap:anywhere} #pinfo .plead{font-size:16px;line-height:1.55;color:#ccd4de;margin:0 0 4px;overflow-wrap:anywhere}
+#pinfo .tile{padding:11px 13px;border-radius:13px} #pinfo .tile b{font-size:20px} #pinfo .tile small{font-size:12.5px;margin-top:2px}
+.pc{margin-top:14px;padding:14px 16px 15px;border-radius:14px;background:#171b21;border:1px solid var(--line);box-shadow:0 2px 8px #0003}
+.pc h3{display:flex;align-items:baseline;gap:8px;margin:0 0 9px;font-size:16px} .pc h3 i{font-style:normal} .pc h3 small{margin-left:auto;font-size:12px;font-weight:400;color:var(--dim)}
+.ptx{font-size:15px;line-height:1.6;color:#c9d1db;white-space:pre-wrap;overflow-wrap:anywhere} .ptx.sm{font-size:13.5px;line-height:1.5} .phint{font-size:12.5px;color:var(--dim);margin:-3px 0 9px}
+.ptk{width:100%;display:flex;gap:12px;align-items:flex-start;text-align:left;padding:11px 12px;margin-top:7px;border-radius:12px;background:#1c2027;border:1px solid var(--line);color:var(--text);cursor:pointer}
+.ptk:hover{border-color:#46566c;background:#20252d} .ptk>i{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font:700 12px system-ui,sans-serif;background:#23272f;border:2px solid #3f4550;color:var(--dim);box-sizing:border-box}
+.ptk.done>i{background:#1f3a29;border-color:#2f6b45;color:var(--green)} .ptk.failed>i{background:#3a2222;border-color:#8a3a3a;color:#ff9b9b} .ptk.isnow{border-color:var(--blue)} .ptk.isnow>i{background:#26364a;border-color:var(--blue);color:#dcebff}
+.ptk .b{flex:1;min-width:0;overflow-wrap:anywhere} .ptk .b b{display:block;font-size:15px;line-height:1.35} .ptk .s{display:block;font-size:13.5px;line-height:1.5;color:#a9b3bf;margin-top:3px} .ptk .c{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px} .ptk .c:empty{display:none}
+.ptk .go{flex:none;align-self:center;color:var(--dim);font-size:20px}
+.pmore>summary{margin:0;font-size:14.5px;line-height:1.5} .pmore .ptx{margin-top:9px;padding-top:9px;border-top:1px solid var(--line)}
+.pwish{font-size:14px;line-height:1.5;color:#c9d1db;padding:7px 0} .pwish+.pwish{border-top:1px solid var(--line)} .pwish b{display:block;font-size:12.5px;color:var(--dim)} .pwish small{display:block;color:#ffb38a}
+.pcrumb{font-size:13px;padding:4px 11px;border-radius:9px;background:#26364a;color:#a9d4ff;text-align:left;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.mstat{flex:none} .mstat.s-failed{background:#3a2222;color:#ff9b9b}
+.pback{display:none;padding:7px 13px;margin-bottom:12px;background:#232a35;border:1px solid #3a4454;font-size:14px}
+#pinfo .tlr{width:100%;display:grid;grid-template-columns:44px minmax(0,1.3fr) minmax(0,1fr) 128px;align-items:center;gap:10px;padding:6px 8px;border-radius:9px;background:none;color:var(--text);font-size:13.5px;text-align:left;cursor:pointer} #pinfo .tlr:hover{background:#20252d}
+#pinfo .tlt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:860px){
+  #plan{grid-template-columns:minmax(0,1fr)} #ptree{border-right:0;padding:12px 0 0 12px} #plist .pm>button{padding:10px 9px;font-size:15px} #plist .pts button{padding:9px;font-size:14.5px}
+  #plan:not(.read) #pinfo,#plan.read #ptree{display:none} .pback{display:block} #pinfo{padding:12px 13px 40px} #pinfo h2{font-size:20px} #pinfo .plead{font-size:15px}
+  .pc{padding:12px 12px 13px} .pc h3 small{display:none} #pinfo .tlr{grid-template-columns:38px minmax(0,1fr) auto} #pinfo .tlr .tlb{display:none} .ptk .go{display:none}
+}
 .goal{margin-bottom:10px} .goal summary{margin-top:0}
 .goal .why{max-height:45vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:13.5px}
-.mhero{display:flex;gap:14px;align-items:center}
-.ring{flex:none;position:relative;width:74px;height:74px}
-.ring svg{transform:rotate(-90deg)} .ring b{position:absolute;inset:0;display:grid;place-items:center;font:700 16px system-ui,sans-serif}
-.ring b small{display:block;font-size:10.5px;font-weight:400;color:var(--dim);text-align:center;line-height:1}
-.mstats{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-.tl{position:relative;padding-left:34px}
-.tl::before{content:"";position:absolute;left:14px;top:14px;bottom:20px;width:2px;background:#2f343d;border-radius:1px}
-.tl .tcard{position:relative}
-.tl .node{position:absolute;left:-30px;top:11px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;
-  font-size:12px;background:var(--bg);border:2px solid #3a3f48;color:var(--dim)}
-.tl .tcard.done .node{background:#1f3a29;border-color:#2f6b45;color:var(--green)}
-.tl .tcard.failed .node{background:#3a2222;border-color:#6a2c2c;color:var(--red)}
-.tl .tcard.skipped .node{border-style:dashed}
-.tl .tcard.cur .node{background:#26364a;border-color:var(--blue);color:#dcebff;box-shadow:0 0 0 4px #6cb4ff22}
-.tcard .trow .tid{background:#262a31;padding:1px 6px;border-radius:6px}
-.tcard.cur .trow .tid{background:#26364a;color:#cfe3ff}
 .note{border-left:3px solid #6b5720;background:#211d12;border-radius:0 8px 8px 0;padding:6px 9px;margin-top:6px;font-size:13px;color:#e3dcc6}
 .note.major,.note.important,.note.critical{border-left-color:var(--red);background:#251718}
 .note b{font-size:11.5px;color:var(--dim);font-weight:600;display:block;margin-bottom:2px}
 .note i{display:block;color:#b9c1cc;margin-top:4px;font-style:normal}
-.mhist{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin-bottom:7px;overflow:hidden}
-.mhist>summary{margin:0;padding:10px 12px;display:flex;gap:9px;align-items:baseline;color:var(--text);font-size:14.5px}
-.mhist>summary::before{content:none!important}
-.mhist>summary .mn{flex:none;font:700 12px system-ui,sans-serif;padding:1px 7px;border-radius:6px;background:#262a31;color:var(--dim)}
-.mhist.done>summary .mn{background:#1f3a29;color:var(--green)} .mhist.cur>summary .mn{background:#26364a;color:var(--blue)}
-.mhist>summary .mc{margin-left:auto;flex:none;font-size:12px;color:var(--dim)}
-.mhist .ml{padding:4px 12px 9px;border-top:1px solid var(--line)}
-.mhist .ml div{display:flex;gap:8px;padding:4px 0;font-size:13.5px;color:#c4ccd6}
-.mhist .ml span:first-child{flex:none;width:1.3em;text-align:center}
-.mcard{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
 .mtop{display:flex;align-items:center;gap:8px;margin-bottom:6px}
 .mnum{font:700 13px system-ui,sans-serif;background:#26364a;color:var(--blue);padding:3px 9px;border-radius:8px}
 .mstat{font-size:12.5px;padding:3px 9px;border-radius:99px;background:#2a2e36;color:var(--dim)}
@@ -3434,21 +3466,12 @@ b.mdl{font-weight:600}
 .mredo{margin-left:auto;font:inherit;font-size:12.5px;padding:4px 11px;border-radius:99px;border:1px solid var(--line);background:none;color:var(--dim);cursor:pointer;white-space:nowrap}
 .mredo:hover{color:var(--text);border-color:var(--dim)}
 .gopt.armed{border-color:var(--amber);background:#3d3418} .gopt:disabled{opacity:.5}
-.mcard h2{font-size:19px;line-height:1.3;margin:2px 0 10px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:7px;margin-top:12px}
 .tile{transition:border-color .2s} .tile:hover{border-color:#3a4150}
-.mtl>summary,.goal>summary{border-radius:8px;padding:5px 6px} .mtl>summary:hover,.goal>summary:hover{background:#1c2027}
 .tile{background:#1b1f26;border:1px solid var(--line);border-radius:11px;padding:8px 10px;min-width:0}
 .tile b{display:block;font:700 17px system-ui,sans-serif;color:var(--text);white-space:nowrap}
 .tile small{display:block;font-size:11.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tile.eta b{color:#a9d4ff} .tile.usd b{color:#a9d4ff}
-.segs{display:flex;gap:3px;margin-top:12px;height:22px}
-.sg{min-width:24px;border-radius:5px;background:#2a2e36;display:grid;place-items:center;font:600 10.5px system-ui,sans-serif;color:var(--dim);cursor:pointer;overflow:hidden}
-.sg.done{background:#2f6b45;color:#d6f5df} .sg.cur{background:var(--blue);color:#0e1a2a;animation:pulse 2s ease-in-out infinite}
-.sg.failed{background:#6a2c2c;color:#ffd6d6} .sg.split{background:repeating-linear-gradient(45deg,#3f4857 0 4px,#343b47 4px 8px);color:#c9d3e0} .sg.skipped{background:repeating-linear-gradient(45deg,#2a2e36 0 4px,#23262c 4px 8px)}
-.seglg{display:flex;justify-content:space-between;margin-top:5px;font-size:11.5px;color:var(--dim)}
-details.tcard>summary{margin:0;color:inherit;font-size:inherit;display:block;list-style:none}
-details.tcard>summary::before{content:none!important}
 .trow .dur{margin-left:auto;flex:none;font-size:12px;color:var(--dim);white-space:nowrap;padding-left:6px}
 details.tcard:not([open])>summary .tt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 details.tcard:not([open]){padding-top:9px;padding-bottom:9px}
@@ -3656,7 +3679,7 @@ footer #pause{white-space:nowrap;flex:none}
 }
 /* wide screens: keep reading width sane instead of stretching cards across the monitor */
 @media (min-width:1000px){
-  #plan,#set{max-width:1240px;margin:0 auto;box-sizing:border-box}
+  #set{max-width:1240px;margin:0 auto;box-sizing:border-box}
   /* the question sheet and the project picker sit over the same column, not across the whole monitor */
   #q,#pj{left:max(12px,calc((100% - 1240px) / 2));right:max(12px,calc((100% - 1240px) / 2))}
   #jump{right:max(14px,calc((100% - 1240px) / 2 + 14px))}
@@ -3804,9 +3827,6 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .tdruns i,.tdruns i.now{flex:1;height:auto;margin:0;padding:0;border:0} .tdruns i{border-radius:3px;background:#2f6b45} .tdruns i.cl{background:#3a5f8f} .tdruns i.bad{background:#7a3434} .tdruns i.now{background:repeating-linear-gradient(45deg,#3a5f8f,#3a5f8f 4px,#2a4466 4px,#2a4466 8px)}
 .tdempty{color:var(--dim);font-size:13.5px;padding:18px 6px;text-align:center}
 /* plan: timeline */
-.gantt{margin:10px 0 4px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:#181a1f}
-.gantt>summary{font-weight:700;font-size:14.5px;margin:0;cursor:pointer}
-.gantt>summary small{font-weight:400;color:var(--dim);margin-left:6px}
 .gax{position:relative;height:16px;margin:8px 0 2px 46px;font-size:11px;color:var(--dim)}
 .gax span{position:absolute;transform:translateX(-50%);white-space:nowrap} .gax span:first-child{transform:none} .gax span:last-child{transform:translateX(-100%)}
 .grow{display:flex;align-items:center;gap:6px;height:20px}
@@ -3814,7 +3834,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .grow .gt2{position:relative;flex:1;height:12px;border-radius:4px;background:#22252c}
 .grow .gb{position:absolute;top:0;bottom:0;min-width:3px;border-radius:3px;background:#2f8a55}
 .grow .gb.cl{background:#4a7fc0} .grow .gb.bad{background:#a84444} .grow .gb.skip{background:#555c66}
-.grow .gb.now{background:repeating-linear-gradient(45deg,#4a7fc0,#4a7fc0 4px,#35618f 4px,#35618f 8px);animation:pulse 1.6s ease-in-out infinite}
+.grow .gb.now{margin:0;padding:0;border:0;background:repeating-linear-gradient(45deg,#4a7fc0,#4a7fc0 4px,#35618f 4px,#35618f 8px);animation:pulse 1.6s ease-in-out infinite}
 .grow .gb.now.lo{background:repeating-linear-gradient(45deg,#2f8a55,#2f8a55 4px,#22663f 4px,#22663f 8px)}
 .glg{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 0 46px;font-size:11.5px;color:var(--dim)}
 .glg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
@@ -4263,7 +4283,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
   </div>
   <div class="pane" id="p-todo"></div>
   <div class="pane" id="p-think"></div>
-  <div class="pane" id="p-plan"><div id="plan"></div></div>
+  <div class="pane" id="p-plan"><div id="plan"><div id="ptree"></div><div id="pinfo"></div></div></div>
   <div class="pane" id="p-docs"><div id="docw">
     <div id="dtree"><div id="dtop"><input id="dfilter" type="search" placeholder="Find en fil …" aria-label="Find en fil"><button id="dfold" title="Luk eller åbn alle mapper" aria-label="Luk eller åbn alle mapper">⇕</button></div><div id="dlist">Henter …</div></div>
     <div id="dread"><div id="dhead"><button id="dback">‹ Filer</button><b id="dname"></b><span id="dmeta"></span></div><div id="dbody" class="md"></div></div></div></div>
@@ -4942,7 +4962,6 @@ function logRow(line){
     `<span class="tx"${pad}>${k.tag ? `<span class="tag ${toolCls(k.tag)}">${esc(k.tag)}</span><span class="tt">${html}</span>` : html}${ctx}</span></div>`;
 }
 // Start-up blocks and review reports are folded into cards; everything else is a row.
-const taskFin = {};   // task id -> "HH:MM:SS" of its ✔ line in the log
 let logGrp = null, curSec = null, logCnt = {w: 0, e: 0};
 let curWorker = "";   // the current task's worker, from its start line in the log (icon + model)
 function secClose(except){   // fold finished task sections the user has not opened themselves
@@ -5015,7 +5034,6 @@ function logPlace(el, line){
     logGrp = null;
   }
   let html = logRow(line);
-  const f0 = tm && body.match(/^✔\s*(M\d+\.T\d+)/); if (f0) taskFin[f0[1]] = tm;
   if (curSec) {
     if (/^\s*▸ /.test(body) || /^▸/.test(body)) { curSec.tools++; curSec.el.querySelector(".tn").textContent = "🔧 " + curSec.tools; }
     const fin = tm && body.match(/^(✔|✘)\s*(M\d+\.T\d+)/);
@@ -5190,8 +5208,7 @@ function render(s){
     if (document.title.startsWith("❓ ")) document.title = document.title.slice(2);
   }
   // plan (only rebuilt when it changed, so open "details" stay open)
-  const pkey = JSON.stringify([m, s.milestones, s.running, Math.floor(s.now / 60), lphase, document.querySelectorAll("#lact .k-tool").length]);
-  if (pkey !== planKey) { planKey = pkey; renderPlan(s); }
+  renderPlan(s);
   // footer
   renderXP(s); renderFoot(s);
   setStat();
@@ -5220,7 +5237,7 @@ function render(s){
   tdAuto(s);
 }
 
-let planKey = "", lastDone = null;
+let lastDone = null;
 function curTask(s){ const m = s.milestone; return m && m.tasks.find(t => !["done","failed","skipped","split"].includes(t.status)); }
 function sinceTask(){   // log lines of the current attempt (after the last "▶ M.. " line)
   let i = logLines.length - 1; while (i >= 0 && !/^\[[\d:]+\]\s*▶ /.test(logLines[i])) i--;
@@ -5305,151 +5322,177 @@ function renderFoot(s){
 const MSTAT = {approved: "i gang", proposed: "venter på godkendelse", done: "færdig", review: "review"};
 function shortTitle(t, n){ return String(t || "").replace(new RegExp("^M" + n + "\\s*[–—:-]\\s*"), ""); }
 function dur(sec){ sec = Math.max(0, sec | 0); return sec < 3600 ? Math.round(sec / 60) + " min" : (sec / 3600).toFixed(1) + " t"; }
-function ring(p){
-  const r = 31, c = 2 * Math.PI * r;
-  return `<svg width="74" height="74" viewBox="0 0 74 74"><circle cx="37" cy="37" r="${r}" fill="none" stroke="#2a2e36" stroke-width="8"/>` +
-    `<circle cx="37" cy="37" r="${r}" fill="none" stroke="url(#rg)" stroke-width="8" stroke-linecap="round" ` +
-    `stroke-dasharray="${(c * p).toFixed(1)} ${c.toFixed(1)}"/><defs><linearGradient id="rg"><stop offset="0" stop-color="#6fd08c"/>` +
-    `<stop offset="1" stop-color="#9be3b0"/></linearGradient></defs></svg>`;
-}
 const SEV = {critical: "kritisk", major: "vigtig", important: "vigtig", minor: "mindre"};
-function tEnd(t, i, tasks){   // when a done task finished: field, else its ✔ line in the log, else the next task's start
-  if (+t.finished) return +t.finished;
-  if (taskFin[t.id] && +t.began) {
-    const d = new Date(+t.began * 1000), [h, mi, se] = taskFin[t.id].split(":").map(Number);
-    d.setHours(h, mi, se, 0); let e = d / 1000; if (e < +t.began) e += 86400; return e;
-  }
-  const nx = tasks.slice(i + 1).find(x => +x.began); return nx ? +nx.began : null;
-}
 function hhmm(ep){ const d = new Date(ep * 1000); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
-// Time line of all milestones: one bar each, as long as the work took, coloured by attempts per task.
-function msTimeline(ms, op){
-  const L = ms.filter(x => x.work > 0);
-  if (L.length < 2) return "";
-  const max = Math.max(...L.map(x => x.work));
-  const tot = L.reduce((a, x) => a + x.work, 0), usd = L.reduce((a, x) => a + (x.usd || 0), 0);
-  const rows = L.map(x => {
-    const per = x.tasks ? x.attempts / x.tasks : 0, cls = per >= 2.5 ? "max" : per >= 1.5 ? "hi" : "";
-    return `<div class="tlr"><span class="tln">M${x.number}</span><div class="tlb"><i class="${cls}" style="width:${Math.max(2, x.work / max * 100).toFixed(1)}%"></i></div>` +
-      `<span class="tlv">${dur(x.work)} · ${x.attempts}/${x.tasks} forsøg${x.usd ? " · $" + x.usd.toFixed(2) : ""}${x.failed ? " · ⚠ " + x.failed : ""}</span></div>`;
-  }).join("");
-  return `<details class="goal mtl" data-id="mtl"${op("mtl")}><summary>📈 Alle milepæle (${L.length}) · ${dur(tot)} arbejde${usd ? " · $" + usd.toFixed(2) : ""}</summary>` +
-    `<div class="why">Længden er workerens tid. Gul = over 1,5 forsøg pr. opgave, rød = over 2,5: dér gik den i ring.</div>${rows}</details>`;
+// ---------------------------------------------------------------- 🗺 Plan tab: milestone tree and info window
+let pSel = null, pFold = false, pTree = "", pKey = "", pData = null, pHtml = "", pFind = "";   // pSel null = follow the current milestone
+const T_ENDED = ["done", "failed", "skipped", "split"];
+const T_ICON = {done: "✓", failed: "✕", skipped: "↷", split: "↳"};
+const tShort = id => String(id || "").replace(/^M\d+\./, "");
+const cnt = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+function pWhen(ep){ return new Date(ep * 1000).toLocaleDateString("da-DK", {day: "numeric", month: "short"}) + " kl. " + hhmm(ep); }
+function tWork(t, now){   // seconds the worker spent on a task
+  if ((t.runs || []).length) return t.runs.reduce((a, r) => a + Math.max(0, (r.t1 != null ? +r.t1 : now || +r.t0) - +r.t0), 0);
+  return +t.began && (+t.finished || now) ? Math.max(0, (+t.finished || now) - +t.began) : 0;
+}
+function firstSentence(t, max){
+  t = String(t || "").replace(/\s+/g, " ").trim();
+  const m = t.match(/^.{30,}?[.!?](?=\s|$)/); if (m && m[0].length <= max) return m[0];
+  return t.length > max ? t.slice(0, max).replace(/\s\S*$/, "") + " …" : t;
+}
+function tResult(t){   // the worker's own summary, without its JSON and code fences
+  const r = resText(String(t || "")).replace(/^[\s\S]*?RESULTAT:\s*/, "").replace(/```\w*|\*\*|`/g, "").trim();
+  return /^[{[]/.test(r) ? "" : r;
+}
+function pCurrent(s){ return s.milestone ? s.milestone.number : null; }
+function pPick(sel){
+  // choosing the current milestone means "follow it": the window moves on when the next one starts
+  pSel = sel.k === "m" && state && sel.n === pCurrent(state) ? null : sel; pFold = false; $("#plan").classList.add("read");
+  if (state) renderPlan(state);
+  $("#pinfo").scrollTop = 0;
 }
 function renderPlan(s){
-  const m = s.milestone, el = $("#plan");
-  if (!m) { el.innerHTML = `<div class="why">Ingen milepæl endnu.</div>`; return; }
-  const open = new Set([...el.querySelectorAll("details[open]")].map(d => d.dataset.id));
-  const op = id => open.has(id) ? " open" : "";
-  const firstOpen = m.tasks.find(t => !["done","failed","skipped","split"].includes(t.status));
-  const done = m.tasks.filter(t => t.status === "done").length, n = m.tasks.length;
-  const clouds = m.tasks.filter(t => t.cloud).length;
-  const usd = m.tasks.reduce((a, t) => a + (+t.usd || 0), 0) +
-    (s.task_spent && firstOpen && s.task_spent.id === firstOpen.id && !firstOpen.usd ? +s.task_spent.usd || 0 : 0);
-  const tries = m.tasks.reduce((a, t) => a + (+t.attempts || 0), 0);
-  const nNotes = m.tasks.reduce((a, t) => a + (t.notes || []).length, 0);
-  const cur0 = s.running ? firstOpen : null, curEl = cur0 && +(cur0.started || cur0.began) ? Math.max(0, s.now - +(cur0.started || cur0.began)) : 0;
-  const durs = {}; m.tasks.forEach((t, i) => { if (t.status === "done" && +t.began) { const e = tEnd(t, i, m.tasks); if (e && e > +t.began) durs[t.id] = e - +t.began; } });
-  const dl = Object.values(durs), avg = dl.length ? dl.reduce((a, x) => a + x, 0) / dl.length : 0;
-  const spent = dl.reduce((a, x) => a + x, 0) + curEl;
-  const left = m.tasks.filter(t => !["done", "failed", "skipped", "split"].includes(t.status)).length;
-  const eta = avg && left ? Math.max(avg * 0.15, avg * left - (cur0 ? Math.min(curEl, avg * 0.9) : 0)) : 0;
-  const ms = s.milestones || [];
-  let h = "";
-  // road map of all milestones
-  if (ms.length > 1) {
-    const many = ms.length > 14, cut = many ? ms.length - 11 : 0;
-    h += `<div class="road${many ? " many" : ""}">` + ms.map((x, i) => {
-      if (many && i > 0 && i < cut) return i === 1 ? `<span class="rgap" title="M2–M${ms[cut - 1].number}: færdige">··· ${cut - 1} ···</span>` : "";
-      const c = x.status === "done" ? "done" : x.number === m.number ? "cur" : "";
-      return (i ? `<div class="rl ${ms[i - 1].status === "done" ? "done" : ""}"></div>` : "") +
-        `<div class="rd ${c}"><span class="dot">${x.status === "done" ? "✓" : x.number}</span><small>M${x.number}</small></div>`;
-    }).join("") + `</div>`;
+  const m = s.milestone, box = $("#ptree"), ms = s.milestones || [];
+  if (!box.firstChild) box.innerHTML = `<div class="pth"><b>Milepæle</b><small></small></div><input id="pfind" placeholder="Find milepæl eller opgave …" autocomplete="off"><div id="plist"></div>`;
+  $("#pfind").oninput = e => { pFind = e.target.value.trim().toLowerCase(); renderPlan(state); };
+  $("#pfind").style.display = ms.length > 5 || pFind ? "" : "none";
+  box.querySelector(".pth small").textContent = ms.length ? `${s.milestones_done} af ${ms.length} færdige` : "";
+  const sel = pSel || (m ? {k: "m", n: m.number} : {k: "o"}), cur = s.running ? curTask(s) : null;
+  let h = `<button class="pov${sel.k === "o" ? " on" : ""}" data-o="1"><i>🗺️</i><span>Overblik over projektet<small>Målet og alle milepæle samlet</small></span></button>`;
+  for (const x of ms.slice().reverse()) {
+    const title = shortTitle(x.title, x.number), list = x.list || [], isCur = m && x.number === m.number && x.status !== "done";
+    const hits = pFind ? list.filter(t => `${t.id} ${t.title}`.toLowerCase().includes(pFind)) : [];
+    if (pFind && !hits.length && !`m${x.number} ${title}`.toLowerCase().includes(pFind)) continue;
+    const dn = list.filter(t => t.status === "done").length, end = list.filter(t => T_ENDED.includes(t.status)).length, bad = list.filter(t => t.status === "failed").length;
+    const open = pFind ? hits.length > 0 : sel.n === x.number && !pFold;
+    const c = x.status === "done" ? "done" : x.status === "proposed" ? "ask" : isCur ? "cur" : "";
+    h += `<div class="pm ${c}${open ? " open" : ""}"><button data-m="${x.number}" class="${sel.k === "m" && sel.n === x.number ? "on" : ""}">` +
+      `<i class="pd">${c === "done" ? "✓" : c === "ask" ? "?" : c === "cur" && s.running ? "▶" : ""}</i><span><em>M${x.number}</em>${esc(title)}` +
+      `<small>${c === "ask" ? "venter på din godkendelse" : `${dn} af ${cnt(list.length, "opgave", "opgaver")}${c === "cur" ? (s.running ? " · i gang" : " · sat på pause") : ""}`}${bad ? ` · <b>${bad} fejlet</b>` : ""}</small>` +
+      (c === "cur" ? `<u><s style="width:${list.length ? Math.round(end / list.length * 100) : 0}%"></s></u>` : "") + `</span></button>`;
+    if (open) h += `<div class="pts">` + (pFind ? hits : list).map(t => { const now = cur && cur.id === t.id;
+      return `<button data-t="${esc(t.id)}" data-n="${x.number}" class="${now ? "isnow" : esc(t.status || "")}${sel.k === "t" && sel.id === t.id ? " on" : ""}">` +
+        `<i>${now ? "▶" : T_ICON[t.status] || ""}</i><span>${esc(t.title || t.id)}</span></button>`; }).join("") + `</div>`;
+    h += `</div>`;
   }
-  h += msTimeline(ms, op);
-  if (s.goal) h += `<details class="goal" data-id="goal"${op("goal")}><summary>🎯 Projektets mål</summary><div class="why">${esc(s.goal)}</div></details>`;
-  // milestone card
-  const st = [];
-  if (clouds) st.push(`<span class="chip cloud">☁ ${clouds} i skyen</span>`);
-  if (nNotes) st.push(`<span class="chip warn">🔎 ${nNotes} review-fund</span>`);
-  if (m.review) st.push(`<span class="chip">🧐 milepæls-review</span>`);
-  if (m.restarts) st.push(`<span class="chip">↺ startet forfra${m.restarts > 1 ? ` ${m.restarts} gange` : ""}</span>`);
-  h += `<div class="mcard"><div class="mhero"><div class="ring">${ring(n ? done / n : 0)}<b><span>${done}/${n}<small>opgaver</small></span></b></div>` +
-    `<div style="min-width:0"><div class="mtop"><span class="mnum">M${m.number}</span>` +
-    `<span class="mstat s-${esc(m.status || "")}">${esc(MSTAT[m.status] || m.status || "")}</span>` +
-    (m.status !== "proposed" ? `<button class="mredo" title="Start milepælen forfra">↺ Start forfra</button>` : "") + `</div>` +
-    `<h2>${esc(shortTitle(m.title, m.number))}</h2></div></div>` +
-    `<div class="tiles"><div class="tile"><b>${spent ? dur(spent) : "–"}</b><small>⏱ brugt</small></div>` +
-    (left ? `<div class="tile eta"><b>${eta ? "≈ " + dur(eta) : "?"}</b><small>⏳ ${s.running && eta ? "færdig ca. " + hhmm(s.now + eta) : "tilbage"}</small></div>` : "") +
-    `<div class="tile${tries - done > 1 ? " warn" : ""}"><b>${tries}</b><small>🔁 forsøg</small></div>` +
-    `<div class="tile usd"><b>$${usd.toFixed(usd < 0.1 ? 3 : 2)}</b><small>💰 sky</small></div></div>` +
-    `<div class="segs">` + m.tasks.map(t => { const c = t === cur0 ? "cur" : ["done", "failed", "skipped", "split"].includes(t.status) ? t.status : "";
-      const w = durs[t.id] || (t === cur0 ? Math.max(curEl, avg || 1) : avg || 1);
-      return `<a class="sg ${c}" data-t="${esc(t.id)}" style="flex:${Math.max(0.35, w / (avg || 1)).toFixed(2)}">${esc(String(t.id).replace(/^M\d+\./, ""))}</a>`; }).join("") +
-    `</div>` + (avg ? `<div class="seglg"><span>bredde = tid pr. opgave</span><span>gns. ${dur(avg)}</span></div>` : "") +
-    (st.length ? `<div class="mstats">${st.join("")}</div>` : "") +
-    (m.rationale ? `<details data-id="why"${op("why")}><summary>Hvorfor denne milepæl</summary><div class="why">${esc(m.rationale)}</div></details>` : "") +
-    `</div>` + gantt(m, s, op) + `<div class="sect">Opgaver <small>${done} af ${n} færdige</small></div><div class="tl">`;
-  // task timeline
-  const nxt = m.tasks.find(t => t.status === "pending" && t !== cur0);
-  for (const t of m.tasks) {
-    const cur = t === firstOpen && s.running;
-    const node = {done: "✓", failed: "✕", skipped: "↷", split: "↳"}[t.status] || (cur ? `<span class="pulse">▶</span>` : "");
-    const chips = [];
-    if (cur && t.started) chips.push(`<span class="chip live">⏱ i gang · ${dur(s.now - t.started)}</span>`);
-    else if (durs[t.id]) chips.push(`<span class="chip">⏱ ${dur(durs[t.id])}</span>`);
-    if (t.cloud) chips.push(`<span class="chip cloud">☁ sky</span>`);
-    if (+t.attempts > 1 || (+t.attempts && t.status !== "done")) chips.push(`<span class="chip${+t.attempts > 1 ? " warn" : ""}">🔁 ${t.attempts} forsøg</span>`);
-    const tu = cur && s.task_spent && s.task_spent.id === t.id ? s.task_spent.usd : t.usd;
-    if (+tu) chips.push(`<span class="chip cloud">💰 $${(+tu).toFixed(3)}</span>`);
-    if (t.test) chips.push(`<span class="chip">🧪 ${esc(t.test.replace(/^python\s+/, "").replace(/^tools[\\\/]/, ""))}</span>`);
-    const extra = (t.files.length ? `📁 ${t.files.map(esc).join("\n📁 ")}` : "") + (t.result ? `${t.files.length ? "\n\n" : ""}🏁 ${esc(t.result)}` : "");
-    const notes = (t.notes || []).map(x => `<div class="note ${esc(x.sev)}"><b>${esc(SEV[x.sev] || x.sev || "fund")}${x.file ? " · " + esc(x.file) : ""}</b>` +
-      `${esc(x.problem)}${x.fix ? `<i>→ ${esc(x.fix)}</i>` : ""}</div>`).join("");
-    const fold = !cur && (t.status === "done" || t.status === "pending" || t.status === "skipped");
-    const pend = t.status === "pending" && !cur;
-    if (pend && t === nxt) chips.unshift(`<span class="chip next">næste</span>`);
-    const right = t.status === "done" && durs[t.id] ? dur(durs[t.id]) : pend && t === nxt ? "næste" : "";
-    let nowl = "";
-    if (cur) {
-      const lt = [...document.querySelectorAll("#lact .k-tool .tx")].pop(), tn = document.querySelector("#lact .turn:last-child");
-      nowl = `<div class="now"><span class="ph">${esc(LPH[lphase] || "")}${tn ? " · #" + esc(tn.dataset.n || "") : ""}</span>` +
-        `<span class="w">${lt ? nowTool(lt) : ""}</span></div>`;
-    }
-    const head = `<span class="node">${node}</span><div class="trow">` +
-      `<span class="tid">${esc(String(t.id || "").replace(/^M\d+\./, ""))}</span><span class="tt">${esc(t.title || "")}</span>` +
-      (fold && right ? `<span class="dur">${esc(right)}</span>` : "") + `</div>`;
-    const cls = `tcard ${cur ? "cur" : esc(t.status || "")}${pend ? " pend" : ""}${pend && t === nxt ? " nxt" : ""}`;
-    h += (fold ? `<details class="${cls}" id="tc-${esc(t.id)}" data-id="c-${esc(t.id)}"${op("c-" + t.id)}><summary>${head}</summary>`
-               : `<div class="${cls}" id="tc-${esc(t.id)}">${head}`) + nowl +
-      (chips.length ? `<div class="tmeta" style="margin-left:0">${chips.join("")}</div>` : "") +
-      (t.done_when ? `<div class="tdone" style="margin-left:0">🎯 ${esc(t.done_when)}</div>` : "") +
-      (notes ? `<details data-id="n-${esc(t.id)}"${op("n-" + t.id)} style="margin-left:0"><summary>🔎 ${t.notes.length} review-fund</summary>${notes}</details>` : "") +
-      (extra ? `<details data-id="${esc(t.id)}"${op(t.id)} style="margin-left:0"><summary>Filer og resultat</summary><pre>${extra}</pre></details>` : "") +
-      (fold ? `</details>` : `</div>`);
-  }
-  h += `</div>`;
-  // history
-  if (ms.length) {
-    h += `<div class="sect">Milepæle <small>${s.milestones_done} af ${ms.length} færdige</small></div>`;
-    h += ms.slice().reverse().map(x => {
-      const c = x.status === "done" ? "done" : x.number === m.number ? "cur" : "";
-      const dn = (x.list || []).filter(t => t.status === "done").length;
-      const lst = (x.list || []).map(t => `<div><span>${{done:"✅", failed:"❌", skipped:"⏭️"}[t.status] || "⚪"}</span>` +
-        `<span>${esc(String(t.id || "").replace(/^M\d+\./, ""))} · ${esc(t.title || "")}${t.cloud ? " ☁" : ""}</span></div>`).join("");
-      return `<details class="mhist ${c}" data-id="m-${x.number}"${op("m-" + x.number)}><summary><span class="mn">M${x.number}</span>` +
-        `<span>${esc(shortTitle(x.title, x.number))}</span><span class="mc">${dn}/${x.tasks}</span></summary><div class="ml">${lst}</div></details>`;
-    }).join("");
-  }
-  el.innerHTML = h;
+  if (!ms.length) h += `<div class="pempty">Ingen milepæle endnu. Planlæggeren laver den første, når projektet startes.</div>`;
+  else if (pFind && !h.includes('class="pm ')) h += `<div class="pempty">Intet passer til søgningen.</div>`;
+  if (h !== pTree) { pTree = h; $("#plist").innerHTML = h; }
+  if (pane === "plan") planInfo(s, sel);
 }
-
-$("#plan").addEventListener("click", e => {   // tap a segment: jump to that task's card
-  const g = e.target.closest(".sg"); if (!g) return;
-  const c = document.getElementById("tc-" + g.dataset.t); if (!c) return;
-  if (c.tagName === "DETAILS") c.open = true;
-  c.scrollIntoView({block: "center"}); c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash");
+async function planInfo(s, sel){   // fetches the details when something about the chosen item has changed, and draws them
+  const x = (s.milestones || []).find(y => y.number === sel.n), isCur = sel.n === pCurrent(s), now = s.running && curTask(s);
+  const row = sel.k === "t" && isCur ? s.milestone.tasks.find(t => t.id === sel.id) : null;
+  const key = JSON.stringify(sel.k === "o" ? ["o"] : sel.k === "m" ? ["m", x, isCur && s.milestone]
+    : ["t", sel.id, row || (x && x.list), now && now.id === sel.id && Math.floor(Date.now() / 20000)]);
+  if (key !== pKey) {
+    pKey = key;
+    if (sel.k !== "o") {
+      let d = null;
+      try { const r = await fetch(sel.k === "m" ? `/api/milestone?n=${sel.n}` : `/api/task?id=${encodeURIComponent(sel.id)}`, {cache: "no-store"});
+        d = await r.json(); if (!r.ok) throw new Error(d.error || r.status); }
+      catch (e) { if (pKey === key) { pKey = ""; if (!pData) $("#pinfo").innerHTML = `<div class="pempty">Kunne ikke hente oplysningerne: ${esc(e.message)}</div>`; } return; }
+      if (pKey !== key) return;   // something else was chosen meanwhile
+      pData = {k: sel.k, d};
+    } else pData = {k: "o"};
+  }
+  if (!pData || pData.k !== sel.k || (sel.k === "m" && pData.d.number !== sel.n) || (sel.k === "t" && pData.d.id !== sel.id)) return;
+  const h = `<button class="pback">‹ Milepæle</button>` + (sel.k === "o" ? planOverview(s) : sel.k === "m" ? planMilestone(pData.d, s) : planTask(pData.d, s, sel));
+  const e = $("#pinfo");
+  if (h !== pHtml) {
+    const was = new Map([...e.querySelectorAll("details[data-k]")].map(d => [e.dataset.at + d.dataset.k, d.open]));
+    pHtml = h; e.innerHTML = h; e.dataset.at = sel.k + (sel.id || sel.n || "");
+    e.querySelectorAll("details[data-k]").forEach(d => { const o = was.get(e.dataset.at + d.dataset.k); if (o !== undefined) d.open = o; });
+  }
+  const live = $("#pnow");
+  if (live) { const lt = [...document.querySelectorAll("#lact .k-tool .tx")].pop();
+    live.innerHTML = `<span class="ph">${esc(LPH[lphase] || "")}</span><span class="w">${lt ? nowTool(lt) : ""}</span>`; }
+}
+const pCard = (icon, title, body, sub) => body ? `<section class="pc"><h3><i>${icon}</i>${title}${sub ? `<small>${sub}</small>` : ""}</h3>${body}</section>` : "";
+const pTile = (v, label, cls) => `<div class="tile ${cls || ""}"><b>${v}</b><small>${label}</small></div>`;
+const pNotes = l => l.map(x => `<div class="note ${esc(x.sev)}"><b>${esc(SEV[x.sev] || x.sev || "fund")}${x.file ? " · " + esc(x.file) : ""}</b>${esc(x.problem)}${x.fix ? `<i>→ ${esc(x.fix)}</i>` : ""}</div>`).join("");
+const usdTxt = v => "$" + v.toFixed(v < 0.1 ? 3 : 2);
+function planOverview(s){
+  const ms = s.milestones || [], L = ms.filter(x => x.work > 0), max = Math.max(1, ...L.map(x => x.work)), m = s.milestone;
+  const work = L.reduce((a, x) => a + x.work, 0), usd = ms.reduce((a, x) => a + (x.usd || 0), 0), tasks = ms.flatMap(x => x.list || []);
+  const ok = tasks.filter(t => t.status === "done").length, bad = tasks.filter(t => t.status === "failed").length;
+  const lead = !ms.length ? "Projektet har ingen milepæle endnu." : `${s.milestones_done} af ${cnt(ms.length, "milepæl", "milepæle")} er færdige, og ${ok} af ${cnt(tasks.length, "opgave", "opgaver")} er bestået.` +
+    (m && m.status !== "done" ? ` ${s.running ? "Lige nu arbejdes der på" : "Næste skridt er"} M${m.number}: ${shortTitle(m.title, m.number)}.` : "");
+  const rows = L.map(x => { const per = x.tasks ? x.attempts / x.tasks : 0;
+    return `<button class="tlr" data-m="${x.number}"><span class="tln">M${x.number}</span><span class="tlt">${esc(shortTitle(x.title, x.number))}</span><span class="tlb"><i class="${per >= 2.5 ? "max" : per >= 1.5 ? "hi" : ""}" style="width:${Math.max(2, x.work / max * 100).toFixed(1)}%"></i></span>` +
+      `<span class="tlv">${dur(x.work)}${x.usd ? " · " + usdTxt(x.usd) : ""}${x.failed ? " · ⚠ " + x.failed : ""}</span></button>`; }).join("");
+  return `<h2>${esc(s.project || "Projektet")}</h2><p class="plead">${esc(lead)}</p><div class="tiles">` + pTile(`${s.milestones_done}/${ms.length}`, "🏁 milepæle færdige") +
+    pTile(`${ok}/${tasks.length}`, "✅ opgaver bestået") + pTile(work ? dur(work) : "–", "⏱ arbejdstid i alt") + pTile(usdTxt(usd), "💰 betalt til skyen", "usd") + (bad ? pTile(bad, "❌ opgaver fejlet", "warn") : "") + `</div>` +
+    pCard("🎯", "Projektets mål", s.goal ? `<details class="pmore" data-k="goal"${s.goal.length < 700 ? " open" : ""}><summary>${esc(firstSentence(s.goal.replace(/^#+\s*/gm, ""), 220))}</summary><div class="ptx">${esc(s.goal)}</div></details>` : "") +
+    pCard("📈", "Milepælene side om side", rows && `<div class="phint">Jo længere bjælke, jo længere tid tog den. Gul og rød betyder mange forsøg pr. opgave.</div>${rows}`);
+}
+function planMilestone(d, s){
+  const ts = d.tasks, n = ts.length, isCur = d.number === pCurrent(s) && d.status !== "done", cur = isCur && s.running ? curTask(s) : null;
+  const ok = ts.filter(t => t.status === "done"), bad = ts.filter(t => t.status === "failed" || t.status === "skipped"), again = ok.filter(t => +t.attempts > 1).length;
+  const left = ts.filter(t => !T_ENDED.includes(t.status)).length, work = ts.reduce((a, t) => a + tWork(t, cur && cur.id === t.id ? s.now : 0), 0);
+  const spent = cur && s.task_spent && s.task_spent.id === cur.id && !+cur.usd ? +s.task_spent.usd || 0 : 0, usd = ts.reduce((a, t) => a + (+t.usd || 0), 0) + spent;
+  const tries = ts.reduce((a, t) => a + (+t.attempts || 0), 0), avg = ok.length ? ok.reduce((a, t) => a + tWork(t), 0) / ok.length : 0;
+  const curT = cur ? ts.find(t => t.id === cur.id) : null, el = curT ? tWork(curT, s.now) : 0, eta = cur && avg && left ? Math.max(avg * 0.15, avg * left - Math.min(el, avg * 0.9)) : 0;
+  const names = l => l.slice(0, 3).map(t => `“${t.title}”`).join(", ") + (l.length > 3 ? " og flere" : "");
+  let lead;
+  if (d.status === "done") lead = `Milepælen er færdig${+d.finished ? ` (${pWhen(+d.finished)})` : ""}. ${ok.length === n ? (n === 1 ? "Opgaven bestod" : n === 2 ? "Begge opgaver bestod" : `Alle ${n} opgaver bestod`) : `${ok.length} af ${n} opgaver bestod`}` +
+    `${again ? `, og ${again} af dem krævede mere end ét forsøg` : ok.length === n && n > 1 ? " i første forsøg" : ""}.${work ? ` Arbejdet tog ${dur(work)}${usd ? ` og kostede ${usdTxt(usd)}` : ""}.` : ""}`;
+  else if (d.status === "proposed") lead = `Planlæggeren foreslår denne milepæl med ${cnt(n, "opgave", "opgaver")}. Den går først i gang, når du har godkendt den.`;
+  else lead = `${ok.length} af ${cnt(n, "opgave", "opgaver")} er færdige.` + (cur ? ` Lige nu arbejder workeren på “${cur.title}”${+cur.attempts > 1 ? ` (forsøg ${cur.attempts})` : ""}.` + (eta ? ` Går resten som hidtil, er milepælen færdig ca. kl. ${hhmm(s.now + eta)}.` : "")
+    : s.running ? "" : " Kørslen står stille lige nu.");
+  if (bad.length) lead += ` ${bad.length === 1 ? "Én opgave" : bad.length + " opgaver"} lykkedes ikke: ${names(bad)}.`;
+  const nxt = ts.find(t => t.status === "pending" && !(cur && cur.id === t.id));
+  const rows = ts.map(t => {
+    const now = cur && cur.id === t.id, w = tWork(t, now ? s.now : 0), c = [];
+    if (now) c.push(`<span class="chip live">i gang${w ? " · " + dur(w) : ""}</span>`); else if (t === nxt && isCur) c.push(`<span class="chip next">næste</span>`); else if (w && t.status !== "pending") c.push(`<span class="chip">⏱ ${dur(w)}</span>`);
+    if (+t.attempts > 1) c.push(`<span class="chip warn">🔁 ${t.attempts} forsøg</span>`);
+    if (t.notes.length) c.push(`<span class="chip warn">🔎 ${t.notes.length} fund</span>`);
+    if (t.cloud) c.push(`<span class="chip cloud">☁ sky</span>`);
+    const res = t.status === "done" ? tResult(t.result) : "", sub = res || t.done_when;
+    return `<button class="ptk ${now ? "isnow" : esc(t.status || "")}" data-t="${esc(t.id)}" data-n="${d.number}"><i>${now ? "▶" : T_ICON[t.status] || tShort(t.id).replace("T", "")}</i>` +
+      `<span class="b"><b>${esc(t.title || t.id)}</b>${sub ? `<span class="s">${res ? "" : "Mål: "}${esc(firstSentence(sub, 230))}</span>` : ""}<span class="c">${c.join("")}</span></span><span class="go">›</span></button>` +
+      (now ? `<div class="now" id="pnow"></div>` : "");
+  }).join("");
+  return `<div class="mtop"><span class="mnum">M${d.number}</span><span class="mstat s-${esc(d.status || "")}">${esc(isCur && d.status === "approved" && !s.running ? "sat på pause" : MSTAT[d.status] || d.status || "")}</span>` +
+    (isCur && d.status !== "proposed" || d.number === pCurrent(s) && d.status === "done" ? `<button class="mredo" title="Start milepælen forfra">↺ Start forfra</button>` : "") + `</div>` +
+    `<h2>${esc(shortTitle(d.title, d.number))}</h2><p class="plead">${esc(lead)}</p>` +
+    (d.status === "proposed" ? "" : `<div class="tiles">` + pTile(`${ok.length}/${n}`, "✅ opgaver færdige") + pTile(work ? dur(work) : "–", "⏱ arbejdstid") + (eta ? pTile("≈ " + dur(eta), "⏳ tilbage", "eta") : "") +
+      pTile(tries, `🔁 forsøg i alt`, tries - ok.length > 1 ? "warn" : "") + pTile(usdTxt(usd), "💰 betalt til skyen", "usd") + `</div>`) +
+    pCard("💡", "Hvorfor denne milepæl?", d.rationale ? `<div class="ptx">${esc(d.rationale)}</div>` : "") +
+    pCard("📋", "Opgaver", rows, "tryk på en opgave for at læse mere") +
+    pCard("🙋", "Dine ønsker", d.wishes.map(w => `<div class="pwish"><b>${w.planned ? "✅ Med i milepælen" : "⏭ Udsat"}</b>${esc(w.text)}${!w.planned && w.reason ? `<small>${esc(w.reason)}</small>` : ""}</div>`).join("")) +
+    pCard("🧐", "Gennemgang af milepælen", d.review ? (d.review.summary ? `<div class="ptx">${esc(d.review.summary)}</div>` : "") +
+      (d.review.findings.length ? `<details class="pmore" data-k="rev"><summary>Se ${cnt(d.review.findings.length, "fund", "fund")}</summary>${pNotes(d.review.findings)}</details>` : "") : "") +
+    pCard("🕒", "Tidslinje", gantt(d, s));
+}
+function planTask(d, s, sel){
+  const cur = s.running ? curTask(s) : null, now = cur && cur.id === d.id, w = tWork(d, now ? s.now : 0), res = tResult(d.result), tr = +d.attempts || 0;
+  const ST = {done: ["bestået", "s-approved"], failed: ["fejlet", "s-failed"], skipped: ["sprunget over", "s-failed"], split: ["delt op", ""], pending: ["venter", ""]};
+  const st = now ? ["i gang", "s-done"] : ST[d.status] || [d.status, ""], lost = +d.fails ? ` ${cnt(+d.fails, "test", "tests")} fejlede undervejs.` : "";
+  const lead = now ? `Workeren arbejder på opgaven nu${w ? ` og har brugt ${dur(w)}` : ""}.${tr > 1 ? ` Det er forsøg nr. ${tr}.` : ""}${lost}`
+    : d.status === "done" ? `Opgaven er løst, og testen bestod${tr === 1 ? " i første forsøg" : tr > 1 ? ` i forsøg nr. ${tr}` : ""}.${w ? ` Det tog ${dur(w)}.` : ""}`
+    : d.status === "failed" ? `Opgaven lykkedes ikke${tr ? ` efter ${tr} forsøg` : ""}.${lost}` : d.status === "skipped" ? "Opgaven blev sprunget over."
+    : d.status === "split" ? "Opgaven var for stor og blev delt op i mindre opgaver." : tr ? `Opgaven er prøvet ${tr} ${tr === 1 ? "gang" : "gange"} og fortsætter, når kørslen gør.${lost}` : "Opgaven er ikke begyndt endnu.";
+  return `<div class="mtop"><button class="pcrumb" data-m="${sel.n}">M${esc(String(d.milestone))} · ${esc(shortTitle(d.milestone_title, d.milestone))}</button><span class="mstat ${st[1]}">${esc(st[0])}</span></div>` +
+    `<h2>${esc(d.title)}</h2><p class="plead">${esc(lead)}</p>` + (now ? `<div class="now" id="pnow"></div>` : "") +
+    (tr ? `<div class="tiles">` + pTile(w ? dur(w) : "–", "⏱ arbejdstid") + pTile(tr, "🔁 forsøg", tr > 1 ? "warn" : "") + pTile(d.cloud ? "☁ Sky" : "🖥 Lokal", "model kørte her") + (+d.usd ? pTile(usdTxt(+d.usd), "💰 pris", "usd") : "") + `</div>` : "") +
+    pCard("🎯", "Hvad skal opgaven opnå?", d.done_when ? `<div class="ptx">${esc(d.done_when)}</div>` : "") +
+    pCard("🏁", "Hvad kom der ud af det?", res ? `<div class="ptx">${esc(res)}</div>` : "") +
+    pCard("🔎", "Fund fra gennemgangen", pNotes(d.notes)) +
+    pCard("🛠", "Tekniske detaljer", tdSecs(d, now, false, true) + tdFold("prompt", "📨 Beskeden til workeren", "", `<div class="ptx sm">${esc(d.prompt || "")}</div>`, false));
+}
+$("#plan").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.classList.contains("pback")) $("#plan").classList.remove("read");
+  else if (b.dataset.o) pPick({k: "o"});
+  else if (b.dataset.t) pPick({k: "t", id: b.dataset.t, n: +b.dataset.n});
+  else if (b.dataset.m) {
+    const n = +b.dataset.m, on = b.classList.contains("on") && b.closest("#ptree") && TD_ROOM.matches;
+    if (on) { pFold = !pFold; renderPlan(state); }   // a second click on the chosen milestone folds its tasks
+    else pPick({k: "m", n});
+  }
 });
+const TD_ROOM = matchMedia("(min-width:861px)");   // room for the tree and the info window side by side
 let planPart = {sig: ""};   // the milestone list and goal from the last poll that had them
 async function poll(){
   try {
@@ -5526,7 +5569,7 @@ $("#qpill").onclick = () => qMinimize(false);
 $("#qsend").onclick = () => { const v = $("#qin").value.trim(); if (v) answer(v); };
 $("#qin").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#qsend").click(); } });
 $("#qin").addEventListener("input", e => { const t = e.target; t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; });
-$("#qplan").onclick = () => document.querySelector('nav [data-p="plan"]').click();
+$("#qplan").onclick = () => { const m = state && state.milestone; if (m) pPick({k: "m", n: m.number}); return document.querySelector('nav [data-p="plan"]').click(); };
 // The question card: options like "[j] ja" or "'s' = spring over" become buttons, the rest
 // is the question; the log lines just before it are shown as details.
 function qKind(key, label){
@@ -5705,6 +5748,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   if (pane === "live") lscroll();
   if (pane === "orch") loadOrch();
   if (pane === "docs") docsLoad();
+  if (pane === "plan" && state) renderPlan(state);
   if (pane === "live" || pane === "todo") todoLoad(true);
   if (pane === "set") { loadSettings(setLoaded && !Object.keys(setChanges()).length); loadSys(); loadStats(); loadSpend(); loadPush(); loadBench(); renderNote(); }
   else if (follow[pane]) { const box = $("#p-"+pane); box.scrollTop = box.scrollHeight; }
@@ -7247,19 +7291,22 @@ function tdHtml(d, wide){
   if (d.commit) c.push(`<span title="${esc(d.commit.subject)}">🔖 ${esc(d.commit.hash.slice(0, 7))}</span>`);
   const runs = (d.runs || []).length ? `<div class="tdruns" title="forsøg: grøn = lokal, blå = sky, rød = testen fejlede">` +
     d.runs.map(r => `<i class="${r.t1 == null ? "now" : r.ok === false ? "bad" : r.cloud ? "cl" : ""}"></i>`).join("") + `</div>` : "";
-  const sec = (key, title, sub, body, open) => `<details class="tdd" data-k="${key}"${open ? " open" : ""}><summary>${title}${sub ? ` <span class="st">${sub}</span>` : ""}</summary><div class="in">${body}</div></details>`;
-  let h = `<div class="tdh"><span class="tid2">${esc(d.id)}</span><b>${esc(d.title)}</b></div>` +
-    `<div class="gnote" style="margin:3px 0 0">M${esc(String(d.milestone))} · ${esc(d.milestone_title || "")}</div><div class="tdc">${c.join("")}</div>` + runs;
+  return `<div class="tdh"><span class="tid2">${esc(d.id)}</span><b>${esc(d.title)}</b></div>` +
+    `<div class="gnote" style="margin:3px 0 0">M${esc(String(d.milestone))} · ${esc(d.milestone_title || "")}</div><div class="tdc">${c.join("")}</div>` + runs + tdSecs(d, run, wide);
+}
+const tdFold = (key, title, sub, body, open) => `<details class="tdd" data-k="${key}"${open ? " open" : ""}><summary>${title}${sub ? ` <span class="st">${sub}</span>` : ""}</summary><div class="in">${body}</div></details>`;
+function tdSecs(d, run, wide, plan){   // plan: the Plan tab shows findings, answer and goal itself
+  let h = "";
   if (d.commit && d.commit.files.length) {
     const a = d.commit.files.reduce((x, f) => x + f.add, 0), r = d.commit.files.reduce((x, f) => x + f.del, 0);
-    h += sec("diff", "🧾 Ændringer", `${d.commit.files.length} fil${d.commit.files.length === 1 ? "" : "er"} · <span class="da">+${a}</span> <span class="dd">−${r}</span>`, diffFiles(d.commit), wide);
+    h += tdFold("diff", "🧾 Ændringer", `${d.commit.files.length} fil${d.commit.files.length === 1 ? "" : "er"} · <span class="da">+${a}</span> <span class="dd">−${r}</span>`, diffFiles(d.commit), wide);
   } else h += `<div class="gnote">🧾 ${run ? "Ingen commit endnu: opgaven er i gang." : "Ingen commit for denne opgave."}</div>`;
-  if (d.test) h += sec("test", "🧪 Sidste testkørsel", `forsøg ${d.test.attempt} · kl. ${hhmm(d.test.time)}`,
+  if (d.test) h += tdFold("test", "🧪 Sidste testkørsel", `forsøg ${d.test.attempt} · kl. ${hhmm(d.test.time)}`,
     `<pre class="tout">${d.test.cut ? "…\n" : ""}${esc(d.test.text.trim() || "(intet output)")}</pre>`, wide && !(d.commit && d.commit.files.length));
-  if (d.notes.length) h += sec("notes", "🔎 Review-fund", String(d.notes.length), d.notes.map(x => `<div class="note ${esc(x.sev)}"><b>${esc(SEV[x.sev] || x.sev || "fund")}${x.file ? " · " + esc(x.file) : ""}</b>` +
+  if (d.notes.length && !plan) h += tdFold("notes", "🔎 Review-fund", String(d.notes.length), d.notes.map(x => `<div class="note ${esc(x.sev)}"><b>${esc(SEV[x.sev] || x.sev || "fund")}${x.file ? " · " + esc(x.file) : ""}</b>` +
     `${esc(x.problem)}${x.fix ? `<i>→ ${esc(x.fix)}</i>` : ""}</div>`).join(""), false);
-  if (d.result) h += sec("res", "🏁 Workerens svar", "", `<pre class="tout">${esc(d.result.trim())}</pre>`, false);
-  h += sec("goal", "🎯 Færdig når", "", `<div style="font-size:13.5px">${esc(d.done_when || "")}</div>` +
+  if (d.result && !plan) h += tdFold("res", "🏁 Workerens svar", "", `<pre class="tout">${esc(d.result.trim())}</pre>`, false);
+  h += tdFold("goal", plan ? "🧪 Test og filer" : "🎯 Færdig når", "", (plan ? "" : `<div style="font-size:13.5px">${esc(d.done_when || "")}</div>`) +
     (d.test_cmd ? `<div class="gnote">Test: <code>${esc(d.test_cmd)}</code></div>` : "") +
     (d.files_planned.length ? `<div class="gnote">📁 ${d.files_planned.map(esc).join(" · ")}</div>` : ""), false);
   return h;
@@ -7297,17 +7344,17 @@ $("#log").addEventListener("click", e => {
   e.preventDefault(); e.stopPropagation(); openTask(b.dataset.t, true);
 }, true);
 // ---------------------------------------------------------------- 🕒 plan timeline
-function gantt(m, s, op){
+function gantt(m, s){
   const ts = m.tasks.filter(t => +t.began || (t.runs || []).length);
   if (!ts.length) return "";
-  const now = s.now || Date.now() / 1000, cur = s.running ? curTask(s) : null;
+  const now = s.now || Date.now() / 1000, ct = s.running ? curTask(s) : null, cur = ct && m.tasks.find(t => t.id === ct.id);
   const spans = t => {
     if ((t.runs || []).length) return t.runs.map((r, i) => ({a: +r.t0, b: r.t1 != null ? +r.t1 : (t === cur && i === t.runs.length - 1 ? now : +r.t0 + 60),
       cls: (r.t1 == null && t === cur ? "now" + (r.cloud ? "" : " lo") : r.ok === false ? "bad" : r.cloud ? "cl" : ""), tip: `forsøg ${i + 1}${r.cloud ? " ☁" : ""}${r.ok === false ? " · testen fejlede" : r.ok ? " · bestået" : ""}`}));
     const a = +t.began, b = +t.finished || (t === cur ? now : a + 60);
     return [{a, b, cls: t === cur ? "now" + (t.cloud ? "" : " lo") : t.status === "done" ? (t.cloud ? "cl" : "") : t.status === "skipped" || t.status === "split" ? "skip" : t.status === "failed" ? "bad" : "", tip: ""}];
   };
-  const all = ts.flatMap(spans), t0 = Math.min(...all.map(x => x.a)), t1 = Math.max(now - (s.running ? 0 : 0), ...all.map(x => x.b));
+  const all = ts.flatMap(spans), t0 = Math.min(...all.map(x => x.a)), t1 = Math.max(...all.map(x => x.b));
   const W = Math.max(60, t1 - t0), pc = x => ((x - t0) / W * 100).toFixed(2);
   const rows = m.tasks.map(t => {
     const sp = ts.includes(t) ? spans(t) : [];
@@ -7315,9 +7362,8 @@ function gantt(m, s, op){
       sp.map(x => `<i class="gb ${x.cls}" style="left:${pc(x.a)}%;width:${Math.max(0.4, (x.b - x.a) / W * 100).toFixed(2)}%"${x.tip ? ` title="${esc(t.id + " " + x.tip)}"` : ""}></i>`).join("") + `</span></div>`;
   }).join("");
   const ax = [t0, t0 + W / 2, t1].map(x => `<span style="left:${pc(x)}%">${hhmm(x)}</span>`).join("");
-  return `<details class="gantt" data-id="gantt"${op("gantt") || !document.querySelector(".gantt") ? " open" : ""}><summary>🕒 Tidslinje <small>${dur(t1 - t0)} i alt</small></summary>` +
-    `<div class="gax">${ax}</div>${rows}<div class="glg"><span><i style="background:#2f8a55"></i>lokal</span><span><i style="background:#4a7fc0"></i>sky</span>` +
-    `<span><i style="background:#a84444"></i>testen fejlede</span><span><i style="background:#555c66"></i>sprunget over</span></div></details>`;
+  return `<div class="gantt"><div class="phint">Fra første til sidste opgave gik der ${dur(t1 - t0)}.</div><div class="gax">${ax}</div>${rows}<div class="glg"><span><i style="background:#2f8a55"></i>lokal</span><span><i style="background:#4a7fc0"></i>sky</span>` +
+    `<span><i style="background:#a84444"></i>testen fejlede</span><span><i style="background:#555c66"></i>sprunget over</span></div></div>`;
 }
 loadReport();
 poll();

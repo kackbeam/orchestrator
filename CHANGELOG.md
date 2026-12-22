@@ -2,6 +2,7 @@
 
 ## Since 1.5 (not released yet)
 
+- **New Plan tab:** a tree of milestones and tasks on one side and a large info window on the other. It explains each milestone in plain words: how it went, why it was made, what each task gave, your wishes, the review, and time, attempts and price. Older milestones now show the same details as the current one. A search field finds a milestone or task, and on a phone the tree and the info window are shown one at a time.
 - **Make a wish precise (💡 Ønske):** the button **✨ Gør ønsket mere præcist** sends your wish to the planner, which knows the project and writes it as a precise order. It also lists what it chose itself and what you should decide. You can change the text before you send it; nothing is sent until you do.
 - **Dark scroll bars** on the whole page.
 

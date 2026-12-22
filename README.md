@@ -271,7 +271,10 @@ running and shows all projects. The interface is in Danish.
   highlighted. On the phone 💭 Overvejelser has a tab of its own, and 📋 To-do stands beside
   🛠 Handlinger. Each thinking round is a card that folds; folded, its header shows the start
   of the first thought.
-- **Plan:** the milestone's tasks with status. On the current milestone, **↺ Start forfra**
+- **Plan:** a tree of milestones and tasks on the left and a large info window on the right.
+  Choose a milestone to read in plain words how it went, why it was made, what each task gave,
+  and the time, attempts and price; choose a task for its goal, result and technical details.
+  On the current milestone, **↺ Start forfra**
   (start over) runs all its tasks again, either with the files rolled back to how they were before
   the milestone (a new git commit; uncommitted changes are stashed) or kept as they are. See
   [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#plan).
