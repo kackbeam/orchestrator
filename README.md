@@ -289,7 +289,7 @@ running and shows all projects. The interface is in Danish.
   effect from the next task. The **🧪 Model test** and **⚡ Speed test** live here too (see below).
   Under ⚙ Kørsel are the **🧭 Stående instrukser** (standing instructions): fixed rules for the
   planner (e.g. "commit after every milestone") that the milestone review must respect too.
-- **Questions:** buttons for approval and a field for corrections.
+- **Questions:** buttons for approval, a field for corrections and **🧭 Spørg planlæggeren, hvad du skal svare** (ask the planner what to answer), which explains the question and marks the answer it recommends. You still answer yourself.
 - **Project picker:** switch between projects, and start or pause them. Only one runs at a
   time; another can be queued. When another project than the one shown is running or waiting
   for an answer, a bar above the tabs says so, and one tap switches to it. The **🔬 Reverse engineer et program** button in the picker

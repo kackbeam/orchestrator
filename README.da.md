@@ -283,7 +283,7 @@ viser alle projekter.
   slår igennem fra næste opgave. Her ligger også **🧪 Modeltest** (se nedenfor) og **⚡ Hastighedstest**.
   Under ⚙ Kørsel ligger **🧭 Stående instrukser**: faste regler til planlæggeren (fx "commit efter
   hver milepæl"), som også milepæls-reviewet skal respektere.
-- **Spørgsmål:** knapper til godkendelse og et felt til rettelser.
+- **Spørgsmål:** knapper til godkendelse, et felt til rettelser og **🧭 Spørg planlæggeren, hvad du skal svare**, som forklarer spørgsmålet og markerer det svar, den anbefaler. Du svarer stadig selv.
 - **Projektvælger:** skift mellem projekter, og start eller sæt dem på pause. Der kører kun ét
   ad gangen; et nyt kan sættes i kø. Kører et andet projekt end det viste, eller venter det på
   svar, står det i en bjælke over fanerne, og ét tryk skifter til det. Knappen **🔬 Reverse engineer et program** i vælgeren
