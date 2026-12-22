@@ -341,10 +341,11 @@ the plan itself. Tap 🗑 twice on a single test result to delete
 it. Hover the badges on a test result for a short explanation (visible and hidden test,
 guard, time, tok/s, cost and score). A local test waits while a project is using the GPU. Under **☑ Sæt flere i kø** (put
 several in the queue) you can queue several models; they are tested one after another, and a
-model that goes over the time limit (1–30 min per task) is stopped so the next one starts; it
-is saved as stopped and does not count in the average.
-Tap ↻ on a model to queue a full test again. The same runs from the command line with
-`bench.py` (see Commands).
+model that goes over the time limit (1–30 min per task) is stopped so the next one starts;
+waiting for the graphics card does not count in the time limit. It is saved as stopped and
+does not count in the average. Tap ↻ on a model to queue a full test again; its card shows
+if the test is running, waiting for the graphics card or which place it has in the queue.
+The same runs from the command line with `bench.py` (see Commands).
 
 **Access** requires a secret key. The first time, you open the link with `?k=…`; after that
 the browser remembers it. Never open the port in your router; use Tailscale (see below).

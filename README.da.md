@@ -336,10 +336,11 @@ at slette det. Hold musen over mærkerne på et testresultat for en kort forklar
 skjult test, vagt, tid, tok/s, pris og point). En lokal test venter, hvis et projekt bruger
 grafikkortet. Under **☑ Sæt flere i
 kø** kan du sætte flere modeller i kø; de testes efter hinanden, og en model, der går over
-tidsgrænsen (1–30 min pr. opgave), stoppes, så den næste starter; den gemmes som stoppet og
-tæller ikke med i gennemsnittet. Tryk ↻ på en model for at
-sætte samme test i køen igen. Det samme kan køres fra kommandolinjen med `bench.py` (se
-Kommandoer).
+tidsgrænsen (1–30 min pr. opgave), stoppes, så den næste starter; ventetid på grafikkortet
+tæller ikke med i tidsgrænsen. Den gemmes som stoppet og tæller ikke med i gennemsnittet.
+Tryk ↻ på en model for at sætte samme test i køen igen; kortet viser, om testen kører, venter
+på grafikkortet, eller hvilket nummer den har i køen. Det samme kan køres fra kommandolinjen
+med `bench.py` (se Kommandoer).
 
 **Adgang** kræver en hemmelig nøgle. Første gang åbner du linket med `?k=…`, og derefter
 husker browseren den. Åbn aldrig porten i routeren; brug Tailscale (se nedenfor).
