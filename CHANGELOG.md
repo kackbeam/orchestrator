@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Swipe between the tabs on the phone:** left for the next tab, right for the previous one. Code blocks and tables that
+  scroll sideways, text fields and the edges of the screen are left alone.
 - **Simpler phone tabs:** 📋 To-do has its own tab, 🛠 Handlinger has the full width in Live, and the 💭 Overvejelser tab is
   gone. The computer still shows all three side by side.
 - **The worker learns from its mistakes:** when the same weakness shows up in the reviews of at least two milestones, a short

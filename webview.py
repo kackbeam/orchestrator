@@ -3685,6 +3685,9 @@ nav button.on,#setgrp button.on{color:#fff;font-weight:600;background:linear-gra
 main{flex:1;min-height:0;position:relative}
 .pane{position:absolute;inset:0;overflow:auto;display:none;-webkit-overflow-scrolling:touch}
 .pane.on{display:block}
+.pane.fromr{animation:panein .2s ease-out} .pane.froml{--from:-32px;animation:panein .2s ease-out}
+@keyframes panein{from{transform:translateX(var(--from,32px));opacity:.35}}
+@media (prefers-reduced-motion:reduce){ .pane.fromr,.pane.froml{animation:none} }
 pre{margin:0;padding:10px 12px 40px;white-space:pre-wrap;word-break:break-word;
   font:13.5px/1.45 ui-monospace,"Cascadia Mono",Consolas,monospace}
 #logbar{position:sticky;top:0;z-index:3;display:flex;gap:6px;align-items:center;padding:7px 8px;
@@ -4175,6 +4178,7 @@ footer #pause{white-space:nowrap;flex:none}
   #lvsplit{display:none!important}
   #lsplit{cursor:default;touch-action:auto;padding:7px 10px;border-top:0;border-bottom:1px solid var(--line)}
   #lsplit .grip{display:none}
+  html,body{overscroll-behavior-x:none}
   #lb-think{display:none}
   #lb-act{flex:1}
   #p-todo #lb-todo{width:auto!important;flex:none;height:auto;overflow:visible;background:var(--bg)}
@@ -6975,6 +6979,35 @@ function placeBoxes(){
   if (todo.parentElement !== home) home.appendChild(todo);
 }
 PHONE_MQ.addEventListener("change", placeBoxes); placeBoxes();
+// Phone: swipe sideways to the next or previous tab. Left alone: anything that scrolls sideways itself (code, tables),
+// text fields, selected text, and the screen's edges, where the phone has its own back gesture.
+let swipe = null;
+function swipeFree(el){
+  for (; el && el !== document.body && !el.classList.contains("pane"); el = el.parentElement) {
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable) return false;
+    if (el.scrollWidth > el.clientWidth + 4 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return false;
+  }
+  return true;
+}
+function swipeTo(step){   // no wrap-around: the first and the last tab are the ends
+  const tabs = [...document.querySelectorAll("nav button")].filter(b => b.offsetWidth), to = tabs[tabs.findIndex(b => b.dataset.p === pane) + step];
+  if (!to) return;
+  to.click();
+  const p = $("#p-" + pane), c = step > 0 ? "fromr" : "froml";
+  p.classList.add(c); p.addEventListener("animationend", () => p.classList.remove(c), {once: true}); setTimeout(() => p.classList.remove(c), 400);
+}
+{ const m = document.querySelector("main");
+  m.addEventListener("touchstart", e => {
+    const t = e.touches[0];
+    swipe = PHONE_MQ.matches && e.touches.length === 1 && t.clientX > 24 && t.clientX < innerWidth - 24 && swipeFree(e.target) ? {x: t.clientX, y: t.clientY, at: Date.now()} : null;
+  }, {passive: true});
+  m.addEventListener("touchcancel", () => { swipe = null; }, {passive: true});
+  m.addEventListener("touchend", e => {
+    const s = swipe, t = e.changedTouches[0]; swipe = null;
+    if (!s || !t || Date.now() - s.at > 700 || String(getSelection())) return;
+    const dx = t.clientX - s.x, dy = t.clientY - s.y;
+    if (Math.abs(dx) >= 60 && Math.abs(dx) > 2 * Math.abs(dy)) swipeTo(dx < 0 ? 1 : -1);
+  }, {passive: true}); }
 // ---------------------------------------------------------------- 📋 to-do (from the worker's todo_write and its thinking)
 let todoT = 0, todoDirty = true, todoJ = "", todoBusy = false, todoMoreSteps = false;
 const todoOpen = {};   // section / item key -> user's open state
