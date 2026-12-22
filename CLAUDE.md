@@ -25,6 +25,7 @@ runs the task's test, reviews the result and commits it. A web page shows it all
 | `webview.py` (~7.2k lines) | The web page (one HTML/CSS/JS string + HTTP API). Tabs Log, Live, To-do (phone), Plan, Orchestrator, Dokumentation (computer), ⚙. `read_plan()` is cached and shared: do not change what it returns. |
 | `milestone_restart.py` | "↺ Start forfra" and "⏪ Rul tilbage hertil": runs a milestone again or has it planned anew, with the files rolled back; later milestones leave the plan. |
 | `project_delete.py` | "🗑 Slet" in the project list: off the list, or the folder to the Recycle Bin. `why_not()` lists folders that are never deleted. |
+| `outside_work.py` | "🔍 Review og vis" in the project list: finds commits and files changed outside the orchestrator since the last run (logs + git reflog) and holds the prompt for the review of the plan. `/api/start` answers 409 until `PROJECT_REVIEW.json` is done for those changes. `python orchestrator.py run` in a terminal is not blocked. |
 | `docfiles.py` | Files behind the Dokumentation tab. Only documentation can be opened. |
 | `reverse.py` | "🔬 Reverse engineering": unpacks a program, picks ILSpy/jadx/Ghidra and sets up the project. |
 | `amiga.py` | Amiga for `reverse.py`: reads files from `.adf` disks and rewrites 68000 programs (hunk files) as ELF for Ghidra, with names on the hardware registers. `prepareAmiga()` in `Query.java` does the Ghidra part. |
