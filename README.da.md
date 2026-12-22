@@ -98,8 +98,9 @@ flowchart TD
    uden om orchestratoren undervejs (af dig eller en anden session) tæller ikke som milepælens
    arbejde: revieweren får at vide, at de er dine og uden for scope, og filer kun de har ændret,
    er udeladt. Planlæggeren skriver så milepælens afsnit i `analyse.md` (et eksisterende afsnit
-   for samme milepæl erstattes, så der ikke kommer dubletter) og en ny `HANDOVER.md`, hvor
-   andre milepæles afsnit lægges tilbage ord for ord. Bagefter køres hele milepælens gate
+   for samme milepæl erstattes, så der ikke kommer dubletter) og kun det, der ændres, i
+   `HANDOVER.md`: milepælens afsnit, rettede generelle afsnit og de næste skridt; resten af
+   teksten bliver ord for ord. Bagefter køres hele milepælens gate
    igen; bryder den nye tekst den, lægges den gamle tilbage, og det står i commit-beskeden og
    sendes som push. Så planlægges næste milepæl.
 

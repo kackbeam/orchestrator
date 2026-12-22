@@ -99,8 +99,9 @@ flowchart TD
    the orchestrator meanwhile (by you or another session) do not count as the milestone's
    work: the reviewer is told they are yours and out of scope, and files only they changed
    are left out. The planner then writes the milestone's section in `analyse.md` (an existing
-   section for the same milestone is replaced, so there are no duplicates) and a new
-   `HANDOVER.md`, where other milestones' sections are put back word for word. Afterwards the
+   section for the same milestone is replaced, so there are no duplicates) and only what
+   changed in `HANDOVER.md`: the milestone's section, corrected general sections and the next
+   steps; all other text stays word for word. Afterwards the
    milestone's whole gate runs again; if the new text breaks it, the old text is put back, and
    that is noted in the commit message and sent as a push. Then the next milestone is planned.
 
