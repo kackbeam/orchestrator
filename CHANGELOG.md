@@ -6,6 +6,7 @@
 - **A typed answer to "Bestået uden ændringer" now reaches the worker.** Before, it counted as "try again" and the text was lost.
 - **Claude as the worker (Opus or Haiku):** click Worker at the top, or use ⚙ → Worker, and Claude Code does every task on your subscription. No local model and no paid cloud worker is used; DeepSeek still does the reviews unless Cloud-worker is off. When the limit of the subscription is reached, the run waits until it opens again, and you can pick another worker meanwhile. If Claude Code is logged out, the page asks you to log in. Neither counts as a failed attempt. From the command line: `--worker claude`.
 - **Context size in the planner and worker lists:** each model shows how many tokens it can hold (64k, 256k, 1M).
+  The lists in the reverse engineering sheet show the context size and the speed too.
 - **Your own rules for a reverse engineering project:** the sheet has the field **Ekstra regler til workeren** and shows
   the worker's fixed rules, as on the Orchestrator tab.
 - **Speed in the planner and worker lists:** the lists at the top show each model's tokens per second from its newest speed test, or that it did not answer.

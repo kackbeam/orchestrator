@@ -2317,7 +2317,8 @@ def reverse_info(handler):
     base = str(reverse.HERE.parent)
     roots = [str(d.parent) for _, d in projects() if d.parent.is_dir() and "\\Temp\\" not in str(d)]
     return {"tools": reverse.tools_info(), "job": reverse_job(), "here": on_this_pc(handler),
-            "nvidia": list(CLOUD_MODELS["nvidia"]), "dsh": _dsh_models()[0], "rules": WORKER_RULES, "root": base, "roots": list(dict.fromkeys([base, *roots]))}
+            "nvidia": list(CLOUD_MODELS["nvidia"]), "dsh": _dsh_models()[0], "contexts": model_contexts(),
+            "speed": {r["model"]: r["now"] for r in speed_info()["results"]}, "rules": WORKER_RULES, "root": base, "roots": list(dict.fromkeys([base, *roots]))}
 
 
 def reverse_post(handler, path, body):
@@ -4991,6 +4992,7 @@ function revDraw(d){
     <label for="rvroot">Arbejdsmappe</label>
     <div class="rf"><input type="text" id="rvroot" list="rvroots" placeholder="${esc(d.root)}" spellcheck="false"><datalist id="rvroots">${d.roots.map(r => `<option value="${esc(r)}">`).join("")}</datalist><button id="rvfolder">📂 Browse</button></div><div class="fb" id="rvfb2"></div>
     <div class="gnote" id="rvdest"></div>
+    <div class="gnote">I listerne herunder: 64k, 256k eller 1M er, hvor mange tokens modellen kan rumme. ⚡ er farten i den seneste hastighedstest.</div>
     <label for="rvplan">Planlægger</label><select id="rvplan"></select>
     <div class="gnote" id="rvplnote"></div>
     <label for="rvwork">Worker</label><select id="rvwork"></select>
@@ -5020,7 +5022,9 @@ function revDraw(d){
     catch (x) { toast("Fejl: " + x.message); }
     e.target.disabled = false;
   };
-  const lc = $("#rvlocal"), ps = $("#rvplan"), op = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
+  const lc = $("#rvlocal"), ps = $("#rvplan"), op = (v, t) => {   // name · context · newest speed test
+    const m = v === "deepseek" ? "deepseek-flash" : v.replace(/^(claude|nvidia|local):/, ""), c = ctxTxt((d.contexts || {})[m]);
+    return `<option value="${esc(v)}">${esc([t, / \d+k$/.test(t) ? "" : c, speedTxt((d.speed || {})[m])].filter(Boolean).join(" · "))}</option>`; };
   if (revKeep.planner == null) { try { revKeep.planner = localStorage.orchRevPlanner || "deepseek"; } catch (e) { revKeep.planner = "deepseek"; } }
   const ws = $("#rvwork"), locs = d.dsh.length ? d.dsh.map(m => ["local:" + m, "🖥 " + niceModel(m)]) : [["local", "🖥 Lokal model"]];
   const localP = () => (locs.find(l => /^local:qwen4-35b-64k\b/.test(l[0])) || locs[0])[0];   // the orchestrator's own default
@@ -5049,7 +5053,7 @@ function revDraw(d){
   if (revKeep.worker == null) { try { revKeep.worker = localStorage.orchRevWorker || "deepseek"; } catch (e) { revKeep.worker = "deepseek"; } }
   ws.onchange = () => { revKeep[lc.checked ? "workerLocal" : "worker"] = ws.value; noteW(); };
   const plan = () => { drawP(); drawW();
-    $("#rvplnote").textContent = "Læser programmets overblik og dit spørgsmål og laver planen. " + (lc.checked ? "Kun lokale modeller, så intet sendes til skyen." : "Du kan skifte senere under ⚙ → Kørsel."); };
+    $("#rvplnote").textContent = "Læser programmets overblik og dit spørgsmål og laver planen. En lokal planlægger får altid 64k. " + (lc.checked ? "Kun lokale modeller, så intet sendes til skyen." : "Du kan skifte senere under ⚙ → Kørsel."); };
   ps.onchange = () => { revKeep[lc.checked ? "plannerLocal" : "planner"] = ps.value; };
   lc.checked = revKeep.local; lc.onchange = () => { revKeep.local = lc.checked; plan(); };
   plan();
@@ -5457,6 +5461,13 @@ function lastBeat(){
 
 // quick switch of planner or worker from the header; saved now, used from the next task
 let lastRun = null;
+const ctxTxt = k => !k ? "" : k >= 1000 ? Math.round(k / 1024) + "M" : k + "k";
+function speedTxt(n){   // a model's newest speed test in a few words ("" = never tested)
+  if (!n || !n.time) return "";
+  const d = new Date(n.time.replace(" ", "T")), e = n.error || "";
+  return (n.tps ? `⚡ ${n.tps < 10 ? n.tps.toFixed(1).replace(".", ",") : Math.round(n.tps)} tok/s` : /^Svarer ikke/.test(e) ? "svarede ikke" : /^Nede/.test(e) ? "nede" : "fejlede") +
+    (d.toDateString() !== new Date().toDateString() ? ` · ${d.getDate()}/${d.getMonth() + 1}` : "");
+}
 async function qpOpen(kind){
   if (!setData) { try { setData = await (await fetch("/api/settings", {cache:"no-store"})).json(); } catch (e) { toast("Kunne ikke hente indstillinger"); return; } }
   const o = setData.options || {}, st = setData.settings || {}, nv = (o.cloud_models || {}).nvidia || [], items = [];
@@ -5488,14 +5499,12 @@ async function qpOpen(kind){
   const modelOf = ch => ch.nvidia_planner_model || ch.dsh_model || ch.cloud_model || ch.claude_model || ch.claude_worker_model || (ch.planner === "deepseek" ? st.deepseek_model || "deepseek-flash" : ch.planner === "local" ? st.local_model : ch.cloud_provider === "deepseek" ? "deepseek-flash" : "");
   const ctxOf = ch => {   // context window; a local planner always runs with 64k
     const m = modelOf(ch), k = ch.planner === "local" ? 64 : (o.contexts || {})[m] || +(/-(\d+)k\b/.exec(m || "") || [])[1];
-    return `<b class="cx">${k ? (k >= 1000 ? Math.round(k / 1024) + "M" : k + "k") : ""}</b>`;
+    return `<b class="cx">${ctxTxt(k)}</b>`;
   };
   const tag = ch => {   // the model's newest speed test
     const m = modelOf(ch), x = m && sp.find(v => v.model === m), n = x && x.now; if (!n || !n.time) return "";
-    const d = new Date(n.time.replace(" ", "T")), old = d.toDateString() !== new Date().toDateString() ? ` · ${d.getDate()}/${d.getMonth() + 1}` : "";
     const tip = `Hastighedstest ${n.time.slice(0, 16)}` + (n.error ? `: ${n.error}` : "") + (x.usual ? `. Normalt ${Math.round(x.usual)} tok/s` : "");
-    const bad = /^Svarer ikke/.test(n.error || "") ? "svarede ikke" : /^Nede/.test(n.error || "") ? "nede" : "fejlede";
-    return `<em class="${!n.tps ? "bad" : n.tps < 15 ? "slow" : ""}" title="${esc(tip)}">${n.tps ? `⚡ ${n.tps < 10 ? n.tps.toFixed(1).replace(".", ",") : Math.round(n.tps)} tok/s` : bad}${old}</em>`;
+    return `<em class="${!n.tps ? "bad" : n.tps < 15 ? "slow" : ""}" title="${esc(tip)}">${speedTxt(n)}</em>`;
   };
   $("#qpb").innerHTML = `<h3>${kind === "planner" ? "🧠 Vælg planlægger" : "🛠 Vælg worker"}</h3>` +
     `<div class="qn">Gemmes nu og bruges fra næste opgave. Den opgave, der kører, gøres færdig først. 256k eller 1M er, hvor mange tokens modellen kan rumme${kind === "worker" ? " (orchestratoren bruger højst 256k af dem hos sky-modellerne)" : ""}.${sp.length ? " ⚡ er farten i den seneste hastighedstest." : ""}</div>` +
