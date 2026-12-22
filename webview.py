@@ -2395,6 +2395,17 @@ def _route_get(self):
             d = push_info(self.orch)
             d["report"] = report_prefs()
             return self._send(200, d)
+        if u.path == "/api/docs":
+            import docfiles
+            return self._send(200, docfiles.tree(self.orch))
+        if u.path in ("/api/docs/file", "/api/docs/image"):
+            import docfiles
+            root, name = (q.get("root") or [""])[0], (q.get("path") or [""])[0]
+            if u.path.endswith("image"):
+                img = docfiles.read_image(self.orch, root, name)
+                return self._send(200, *img) if img else self._send(404, {"error": "findes ikke"})
+            d = docfiles.read_doc(self.orch, root, name)
+            return self._send(200, d) if d else self._send(404, {"error": "findes ikke"})
         if u.path == "/api/orch":
             return self._send(200, orch_info(self.orch))
         if u.path == "/api/orch/prompt":
@@ -3629,6 +3640,43 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .opool-r .obtns button{padding:2px 8px;border-radius:7px;background:#242a33;color:#dfe5ec;border:1px solid #3a4250;cursor:pointer}
 .oprow{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;text-align:left;background:#1c2028;border:1px solid var(--line);border-radius:8px;padding:6px 8px;color:var(--text);cursor:pointer;font:inherit}
 .oprow span,.oprow small{color:var(--dim);font-size:12px} .oprow.on{border-color:var(--blue)}
+/* ---- Dokumentation: file tree and reader ---- */
+#docw{height:100%;max-width:1240px;margin:0 auto;display:grid;grid-template-columns:290px minmax(0,1fr);box-sizing:border-box}
+#dtree{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);padding:12px 8px 0 12px}
+#dtop{display:flex;gap:6px;margin:0 4px 8px 0}
+#dfilter{flex:1;min-width:0;box-sizing:border-box;background:#101318;color:var(--text);border:1px solid #303744;border-radius:9px;padding:8px 10px;font:14px system-ui}
+#dfilter:focus{outline:none;border-color:#4f7bb8}
+#dtop button{flex:none;width:36px;padding:0;border-radius:9px;background:#1c222b;color:#b9c3cf;border:1px solid #303744;cursor:pointer;font-size:15px}
+#dlist{flex:1;min-height:0;overflow:auto;padding-bottom:14px}
+#dlist,#dread,.md pre,.md .tw{scrollbar-color:#3a4454 transparent;scrollbar-width:thin}
+#dlist button{display:flex;align-items:center;gap:7px;width:100%;box-sizing:border-box;padding:5px 8px;border:0;border-radius:7px;background:none;color:#cfd6df;font:13.5px system-ui;text-align:left;cursor:pointer}
+#dlist button:hover{background:#1c222b} #dlist button.on{background:#1f3552;color:#fff}
+#dlist button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#dlist button i{flex:none;width:14px;font-style:normal;color:#7f8a98;text-align:center;transition:transform .12s}
+#dlist button.dir[aria-expanded="true"] i{transform:rotate(90deg)}
+#dlist button.root{margin-top:8px;font-weight:600;color:#e6ebf2} #dlist>button.root:first-child{margin-top:0}
+#dlist button small{margin-left:auto;color:#7f8a98;font-size:11.5px;font-weight:400}
+#dread{min-width:0;overflow:auto;padding:14px 26px 60px}
+#dhead{display:flex;align-items:center;gap:10px;color:#8f9aa8;font-size:12.5px;margin:0 0 14px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+#dhead b{color:#cfd6df;font-weight:600;overflow-wrap:anywhere} #dhead span{margin-left:auto;white-space:nowrap}
+#dback{display:none;flex:none;padding:6px 11px;border-radius:8px;background:#232a35;color:#e6ebf2;border:1px solid #3a4454;font:13px system-ui;cursor:pointer}
+.md{max-width:860px;font:15px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#d9dfe7;overflow-wrap:break-word}
+.md h1,.md h2,.md h3,.md h4,.md h5,.md h6{color:#f1f5fa;line-height:1.3;margin:1.5em 0 .5em;font-weight:650;white-space:normal;overflow:visible;text-overflow:clip}
+.md h1{font-size:26px} .md h2{font-size:20px;padding-bottom:6px;border-bottom:1px solid #262c36} .md h3{font-size:17px} .md h4,.md h5,.md h6{font-size:15px}
+.md>:first-child{margin-top:0} .md p,.md ul,.md ol,.md pre,.md blockquote,.md .tw{margin:0 0 13px} .md ul,.md ol{padding-left:24px}
+.md li{margin:3px 0} .md li>p{margin:0 0 6px} .md li>ul,.md li>ol{margin:3px 0} .md li.ck{list-style:none;margin-left:-20px}
+.md a{color:#8fc4ff;text-decoration:none;cursor:pointer} .md a:hover{text-decoration:underline} .md .dead{border-bottom:1px dotted #6b7684}
+.md code{background:#232a35;border-radius:5px;padding:1px 5px;font:.88em ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+.md pre{background:#101318;border:1px solid #2a303b;border-radius:10px;padding:12px 14px;overflow:auto} .md pre code{background:none;padding:0;font-size:12.8px;line-height:1.5;overflow-wrap:normal;white-space:pre}
+.md blockquote{border-left:3px solid #3d74b8;padding:2px 0 2px 14px;color:#aab4c1} .md blockquote>:last-child{margin-bottom:0}
+.md .tw{overflow-x:auto} .md table{border-collapse:collapse;font-size:14px} .md th,.md td{border:1px solid #2c333e;padding:7px 11px;text-align:left;vertical-align:top} .md th{background:#1b212a;color:#eef2f7}
+.md img{max-width:100%;height:auto;border-radius:8px} .md hr{border:0;border-top:1px solid #2c333e;margin:22px 0}
+@media (min-width:1600px){ #docw{max-width:1600px;grid-template-columns:340px minmax(0,1fr)} .md{max-width:960px} }
+@media (max-width:760px){
+  #docw{grid-template-columns:minmax(0,1fr)} #dtree{border-right:0;padding:10px 10px 0} #dlist button{padding:9px 8px;font-size:15px}
+  #docw:not(.read) #dread,#docw.read #dtree{display:none} #dread{padding:12px 14px 50px} #dback{display:block} #dhead span{display:none}
+  nav{overflow-x:auto;scrollbar-width:none} nav button{flex:1 0 auto;padding-left:9px;padding-right:9px}
+}
 #p-orch{padding:12px 14px}
 .blive{margin:8px 0} .blive .bh{font-size:12.5px;color:var(--dim);margin-bottom:4px}
 #bench .brun .blive pre{height:min(60vh,600px);max-height:none;white-space:pre-wrap;word-break:break-word;font-size:12.5px;line-height:1.45;margin:0}
@@ -3992,7 +4040,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 </div>
 <div id="rep"></div>
 <button id="other"><span></span><b>👁 Vis</b></button>
-<nav><button data-p="log" class="on">Log</button><button data-p="live">Live</button><button data-p="todo">📋 To-do</button><button data-p="think">💭 Overvejelser</button><button data-p="plan">Plan</button><button data-p="orch">Orchestrator</button><button data-p="set">⚙</button></nav>
+<nav><button data-p="log" class="on">Log</button><button data-p="live">Live</button><button data-p="todo">📋 To-do</button><button data-p="think">💭 Overvejelser</button><button data-p="plan">Plan</button><button data-p="orch">Orchestrator</button><button data-p="docs">Dokumentation</button><button data-p="set">⚙</button></nav>
 <main>
   <div class="pane on" id="p-log"><div id="logbar"><button data-f="all">Alle</button><button data-f="imp">Vigtige</button>
     <button data-f="err">Fejl</button><input id="lq" placeholder="Søg i loggen …" autocomplete="off" enterkeyhint="search">
@@ -4009,6 +4057,9 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
   <div class="pane" id="p-todo"></div>
   <div class="pane" id="p-think"></div>
   <div class="pane" id="p-plan"><div id="plan"></div></div>
+  <div class="pane" id="p-docs"><div id="docw">
+    <div id="dtree"><div id="dtop"><input id="dfilter" type="search" placeholder="Find en fil …" aria-label="Find en fil"><button id="dfold" title="Luk eller åbn alle mapper" aria-label="Luk eller åbn alle mapper">⇕</button></div><div id="dlist">Henter …</div></div>
+    <div id="dread"><div id="dhead"><button id="dback">‹ Filer</button><b id="dname"></b><span id="dmeta"></span></div><div id="dbody" class="md"></div></div></div></div>
   <div class="pane" id="p-orch">
     <div id="revcard"><i>🔬</i><div><h3>Reverse engineering</h3><p>Vælg et program på pc'en, og skriv, hvad du vil vide om det. Værktøjet vælges automatisk: Ghidra, REA, ILSpy, jadx eller 7-Zip.</p></div><button id="revbtn2">Vælg et program</button></div>
     <div id="orchc"></div></div>
@@ -5425,11 +5476,185 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".pane").forEach(x => x.classList.toggle("on", x.id === "p-"+pane));
   if (pane === "live") lscroll();
   if (pane === "orch") loadOrch();
+  if (pane === "docs") docsLoad();
   if (pane === "live" || pane === "todo") todoLoad(true);
   if (pane === "set") { loadSettings(setLoaded && !Object.keys(setChanges()).length); loadSys(); loadStats(); loadSpend(); loadPush(); loadBench(); renderNote(); }
   else if (follow[pane]) { const box = $("#p-"+pane); box.scrollTop = box.scrollHeight; }
   updJump();
 });
+// ---------------------------------------------------------------- 📄 Dokumentation
+// Markdown -> HTML. Everything from the file is escaped; raw HTML in it is dropped, never passed on.
+// link(url) says what a target means: {href} outside, {doc} a listed file, {hash} a heading, {img} a picture, or null.
+/*MD*/
+function mdEsc(s){ return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function mdSlug(s){ return s.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").trim().replace(/\s/g, "-"); }
+function mdInline(t, link){
+  const st = [], keep = h => { st.push(h); return `\u0001${st.length - 1}\u0002`; };
+  const image = (src, alt) => { const l = link(src, true); return keep(l && l.img ? `<img src="${mdEsc(l.img)}" alt="${mdEsc(alt)}" loading="lazy">` : mdEsc(alt)); };
+  const anchor = (url, inner) => {
+    const l = link(url, false);
+    return keep(!l ? `<span class="dead">` : l.href ? `<a href="${mdEsc(l.href)}" target="_blank" rel="noopener noreferrer">` :
+      l.doc ? `<a data-doc="${mdEsc(l.doc)}" data-hash="${mdEsc(l.hash || "")}" tabindex="0">` : `<a data-hash="${mdEsc(l.hash)}" tabindex="0">`) + inner + keep(l ? "</a>" : "</span>");
+  };
+  const attr = (tag, n) => { const m = tag.match(new RegExp(`\\b${n}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i")); return m ? m[1] ?? m[2] : ""; };
+  t = t.replace(/[\u0001\u0002]/g, "");
+  t = t.replace(/(`+)([\s\S]*?[^`])\1(?!`)/g, (m, a, c) => keep(`<code>${mdEsc(c.replace(/^ (.*) $/, "$1"))}</code>`));
+  t = t.replace(/\\([\\`*_{}\[\]()#+\-.!|<>~])/g, (m, c) => keep(mdEsc(c)));
+  t = t.replace(/<!--[\s\S]*?-->/g, "").replace(/<(https?:\/\/[^\s>]+)>/g, (m, u) => anchor(u, keep(mdEsc(u))));
+  t = t.replace(/<img\b[^>]*>/gi, m => image(attr(m, "src"), attr(m, "alt"))).replace(/<br\s*\/?>/gi, () => keep("<br>"));
+  t = t.replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, (m, a, x) => attr(m, "href") ? anchor(attr(m, "href"), x) : x);
+  t = t.replace(/<(\/?)(b|strong|i|em|kbd|sub|sup|summary)\b[^>]*>/gi, (m, s, n) => /^summary$/i.test(n) ? "**" : keep(`<${s}${n.toLowerCase()}>`));
+  t = t.replace(/<\/?[a-z][a-z0-9]*(\s[^<>]*)?\/?>/gi, "");
+  t = t.replace(/!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+["'][^)]*["'])?\s*\)/g, (m, a, u) => image(u, a));
+  t = t.replace(/\[([^\[\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+["'][^)]*["'])?\s*\)/g, (m, x, u) => anchor(u, x));
+  t = t.replace(/(^|[\s(])(https?:\/\/[^\s<>"\u0001\u0002]*[^\s<>"\u0001\u0002.,;:!?)])/g, (m, a, u) => a + anchor(u, keep(mdEsc(u))));
+  t = mdEsc(t);
+  t = t.replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, "<strong>$1</strong>").replace(/(^|[^\p{L}\p{N}_])__(?=\S)([\s\S]*?\S)__(?![\p{L}\p{N}_])/gu, "$1<strong>$2</strong>");
+  t = t.replace(/(^|[^*])\*(?=[^\s*])([^*]*[^\s*])\*(?!\*)/g, "$1<em>$2</em>").replace(/(^|[^\p{L}\p{N}_])_(?=[^\s_])([^_]*[^\s_])_(?![\p{L}\p{N}_])/gu, "$1<em>$2</em>");
+  t = t.replace(/~~(?=\S)([\s\S]*?\S)~~/g, "<del>$1</del>").replace(/ {2,}\n/g, "<br>\n");
+  for (let i = 0; i < 6 && t.includes("\u0001"); i++) t = t.replace(/\u0001(\d+)\u0002/g, (m, n) => st[n]);
+  return t;
+}
+const MD_ITEM = /^(\s*)([-*+]|\d{1,9}[.)])(\s+|$)(.*)$/, MD_HR = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/, MD_FENCE = /^(\s*)(`{3,}|~{3,})(.*)$/;
+const MD_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+function mdCells(l){ return l.trim().replace(/\\\|/g, "\u0003").replace(/^\||\|$/g, "").split("|").map(c => c.trim().replace(/\u0003/g, "|")); }
+function mdBlocks(lines, link, depth = 0){
+  const out = [], n = lines.length; let i = 0;
+  const starts = k => /^\s{0,3}(#{1,6}\s|>)/.test(lines[k]) || MD_HR.test(lines[k]) || MD_FENCE.test(lines[k]) || MD_ITEM.test(lines[k]) ||
+    (lines[k].includes("|") && k + 1 < n && lines[k + 1].includes("-") && MD_SEP.test(lines[k + 1]));
+  while (i < n) {
+    const l = lines[i]; let m;
+    if (!l.trim()) { i++; continue; }
+    if ((m = l.match(MD_FENCE))) {
+      const buf = [], ind = m[1].length, end = new RegExp(`^\\s*${m[2][0]}{${m[2].length},}\\s*$`);
+      for (i++; i < n && !end.test(lines[i]); i++) buf.push(lines[i].replace(new RegExp(`^\\s{0,${ind}}`), ""));
+      i++; out.push(`<pre><code>${mdEsc(buf.join("\n"))}</code></pre>`); continue;
+    }
+    if ((m = l.match(/^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/))) {
+      const h = mdInline(m[2], link), k = m[1].length;
+      out.push(`<h${k} data-id="${mdEsc(mdSlug(h.replace(/<[^>]*>/g, "").replace(/&\w+;/g, "")))}">${h}</h${k}>`); i++; continue;
+    }
+    if (MD_HR.test(l)) { out.push("<hr>"); i++; continue; }
+    if (/^\s{0,3}>/.test(l) && depth < 12) {
+      const buf = [];
+      for (; i < n && lines[i].trim() && (/^\s{0,3}>/.test(lines[i]) || !starts(i)); i++) buf.push(lines[i].replace(/^\s{0,3}>\s?/, "").replace(/^\[!(\w+)\]\s*$/, "**$1**  "));
+      out.push(`<blockquote>${mdBlocks(buf, link, depth + 1)}</blockquote>`); continue;
+    }
+    if (l.includes("|") && i + 1 < n && lines[i + 1].includes("-") && MD_SEP.test(lines[i + 1])) {
+      const head = mdCells(l), rows = [];
+      for (i += 2; i < n && lines[i].trim() && lines[i].includes("|"); i++) rows.push(mdCells(lines[i]));
+      out.push(`<div class="tw"><table><thead><tr>${head.map(c => `<th>${mdInline(c, link)}</th>`).join("")}</tr></thead><tbody>` +
+        rows.map(r => `<tr>${head.map((_, k) => `<td>${mdInline(r[k] || "", link)}</td>`).join("")}</tr>`).join("") + "</tbody></table></div>"); continue;
+    }
+    if ((m = l.match(MD_ITEM)) && depth < 12) {
+      const ordered = /\d/.test(m[2]), base = m[1].length, items = [];
+      while (i < n && (m = lines[i].match(MD_ITEM)) && m[1].length <= base + 1 && /\d/.test(m[2]) === ordered && !MD_HR.test(lines[i])) {
+        const ind = m[1].length + m[2].length + Math.min(m[3].length || 1, 4), buf = [m[4]]; let fence = MD_FENCE.test(m[4]);
+        for (i++; i < n; i++) {
+          const x = lines[i], own = x.match(/^\s*/)[0].length;
+          if (!x.trim()) { if (!fence && (i + 1 >= n || (lines[i + 1].trim() && lines[i + 1].match(/^\s*/)[0].length <= base))) break; buf.push(""); continue; }
+          if (own <= base && !fence && (MD_ITEM.test(x) || starts(i))) break;
+          if (MD_FENCE.test(x)) fence = !fence;
+          buf.push(x.slice(Math.min(own, ind)));
+        }
+        while (i < n && !lines[i].trim() && i + 1 < n && MD_ITEM.test(lines[i + 1])) i++;
+        const ck = buf[0].match(/^\[([ xX])\]\s+(.*)$/); if (ck) buf[0] = ck[2];
+        let h = mdBlocks(buf, link, depth + 1); const one = h.match(/^<p>([\s\S]*?)<\/p>/); if (one) h = one[1] + h.slice(one[0].length);
+        items.push(`<li${ck ? ' class="ck"' : ""}>${ck ? (ck[1] === " " ? "☐ " : "☑ ") : ""}${h}</li>`);
+      }
+      const first = parseInt(l.trim(), 10);
+      out.push(ordered ? `<ol${first !== 1 ? ` start="${first}"` : ""}>${items.join("")}</ol>` : `<ul>${items.join("")}</ul>`); continue;
+    }
+    const buf = [l];
+    for (i++; i < n && lines[i].trim() && !starts(i); i++) buf.push(lines[i]);
+    const h = mdInline(buf.map(x => x.replace(/^\s+/, "")).join("\n"), link);
+    if (h.trim()) out.push(`<p>${h}</p>`);
+  }
+  return out.join("\n");
+}
+function mdHtml(text, link){ return mdBlocks(String(text).replace(/\r\n?/g, "\n").replace(/\t/g, "    ").replace(/^---\n[\s\S]*?\n---\n/, "").split("\n"), link); }
+/*/MD*/
+let docTree = null, docCur = null, docSeq = 0;
+const docStore = k => { try { return JSON.parse(localStorage[k] || "null"); } catch (e) { return null; } };
+const docSave = (k, v) => { try { localStorage[k] = JSON.stringify(v); } catch (e) {} };
+const DOC_OPEN = docStore("orchDocOpen") || {};   // folder key -> open?; the roots start open, folders closed
+const DOC_LAST = "orchDoc" + PAGE_PID;
+async function docsLoad(){
+  try { const r = await fetch("/api/docs", {cache: "no-store"}); if (!r.ok) throw new Error(r.status); docTree = (await r.json()).roots; }
+  catch (e) { $("#dlist").innerHTML = `<div class="ogn">Kunne ikke hente: ${esc(e.message)}</div>`; return; }
+  const last = docCur || docStore(DOC_LAST), has = x => x && docTree.some(r => r.id === x.root && r.files.some(f => f.path === x.path));
+  let first = has(last) ? last : null;
+  for (const n of ["readme.da.md", "readme.md", "handover.md"]) for (const r of docTree.slice(0, 1)) {
+    const f = r.files.find(x => x.path.toLowerCase() === n); if (!first && f) first = {root: r.id, path: f.path}; }
+  if (!first) { const r = docTree.find(x => x.files.length); if (r) first = {root: r.id, path: r.files[0].path}; }
+  if (first) await docsShow(first.root, first.path, "", true); else { docsDraw(); $("#dbody").textContent = "Ingen dokumentation endnu."; }
+}
+function docsDraw(){
+  const q = $("#dfilter").value.trim().toLowerCase();
+  const node = files => { const t = {d: {}, f: []}; for (const f of files) { let n = t; const p = f.path.split("/"); for (const x of p.slice(0, -1)) n = n.d[x] = n.d[x] || {d: {}, f: []}; n.f.push([p.at(-1), f]); } return t; };
+  const pad = k => `style="padding-left:${8 + k * 15}px"`;
+  const draw = (n, root, dir, k) => Object.keys(n.d).sort((a, b) => a.localeCompare(b, "da")).map(x => {
+      const key = `${root}/${dir}${x}`, open = q ? true : !!DOC_OPEN[key];
+      return `<button class="dir" data-key="${mdEsc(key)}" aria-expanded="${open}" ${pad(k)}><i>›</i><span>${esc(x)}</span></button>` + (open ? draw(n.d[x], root, `${dir}${x}/`, k + 1) : "");
+    }).join("") + n.f.map(([x, f]) => `<button data-root="${mdEsc(root)}" data-path="${mdEsc(f.path)}" title="${mdEsc(f.path)}" ${pad(k)} class="${docCur && docCur.root === root && docCur.path === f.path ? "on" : ""}"><i>≡</i><span>${esc(x)}</span></button>`).join("");
+  $("#dlist").innerHTML = docTree.map(r => {
+    const files = q ? r.files.filter(f => f.path.toLowerCase().includes(q)) : r.files; if (!files.length) return "";
+    const open = q ? true : DOC_OPEN[r.id] !== false;
+    return `<button class="dir root" data-key="${mdEsc(r.id)}" aria-expanded="${open}"><i>›</i><span>${esc(r.title)}</span><small>${files.length}</small></button>` + (open ? draw(node(files), r.id, "", 1) : "");
+  }).join("") || `<div class="ogn">Ingen filer passer.</div>`;
+}
+function docsLink(root, path){   // what a link in this document points at
+  const files = new Set((docTree.find(r => r.id === root) || {files: []}).files.map(f => f.path));
+  return (url, img) => {
+    if (/^https?:\/\//i.test(url)) return img ? null : {href: url};
+    if (/^[a-z][\w+.-]*:|^\/\//i.test(url)) return null;
+    let [p, hash = ""] = url.split("#"); try { p = decodeURIComponent(p); hash = decodeURIComponent(hash); } catch (e) {}
+    if (!p) return {hash};
+    const out = p.startsWith("/") ? [] : path.split("/").slice(0, -1);
+    for (const x of p.replace(/\\/g, "/").split("?")[0].split("/")) { if (x === "..") out.pop(); else if (x && x !== ".") out.push(x); }
+    const full = out.join("/");
+    if (img) return {img: `/api/docs/image?root=${encodeURIComponent(root)}&path=${encodeURIComponent(full)}`};
+    const hit = [full, full + ".md", full + "/README.md"].find(x => x && files.has(x));
+    return hit ? {doc: hit, hash} : null;
+  };
+}
+async function docsShow(root, path, hash, quiet){
+  const seq = ++docSeq;
+  let d;
+  try { const r = await fetch(`/api/docs/file?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`, {cache: "no-store"});
+        if (!r.ok) throw new Error(r.status === 404 ? "filen findes ikke længere" : r.status); d = await r.json(); }
+  catch (e) { toast("Fejl: " + e.message); docsDraw(); return; }
+  if (seq !== docSeq) return;   // another file was picked meanwhile
+  const same = docCur && docCur.root === root && docCur.path === path, top = $("#dread").scrollTop;
+  docCur = {root, path}; docSave(DOC_LAST, docCur);
+  if (!quiet || !same) { const p = path.split("/"); DOC_OPEN[root] = true; for (let i = 1; i < p.length; i++) DOC_OPEN[`${root}/${p.slice(0, i).join("/")}`] = true; }
+  docsDraw();
+  $("#dname").textContent = `${docTree.find(r => r.id === root).title} / ${path}`;
+  $("#dmeta").textContent = `${new Date(d.mtime * 1000).toLocaleString("da-DK", {dateStyle: "medium", timeStyle: "short"})} · ${(d.size / 1024).toFixed(1).replace(".", ",")} KB`;
+  $("#dbody").innerHTML = (/\.(md|markdown)$/i.test(path) ? mdHtml(d.text, docsLink(root, path)) : `<pre><code>${esc(d.text)}</code></pre>`) + (d.cut ? `<p><em>Filen er meget lang. Kun begyndelsen vises.</em></p>` : "");
+  if (!quiet) $("#docw").classList.add("read");
+  $("#dread").scrollTop = same && !hash ? top : 0;
+  if (hash) docsJump(hash);
+  const on = $("#dlist button.on"); if (on && !quiet) on.scrollIntoView({block: "nearest"});
+}
+function docsJump(hash){ const id = mdSlug(hash), h = [...document.querySelectorAll("#dbody [data-id]")].find(x => x.dataset.id === id); if (h) h.scrollIntoView(); }
+$("#dlist").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.path) { docsShow(b.dataset.root, b.dataset.path); return; }
+  if ($("#dfilter").value.trim()) return;   // a search shows every hit
+  DOC_OPEN[b.dataset.key] = b.getAttribute("aria-expanded") !== "true"; docSave("orchDocOpen", DOC_OPEN); docsDraw();
+});
+$("#dbody").addEventListener("click", e => {
+  const a = e.target.closest("a[data-hash]"); if (!a) return;
+  if (a.dataset.doc) docsShow(docCur.root, a.dataset.doc, a.dataset.hash); else docsJump(a.dataset.hash);
+});
+$("#dbody").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches("a[data-hash]")) e.target.click(); });
+$("#dfilter").addEventListener("input", () => { if (docTree) docsDraw(); });
+$("#dfold").onclick = () => {   // close every folder, or open them all when none is open
+  const keys = docTree.flatMap(r => r.files.flatMap(f => f.path.split("/").slice(0, -1).map((_, i, p) => `${r.id}/${p.slice(0, i + 1).join("/")}`)));
+  const open = !keys.some(k => DOC_OPEN[k]); keys.forEach(k => DOC_OPEN[k] = open); docSave("orchDocOpen", DOC_OPEN); docsDraw();
+};
+$("#dback").onclick = () => $("#docw").classList.remove("read");
 // ---------------------------------------------------------------- Orchestrator tab
 // How the run works: the worker rules as they are written, your own extra rules (saved to the
 // settings, used from the next worker attempt) and the prompt each attempt actually got.
