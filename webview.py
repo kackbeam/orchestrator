@@ -14,6 +14,9 @@ import gzip, hmac, importlib, json, os, re, secrets, socket, subprocess, sys, th
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+import orch_common
+if "_LOADED_MTIME" in globals():   # hot reload of the page: take the shared rules and model lists along
+    __import__("importlib").reload(orch_common)
 from orch_common import CLOUD_MODELS, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score
 
 HERE = Path(__file__).resolve().parent

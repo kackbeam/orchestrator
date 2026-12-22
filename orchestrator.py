@@ -185,7 +185,7 @@ PLANNER_LIVE_DIR = None   # set in main for `run` (st.logs); None = no streaming
 # again on the new code. All state is in plan.json, so nothing is lost.
 RELOAD_EXIT = 75
 CODE_FILES = [Path(__file__).resolve(), Path(__file__).resolve().parent / "liveproxy.py",
-              Path(__file__).resolve().parent / "worker_score.py"]
+              Path(__file__).resolve().parent / "worker_score.py", Path(__file__).resolve().parent / "orch_common.py"]
 CODE_SIG = None      # set at start of the child
 BAD_SIG = None       # new code that did not compile (warned once)
 # Review of failed test runs: when a test the worker asked for fails (and when the

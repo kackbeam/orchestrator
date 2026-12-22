@@ -8,6 +8,8 @@
 - **A score for the worker after each milestone:** the milestone's page in the Plan tab shows a short review and 1-10 per
   worker model, from attempts, failed tests, repeated calls and tool errors. Claude grades it (**⚙ → Karakter til
   workeren**: Claude, DeepSeek or off). An all-local project gets a calculated score, so nothing is sent out. The worker lists show each model's average over all projects.
+- **Fixed rules for tests:** every worker is now told what a good test must do: a check that can fail for each
+  requirement, real behaviour instead of words in a file, both sides of a limit, and one negative case.
 - **Automatic speed test:** a checkbox under **⚡ Hvor hurtig er modellen nu?** tests all the free NVIDIA models every
   8 hours, so the speeds in the lists stay fresh. It waits while a model test runs.
 - **Context size in the planner and worker lists:** each model shows how many tokens it can hold (64k, 256k, 1M).

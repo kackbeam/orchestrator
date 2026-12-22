@@ -172,6 +172,20 @@ WORKER_RULES = """REGLER:
   script, der måler pixels og printer resultatet som tekst.
 - Lav IKKE git commit og slet ikke data; orchestratoren committer.
 - Rør kun de filer, opgaven nævner (plus findings\\*.txt).
+- Når opgaven laver eller ændrer en test:
+  - Gå opgavens "færdig når" igennem punkt for punkt. Hvert krav skal have mindst ét
+    tjek, der fejler, hvis kravet ikke er opfyldt. Skriv krav, du ikke kan teste, i "problems".
+  - Test det, koden gør: kør den rigtige kode, og sammenlign med konkrete, forventede
+    værdier. At et ord findes i en kildefil, er ikke nok; det kan stå i en kommentar.
+  - Stol ikke på "OK" eller andre markører, som koden selv udskriver. Kontrollér
+    resultatet: filens indhold, tallet eller svaret.
+  - Tjek dokumentation i det rigtige afsnit, ikke bare om ordet står et sted i filen.
+  - Er der en grænseværdi, så test på begge sider af den. Hent grænser og timeouts fra
+    den rigtige kode; skriv ikke en kopi af tallet i testen.
+  - Lav mindst ét negativt tilfælde for det vigtigste krav, og se testen fejle på det.
+    Nogle få gode tilfælde er nok; lav ikke lange lister af næsten ens tilfælde.
+  - Lemp aldrig et krav, og ret ikke gamle resultatfiler, for at få testen til at bestå.
+  - Kør testkommandoen til sidst, og nævn alle ændrede og nye filer i "files".
 - Afslut med en linje "RESULTAT:" og derefter ét JSON-objekt i et ```json-hegn med:
   {"summary": "hvad du lavede, i få sætninger", "files": ["filer du ændrede"],
    "test": "hvad testen viste", "problems": "eventuelle problemer, eller tom streng"}.
