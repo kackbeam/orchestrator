@@ -116,11 +116,11 @@ hvor du slap.
 | 🔁 **Nye forsøg og eskalering** | Efter 2 lokale fejl kan cloud-workeren tage over og bygge videre på ændringerne. Er Claude Code installeret, kan Claude også tage over (standard efter 3 fejl, vælges under ⚙). |
 | ☁️ **Lokal, sky eller blandet** | Ollama-model lokalt, DeepSeek i skyen, NVIDIA NIM som cloud-worker eller planlægger, eller kun sky (`--cloud-only`). Er NVIDIA nede, skifter cloud-workeren selv til DeepSeek resten af kørslen. |
 | 🟠 **Claude Code som worker** | Vælg Claude (Opus eller Haiku) som worker til alle opgaver: den kører på dit Claude-abonnement uden API-pris. DeepSeek bruges så kun til reviews. Er abonnementets grænse nået, venter kørslen; mangler login, spørger den. |
-| 🕵️ **Snyd-vagt** | Stopper, hvis testfiler ændres uden lov, eller der dukker diagnose- og mock-kode op. |
+| 🕵️ **Snyd-vagt** | Stopper, hvis testfiler ændres uden lov, en test slås fra eller tjekker intet, eller der dukker diagnose- og mock-kode op. |
 | 🔍 **Review** | Nye tests gennemgås, så snart de består, mens workeren stadig har opgaven i hovedet, af DeepSeek, NVIDIA eller en lokal model. En cloud-model gennemgår også hver færdig milepæl og en worker, der går i ring. |
 | 🔧 **Nyt arbejde eller reparation** | Plan-fanen viser, hvor meget af tiden der gik til nyt arbejde, og hvor meget til at reparere tidligere arbejde. Efter to reparationsmilepæle i træk får planlæggeren besked på at flytte målet fremad, og du bliver advaret, hvis den ikke gør det. |
-| ⭐ **Worker-karakter** | Efter hver milepæl får worker-modellen et kort review og en karakter fra 1 til 10, vist på Plan-fanen med tallene bag, i spørgsmålet når milepælen er færdig, og under ⚙ (modeller i praksis) med hver milepæls karakter og review i en liste, der kan foldes ud. Claude bedømmer som standard (`ORCH_WORKER_SCORE`, eller under ⚙); et projekt, der kun kører lokalt, får en karakter regnet ud fra tallene. Modellens gennemsnit på tværs af alle projekter vises ved den i worker-listerne. |
-| 🎓 **Lærte regler** | Går den samme svaghed igen i worker-modellens review i mindst to milepæle, foreslås en kort regel mod den. Reglen bruges først, når du godkender den under 🎓 Lærte regler på Orchestrator-fanen, og følger så modellen i alle projekter, uanset kontekststørrelse. Hver regel viser modellens gennemsnitskarakter før og efter. Slås fra under ⚙ → Kontrol; modeltesten bruger dem aldrig. |
+| ⭐ **Worker-karakter** | Efter hver milepæl får worker-modellen et kort review og en karakter fra 1 til 10, vist på Plan-fanen med tallene bag, i spørgsmålet når milepælen er færdig, og under ⚙ (modeller i praksis) med hver milepæls karakter og review i en liste, der kan foldes ud. Claude bedømmer som standard (`ORCH_WORKER_SCORE`, eller under ⚙); et projekt, der kun kører lokalt, får en karakter regnet ud fra tallene. Dommeren ser hele workerens resumé og får at vide, når ingen har reviewet arbejdet; karakterer uden review holdes adskilt fra dem med i gennemsnittet, og en beregnet karakter tæller kun for en model, ingen dommer har bedømt. Modellens gennemsnit på tværs af alle projekter vises ved den i worker-listerne. |
+| 🎓 **Lærte regler** | Går den samme svaghed igen i worker-modellens review i mindst to milepæle, foreslås en kort regel mod den. Reglen bruges først, når du godkender den under 🎓 Lærte regler på Orchestrator-fanen, og følger så modellen i alle projekter, uanset kontekststørrelse. Hver regel viser modellens gennemsnitskarakter før og efter, kun blandt milepæle af samme slags (med eller uden review). Slås fra under ⚙ → Kontrol; modeltesten bruger dem aldrig. |
 | 📱 **Webside til telefonen** | Log, live-visning af modellen, plan, svar på spørgsmål, pause og indstillinger. Stryg til siden på telefonen for at skifte fane (til venstre = næste, til højre = forrige). |
 | 🔔 **Push-beskeder** | Besked via ntfy, når den stopper, spørger om noget eller sidder fast. |
 | 🗂️ **Flere projekter** | Én fælles webside til alle projekter. Start og pause fra telefonen. |
@@ -418,12 +418,16 @@ kort grund, aldrig kode.
 
 - **Testen kører uden for modellen.** Workeren kan ikke selv erklære en opgave bestået.
 - **Snyd-vagt før commit.** Orchestratoren stopper og spørger dig, hvis:
-  - en testfil er ændret uden at stå i opgavens filer
+  - en testfil er ændret uden at stå i opgavens filer (også `*.test.*`, `*.spec.*`,
+    `__tests__/`, `*_test.go`, `*Test.cs` og lignende)
+  - en test er slået fra eller intet tjekker, fx `pytest.skip`, `xit`, `@Disabled`, `t.Skip()`
+    eller `assert True` (et betinget skip som `skipif` er almindeligt)
   - nye linjer ligner midlertidig diagnose, mock eller fake
 
   Du kan committe alligevel, sende ændringen tilbage, stoppe, eller få den valgte planlægger
   til at analysere den (Claude som reserve). Vagten ser kun på det, der committes nu (staged mod HEAD), så commits
-  lavet uden om orchestratoren, mens opgaven kørte, nævnes i loggen og stoppes ikke.
+  lavet uden om orchestratoren, mens opgaven kørte, nævnes i loggen og stoppes ikke. Commits,
+  workeren selv laver, selvom den ikke må, findes ud fra dens log og tjekkes som dens andet arbejde.
 - **Test-review**, så snart workerens test består. Vigtige fund om programmet går til workeren én
   gang, i samme session; fund om, hvordan dokumentation testes, noteres kun. DeepSeek laver det som
   standard; NVIDIA eller en lokal model kan vælges under ⚙ → Kontrol. Claude som worker kører selv

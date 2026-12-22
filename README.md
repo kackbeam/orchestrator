@@ -117,11 +117,11 @@ left off.
 | 🔁 **Retries and escalation** | After 2 local failures, the cloud worker can take over and build on the changes. If Claude Code is installed, Claude can also take over (default after 3 failures, chosen under ⚙). |
 | ☁️ **Local, cloud or mixed** | Ollama model locally, DeepSeek in the cloud, NVIDIA NIM as cloud worker or planner, or cloud only (`--cloud-only`). If NVIDIA is down, the cloud worker switches to DeepSeek for the rest of the run. |
 | 🟠 **Claude Code as worker** | Choose Claude (Opus or Haiku) as the worker for every task: it runs on your Claude subscription, with no API cost. DeepSeek is then only used for reviews. If the subscription limit is reached, the run waits; if Claude isn't signed in, it asks you. |
-| 🕵️ **Cheat guard** | Stops if test files are changed without permission or diagnostic/mock code shows up. |
+| 🕵️ **Cheat guard** | Stops if test files are changed without permission, a test is turned off or checks nothing, or diagnostic/mock code shows up. |
 | 🔍 **Review** | New tests are reviewed as soon as they pass, while the worker still has the task in mind, by DeepSeek, NVIDIA or a local model. A cloud model also reviews every finished milestone and a worker that goes in circles. |
 | 🔧 **New work or repairs** | The Plan tab shows how much of the time went to new work and how much to repairing earlier work. After two repair milestones in a row the planner is told to move the goal forward, and you are warned if it doesn't. |
-| ⭐ **Worker score** | After each milestone the worker model gets a short review and a 1–10 score, shown in the Plan tab with the counted facts behind it, in the question when the milestone is done, and under ⚙ (models in practice) with each milestone's score and review in a foldable list. Claude grades it by default (`ORCH_WORKER_SCORE`, or under ⚙); a project that keeps everything local gets a score calculated from the numbers. The model's average across all projects is shown next to it in the worker lists. |
-| 🎓 **Learned rules** | When the same weakness shows up in the worker model's review in at least two milestones, a short rule against it is suggested. A rule is only used after you approve it under 🎓 Lærte regler on the Orchestrator tab, then follows the model into every project, regardless of context size. Each rule shows the model's average score before and after. Turned off under ⚙ → Kontrol; the model test never uses them. |
+| ⭐ **Worker score** | After each milestone the worker model gets a short review and a 1–10 score, shown in the Plan tab with the counted facts behind it, in the question when the milestone is done, and under ⚙ (models in practice) with each milestone's score and review in a foldable list. Claude grades it by default (`ORCH_WORKER_SCORE`, or under ⚙); a project that keeps everything local gets a score calculated from the numbers. The judge sees the worker's whole summary and is told when nobody reviewed the work; scores from unreviewed milestones are kept apart from reviewed ones in the average, and a calculated score only counts for a model no judge has graded. The model's average across all projects is shown next to it in the worker lists. |
+| 🎓 **Learned rules** | When the same weakness shows up in the worker model's review in at least two milestones, a short rule against it is suggested. A rule is only used after you approve it under 🎓 Lærte regler on the Orchestrator tab, then follows the model into every project, regardless of context size. Each rule shows the model's average score before and after, comparing only milestones of the same kind (with or without a review). Turned off under ⚙ → Kontrol; the model test never uses them. |
 | 📱 **Phone web view** | Log, live view of the model, plan, answering questions, pause and settings. Swipe sideways on the phone to switch tab (left = next, right = previous). |
 | 🔔 **Push notifications** | Notification via ntfy when it stops, asks something or gets stuck. |
 | 🗂️ **Multiple projects** | One shared web page for all projects. Start and pause from the phone. |
@@ -423,13 +423,18 @@ a short reason, never code.
 
 - **The test runs outside the model.** The worker cannot declare a task passed by itself.
 - **Cheat guard before commit.** The orchestrator stops and asks you if:
-  - a test file was changed without being listed in the task's files
+  - a test file was changed without being listed in the task's files (also `*.test.*`,
+    `*.spec.*`, `__tests__/`, `*_test.go`, `*Test.cs` and the like)
+  - a test is turned off or checks nothing, e.g. `pytest.skip`, `xit`, `@Disabled`, `t.Skip()`
+    or `assert True` (a conditional skip such as `skipif` is ordinary)
   - new lines look like temporary diagnostics, mocks or fakes
 
   You can commit anyway, send the change back, stop, or have the chosen planner analyse it
   (Claude is the fallback). The
   guard only looks at what is committed now (staged vs HEAD), so commits made outside
-  the orchestrator while the task ran are named in the log and not stopped.
+  the orchestrator while the task ran are named in the log and not stopped. Commits the
+  worker makes itself, although it is told not to, are recognised from its log and checked
+  like its other work.
 - **Test review** as soon as the worker's test passes. Important findings about the program go to
   the worker once, in the same session; findings about how documentation is tested are only noted.
   DeepSeek does it by default; NVIDIA or a local model can be chosen under ⚙ → Kontrol. Claude as
