@@ -278,6 +278,7 @@ running and shows all projects. The interface is in Danish.
 - **Plan:** a tree of milestones and tasks on the left and a large info window on the right.
   Choose a milestone to read in plain words how it went, why it was made, what each task gave,
   and the time, attempts and price; choose a task for its goal, result and technical details.
+  While the planner is planning, its output is shown live at the top of the info window.
   On the current milestone, **↺ Start forfra**
   (start over) runs all its tasks again, either with the files rolled back to how they were before
   the milestone (a new git commit; uncommitted changes are stashed) or kept as they are. See

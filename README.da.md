@@ -273,7 +273,8 @@ viser alle projekter.
 - **Plan:** et træ med milepæle og opgaver til venstre og et stort infovindue til højre. Vælg
   en milepæl, og læs i almindelige ord, hvordan den gik, hvorfor den blev lavet, hvad hver
   opgave gav, og tid, forsøg og pris; vælg en opgave for at se dens mål, resultat og tekniske
-  detaljer. På den aktuelle milepæl kører **↺ Start forfra**
+  detaljer. Mens planlæggeren planlægger, vises dens output live øverst i infovinduet.
+  På den aktuelle milepæl kører **↺ Start forfra**
   alle dens opgaver igen, enten med filerne rullet tilbage til før milepælen (et nyt
   git-commit; ændringer uden commit gemmes med git stash) eller som de er. Se
   [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#plan).
