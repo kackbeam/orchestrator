@@ -4148,7 +4148,7 @@ footer #pause{white-space:nowrap;flex:none}
   #lrow{width:100%;max-width:1240px;margin:0 auto;box-sizing:border-box;border-left:1px solid var(--line);border-right:1px solid var(--line)}
   nav{justify-content:center} nav button{flex:0 1 210px}
 }
-@media (min-width:1200px) and (hover:hover) and (pointer:fine){ nav button[data-p="todo"],nav button[data-p="think"]{display:none!important} }
+@media (min-width:1200px) and (hover:hover) and (pointer:fine){ nav button[data-p="todo"]{display:none!important} }
 /* computer (wide screen + mouse): Live is three equal, fixed columns side by side –
    💭 Overvejelser | 🛠 Handlinger | 📋 To-do. No drag bars: only the text scrolls.
    Phones keep the stacked layout with its drag bars. */
@@ -4170,27 +4170,15 @@ footer #pause{white-space:nowrap;flex:none}
   #lsplit .grip{display:none}
   #lb-act{grid-column:2;grid-row:2;border-top:0!important;border-radius:0 0 12px 12px}
 }
-/* phone: the boxes are placed by placeBoxes() (PHONE_SWAP), so the same CSS works both ways */
+/* phone: Live is 🛠 Handlinger alone, 📋 To-do has its own tab (placeBoxes()), and 💭 Overvejelser is not shown */
 @media not all and (min-width:1200px) and (hover:hover) and (pointer:fine){
   #lvsplit{display:none!important}
   #lsplit{cursor:default;touch-action:auto;padding:7px 10px;border-top:0;border-bottom:1px solid var(--line)}
   #lsplit .grip{display:none}
-  body:not(.phone-swap) #lcol{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
-  body:not(.phone-swap) #lb-think{grid-column:1;grid-row:1 / 3;height:auto;flex:none;border-right:1px solid var(--line)}
-  body:not(.phone-swap) #lsplit{grid-column:2;grid-row:1}
-  body:not(.phone-swap) #lb-act{grid-column:2;grid-row:2;flex:none;height:auto;min-height:0}
+  #lb-think{display:none}
+  #lb-act{flex:1}
   #p-todo #lb-todo{width:auto!important;flex:none;height:auto;overflow:visible;background:var(--bg)}
-  body.phone-swap #lrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
-  body.phone-swap #lcol{grid-column:2;grid-row:1;border-left:1px solid var(--line);min-width:0}
-  body.phone-swap #lb-todo{grid-column:1;grid-row:1}
-  body.phone-swap #lb-act{flex:1}
-  body.phone-swap #lb-todo{width:auto!important;flex:none;min-width:0;height:auto;background:#16181d}
-  #p-think{overflow:hidden}
-  #p-think #lb-think{height:100%;flex:none;background:var(--bg)}
 }
-nav button[data-p="think"]{display:none}
-body.phone-swap nav button[data-p="think"]{display:block}
-body.phone-swap nav button[data-p="todo"]{display:none}
 /* generic bottom sheet (stop menu, tips, task detail on the phone) */
 #gsheet{position:fixed;left:0;right:0;bottom:0;z-index:51;max-height:86vh;display:flex;flex-direction:column;
   padding:8px 0 env(safe-area-inset-bottom);border-radius:22px 22px 0 0;background:#1b1e24;border:1px solid var(--line);border-bottom:0;
@@ -4736,7 +4724,7 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 </div>
 <div id="rep"></div>
 <button id="other"><span></span><b>👁 Vis</b></button>
-<nav><button data-p="log" class="on">Log</button><button data-p="live">Live</button><button data-p="todo">📋 To-do</button><button data-p="think">💭 Overvejelser</button><button data-p="plan">Plan</button><button data-p="orch">Orchestrator</button><button data-p="docs">Dokumentation</button><button data-p="set">⚙</button></nav>
+<nav><button data-p="log" class="on">Log</button><button data-p="live">Live</button><button data-p="todo">📋 To-do</button><button data-p="plan">Plan</button><button data-p="orch">Orchestrator</button><button data-p="docs">Dokumentation</button><button data-p="set">⚙</button></nav>
 <main>
   <div class="pane on" id="p-log"><div id="logbar"><span class="seg"><button data-f="all">Alle</button><button data-f="imp">Vigtige</button>
     <button data-f="err">Fejl<b class="c" id="lcw" title="Advarsler"></b><b class="c bad" id="lce" title="Fejl"></b></button></span><input id="lq" placeholder="Søg i loggen …" autocomplete="off" enterkeyhint="search">
@@ -4751,7 +4739,6 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
     <div class="lbox" id="lb-todo"><div class="lhead"><span>📋 To-do</span><span id="tdn"></span></div><div id="todo"></div></div></div>
   </div>
   <div class="pane" id="p-todo"></div>
-  <div class="pane" id="p-think"></div>
   <div class="pane" id="p-plan"><div id="plan"><div id="ptree"></div><div id="pinfo"></div></div></div>
   <div class="pane" id="p-docs"><div id="docw">
     <div id="dtree"><div id="dtop"><input id="dfilter" type="search" placeholder="Find en fil …" aria-label="Find en fil"><button id="dfold" title="Luk eller åbn alle mapper" aria-label="Luk eller åbn alle mapper">⇕</button></div><div id="dlist">Henter …</div></div>
@@ -6980,18 +6967,12 @@ function updJump(){
 ["log"].forEach(id => $("#p-"+id).addEventListener("scroll", e => {
   const b = e.target; follow[id] = b.scrollHeight - b.scrollTop - b.clientHeight < 40; updJump();
 }));
-// Phone layout. PHONE_SWAP true: 💭 Overvejelser gets its own tab, and 📋 To-do sits in Live beside 🛠 Handlinger.
-// PHONE_SWAP false: the other way round (📋 To-do tab, 💭 Overvejelser in Live). The computer is not affected.
-const PHONE_SWAP = true;
+// Phone layout: 📋 To-do has its own tab, and Live shows 🛠 Handlinger only (💭 Overvejelser is hidden by the CSS).
+// The computer shows all three side by side in Live.
 const PHONE_MQ = matchMedia("not all and (min-width:1200px) and (hover:hover) and (pointer:fine)");
 function placeBoxes(){
-  const phone = PHONE_MQ.matches, swap = phone && PHONE_SWAP, lrow = $("#lrow"), lcol = $("#lcol");
-  document.body.classList.toggle("phone-swap", swap);
-  const think = $("#lb-think"), todo = $("#lb-todo");
-  if (swap) { if (think.parentElement !== $("#p-think")) $("#p-think").appendChild(think); }
-  else if (think.parentElement !== lcol) lcol.insertBefore(think, lcol.firstChild);
-  const todoHome = !phone || swap ? lrow : $("#p-todo");
-  if (todo.parentElement !== todoHome) todoHome.appendChild(todo);
+  const todo = $("#lb-todo"), home = PHONE_MQ.matches ? $("#p-todo") : $("#lrow");
+  if (todo.parentElement !== home) home.appendChild(todo);
 }
 PHONE_MQ.addEventListener("change", placeBoxes); placeBoxes();
 // ---------------------------------------------------------------- 📋 to-do (from the worker's todo_write and its thinking)
@@ -7058,7 +7039,7 @@ async function todoLoad(force){
 }
 function todoTick(live){
   if (live && (live.text || live.reset)) todoDirty = true;
-  if (pane === "live") todoLoad(false);
+  if (pane === (PHONE_MQ.matches ? "todo" : "live")) todoLoad(false);
 }
 $("#jump").onclick = () => { if (pane === "live") { lfollow.think = lfollow.act = true; lscroll(); updJump(); return; }
   follow[pane] = true; const b = $("#p-"+pane); b.scrollTop = b.scrollHeight; updJump(); };

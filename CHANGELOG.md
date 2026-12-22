@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Simpler phone tabs:** 📋 To-do has its own tab, 🛠 Handlinger has the full width in Live, and the 💭 Overvejelser tab is
+  gone. The computer still shows all three side by side.
 - **The worker learns from its mistakes:** when the same weakness shows up in the reviews of at least two milestones, a short
   rule against it is suggested. Approve, change or reject it under **🎓 Lærte regler** on the Orchestrator tab. The rules
   belong to the model and follow it into every project. Each rule shows the model's average score before and after it.
