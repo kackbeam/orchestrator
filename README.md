@@ -118,7 +118,7 @@ left off.
 | 🟠 **Claude Code as worker** | Choose Claude (Opus or Haiku) as the worker for every task: it runs on your Claude subscription, with no API cost. DeepSeek is then only used for reviews. If the subscription limit is reached, the run waits; if Claude isn't signed in, it asks you. |
 | 🕵️ **Cheat guard** | Stops if test files are changed without permission or diagnostic/mock code shows up. |
 | 🔍 **Review** | A cloud model reviews new tests, every finished milestone, and a worker that goes in circles. |
-| ⭐ **Worker score** | After each milestone the worker model gets a short review and a 1–10 score, shown in the Plan tab with the counted facts behind it. Claude grades it by default (`ORCH_WORKER_SCORE`, or under ⚙); a project that keeps everything local gets a score calculated from the numbers. The model's average across all projects is shown next to it in the worker lists. |
+| ⭐ **Worker score** | After each milestone the worker model gets a short review and a 1–10 score, shown in the Plan tab with the counted facts behind it, in the question when the milestone is done, and under ⚙ (models in practice) with each milestone's score and review in a foldable list. Claude grades it by default (`ORCH_WORKER_SCORE`, or under ⚙); a project that keeps everything local gets a score calculated from the numbers. The model's average across all projects is shown next to it in the worker lists. |
 | 📱 **Phone web view** | Log, live view of the model, plan, answering questions, pause and settings. |
 | 🔔 **Push notifications** | Notification via ntfy when it stops, asks something or gets stuck. |
 | 🗂️ **Multiple projects** | One shared web page for all projects. Start and pause from the phone. |
