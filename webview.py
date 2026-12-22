@@ -2244,13 +2244,15 @@ def projects(extra=None):
     return out
 
 
-def worker_scores(extra=None):
-    """Each worker model's average score (1-10) over the milestones of all projects: {model: {avg, n, by}}.
+def worker_scores(extra=None, items=False):
+    """Each worker model's average score (1-10) over the milestones of all projects: {model: {avg, n, judged}}.
     Scores from a judge and calculated ones are not on the same scale: the calculated ones only count
-    for a model no judge has graded."""
-    judged, calc = {}, {}
+    for a model no judge has graded. With items=True each model also gets its milestone reviews."""
+    judged, calc, revs = {}, {}, {}
     for _, d in projects(extra):
-        for m in read_plan(d / ".orch").get("milestones") or []:
+        plan = read_plan(d / ".orch")
+        off = int(plan.get("offset") or 0)
+        for i, m in enumerate(plan.get("milestones") or []):
             sc = m.get("worker_score") if isinstance(m, dict) else None
             for w in (sc.get("workers") if isinstance(sc, dict) else None) or []:
                 try:
@@ -2258,7 +2260,18 @@ def worker_scores(extra=None):
                 except (KeyError, TypeError, ValueError):
                     continue
                 (judged if sc.get("by") else calc).setdefault(name, []).append(score)
-    return {m: {"avg": round(sum(v) / len(v), 1), "n": len(v), "judged": m in judged} for m, v in {**calc, **judged}.items()}
+                if items:
+                    revs.setdefault(name, []).append({
+                        "proj": d.name, "m": i + 1 + off, "score": score,
+                        "review": str(w.get("review") or "")[:600],
+                        "good": [str(x)[:200] for x in (w.get("good") or [])][:4],
+                        "bad": [str(x)[:200] for x in (w.get("bad") or [])][:4],
+                        "by": sc.get("by") or ""})
+    out = {m: {"avg": round(sum(v) / len(v), 1), "n": len(v), "judged": m in judged} for m, v in {**calc, **judged}.items()}
+    if items:
+        for m, lst in revs.items():
+            out.setdefault(m, {"avg": 0, "n": 0, "judged": False})["items"] = lst[::-1]
+    return out
 
 
 def project_running(proj):
@@ -2798,6 +2811,8 @@ def _route_get(self):
             return self._send(200, bench_info())
         if u.path == "/api/worker-scores":
             return self._send(200, worker_scores(self.orch_default))
+        if u.path == "/api/worker-reviews":
+            return self._send(200, worker_scores(self.orch_default, items=True))
         if u.path == "/api/speed":
             return self._send(200, speed_info())
         if u.path == "/api/bench-detail":
@@ -3718,10 +3733,13 @@ b.mdl{font-weight:600}
 #pinfo .tile{padding:11px 13px;border-radius:13px} #pinfo .tile b{font-size:20px} #pinfo .tile small{font-size:12.5px;margin-top:2px}
 .pc{margin-top:14px;padding:14px 16px 15px;border-radius:14px;background:#171b21;border:1px solid var(--line);box-shadow:0 2px 8px #0003}
 .s1a{display:flex;gap:10px;align-items:flex-start;margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:13.5px;cursor:pointer} .s1a input{margin-top:3px;flex:none} .s1a small{display:block;color:var(--dim);font-size:12px;margin-top:2px}
+#qscore{margin:2px 0 6px} .qsc{padding:10px 12px 4px;border:1px solid var(--line);border-radius:12px;background:#00000026}
+.qsch{font-size:13px;font-weight:600;color:#e6ebf2;margin-bottom:2px} .qsch small{font-weight:400;color:var(--dim)}
 .psc{display:flex;gap:16px;align-items:flex-start;padding:4px 0 10px} .psc+.psc{border-top:1px solid var(--line);padding-top:14px}
 .psc>b{flex:none;min-width:74px;text-align:center;font-size:30px;line-height:1;padding:12px 8px;border-radius:14px;background:#1a1e25;border:1px solid var(--line);font-variant-numeric:tabular-nums} .psc>b small{font-size:13px;color:var(--dim);font-weight:500}
 .psc .hi{color:var(--green)} .psc .mid{color:var(--amber)} .psc .lo{color:#ff9b9b} .psc>div{min-width:0} .psc ul{list-style:none;margin:8px 0 0;padding:0;font-size:13.5px;line-height:1.5} .psc li.g{color:#a8d8b0} .psc li.b{color:#e9b9a6}
 .pscf{color:var(--dim);font-size:12.5px;border-top:1px solid var(--line);padding-top:9px}
+.srev{margin:7px 0 0} .srev>summary{cursor:pointer;color:#8fc4ff;font-size:12.5px;user-select:none} .srev[open]>summary{margin-bottom:4px} .srev .psc{padding:8px 0} .srev .psc+.psc{padding-top:10px} .srev .psc>b{min-width:50px;font-size:21px;padding:7px 5px} .srev strong{font-size:13px} .srev .ptx{font-size:13px;margin:3px 0 0}
 .plv pre{margin:0;height:min(52vh,520px);overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12.5px;line-height:1.5;color:#c9d2dc;background:#101318;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .plv.busy{border-color:#3d5a78} .plv.busy h3 i{animation:pulse 1.6s ease-in-out infinite}
 .pc h3{display:flex;align-items:baseline;gap:8px;margin:0 0 9px;font-size:16px} .pc h3 i{font-style:normal} .pc h3 small{margin-left:auto;font-size:12px;font-weight:400;color:var(--dim)}
@@ -4556,6 +4574,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
   <div id="qpush"></div>
   <div id="qtext"></div>
   <div id="qprev" style="display:none"></div>
+  <div id="qscore" style="display:none"></div>
   <details id="qctx"><summary>📋 Hvad skete der</summary><div class="rows"></div></details>
   <details id="qdiff" style="display:none"><summary>🧾 Ændringer</summary><div class="dfs"></div></details>
   <button id="qplan" style="display:none">📋 Se planen</button>
@@ -6152,6 +6171,15 @@ function buildQuestion(q, s){
       (m.rationale ? `<details><summary>Hvorfor denne milepæl</summary><div class="why">${esc(m.rationale)}</div></details>` : "");
     pv.style.display = "";
   } else pv.style.display = "none";
+  const sc = $("#qscore"); sc.style.display = "none"; sc.innerHTML = "";
+  if (/Milepælen er færdig/i.test(text + " " + (q.push || "")) && s && s.milestones) {
+    const dm = s.milestones.filter(x => x.status === "done"), last = dm[dm.length - 1], want = q.asked;
+    if (last) fetch(`/api/milestone?n=${last.number}`, {cache: "no-store"}).then(r => r.ok ? r.json() : null).then(d => {
+      if (!d || !d.score || !(d.score.workers || []).length || lastAsked !== want) return;
+      sc.innerHTML = `<div class="qsc"><div class="qsch">⭐ Workerens karakter <small>${d.score.by ? "bedømt af " + esc(d.score.by) : "regnet ud fra tallene"}</small></div>${pScore(d.score)}</div>`;
+      sc.style.display = "";
+    }).catch(() => {});
+  }
   let rest = text.replace(/\[(\w+)\]\s*([^\/\[\]:]+)/g, (m, k, l) => { opts.push([k, l.trim()]); return ""; });
   rest = rest.replace(/,?\s*'(\w)'\s*=\s*([^,:']+)/g, (m, k, l) => { opts.push([k, l.trim()]); return ""; });
   let hint = "";
@@ -6887,8 +6915,12 @@ function renderSpend(){
     (msRows ? `<h4>Pr. milepæl</h4>${msRows}` : "") + (tRows ? `<h4>Dyreste opgaver</h4>${tRows}` : "") + mon;
   $("#schart").onclick = ev => { const b = ev.target.closest(".bc"); if (!b) return; spendSel = +b.dataset.i; renderSpend(); };
 }
+let wScores = {};
 async function loadStats(){
-  try { const r = await fetch("/api/stats", {cache: "no-store"}); if (!r.ok) return;
+  try {
+    const [r, rw] = await Promise.all([fetch("/api/stats", {cache: "no-store"}), fetch("/api/worker-reviews", {cache: "no-store"}).catch(() => null)]);
+    if (rw && rw.ok) try { wScores = await rw.json(); } catch (e) {}
+    if (!r.ok) return;
     statData = await r.json(); renderStats();
     if (setLoaded) document.querySelectorAll(".mpick").forEach(el => { const k = el.dataset.pick, inp = $("#setform").querySelector(`[data-k="${k}"]`);
       el.innerHTML = pickHTML(k, el.dataset.kind, inp ? inp.value : ""); });
@@ -6905,6 +6937,8 @@ function renderStats(){
     `Et forsøg, der sendes tilbage af review eller fejler testen, tæller som ikke bestået.</div>` +
     d.models.map(s => {
       const r = s.attempts ? s.ok / s.attempts : 0, ch = [];
+      const ws = wScores[String(s.model).replace(/:latest$/, "")];
+      if (ws && ws.n) ch.push(`<span class="${ws.avg >= 8 ? "g" : ws.avg >= 5 ? "y" : "r"}">⭐ ${String(ws.avg).replace(".", ",")} (${ws.n})</span>`);
       if (s.tps) ch.push(`<span>⚡ ${s.tps.toFixed(0)} tok/s</span>`);
       ch.push(`<span class="${pctCls(r)}">✅ ${Math.round(r * 100)} % bestået · ${s.ok}/${s.attempts} forsøg</span>`);
       if (s.first) ch.push(`<span class="${pctCls(s.first_ok / s.first)}">🎯 1. forsøg ${s.first_ok}/${s.first}</span>`);
@@ -6917,6 +6951,11 @@ function renderStats(){
         `<small>${last ? "sidst " + last.toLocaleDateString("da-DK", {day: "numeric", month: "short"}) : ""}</small></div>` +
         `<div class="ch">${ch.join("")}</div>` +
         `<div class="sb"><i class="ok" style="width:${(r * 100).toFixed(1)}%"></i><i class="no" style="width:${(100 - r * 100).toFixed(1)}%"></i></div>` +
+        (ws && ws.items && ws.items.length ? `<details class="srev"><summary>⭐ Se ${ws.items.length === 1 ? "karakteren og reviewet" : ws.items.length + " karakterer og reviews"}</summary>` +
+          ws.items.map(it => `<div class="psc"><b class="${it.score >= 8 ? "hi" : it.score >= 5 ? "mid" : "lo"}">${+it.score}<small>/10</small></b>` +
+            `<div><strong>M${it.m} · ${esc(it.proj)}</strong>${it.by ? ` <small>bedømt af ${esc(it.by)}</small>` : ""}` +
+            `<div class="ptx">${esc(it.review)}</div><ul>${(it.good || []).map(x => `<li class="g">＋ ${esc(x)}</li>`).join("")}${(it.bad || []).map(x => `<li class="b">－ ${esc(x)}</li>`).join("")}</ul></div></div>`).join("") +
+          `</details>` : "") +
         (s.guessed ? `<div class="sub" style="margin:5px 0 0">${s.guessed === s.attempts ? "Alle" : s.guessed + " af"} forsøgene er fra før modellen blev skrevet i loggen; ` +
           `modellen er regnet ud fra konteksten.</div>` : "") + `</div>`;
     }).join("");
