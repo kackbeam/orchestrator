@@ -566,6 +566,25 @@ def browse(path="", files=False):
             "places": [{"name": n, "path": str(p)} for n, p in places if p.is_dir()] + [{"name": d, "path": d} for d in drives]}
 
 
+def make_folder(parent, name):
+    """Create one new folder from the page's file browser. Returns its path."""
+    name = str(name or "").strip()
+    if not name or len(name) > 100 or re.search(r'[<>:"/\\|?*\x00-\x1f]', name) or name.endswith(".") \
+            or re.fullmatch(r"(con|prn|aux|nul|com\d|lpt\d)(\..*)?", name, re.I):
+        raise Problem('Skriv et gyldigt mappenavn uden < > : " / \\ | ? * og uden punktum til sidst')
+    parent = str(parent or "")
+    if not re.match(r"[A-Za-z]:[\\/]", parent) or not Path(parent).is_dir():
+        raise Problem("Mappen, den skal ligge i, findes ikke længere")
+    path = Path(parent) / name
+    try:
+        path.mkdir()
+    except FileExistsError:
+        raise Problem(f"Der findes allerede noget med navnet {name}")
+    except OSError as e:
+        raise Problem(f"Mappen kan ikke oprettes her ({e.strerror or e})")
+    return str(path)
+
+
 def pick_folder(start=""):
     """Windows' own folder dialog on this PC. Returns the path, or '' if it was cancelled."""
     code = ("import tkinter, tkinter.filedialog as d, sys; r = tkinter.Tk(); r.withdraw(); r.attributes('-topmost', True); "

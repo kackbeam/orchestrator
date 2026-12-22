@@ -162,6 +162,17 @@ class BrowseTest(unittest.TestCase):
             for p in (d / "game.EXE", d / "missing/deeper"):     # a file or a missing folder: the nearest one above
                 self.assertEqual(reverse.browse(str(p))["path"], str(d))
 
+    def test_new_folder(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t).resolve()
+            self.assertEqual(reverse.make_folder(str(d), " Mine æøå 1.2 "), str(d / "Mine æøå 1.2"))
+            self.assertTrue((d / "Mine æøå 1.2").is_dir())
+            for bad in ("", "  ", "..", "a/b", "..\\x", "C:", "nul", "x.", "a" * 101, None, "Mine æøå 1.2"):
+                self.assertRaises(reverse.Problem, reverse.make_folder, str(d), bad)
+            for parent in ("", "relative", r"\\server\share", str(d / "missing")):
+                self.assertRaises(reverse.Problem, reverse.make_folder, parent, "x")
+            self.assertEqual([p.name for p in d.iterdir()], ["Mine æøå 1.2"])
+
     def test_drive_root_and_odd_paths(self):
         root = Path(reverse.HERE.anchor)
         self.assertEqual(reverse.browse(str(root))["up"], "")

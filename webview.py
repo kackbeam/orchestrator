@@ -2307,8 +2307,10 @@ def reverse_info(handler):
 def reverse_post(handler, path, body):
     """Choose a file, create an analysis project or install a missing tool. Returns (code, answer)."""
     import reverse
-    if path == "/api/reverse/list":
+    if path in ("/api/reverse/list", "/api/reverse/mkdir"):
         try:
+            if path.endswith("mkdir"):
+                return 200, {"ok": True, "path": reverse.make_folder(body.get("path"), body.get("name"))}
             return 200, reverse.browse(body.get("path"), bool(body.get("files")))
         except (reverse.Problem, OSError, ValueError) as e:
             return 400, {"error": str(e)}
@@ -3201,10 +3203,10 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 .rev .rf{display:flex;gap:8px} .rev .rf input{flex:1;min-width:0}
 .fb:not(:empty){margin-top:8px;padding:10px;border-radius:11px;border:1px solid #2e5478;background:#14161a}
 .fbp{display:flex;flex-wrap:wrap;gap:6px} .fbp button{padding:6px 10px;font-size:13px}
-.fbh{margin:9px 2px 6px;font-size:13px;font-weight:600;overflow-wrap:anywhere} .fbl{max-height:260px;overflow:auto}
+#rvdest{overflow-wrap:anywhere} .fbh{margin:9px 2px 6px;font-size:13px;font-weight:600;overflow-wrap:anywhere} .fbl{max-height:260px;overflow:auto}
 .fbr{display:flex;gap:9px;align-items:center;width:100%;padding:9px 8px;margin:0;border:0;border-radius:8px;background:none;text-align:left;font-size:14px}
 .fbr:hover{background:#222a35} .fbr i{font-style:normal;flex:none} .fbr span{flex:1;min-width:0;overflow-wrap:anywhere} .fbr small{color:var(--dim);flex:none}
-.fbf{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px} .fbf input{flex:1 1 160px!important;width:auto!important;min-width:0} .fbf button{flex:none}
+.fbf{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px} .fbf[hidden]{display:none} .fbf input{flex:1 1 160px!important;width:auto!important;min-width:0} .fbf button{flex:none}
 .rev .revl{display:flex;gap:9px;align-items:center;color:var(--text);font-size:14px}
 .rev .rgo{width:100%;padding:12px;margin-top:14px;font-size:15px}
 .rev .rt{display:flex;gap:9px;align-items:center;padding:7px 2px;border-top:1px solid var(--line);font-size:13.5px}
@@ -4877,19 +4879,24 @@ async function fbOpen(sel, start, files, done){
   const show = async path => {
     let l; try { l = await post("/api/reverse/list", {path, files}); } catch (e) { toast(e.message); return; }
     const row = (k, p, ic, n, x) => `<button type="button" class="fbr" data-k="${k}" data-p="${esc(p)}"><i>${ic}</i><span>${esc(n)}</span>${x ? `<small>${x}</small>` : ""}</button>`;
-    box.innerHTML = `<div class="fbp">${l.places.map(p => `<button type="button" data-k="dir" data-p="${esc(p.path)}">${esc(p.name)}</button>`).join("")}</div>` +
+    box.innerHTML = `<div class="fbp">${l.places.map(p => `<button type="button" data-k="dir" data-p="${esc(p.path)}">${esc(p.name)}</button>`).join("")}<button type="button" data-k="new">➕ Ny mappe</button></div>` +
+      `<div class="fbf" data-new hidden><input type="text" maxlength="100" placeholder="Navn på den nye mappe" spellcheck="false"><button type="button" class="pri" data-k="make">Opret</button></div>` +
       `<div class="fbh">${esc(l.path)}</div><div class="fbl">` + (l.up ? row("dir", l.up, "⬆️", "Op til mappen over") : "") +
       l.dirs.map(n => row("dir", join(l.path, n), "📁", n)).join("") + l.files.map(f => row("file", join(l.path, f.name), "📄", f.name, mb(f.size))).join("") +
       (!l.dirs.length && !l.files.length ? `<div class="gnote">${files ? "Ingen mapper eller programmer her." : "Ingen undermapper her."}</div>` : "") + `</div>` +
-      (files ? `<div class="gnote">Tryk på et program for at vælge det.</div>` : `<div class="fbf"><input type="text" placeholder="Ny undermappe (valgfrit)" spellcheck="false"><button type="button" class="pri" data-k="pick">✔ Vælg denne mappe</button></div>`);
+      (files ? `<div class="gnote">Tryk på et program for at vælge det.</div>` : `<div class="fbf"><button type="button" class="pri" data-k="pick">✔ Vælg denne mappe</button></div>`);
+    const nw = box.querySelector("[data-new]"), inp = nw.querySelector("input"), mk = nw.querySelector("button");
+    inp.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); mk.click(); } };
     box.querySelectorAll("button").forEach(b => b.onclick = () => {
       if (b.dataset.k === "dir") return show(b.dataset.p);
-      let p = b.dataset.p;
-      if (b.dataset.k === "pick") {
-        const n = box.querySelector(".fbf input").value.trim();
-        if (/[<>:"\/\\|?*]/.test(n) || /^\.+$/.test(n)) { toast("Mappenavnet må ikke indeholde < > : \" / \\ | ? *"); return; }
-        p = n ? join(l.path, n) : l.path;
+      if (b.dataset.k === "new") { nw.hidden = !nw.hidden; if (!nw.hidden) inp.focus(); return; }
+      if (b.dataset.k === "make") {
+        b.disabled = true;
+        post("/api/reverse/mkdir", {path: l.path, name: inp.value}).then(r => { toast("📁 Mappen er oprettet"); return show(r.path); })
+          .catch(e => { toast(e.message); b.disabled = false; });
+        return;
       }
+      const p = b.dataset.k === "pick" ? l.path : b.dataset.p;
       box.innerHTML = ""; done(p);
     });
     box.scrollIntoView({block: "nearest"});
