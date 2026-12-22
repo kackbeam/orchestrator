@@ -3208,6 +3208,11 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 .rev input[type=text],.rev textarea{width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:#14161a;color:var(--text)}
 .rev select{width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:#14161a;color:var(--text)} .rev select:disabled{opacity:.6}
 .rev textarea{min-height:92px;resize:vertical}
+.micw{position:relative;display:block;min-width:0} .micw>input,.micw>textarea{width:100%!important;max-width:none!important;box-sizing:border-box;padding-right:44px!important}
+.micw>.mic{position:absolute;right:5px;top:50%;transform:translateY(-50%);width:32px;height:min(32px,calc(100% - 4px));padding:0;border:0;border-radius:9px;background:#ffffff12;color:var(--text);font-size:15px;line-height:1;cursor:pointer}
+.micw.ta>.mic{top:7px;height:32px;transform:none} .micw>.mic:hover{background:#ffffff24}
+#logbar:not(.srch) .micw,.micw:has(>[style*="display: none"]){display:none}   /* a hidden field hides its microphone */
+.micw>.mic.on{background:#8a2626;color:#fff;animation:pulse 1s ease-in-out infinite}
 .rev .rf{display:flex;gap:8px} .rev .rf input{flex:1;min-width:0}
 .fb:not(:empty){margin-top:8px;padding:10px;border-radius:11px;border:1px solid #2e5478;background:#14161a}
 .fbp{display:flex;flex-wrap:wrap;gap:6px} .fbp button{padding:6px 10px;font-size:13px}
@@ -5847,19 +5852,64 @@ $("#qpill").onclick = () => qMinimize(false);
     el.addEventListener("pointerup", e => { if (y0 != null && e.clientY - y0 > 50) qMinimize(true); y0 = null; });
   });
 })();
-(() => {   // 🎤 dictate the answer (Chrome on Android; needs https, which tailscale serve gives)
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition, mb = $("#qmic");
+// 🎤 dictate into any text field: the browser's own speech recognition (Chrome, Edge, Safari). It needs
+// https or localhost, and the browser may send the sound to its maker to turn it into text.
+const MIC_FIELDS = "#rvq,#rvname,#tipt,#ptipq,#wisht,#notet,#oxtra,#lq,#pfind,#dfilter,#msearch,.fbf input";
+(() => {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) return;
-  mb.classList.add("ok"); let rec = null;
-  mb.onclick = () => {
-    if (rec) { rec.stop(); return; }
-    const t = $("#qin"), base = t.value ? t.value.replace(/\s*$/, " ") : "";
-    rec = new SR(); rec.lang = "da-DK"; rec.interimResults = true; rec.continuous = false;
-    rec.onresult = e => { t.value = base + [...e.results].map(r => r[0].transcript).join(""); t.dispatchEvent(new Event("input")); };
-    rec.onerror = e => { if (e.error !== "aborted" && e.error !== "no-speech") toast("Mikrofon: " + e.error); };
-    rec.onend = () => { rec = null; mb.classList.remove("on"); mb.textContent = "🎤"; };
-    try { rec.start(); mb.classList.add("on"); mb.textContent = "■"; } catch (e) { rec = null; toast("Mikrofon: " + e.message); }
+  const phone = /Android|iPhone|iPad/.test(navigator.userAgent);
+  let cur = null;   // {rec, f: field, id, last: the value we wrote, before, after}
+  const paint = (b, on) => { b.classList.toggle("on", on); b.textContent = on ? "■" : "🎤"; b.title = on ? "Stop" : "Tal i stedet for at skrive"; };
+  const btnOf = f => f.id === "qin" ? $("#qmic") : f.parentElement && f.parentElement.querySelector(".mic");
+  const stop = () => { if (!cur) return; const c = cur; cur = null; clearInterval(c.t); try { c.rec.abort(); } catch (e) {} const b = btnOf(c.f); if (b) paint(b, false); };
+  // the field may have been drawn again since we started; a sent, changed or hidden field ends the dictation
+  const alive = c => { if (!c.f.isConnected && c.id) c.f = document.getElementById(c.id) || c.f;
+    return c.f.isConnected
+      && c.f.getClientRects().length > 0 && !c.f.closest("#gsheet:not(.show),#q:not(.show)") && getComputedStyle(c.f).visibility !== "hidden" && c.f.value === c.last; };
+  const WHY = {"not-allowed": "Giv siden lov til at bruge mikrofonen (ikonet ved adressen)", "service-not-allowed": "Browseren tillader ikke talegenkendelse her",
+    "audio-capture": "Der er ingen mikrofon", "network": "Browserens talegenkendelse svarer ikke. På pc'en kan du bruge Win+H", "language-not-supported": "Browseren kan ikke dansk tale"};
+  const start = f => {
+    const at = document.activeElement === f && f.selectionStart != null ? [f.selectionStart, f.selectionEnd] : [f.value.length, f.value.length];
+    const rec = new SR(), c = cur = {rec, f, id: f.id, last: f.value, before: f.value.slice(0, at[0]), after: f.value.slice(at[1])};
+    if (c.before && !/\s$/.test(c.before)) c.before += " ";
+    if (c.after && !/^\s/.test(c.after)) c.after = " " + c.after;
+    rec.lang = "da-DK"; rec.interimResults = true; rec.continuous = !phone;   // Android repeats the text in continuous mode
+    rec.onresult = e => {
+      if (cur !== c) return;
+      if (!alive(c)) return stop();
+      let said = [...e.results].map(r => r[0].transcript.trim()).filter(Boolean).join(" ");
+      if (!c.before.trim() && c.f.tagName === "TEXTAREA") said = said.charAt(0).toUpperCase() + said.slice(1);
+      if (c.f.maxLength > 0) said = said.slice(0, Math.max(0, c.f.maxLength - c.before.length - c.after.length));
+      c.f.value = c.before + said + c.after; c.last = c.f.value;
+      try { c.f.setSelectionRange(c.before.length + said.length, c.before.length + said.length); } catch (x) {}
+      c.f.dispatchEvent(new Event("input", {bubbles: true}));
+      c.last = c.f.value; if (c.f.tagName === "TEXTAREA") c.f.scrollTop = c.f.scrollHeight;
+    };
+    rec.onerror = e => { if (cur === c && e.error !== "aborted" && e.error !== "no-speech") toast("🎤 " + (isSecureContext ? WHY[e.error] || e.error : "Mikrofonen kræver https (Tailscale-adressen) eller localhost")); };
+    rec.onend = () => { if (cur === c) stop(); };
+    try { rec.start(); } catch (e) { cur = null; return toast("🎤 " + e.message); }
+    c.t = setInterval(() => { if (cur === c && !alive(c)) stop(); }, 400);
+    paint(btnOf(f), true);
   };
+  const wire = (b, field) => { b.type = "button"; paint(b, false);
+    b.addEventListener("pointerdown", e => e.preventDefault());   // keep the cursor in the field
+    b.onclick = e => { e.preventDefault(); const f = field();
+      if (cur && cur.f === f) { const r = cur.rec; paint(b, false); r.stop(); return; }   // stop() still delivers the last words
+      stop(); start(f); }; };
+  $("#qmic").classList.add("ok"); wire($("#qmic"), () => $("#qin"));
+  const attach = () => document.querySelectorAll(MIC_FIELDS).forEach(f => {
+    if (f.dataset.mic) return;
+    f.dataset.mic = "1";
+    const focus = document.activeElement === f, cs = getComputedStyle(f), w = document.createElement("span"), b = document.createElement("button");
+    w.className = "micw" + (f.tagName === "TEXTAREA" ? " ta" : ""); b.className = "mic";
+    w.style.flex = cs.flex; w.style.margin = cs.margin;
+    f.before(w); w.append(f, b); f.style.margin = "0";
+    wire(b, () => f);
+    if (cur && cur.id && cur.id === f.id) { alive(cur); paint(b, true); }
+    if (focus) f.focus();
+  });
+  attach(); new MutationObserver(attach).observe(document.body, {childList: true, subtree: true});
 })();
 $("#qsend").onclick = () => { const v = $("#qin").value.trim(); if (v) answer(v); };
 $("#qin").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#qsend").click(); } });
