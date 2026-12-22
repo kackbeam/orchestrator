@@ -121,6 +121,7 @@ left off.
 | 🔍 **Review** | New tests are reviewed as soon as they pass, while the worker still has the task in mind, by DeepSeek, NVIDIA or a local model. A cloud model also reviews every finished milestone and a worker that goes in circles. |
 | 🔧 **New work or repairs** | The Plan tab shows how much of the time went to new work and how much to repairing earlier work. After two repair milestones in a row the planner is told to move the goal forward, and you are warned if it doesn't. |
 | ⭐ **Worker score** | After each milestone the worker model gets a short review and a 1–10 score, shown in the Plan tab with the counted facts behind it, in the question when the milestone is done, and under ⚙ (models in practice) with each milestone's score and review in a foldable list. Claude grades it by default (`ORCH_WORKER_SCORE`, or under ⚙); a project that keeps everything local gets a score calculated from the numbers. The model's average across all projects is shown next to it in the worker lists. |
+| 🎓 **Learned rules** | When the same weakness shows up in the worker model's review in at least two milestones, a short rule against it is suggested. A rule is only used after you approve it under 🎓 Lærte regler on the Orchestrator tab, then follows the model into every project, regardless of context size. Each rule shows the model's average score before and after. Turned off under ⚙ → Kontrol; the model test never uses them. |
 | 📱 **Phone web view** | Log, live view of the model, plan, answering questions, pause and settings. |
 | 🔔 **Push notifications** | Notification via ntfy when it stops, asks something or gets stuck. |
 | 🗂️ **Multiple projects** | One shared web page for all projects. Start and pause from the phone. |
@@ -133,7 +134,7 @@ left off.
 | 💡 **Feature wish** | Ask for a new feature from the web view or with `ønske`. The planner takes it into the next milestone with code, test and documentation; a planned wish is written into the goal. **✨ Gør ønsket mere præcist** lets the planner turn a short wish into a precise order first, which you can change before you send it. |
 | 🌅 **Morning report** | Push and a foldable card on the web view with the night's result: passed, failed, cost and whether anything is waiting. |
 | 🧾 **Task details and timeline** | Commit diff, test output and review per task, a timeline of the attempts and one of the milestones in Plan. |
-| 📜 **Orchestrator tab** | Shows the worker's fixed rules and the latest worker prompts with the worker and model each attempt got (and whether the model changed), lets you add your own rules to every worker attempt from the next one, and set the worker timeout, daily DeepSeek budget, milestone and test review, the worker score, max ☁ tasks per milestone, cloud worker, cloud thinking, a cloud model pool to pick from per cloud task and when Claude takes over as worker after failures. |
+| 📜 **Orchestrator tab** | Shows the worker's fixed rules, the latest worker prompts with the worker and model each attempt got (and whether the model changed) and the worker model's learned rules (approve, edit or reject a suggested rule), lets you add your own rules to every worker attempt from the next one, and set the worker timeout, daily DeepSeek budget, milestone and test review, the worker score, learned rules, max ☁ tasks per milestone, cloud worker, cloud thinking, a cloud model pool to pick from per cloud task and when Claude takes over as worker after failures. |
 | 📄 **Documentation** | The **Dokumentation** tab shows a file tree of the project's and the orchestrator's doc files and wiki copies and reads each one: Markdown rendered, links between docs and pictures working, and a filter to find files. Only doc files can be read. |
 | ⏭️ **Project queue** | Several projects in a queue that start by themselves when the running one stops. |
 | 👆 **Answer from the push** | The question's choices (e.g. Yes / Commit) are buttons in the push, with one-time codes. |
@@ -293,7 +294,7 @@ running and shows all projects. The interface is in Danish.
   work stays in git, and a copy of the plan is kept in `.orch/logs/`. A task that has not begun can be
   removed with **🗑 Slet opgave** (delete task). See
   [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#plan).
-- **Orchestrator:** the worker's fixed rules as they are written, your own extra rules (saved with the settings and added to every worker prompt from the next attempt), the worker timeout, daily DeepSeek budget, milestone and test review on/off, max ☁ tasks per milestone, the cloud worker (on / off / cloud only), the cloud thinking level, when Claude takes over as worker after failed attempts, a cloud model pool the orchestrator picks from per cloud task, and the prompt each worker attempt got.
+- **Orchestrator:** the worker's fixed rules as they are written, your own extra rules (saved with the settings and added to every worker prompt from the next attempt), the learned rules per worker model (a suggested rule waits until you approve it with **✔ Brug**; you can edit or reject it), the worker timeout, daily DeepSeek budget, milestone and test review on/off, max ☁ tasks per milestone, the cloud worker (on / off / cloud only), the cloud thinking level, when Claude takes over as worker after failed attempts, a cloud model pool the orchestrator picks from per cloud task, and the prompt each worker attempt got.
 - **Dokumentation:** a file tree of the project's and the orchestrator's Markdown documentation and wiki copies, with a reader for each file (see [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#dokumentation)).
 - **⚙ Settings:** cloud worker, planner (DeepSeek, Claude, NVIDIA or local), Claude model for the planner, worker (dsh, Hermes or Claude with Opus or Haiku), models, reviews, the worker score, timeouts and daily budget. The planner and
   the worker can also be chosen with the two pills at the top while a project runs. The presets (Kun lokalt, Standard, Maks kvalitet) set the planner too. The tabs at the top split them into
@@ -498,6 +499,7 @@ important:
 | `ORCH_REVIEW_MILESTONE` | 1 | `0` turns milestone review off |
 | `ORCH_DOC_GATE` | 1 | `0` turns off re-running the milestone's gate after the documentation step |
 | `ORCH_WORKER_SCORE` | `claude` | Who grades the worker model after each milestone: `claude`, `deepseek` or `0` (off) |
+| `ORCH_WORKER_LESSONS` | | `0` turns learned rules off: no suggestions, and approved rules are not added in this project |
 | `ORCH_WEB_PORT` | 8765 | The web view's port |
 | `ORCH_WEB_HOST` | `0.0.0.0` | `127.0.0.1` hides the page from the home network |
 | `ORCH_NTFY` | | ntfy topic or address instead of `notify.txt` |
@@ -541,6 +543,7 @@ NIM as the cloud worker no cost is shown (it is unknown).
 | `bench.py` / `bench_cases.py` | The model test and its fixed test tasks. |
 | `check.py` | Checks syntax, the page's JavaScript and all tests. `python check.py --install` runs it before every commit. |
 | `worker_score.py` | After each milestone: a short review and a 1-10 score of each worker model, from attempts, failed tests, repeated calls and tool errors. Claude grades it by default (⚙ → Karakter til workeren). An all-local project gets a calculated score. Shown in the Plan tab. |
+| `worker_lessons.py` | Learned rules per worker model: a recurring weakness in the model's milestone scores becomes a suggested rule, which you approve on the Orchestrator tab. Kept in `worker-lessons.json` (not in git). The model test never uses them. |
 | `speed_test.py` | Speed test: the same prompt, 3 runs per model, without tools. Average in tokens/s. Can be started under ⚙ in the web view. |
 | `autostart.ps1` | Puts the shared web page in Windows' Startup folder. |
 | `docs_sync.py` | Keeps README and wiki in step with the code after every commit, via a post-commit hook and DeepSeek. |
