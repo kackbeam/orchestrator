@@ -1,7 +1,8 @@
 # Changelog
 
-## Since 1.5 (not released yet)
+## What's new in 1.6
 
+- **A nicer dashboard:** the reverse engineering sheet is split into sections (Programmet, Dit spørgsmål, Hvor projektet skal ligge, Modeller og regler, Værktøjer), its fields show a focus ring and the dropdowns a custom arrow, and the Dokumentation tab marks the open file with a blue edge and sets its date in a pill.
 - **Ask the planner what to answer:** the question sheet has a button, **🧭 Spørg planlæggeren, hvad du skal svare**. The planner reads the question, the task, the log and the latest changes, explains what happened and recommends an answer, which is marked on its button. Anything you have typed in the answer field goes along. It never answers for you.
 - **A typed answer to "Bestået uden ændringer" now reaches the worker.** Before, it counted as "try again" and the text was lost.
 - **Claude as the worker (Opus or Haiku):** click Worker at the top, or use ⚙ → Worker, and Claude Code does every task on your subscription. No local model and no paid cloud worker is used; DeepSeek still does the reviews unless Cloud-worker is off. When the limit of the subscription is reached, the run waits until it opens again, and you can pick another worker meanwhile. If Claude Code is logged out, the page asks you to log in. Neither counts as a failed attempt. From the command line: `--worker claude`.

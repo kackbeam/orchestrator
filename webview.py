@@ -3309,8 +3309,12 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 .pjr .b button.pz{background:#3d3418;border-color:#6b5720;color:var(--amber)}
 #revbtn{display:block;width:100%;margin:0 0 10px;padding:11px;border-radius:12px;font-size:14px}
 .rev label{display:block;font-size:12.5px;color:var(--dim);margin:12px 2px 5px}
-.rev input[type=text],.rev textarea{width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:#14161a;color:var(--text)}
-.rev select{width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:#14161a;color:var(--text)} .rev select:disabled{opacity:.6}
+.rev .rsec{display:flex;align-items:center;gap:8px;margin:20px 2px 2px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#8ea0b6}
+.rev .rsec::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--line),transparent)}
+.rev .rsec:first-child{margin-top:4px}
+.rev input[type=text],.rev textarea,.rev select{width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:#14161a;color:var(--text);transition:border-color .15s,box-shadow .15s}
+.rev select{appearance:none;-webkit-appearance:none;padding-right:34px;cursor:pointer;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='none' stroke='%239aa3ae' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round' d='M1 1.5 6 6.5 11 1.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center} .rev select:disabled{opacity:.6;cursor:default}
+.rev input[type=text]:focus,.rev textarea:focus,.rev select:focus{outline:none;border-color:#4f82c4;box-shadow:0 0 0 3px rgba(124,196,255,.15)}
 .rev textarea{min-height:92px;resize:vertical}
 .micw{position:relative;display:block;min-width:0} .micw>input,.micw>textarea{width:100%!important;max-width:none!important;box-sizing:border-box;padding-right:44px!important}
 .micw>.mic{position:absolute;right:5px;top:50%;transform:translateY(-50%);width:32px;height:min(32px,calc(100% - 4px));padding:0;border:0;border-radius:9px;background:#ffffff12;color:var(--text);font-size:15px;line-height:1;cursor:pointer}
@@ -3326,8 +3330,9 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 .fbf{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px} .fbf[hidden]{display:none} .fbf input{flex:1 1 160px!important;width:auto!important;min-width:0} .fbf button{flex:none}
 .rev .revl{display:flex;gap:9px;align-items:center;color:var(--text);font-size:14px}
 .rev .orules{max-height:230px;font-size:12px;color:#b9c2cd}
-.rev .rgo{width:100%;padding:12px;margin-top:14px;font-size:15px}
-.rev .rt{display:flex;gap:9px;align-items:center;padding:7px 2px;border-top:1px solid var(--line);font-size:13.5px}
+.rev .rgo{width:100%;padding:13px;margin-top:16px;font-size:15px;border-radius:12px;box-shadow:0 4px 14px rgba(124,196,255,.22)}
+.rev button.pri.rgo{background:linear-gradient(180deg,#8fccff,#5ea6ef)}
+.rev .rt{display:flex;gap:9px;align-items:center;padding:8px 2px;border-top:1px solid var(--line);font-size:13.5px}
 .rev .rt span{flex:1;min-width:0} .rev .rt small{display:block;color:var(--dim)}
 .rev .rs{font-size:14px;padding:4px 2px} .rev .rs.old{color:var(--dim)}
 .rev .rerr{color:#ff9b9b;font-size:14px;margin:12px 2px;overflow-wrap:anywhere}
@@ -4149,20 +4154,20 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 #dtree{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);padding:12px 8px 0 12px}
 #dtop{display:flex;gap:6px;margin:0 4px 8px 0}
 #dfilter{flex:1;min-width:0;box-sizing:border-box;background:#101318;color:var(--text);border:1px solid #303744;border-radius:9px;padding:8px 10px;font:14px system-ui}
-#dfilter:focus{outline:none;border-color:#4f7bb8}
+#dfilter:focus{outline:none;border-color:#4f82c4;box-shadow:0 0 0 3px rgba(124,196,255,.15)}
 #dtop button{flex:none;width:36px;padding:0;border-radius:9px;background:#1c222b;color:#b9c3cf;border:1px solid #303744;cursor:pointer;font-size:15px}
 #dlist{flex:1;min-height:0;overflow:auto;padding-bottom:14px}
 #dlist,#dread,.md pre,.md .tw{scrollbar-color:#3a4454 transparent;scrollbar-width:thin}
-#dlist button{display:flex;align-items:center;gap:7px;width:100%;box-sizing:border-box;padding:5px 8px;border:0;border-radius:7px;background:none;color:#cfd6df;font:13.5px system-ui;text-align:left;cursor:pointer}
-#dlist button:hover{background:#1c222b} #dlist button.on{background:#1f3552;color:#fff}
+#dlist button{display:flex;align-items:center;gap:7px;width:100%;box-sizing:border-box;padding:5px 8px;border:0;border-left:2px solid transparent;border-radius:7px;background:none;color:#cfd6df;font:13.5px system-ui;text-align:left;cursor:pointer;transition:background .12s}
+#dlist button:hover{background:#1c222b} #dlist button.on{background:linear-gradient(90deg,#20385a,#1b2940);border-left-color:var(--blue);color:#fff}
 #dlist button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #dlist button i{flex:none;width:14px;font-style:normal;color:#7f8a98;text-align:center;transition:transform .12s}
 #dlist button.dir[aria-expanded="true"] i{transform:rotate(90deg)}
 #dlist button.root{margin-top:8px;font-weight:600;color:#e6ebf2} #dlist>button.root:first-child{margin-top:0}
 #dlist button small{margin-left:auto;color:#7f8a98;font-size:11.5px;font-weight:400}
 #dread{min-width:0;overflow:auto;padding:14px 26px 60px}
-#dhead{display:flex;align-items:center;gap:10px;color:#8f9aa8;font-size:12.5px;margin:0 0 14px;padding-bottom:10px;border-bottom:1px solid var(--line)}
-#dhead b{color:#cfd6df;font-weight:600;overflow-wrap:anywhere} #dhead span{margin-left:auto;white-space:nowrap}
+#dhead{display:flex;align-items:center;gap:10px;color:#8f9aa8;font-size:12.5px;margin:0 0 16px;padding-bottom:11px;border-bottom:1px solid var(--line)}
+#dhead b{color:#eef2f7;font-weight:600;font-size:14px;overflow-wrap:anywhere} #dhead span{margin-left:auto;white-space:nowrap;background:#1b212a;border:1px solid #2a313c;border-radius:20px;padding:3px 10px;color:#9aa6b4}
 #dback{display:none;flex:none;padding:6px 11px;border-radius:8px;background:#232a35;color:#e6ebf2;border:1px solid #3a4454;font:13px system-ui;cursor:pointer}
 .md{max-width:860px;font:15px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#d9dfe7;overflow-wrap:break-word}
 .md h1,.md h2,.md h3,.md h4,.md h5,.md h6{color:#f1f5fa;line-height:1.3;margin:1.5em 0 .5em;font-weight:650;white-space:normal;overflow:visible;text-overflow:clip}
@@ -5067,15 +5072,19 @@ function revDraw(d){
     return;
   }
   box.innerHTML = `<div class="rev">${j && j.state === "error" ? `<div class="rerr">✘ ${esc(j.message)}</div>` : ""}
+    <div class="rsec">📦 Programmet</div>
     <label for="rvfile">Program</label>
     <div class="rf"><input type="text" id="rvfile" placeholder="C:\\sti\\til\\program.exe" spellcheck="false"><button id="rvbrowse">📂 Browse</button></div><div class="fb" id="rvfb1"></div>
     <div class="gnote">exe, dll, msi, apk, jar, zip … Programmet bliver kun læst, aldrig startet eller installeret.</div>
+    <div class="rsec">❓ Dit spørgsmål</div>
     <label for="rvq">Hvad vil du gerne vide?</label>
     <textarea id="rvq" placeholder="Fx: Hvordan beregner programmet …?"></textarea>
+    <div class="rsec">📁 Hvor projektet skal ligge</div>
     <label for="rvname">Projektnavn (valgfrit)</label><input type="text" id="rvname" spellcheck="false">
     <label for="rvroot">Arbejdsmappe</label>
     <div class="rf"><input type="text" id="rvroot" list="rvroots" placeholder="${esc(d.root)}" spellcheck="false"><datalist id="rvroots">${d.roots.map(r => `<option value="${esc(r)}">`).join("")}</datalist><button id="rvfolder">📂 Browse</button></div><div class="fb" id="rvfb2"></div>
     <div class="gnote" id="rvdest"></div>
+    <div class="rsec">🧠 Modeller og regler</div>
     <div class="gnote">I listerne herunder: 64k, 256k eller 1M er, hvor mange tokens modellen kan rumme. ⚡ er farten i den seneste hastighedstest. ⭐ er en workers gennemsnitskarakter (antal milepæle i parentes).</div>
     <label for="rvplan">Planlægger</label><select id="rvplan"></select>
     <div class="gnote" id="rvplnote"></div>
@@ -5087,7 +5096,8 @@ function revDraw(d){
     <label>📜 Workerens faste regler</label><pre class="orules">${esc(d.rules)}</pre>
     <label class="revl"><input type="checkbox" id="rvlocal"> Brug kun den lokale model, så intet af koden sendes til skyen</label>
     <button class="pri rgo" id="rvgo">🔬 Gør klar til analyse</button>
-    <label>Værktøjer (vælges automatisk efter filtypen)</label>
+    <div class="rsec">🧰 Værktøjer</div>
+    <label>Vælges automatisk efter filtypen</label>
     ${d.tools.map(t => `<div class="rt">${t.ok ? "✅" : t.optional ? "➖" : "⚠️"}<span>${esc(t.label)}<small>${esc(t.use)}${t.ok ? "" : " · fra " + esc(t.source)}</small></span>${t.ok ? "" : `<button data-t="${esc(t.id)}">⬇ Hent</button>`}</div>`).join("")}</div>`;
   if (revKeep.root == null) { try { revKeep.root = localStorage.orchRevRoot || d.root; } catch (e) { revKeep.root = d.root; } }
   const slug = t => t.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "program";   // as slug() in reverse.py
