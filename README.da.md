@@ -68,7 +68,7 @@ flowchart TD
     G[Målfil: mål.md] --> P[Planlægger<br/>DeepSeek / NVIDIA / Claude / lokal]
     P -->|én milepæl med 2-8 opgaver| A{Du godkender<br/>eller retter}
     A -->|rettelser| P
-    A -->|ja| W[Worker<br/>dsh eller Hermes, frisk kontekst]
+    A -->|ja| W[Worker<br/>dsh, Hermes eller Claude, frisk kontekst]
     W --> T[Orchestratoren kører opgavens test]
     T -->|fejler| R[Nyt forsøg med fejlen<br/>eller eskalering til skyen]
     R --> W
@@ -114,6 +114,7 @@ hvor du slap.
 | 🧪 **Testen afgør** | En opgave er først færdig, når orchestratorens egen kørsel af testen består. Har workeren lige bestået den via test-broen, og er intet ændret siden, genbruges kørslen. |
 | 🔁 **Nye forsøg og eskalering** | Efter 2 lokale fejl kan cloud-workeren tage over og bygge videre på ændringerne. Er Claude Code installeret, kan Claude også tage over (standard efter 3 fejl, vælges under ⚙). |
 | ☁️ **Lokal, sky eller blandet** | Ollama-model lokalt, DeepSeek i skyen, NVIDIA NIM som cloud-worker eller planlægger, eller kun sky (`--cloud-only`). Er NVIDIA nede, skifter cloud-workeren selv til DeepSeek resten af kørslen. |
+| 🟠 **Claude Code som worker** | Vælg Claude (Opus eller Haiku) som worker til alle opgaver: den kører på dit Claude-abonnement uden API-pris. DeepSeek bruges så kun til reviews. Er abonnementets grænse nået, venter kørslen; mangler login, spørger den. |
 | 🕵️ **Snyd-vagt** | Stopper, hvis testfiler ændres uden lov, eller der dukker diagnose- og mock-kode op. |
 | 🔍 **Review** | En cloud-model gennemgår nye tests, hver færdig milepæl og en worker, der går i ring. |
 | 📱 **Webside til telefonen** | Log, live-visning af modellen, plan, svar på spørgsmål, pause og indstillinger. |
@@ -142,8 +143,9 @@ hvor du slap.
 - **Python 3.12+.** Kun standardbiblioteket; der er ingen `pip install`.
 - **Git** i PATH. Projektet skal være et git-repo, eller blive det ved `init`.
 - **En worker:**
-  - DeepSeek Harness (`dsh`) med en `headless`-profil (standard), eller
-  - Hermes Agent (`hermes -z`), valgt med `--worker hermes`.
+  - DeepSeek Harness (`dsh`) med en `headless`-profil (standard),
+  - Hermes Agent (`hermes -z`), valgt med `--worker hermes`, eller
+  - Claude Code (`claude`), valgt med `--worker claude` (Opus eller Haiku).
 - **En planlægger** (mindst én):
   - DeepSeek API, med `DEEPSEEK_API_KEY` (standard; billig)
   - NVIDIA NIM, med `NVIDIA_API_KEY` (`--planner nvidia`; standard Nemotron 3.5 Super)
@@ -151,7 +153,7 @@ hvor du slap.
   - en lokal model i Ollama (`--planner local`; gratis, men svagere)
 - **Valgfrit:**
   - `NVIDIA_API_KEY` hvis cloud-workeren eller planlæggeren skal køre på NVIDIA NIM i stedet for DeepSeek
-  - Claude Code CLI (`claude`) hvis Claude skal kunne tage over som worker ved eskalering
+  - Claude Code CLI (`claude`) hvis Claude skal være worker (`--worker claude`) eller tage over ved eskalering
   - [Ollama](https://ollama.com) til lokale worker-modeller og billedmodellen
   - [ntfy](https://ntfy.sh) til push-beskeder
   - [Tailscale](https://tailscale.com) til at bruge websiden uden for huset (se [Adgang hjemmefra](#adgang-hjemmefra-tailscale))
@@ -207,7 +209,7 @@ Der er et kort eksempel i [examples/mål-eksempel.md](examples/mål-eksempel.md)
 
 ```powershell
 python orchestrator.py init   <projekt> --goal-file mål.md [--offset N]
-python orchestrator.py run    <projekt> [--planner deepseek|claude|local] [--worker dsh|hermes] [--no-cloud | --cloud-only]
+python orchestrator.py run    <projekt> [--planner deepseek|claude|local] [--worker dsh|hermes|claude] [--no-cloud | --cloud-only]
 python orchestrator.py status <projekt>
 python orchestrator.py pause  <projekt>
 python orchestrator.py svar   <projekt> <tekst>
@@ -275,7 +277,7 @@ viser alle projekter.
   [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#plan).
 - **Orchestrator:** workerens faste regler som de står, dine egne ekstra regler (gemmes med indstillingerne og føjes til hver worker-prompt fra næste forsøg), worker-timeout, dagsbudget for DeepSeek, milepæls- og test-review til/fra, højst antal ☁-opgaver pr. milepæl, cloud-worker (Til / Fra / Kun sky), cloud-tænkning, hvornår Claude tager over som worker efter fejlede forsøg, en cloud-modelpulje, som orchestratoren vælger model fra pr. cloud-opgave, og prompten, som hvert worker-forsøg fik.
 - **Dokumentation:** et filtræ over projektets og orchestratorens Markdown-dokumentation og wiki-kopier med en læsevisning til hver fil (se [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#dokumentation)).
-- **⚙ Indstillinger:** cloud-worker, modeller, reviews, timeouts og dagsbudget. Planlæggeren og
+- **⚙ Indstillinger:** cloud-worker, worker (dsh, Hermes eller Claude med Opus eller Haiku), modeller, reviews, timeouts og dagsbudget. Planlæggeren og
   workeren vælges med de to knapper øverst. Fanerne øverst deler dem i ⚙ Kørsel, 🧪 Modeller og test og 🖥 System (eller Alle). Ændringer
   slår igennem fra næste opgave. Her ligger også **🧪 Modeltest** (se nedenfor) og **⚡ Hastighedstest**.
   Under ⚙ Kørsel ligger **🧭 Stående instrukser**: faste regler til planlæggeren (fx "commit efter
@@ -445,7 +447,8 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ANTHROPIC_API_KEY` | | Nøgle til `--planner claude` og Claude-analyse |
 | `ORCH_DEEPSEEK_MODEL` | `deepseek-flash` | Planlæggerens model |
 | `ORCH_NVIDIA_PLANNER_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | Planlæggerens model med `--planner nvidia` |
-| `ORCH_CLAUDE_MODEL` | | Planlæggerens model med `--planner claude`, Claude-analyse og Claude-worker ved eskalering: `opus`, `sonnet` eller `haiku`. Tom = Claude Codes egen standard |
+| `ORCH_CLAUDE_MODEL` | | Planlæggerens model med `--planner claude`, Claude-analyse og Claude-worker ved eskalering (worker = dsh): `opus`, `sonnet` eller `haiku`. Tom = Claude Codes egen standard |
+| `ORCH_CLAUDE_WORKER_MODEL` | `opus` | Claude Code-modellen når `--worker claude`: `opus` eller `haiku` |
 | `ORCH_CLAUDE_ESCALATE_AFTER` | 3 | Efter så mange fejlede forsøg på én opgave kører næste forsøg på Claude Code (kun med worker = dsh, og hvis `claude` er installeret). `0` = aldrig |
 | `ORCH_CLOUD_PROVIDER` | `deepseek` | Cloud-workerens API: `deepseek` eller `nvidia` (NVIDIA NIM) |
 | `ORCH_NO_FALLBACK` | | `1`: cloud-workeren skifter ikke fra NVIDIA til DeepSeek, når NVIDIA er nede |
@@ -480,7 +483,7 @@ cloud-worker vises ingen pris (den er ukendt).
 ## Begrænsninger
 
 - Bygget til og testet på Windows.
-- Workeren skal være DeepSeek Harness eller Hermes Agent. Andre agenter kræver en tilpasning
+- Workeren skal være DeepSeek Harness, Hermes Agent eller Claude Code. Andre agenter kræver en tilpasning
   i `orchestrator.py`.
 - Planlæggeren er kun så god som målfilen. Uklare mål giver uklare milepæle.
 - Snyd-vagten kan give falsk alarm, fx når ordet `fake` bruges om bevidst forkerte testdata.
