@@ -1,0 +1,171 @@
+"""Rules learned from a worker model's recurring weaknesses."""
+import json, sys, tempfile, threading, unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import orchestrator
+import webview
+import worker_lessons as wl
+
+
+def plan(*scores, model="deepseek-flash", by="Claude"):
+    """A project whose milestones got these (time, score, weaknesses)."""
+    return {"milestones": [{"title": f"M{t}", "worker_score": {"by": by, "at": t, "workers": [
+        {"model": model, "score": s, "bad": bad}]}} for t, s, bad in scores]}
+
+
+def answer(text="Kør koden i testen", milestones=(1, 2), why="Svage tests"):
+    return lambda *a: {"rules": [{"text": text, "why": why, "milestones": list(milestones)}]}
+
+
+class LessonsTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        p = mock.patch.object(wl, "FILE", Path(tmp.name) / "worker-lessons.json")
+        p.start()
+        self.addCleanup(p.stop)
+        self.plans = [plan((1, 6, ["svage tests"]), (3, 8, [])), plan((2, 5, ["tests uden værdi"]))]
+        self.said = []
+
+    def suggest(self, ask, model="deepseek-flash", plans=None):
+        return wl.suggest(model, plans or self.plans, [("J", ask)], "FIXED", self.said.append)
+
+    def test_a_suggestion_waits_and_then_follows_the_model(self):
+        r, = self.suggest(answer())
+        self.assertEqual((r["seen"], r["projects"], r["status"]), (2, 2, "waiting"))
+        self.assertEqual((wl.waiting(), wl.block("deepseek-flash")), (1, ""))      # not used before it is approved
+        wl.act(r["id"], "use")
+        self.assertIn("- Kør koden i testen", wl.block("deepseek-flash"))
+        self.assertEqual((wl.waiting(), wl.block("claude-opus")), (0, ""))         # no other model gets it
+        wl.act(r["id"], "edit", " Kør  koden,\nog tjek svaret ")
+        self.assertIn("- Kør koden, og tjek svaret\n", wl.block("deepseek-flash"))
+        wl.act(r["id"], "reject")
+        self.assertEqual(wl.block("deepseek-flash"), "")
+        self.assertEqual(self.suggest(answer("Kør koden, og tjek svaret!")), [])
+
+    def test_a_known_rule_is_not_suggested_again(self):
+        r, = self.suggest(answer())
+        wl.act(r["id"], "reject")
+        self.assertEqual(self.suggest(answer("kør koden i testen.")), [])
+        self.assertEqual(len(wl.load()), 1)
+
+    def test_context_size_does_not_matter(self):
+        for name in ("qwen4-35b-64k:latest", "qwen4-35b-128k", "qwen4-35b"):
+            self.assertEqual(wl.family(name), "qwen4-35b")
+        self.assertEqual(wl.family("nvidia/nemotron-3.5-super-vl-120b-a12b"), "nvidia/nemotron-3.5-super-vl-120b-a12b")
+
+    def test_needs_the_weakness_in_several_milestones(self):
+        never = mock.Mock(side_effect=AssertionError("must not be asked"))
+        self.assertEqual(self.suggest(never, plans=[plan((1, 6, ["x"]), (2, 9, []))]), [])
+        self.assertEqual(self.suggest(never, plans=[plan((1, 6, ["x"]), (2, 5, ["y"]), by="")]), [])    # calculated scores
+        self.assertEqual(self.suggest(never, model="claude-opus"), [])
+        never.assert_not_called()
+        for bad in (answer(milestones=(1,)), answer(milestones=(1, 1)), answer(milestones=(1, 9)), answer(text=""),
+                    answer(text="a" * 241), lambda *a: {"rules": []}, lambda *a: {"rules": ["x"]}, lambda *a: None):
+            self.assertEqual(self.suggest(bad), [])
+        self.assertEqual(wl.load(), [])
+
+    def test_the_first_suggestion_that_holds_is_used(self):
+        def many(*a):       # seen with a real judge: eight rules, the first built on one milestone only
+            return {"rules": [x for t, m in (("Tynd", (1,)), ("God", (1, 2)), ("Også god", (1, 2))) for x in answer(t, m)()["rules"]]}
+        self.assertEqual([r["text"] for r in self.suggest(many)], ["God"])
+        self.assertEqual(wl.waiting(), 1)
+
+    def test_the_judge_sees_what_it_needs(self):
+        ask = mock.Mock(side_effect=answer())
+        r, = self.suggest(ask)
+        wl.act(r["id"], "use")
+        self.suggest(ask)
+        text = ask.call_args[0][1]
+        self.assertIn("1. (project 1, score 6/10) svage tests\n2. (project 2, score 5/10) tests uden værdi\n", text)
+        self.assertIn("# RULES IT ALREADY HAS\n- Kør koden i testen", text)
+        self.assertIn("FIXED", text)
+
+    def test_the_next_judge_takes_over(self):
+        def down(*a):
+            raise RuntimeError("nede")
+        self.assertEqual(len(wl.suggest("deepseek-flash", self.plans, [("A", down), ("B", answer())], "", self.said.append)), 1)
+        self.assertIn("nede", self.said[0])
+
+    def test_limits(self):
+        for i in range(wl.MAX_ACTIVE + 1):
+            r, = self.suggest(answer(f"Regel {i}"))
+            if i < wl.MAX_ACTIVE:
+                wl.act(r["id"], "use")
+                if i == wl.MAX_ACTIVE - 1:
+                    break
+        self.assertEqual(self.suggest(answer("Endnu en")), [])
+        with wl.changing() as rules:
+            rules.append({"id": "x", "model": "deepseek-flash", "status": "rejected", "text": "gammel"})
+        self.assertRaises(wl.Problem, wl.act, "x", "use")
+        for args in (("x", "edit"), ("x", "nonsense"), ("nope", "use"), ("x", "edit", " "), ("x", "edit", "a" * 241)):
+            self.assertRaises(wl.Problem, wl.act, *args)
+
+    def test_score_before_and_after(self):
+        r, = self.suggest(answer())
+        with mock.patch.object(wl.time, "time", return_value=2.5):
+            wl.act(r["id"], "use")
+        row = wl.info(self.plans)[0]["rules"][0]
+        self.assertEqual((row["before"], row["after"]), ({"avg": 5.5, "n": 2}, {"avg": 8, "n": 1}))
+
+    def test_a_damaged_file_is_not_overwritten(self):
+        wl.FILE.write_text("{broken", encoding="utf-8")
+        self.assertEqual((wl.block("m"), wl.waiting(), webview.lessons_info()), ("", 0, []))
+        self.assertRaises(ValueError, wl.act, "x", "use")
+        self.assertEqual(wl.FILE.read_text(encoding="utf-8"), "{broken")
+        self.assertFalse(wl.FILE.with_suffix(".lock").exists())
+
+    def test_changes_at_the_same_time_are_all_kept(self):
+        def add(i):
+            with wl.changing() as rules:
+                rules.append({"id": str(i), "model": "m", "status": "waiting", "text": f"r{i}"})
+        threads = [threading.Thread(target=add, args=(i,)) for i in range(12)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        self.assertEqual(len(wl.load()), 12)
+
+    def test_the_run_can_turn_it_off(self):
+        r, = self.suggest(answer())
+        wl.act(r["id"], "use")
+        with mock.patch.dict(orchestrator.os.environ, {"ORCH_WORKER_LESSONS": ""}):
+            self.assertIn("Kør koden", orchestrator.worker_lessons_block("deepseek-flash"))
+        with mock.patch.dict(orchestrator.os.environ, {"ORCH_WORKER_LESSONS": "0"}), \
+                mock.patch.object(wl, "suggest") as suggest:
+            self.assertEqual(orchestrator.worker_lessons_block("deepseek-flash"), "")
+            orchestrator.suggest_lessons(SimpleNamespace(), {"workers": [{"model": "deepseek-flash", "bad": ["x"]}]})
+            suggest.assert_not_called()
+
+    def test_the_prompt_gets_the_rules_of_the_model_that_was_chosen(self):
+        for model, text in (("cloud-a", "Regel A"), ("cloud-b", "Regel B"), ("local-c", "Regel C")):
+            with wl.changing() as rules:
+                rules.append({"id": model, "model": model, "status": "active", "text": text})
+        proj = wl.FILE.parent / "proj"
+        (proj / ".orch/logs").mkdir(parents=True)
+        st = SimpleNamespace(proj=proj, dir=proj / ".orch", logs=proj / ".orch/logs", data={"goal": "g"}, save=lambda: None)
+        task = {"id": "M1.T1", "title": "t", "prompt": "p", "files": [], "done_when": "d", "test": "exit 0", "attempts": 1}
+        o, seen = orchestrator, []
+
+        def pool_picks_b(st):
+            o.CLOUD_MODEL = "cloud-b"
+        with mock.patch.multiple(o, WORKER="dsh", CLOUD_MODEL="cloud-a", LIVE=None, LIVE_CLOUD=None, say=mock.DEFAULT, spend=mock.DEFAULT,
+                                 load_user_env=mock.DEFAULT, on_claude=lambda t: False, cloud_pool=lambda: [], choose_cloud=pool_picks_b,
+                                 worker_model_name=lambda: "local-c-64k", _drive_worker=lambda cmd, prompt, *a: seen.append(prompt)), \
+                mock.patch.dict(o.os.environ, {"ORCH_WORKER_LESSONS": ""}):
+            for cloud, pool in ((False, []), (True, []), (True, ["x"])):
+                with mock.patch.multiple(o, is_cloud=lambda t: cloud, cloud_pool=lambda: pool,
+                                         mark_cloud_down=mock.DEFAULT, record_cloud_speed=mock.DEFAULT):
+                    o.run_worker(st, task)
+                self.assertEqual((st.logs / "M1.T1-1.prompt.txt").read_text(encoding="utf-8"), seen[-1])
+        self.assertEqual([[r for r in "ABC" if f"- Regel {r}" in p] for p in seen], [["C"], ["A"], ["B"]])
+
+    def test_a_failing_suggestion_never_stops_the_run(self):
+        with mock.patch.object(orchestrator, "_webview", side_effect=RuntimeError("x")), mock.patch.object(orchestrator, "say") as say:
+            orchestrator.suggest_lessons(SimpleNamespace(dir="d"), {"workers": [{"model": "m", "bad": ["x"]}]})
+        say.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

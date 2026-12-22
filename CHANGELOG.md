@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The worker learns from its mistakes:** when the same weakness shows up in the reviews of at least two milestones, a short
+  rule against it is suggested. Approve, change or reject it under **🎓 Lærte regler** on the Orchestrator tab. The rules
+  belong to the model and follow it into every project. Each rule shows the model's average score before and after it.
+  Turn it off under ⚙ → Kontrol → **Lærte regler**. The model test never uses them.
 - **Ghidra and REA have their own mark:** in the Log and Live tabs a lookup in Ghidra shows as 🐉 `ghidra` decompile 0x…
   instead of a long `pwsh` line, and reading REA's overview as 🧬 `rea`. The status card says **Slår op i Ghidra** or
   **Læser REA's overblik**.

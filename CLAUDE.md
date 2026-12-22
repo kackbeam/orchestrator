@@ -28,6 +28,7 @@ runs the task's test, reviews the result and commits it. A web page shows it all
 | `docfiles.py` | Files behind the Dokumentation tab. Only documentation can be opened. |
 | `reverse.py` | "🔬 Reverse engineering": unpacks a program, picks ILSpy/jadx/Ghidra and sets up the project. |
 | `worker_score.py` | Karakter (1-10) og kort review af worker-modellen efter hver milepæl; gemmes i milepælens `worker_score`. |
+| `worker_lessons.py` | Lærte regler pr. worker-model: forslag ud fra gentagne svagheder i `worker_score`, godkendes på Orchestrator-fanen, gemmes i `worker-lessons.json` (ikke i git) og gælder i alle projekter. |
 | `orch_common.py` | Shared config: `CLOUD_MODELS`, `CLOUD_PRESETS`, `cloud_config()`. |
 | `liveproxy.py` | Proxy between dsh and Ollama/cloud; live text, token counts, tool-name rewriting (`shell`/`bash` → `pwsh`). |
 | `bench.py`, `bench_cases.py`, `bench_cases_v2.py` | Model test (planner P1–P3, worker W1–W3, v2: W4–W6), results in `bench\results.jsonl`, queue in `bench\queue.json`. |

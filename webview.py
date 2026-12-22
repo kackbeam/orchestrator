@@ -471,6 +471,7 @@ def project_state(orch):
         "pause_pending": any(orch.glob("PAUSE*")),
         "stop": read_json(orch / "STOP.json") or None,
         "tips": tips_state(orch),
+        "lessons": lessons_waiting(),
         "planner_tip": planner_tip_state(orch),
         "wishes": wishes_state(orch),
         "wish_draft": planner_tip_state(orch, "WISHES_DRAFT.json"),
@@ -594,7 +595,8 @@ def orch_info(orch):
             "review_milestone": str(s.get("review_milestone") or ""), "review_tests": str(s.get("review_tests") or ""),
             "cloud_max": str(s.get("cloud_max") or ""), "cloud": str(s.get("cloud") or ""),
             "cloud_effort": str(s.get("cloud_effort") or ""), "claude_escalate": str(s.get("claude_escalate") or ""),
-            "pool": pool_status(orch, pool), "cloud_models": CLOUD_MODELS}
+            "pool": pool_status(orch, pool), "cloud_models": CLOUD_MODELS,
+            "lessons": lessons_info(orch), "lessons_off": str(s.get("worker_lessons") or "") == "0"}
 
 
 def orch_prompt(orch, name):
@@ -1060,6 +1062,7 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "test_reviewer": ("choice", ["", "deepseek", "nvidia", "local"]),   # who reviews the tests
     "test_review_nvidia_model": ("model", None), "test_review_local_model": ("model", None),
     "worker_score": ("choice", ["", "claude", "deepseek", "0"]),   # who grades the worker after a milestone
+    "worker_lessons": ("choice", ["", "1", "0"]),   # rules learned from the worker's weaknesses (worker_lessons.py)
     "worker_timeout_min": ("int", (5, 600)), "notify_hours": ("num", (0, 48)),
     "budget_day": ("num", (0, 1000)),
     "worker_extra_rules": ("text", 4000),   # own rules added to every worker prompt (Orchestrator tab)
@@ -2276,6 +2279,20 @@ def worker_scores(extra=None, items=False):
     return out
 
 
+def lessons_info(extra=None):
+    """The learned rules per worker model, for the Orchestrator tab."""
+    import worker_lessons
+    try:
+        return worker_lessons.info([read_plan(d / ".orch") for _, d in projects(extra)])
+    except (OSError, ValueError):
+        return []
+
+
+def lessons_waiting():
+    import worker_lessons
+    return worker_lessons.waiting()
+
+
 def project_running(proj):
     return run_alive(read_json(Path(proj) / ".orch" / "RUN.json"))
 
@@ -3023,6 +3040,14 @@ def _route_post(self):
             b = body if isinstance(body, dict) else {}
             code, msg = speed_start(b) if u.path == "/api/speed-start" else speed_auto_set(b) if u.path == "/api/speed-auto" else speed_stop()
             return self._send(code, {"ok": code == 200, "message": msg, "error": None if code == 200 else msg})
+        if u.path == "/api/lesson":
+            import worker_lessons
+            b = body if isinstance(body, dict) else {}
+            try:
+                worker_lessons.act(b.get("id"), b.get("action"), b.get("text"))
+            except (worker_lessons.Problem, OSError, ValueError) as e:
+                return self._send(400, {"error": str(e)})
+            return self._send(200, {"ok": True, "lessons": lessons_info(self.orch)})
         if u.path.startswith("/api/reverse/"):
             code, out = reverse_post(self, u.path, body if isinstance(body, dict) else {})
             return self._send(code, out)
@@ -4282,6 +4307,11 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .olist{display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
 .opool-r{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:7px 9px;border-radius:9px;background:#1b2028;border:1px solid #2e3440}
 .opool-r small{color:var(--dim);flex:1 1 100%}
+.les{padding:10px 11px;border-radius:10px;background:#101318;border:1px solid #2a303b;margin:0 0 8px;font-size:13.5px;line-height:1.45;overflow-wrap:anywhere}
+.les.new{border-color:#6b5720;background:#211d12} .les small{display:block;margin-top:4px;color:#8f9aa8;font-size:12px}
+.les .lesb{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px} .les .lesb button{padding:7px 12px;font-size:13px}
+.les textarea{width:100%;box-sizing:border-box;min-height:74px;background:#14171c;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;resize:vertical}
+nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-radius:9px;background:#e7c84a;color:#1b1e24;font:700 11px/17px system-ui,sans-serif;text-align:center}
 .opool-r .obtns{margin-left:auto;display:flex;gap:4px}
 .opool-r .obtns button{padding:2px 8px;border-radius:7px;background:#242a33;color:#dfe5ec;border:1px solid #3a4250;cursor:pointer}
 .oprow{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;text-align:left;background:#1c2028;border:1px solid var(--line);border-radius:8px;padding:6px 8px;color:var(--text);cursor:pointer;font:inherit}
@@ -5572,7 +5602,7 @@ function kind(t){
   const sym = [["»","💬","k-say"],["☁","☁️","k-cloud"],["◆","🔬","k-cloud"],["⇄","🔁","k-bridge"],["▶","▶️","k-task"],
     ["✔","✅","k-ok"],["✘","❌","k-err"],["⚠","⚠️","k-warn"],["❗","❗","k-warn"],["·","•","k-fix"],
     ["→","↳","k-fix"],["⏸","⏸️","k-warn"],["↻","🔄","k-dim"],["⚙","⚙️","k-dim"],["❓","❓","k-ask"],
-    ["🛡","🛡️","k-cloud"],["🟠","🟠","k-cloud"],["💰","💰","k-warn"],["💡","💡","k-plan"],["🔀","🔀","k-warn"],["👁","👁️","k-bridge"],["📝","📝","k-bridge"],["ℹ","ℹ️","k-dim"]];
+    ["🛡","🛡️","k-cloud"],["🟠","🟠","k-cloud"],["💰","💰","k-warn"],["💡","💡","k-plan"],["🔀","🔀","k-warn"],["👁","👁️","k-bridge"],["📝","📝","k-bridge"],["🎓","🎓","k-plan"],["ℹ","ℹ️","k-dim"]];
   for (const [s, i, c] of sym) if (t.startsWith(s)) return {i, c, t: t.slice(s.length).replace(/^\uFE0F?\s?/, "")};
   if (/^test:\s/.test(t)) return {i:"🧪", c:"k-test mono", tag:"test", t: t.slice(5).trim()};
   if (/^(Testkørsel|kører test)/i.test(t)) return {i:"🧪", c:"k-test mono", t};
@@ -5928,6 +5958,7 @@ function render(s){
   pb.dataset.start = canStart ? "1" : "";
   pb.disabled = starting || (!s.running && !canStart && !s.pause_pending && !sp.mode);
   const wt = (s.tips || []).filter(t => !t.seen).length;
+  lesBadge(s.lessons);
   $("#tipb").innerHTML = "📝 Tip" + (wt ? `<span class="bd">${wt}</span>` : "");
   const ww = (s.wishes || []).filter(x => x.status === "waiting").length;
   $("#wishb").innerHTML = `💡<span class="wl"> Ønske</span>` + (ww ? `<span class="bd">${ww}</span>` : "");
@@ -6817,6 +6848,7 @@ function renderOrch(){
       <div class="ogn">Dine egne regler, sat sidst i prompten til hvert worker-forsøg. De bruges fra næste forsøg, når du har gemt. Et forsøg, der kører nu, bruger de gamle regler.</div>
       <textarea id="oxtra" rows="5" maxlength="4000" placeholder="fx: Skriv kommentarer på dansk. Rør ikke ved mappen docs/.">${esc(typed)}</textarea>
       <div class="obar"><span id="oxn">${typed.length} / 4000 tegn</span><button id="oxsave" class="pri" ${orchDirty ? "" : "disabled"}>Gem</button></div></section>
+    <section class="osec" id="olessons">${lessonsHtml(d)}</section>
     <section class="osec"><h3><i>☁️</i>Cloud-modelpulje</h3>
       <div class="ogn">Modeller orchestratoren vælger imellem til cloud-opgaver, én ad gangen. Den vælger den bedste ud fra modeltesten, og ved lige score først den gratis NVIDIA-model. En model, der fejler, springes over i 30 min. En langsom model bruges sidst. Tom liste = kun den valgte cloud-model.</div>
       <div class="olist" id="opool">${orchPool.map((e, i) => {
@@ -6841,6 +6873,36 @@ function renderOrch(){
       <div class="opview"><div id="opmeta" class="ogn"></div><pre class="orules" id="oprompt">Vælg et forsøg på listen.</pre></div></div></section>`;
   if (orchPromptName) openOrchPrompt(orchPromptName);
 }
+// 🎓 Rules a model has learned from its own weaknesses. A suggestion is only used once you approve it.
+let lesEdit = null;   // the rule being changed: {id, text}
+function lessonsHtml(d){
+  const n1 = x => String(x.avg).replace(".", ","), ms = x => x.n + (x.n === 1 ? " milepæl" : " milepæle");
+  const one = r => {
+    const ed = lesEdit && lesEdit.id === r.id, act = r.status === "active", btn = (a, t, c) => `<button data-les="${a}" data-id="${esc(r.id)}"${c ? ` class="${c}"` : ""}>${t}</button>`;
+    return `<div class="les${r.status === "waiting" ? " new" : ""}">` + (ed ? `<textarea id="lestxt" maxlength="240">${esc(lesEdit.text)}</textarea>` : esc(r.text)) +
+      (r.why ? `<small>Fordi: ${esc(r.why.replace(/[.\s]+$/, ""))}.${r.seen ? ` Set i ${r.seen} milepæle${r.projects > 1 ? ` i ${r.projects} projekter` : ""}.` : ""}</small>` : "") +
+      (act && (r.before || r.after) ? `<small>⭐ Karakter før reglen: ${r.before ? `${n1(r.before)} (${ms(r.before)})` : "–"} · efter: ${r.after ? `${n1(r.after)} (${ms(r.after)})` : "ingen milepæle endnu"}</small>` : "") +
+      `<div class="lesb">${ed ? btn(act ? "save" : "saveuse", act ? "✔ Gem" : "✔ Gem og brug", "pri") + btn("cancel", "Annuller")
+        : r.status === "rejected" ? btn("use", "↩ Brug alligevel") : (act ? "" : btn("use", "✔ Brug", "pri")) + btn("edit", "✎ Ret") + btn("reject", act ? "✕ Fjern" : "✕ Afvis")}</div></div>`; };
+  const of = (g, ...st) => g.rules.filter(r => st.includes(r.status)), rej = d.lessons.reduce((n, g) => n + of(g, "rejected").length, 0);
+  return `<h3><i>🎓</i>Lærte regler</h3><div class="ogn">Går den samme svaghed igen i mindst to milepæles review, foreslås en kort regel mod den. Du godkender den, før den bruges. Reglerne følger modellen, også til dine andre projekter, og bruges fra næste forsøg.${d.lessons_off ? " <b>Slået fra i dette projekt (⚙ → Kontrol).</b>" : ""}</div>` +
+    d.lessons.map(g => { const l = [...of(g, "waiting"), ...of(g, "active")]; return l.length ? `<h4>${esc(niceModel(g.model))}</h4>` + l.map(one).join("") : ""; }).join("") +
+    (d.lessons.some(g => of(g, "waiting", "active").length) ? "" : `<div class="ogn">Ingen regler endnu. Det første forslag kan komme, når en milepæl er færdig.</div>`) +
+    (rej ? `<details><summary>Afviste og fjernede (${rej})</summary>${d.lessons.map(g => of(g, "rejected").map(r => `<div class="ogn">${esc(niceModel(g.model))}</div>` + one(r)).join("")).join("")}</details>` : "");
+}
+async function lesAct(a, id, b){
+  const draw = () => { $("#olessons").innerHTML = lessonsHtml(orchData); };
+  if (a === "edit") { const r = orchData.lessons.flatMap(g => g.rules).find(r => r.id === id); lesEdit = {id, text: r.text}; draw(); $("#lestxt").focus(); return; }
+  if (a === "cancel") { lesEdit = null; draw(); return; }
+  const body = {id, action: a === "save" ? "edit" : a === "saveuse" ? "use" : a};
+  if (a === "save" || a === "saveuse") body.text = $("#lestxt").value;
+  b.disabled = true;
+  try { orchData.lessons = (await post("/api/lesson", body)).lessons; lesEdit = null; draw(); lesBadge(orchData.lessons.flatMap(g => g.rules).filter(r => r.status === "waiting").length);
+    toast(a === "reject" ? "Reglen bruges ikke" : "🎓 Gemt, bruges fra næste forsøg"); }
+  catch (e) { toast("Fejl: " + e.message); b.disabled = false; }
+}
+function lesBadge(n){ const t = document.querySelector('nav button[data-p="orch"]'), o = t.querySelector(".nbd"); if ((o ? +o.textContent : 0) === (n || 0)) return;
+  if (o) o.remove(); if (n) t.insertAdjacentHTML("beforeend", `<span class="nbd" title="Regler, der venter på dig">${n}</span>`); }
 async function openOrchPrompt(name){
   const box = $("#oprompt"); if (!box) return;
   try { const r = await fetch("/api/orch/prompt?name=" + encodeURIComponent(name), {cache: "no-store"});
@@ -6894,6 +6956,7 @@ $("#orchc").addEventListener("click", e => {
   const row = e.target.closest(".oprow");
   if (row) { orchPromptName = row.dataset.name; document.querySelectorAll("#orchc .oprow").forEach(x => x.classList.toggle("on", x === row)); openOrchPrompt(orchPromptName); return; }
   if (e.target.id === "oxsave") saveOrch();
+  if (e.target.dataset && e.target.dataset.les) lesAct(e.target.dataset.les, e.target.dataset.id, e.target);
   if (e.target.id === "opsave") saveOrchPool();
   if (e.target.id === "opadd") orchPoolAdd();
   if (e.target.dataset && e.target.dataset.pa) orchPoolAct(e.target.dataset.pa, Number(e.target.dataset.i));
@@ -6904,6 +6967,7 @@ function orchRunChanged(e){ if (ORCH_RUN_FIELDS.includes(e.target.id)) { orchRun
 $("#orchc").addEventListener("change", orchRunChanged);
 $("#orchc").addEventListener("input", e => {
   if (ORCH_RUN_FIELDS.includes(e.target.id)) { orchRunChanged(e); return; }
+  if (e.target.id === "lestxt" && lesEdit) lesEdit.text = e.target.value;
   if (e.target.id !== "oxtra") return;
   orchDirty = true; $("#oxn").textContent = `${e.target.value.length} / 4000 tegn`; $("#oxsave").disabled = false;
 });
@@ -7025,6 +7089,7 @@ const SET = [
   ["test_review_nvidia_model", "🧑‍⚖️", "Test-review-model (NVIDIA)", "nvm", null, "Kun når NVIDIA laver test-reviewet. Standard: Nemotron 3.5 Super."],
   ["test_review_local_model", "🧑‍⚖️", "Test-review-model (lokal)", "ollama", null, "Kun når en lokal model laver test-reviewet. Workerens egen model er hurtigst, for så skal der ikke skiftes model på grafikkortet. Standard: Qwen4 35B · 64k."],
   ["worker_score", "⭐", "Karakter til workeren", "seg", [["claude","Claude"],["deepseek","DeepSeek"],["0","Fra"]], "Efter hver milepæl får worker-modellen et kort review og 1-10. Claude bruger lidt af dit abonnement. Kan dommeren ikke svare, regnes karakteren ud fra tallene. Standard: Claude."],
+  ["worker_lessons", "🎓", "Lærte regler", "seg", [["1","Til"],["0","Fra"]], "Foreslår en regel til worker-modellen, når den samme svaghed går igen i dens reviews. Du godkender den på fanen Orchestrator, og den følger modellen til alle projekter. Fra: ingen forslag, og reglerne bruges ikke i dette projekt. Kræver karakter til workeren. Standard: Til."],
   ["worker_timeout_min", "⏱", "Worker-timeout (minutter)", "int", [5, 600, 15], "Standard: 150 (dsh) / 90 (Hermes)."],
   ["notify_hours", "🔔", "Push, hvis en opgave varer over (timer)", "num", [0, 48, 0.5], "Standard: 3. 0 = aldrig."],
 ];

@@ -35,7 +35,7 @@ SETTINGS_ENV = {
     "notify_hours": "ORCH_NOTIFY_HOURS", "vision_model": "ORCH_VISION_MODEL",
     "test_reviewer": "ORCH_TEST_REVIEWER", "test_review_nvidia_model": "ORCH_TEST_REVIEW_NVIDIA_MODEL",
     "test_review_local_model": "ORCH_TEST_REVIEW_LOCAL_MODEL",
-    "worker_score": "ORCH_WORKER_SCORE", "worker_extra_rules": "ORCH_WORKER_EXTRA_RULES", "cloud_pool": "ORCH_CLOUD_POOL",
+    "worker_score": "ORCH_WORKER_SCORE", "worker_extra_rules": "ORCH_WORKER_EXTRA_RULES", "worker_lessons": "ORCH_WORKER_LESSONS", "cloud_pool": "ORCH_CLOUD_POOL",
 }
 
 
@@ -190,7 +190,7 @@ PLANNER_LIVE_DIR = None   # set in main for `run` (st.logs); None = no streaming
 # again on the new code. All state is in plan.json, so nothing is lost.
 RELOAD_EXIT = 75
 CODE_FILES = [Path(__file__).resolve(), Path(__file__).resolve().parent / "liveproxy.py",
-              Path(__file__).resolve().parent / "worker_score.py", Path(__file__).resolve().parent / "orch_common.py"]
+              Path(__file__).resolve().parent / "worker_score.py", Path(__file__).resolve().parent / "worker_lessons.py", Path(__file__).resolve().parent / "orch_common.py"]
 CODE_SIG = None      # set at start of the child
 BAD_SIG = None       # new code that did not compile (warned once)
 # Review of failed test runs: when a test the worker asked for fails (and when the
@@ -1372,19 +1372,66 @@ def review_milestone(st, m):
 WORKER_SCORE = os.environ.get("ORCH_WORKER_SCORE", "") or "claude"   # who grades the worker: claude | deepseek | 0
 
 
+def score_judges(st, what):
+    """Who may read the worker's reviews: [(name, ask(system, user, schema))]. Empty when a project keeps
+    everything local: nothing is sent to a cloud."""
+    judges = []
+    if getattr(ACTIVE_PLANNER, "name", "") != "local" or WORKER == "claude" or CLOUD or REVIEWER:
+        if WORKER_SCORE == "claude":
+            judges.append(("Claude", lambda s, u, sc: claude_cli_call(s, u, sc, timeout=240, model="sonnet", live=False)))
+        if REVIEWER:
+            judges.append(("DeepSeek", lambda s, u, sc: REVIEWER.review(st, what, s, u, sc)))
+    return judges
+
+
+def lessons_on():
+    return os.environ.get("ORCH_WORKER_LESSONS", "") != "0"
+
+
+def suggest_lessons(st, scored):
+    """After the score: a rule against a weakness that keeps coming back, for the user to approve."""
+    if not scored or not lessons_on():
+        return
+    try:
+        import worker_lessons
+        web = _webview()
+        plans = [web.read_plan(d / ".orch") for _, d in web.projects(st.dir)]
+        for w in scored["workers"]:
+            if not w.get("bad"):
+                continue
+            for r in worker_lessons.suggest(w["model"], plans, score_judges(st, "regler til workeren"), WORKER_RULES, say):
+                say(f"🎓 Forslag til en regel for {r['model']}: {r['text']} (godkend den på fanen Orchestrator)")
+    except Exception as e:   # extra information only
+        say(f"  forslag til regler sprunget over: {e}")
+
+
+def lessons_waiting_text():
+    """For the push message: ". 1 forslag til en regel venter", or nothing."""
+    try:
+        import worker_lessons
+        n = worker_lessons.waiting() if lessons_on() else 0
+    except Exception:
+        n = 0
+    return f". {n} regelforslag venter på dig" if n else ""
+
+
+def worker_lessons_block(model):
+    if not lessons_on():
+        return ""
+    try:
+        import worker_lessons
+        return worker_lessons.block(model)
+    except Exception:
+        return ""
+
+
 def score_workers(st, m):
     """A short review and a 1-10 score of each worker model in the finished milestone (m["worker_score"])."""
     if WORKER_SCORE == "0" or m.get("worker_score"):
         return None
     try:
         import worker_score as ws
-        judges = []
-        # A project that keeps everything local gets the calculated score: nothing is sent to a cloud.
-        if getattr(ACTIVE_PLANNER, "name", "") != "local" or WORKER == "claude" or CLOUD or REVIEWER:
-            if WORKER_SCORE == "claude":
-                judges.append(("Claude", lambda s, u, sc: claude_cli_call(s, u, sc, timeout=240, model="sonnet", live=False)))
-            if REVIEWER:
-                judges.append(("DeepSeek", lambda s, u, sc: REVIEWER.review(st, "karakter til workeren", s, u, sc)))
+        judges = score_judges(st, "karakter til workeren")   # none: the calculated score
         say("Giver workeren karakter for milepælen ...")
         r = ws.score_milestone(st.logs, m, judges, say)
         if not r:
@@ -2978,10 +3025,13 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
 {worker_extra_rules_block()}"""
     if on_claude(task):
         write_worker_context(st, task, n, "claude", claude_worker_label(), None)
+        prompt += worker_lessons_block(claude_worker_label())
         return run_claude_worker(st, task, prompt.replace(bridge_txt, CLAUDE_TEST_TXT), log)
-    log(".prompt.txt").write_text(prompt, encoding="utf-8")
     if WORKER == "dsh" and is_cloud(task) and cloud_pool():
         choose_cloud(st)
+    # the learned rules belong to the model, so they go in once it is chosen
+    prompt += worker_lessons_block(CLOUD_MODEL if WORKER == "dsh" and is_cloud(task) else worker_model_name())
+    log(".prompt.txt").write_text(prompt, encoding="utf-8")
     if WORKER == "dsh" and is_cloud(task):
         write_worker_context(st, task, n, "sky", CLOUD_MODEL, None)
     elif WORKER == "hermes":
@@ -4780,7 +4830,7 @@ def cmd_run(st, planner):
                 execute_task(st, planner, m, t)
         rv = m.get("review") or review_milestone(st, m)
         summarize_milestone(st, planner, m)
-        score_workers(st, m)
+        suggest_lessons(st, score_workers(st, m))
         show_milestone(m)
         if check_stop_milestone(st, m):
             return
@@ -4791,7 +4841,7 @@ def cmd_run(st, planner):
         a = ask("Milepælen er færdig. Planlæg næste? [j] ja / [q] stop: ",
                 push="Milepælen er færdig" + (f" (review: {imp} vigtige fund)" if rv else "")
                      + (f". Karakter: {score_text(m)}" if score_text(m) else "")
-                     + ". Planlæg næste?")
+                     + lessons_waiting_text() + ". Planlæg næste?")
         if a.lower() not in ("j", "ja", "y", "yes", ""):
             return
 

@@ -27,5 +27,7 @@ CLAUDE.local.md
 
 web-service.log
 reverse-job.json
+worker-lessons.json
+worker-lessons.lock
 re-tools/
 re-uploads/

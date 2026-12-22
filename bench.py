@@ -564,6 +564,7 @@ def main():
     # model under test, and the user's extra rules would change the task.
     for name in ("ORCH_CLOUD_POOL", "ORCH_WORKER_EXTRA_RULES"):
         os.environ.pop(name, None)
+    os.environ["ORCH_WORKER_LESSONS"] = "0"      # the model itself is tested, and old results stay comparable
     import orchestrator
     o = orchestrator
     log = open(run_dir / "bench.log", "a", encoding="utf-8", buffering=1)
