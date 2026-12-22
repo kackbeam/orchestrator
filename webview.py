@@ -902,6 +902,20 @@ def wishes_state(orch):
             if isinstance(x, dict)]
 
 
+def planner_tip_working(orch, question):
+    """Write a 'working' PLANNER_TIP.json at once, before the planner subprocess has even started,
+    so the previous tip and its send button disappear immediately. The subprocess overwrites this."""
+    s = read_json(orch / "settings.json") or {}
+    planner = s.get("planner") if s.get("planner") in ("claude", "deepseek", "local", "nvidia") else "deepseek"
+    data = {"started": time.time(), "planner": planner, "question": question, "status": "working"}
+    try:
+        tmp = orch / "PLANNER_TIP.tmp"
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, orch / "PLANNER_TIP.json")
+    except OSError:
+        pass
+
+
 def ask_planner(orch, *args, **extra_env):
     """Start `orchestrator.py tip` in the background with the project's chosen planner."""
     s = read_json(orch / "settings.json") or {}
@@ -3103,6 +3117,7 @@ def _route_post(self):
                 return self._send(409, {"error": "Planlæggeren arbejder allerede på et tip."})
             question = " ".join(str(body.get("question", "")).split())[:1000]
             _exclude(orch.parent, ".orch/PLANNER_TIP*")   # the tip file is never committed
+            planner_tip_working(orch, question)   # the old tip (and its send button) is gone at once
             # In an environment variable, so the question cannot be read as a command-line option.
             ask_planner(orch, ORCH_TIP_QUESTION=question)
             return self._send(200, {"ok": True, "planner_tip": planner_tip_state(orch)})
@@ -8225,6 +8240,8 @@ $("#tipb").onclick = () => { if (!state) return;
   ptipRender(state);
   $("#ptipask").onclick = async () => {
     $("#ptipask").disabled = true;
+    // Hide the previous tip right away, so it can never be sent by mistake while the new one is on its way.
+    if (state) { state.planner_tip = {status: "working", planner: (state.run && state.run.planner) || ""}; ptipRender(state); }
     try { const r = await post("/api/planner_tip", {question: $("#ptipq").value.trim()}); state.planner_tip = r.planner_tip; ptipRender(state); toast("💡 Planlæggeren arbejder på et tip"); }
     catch (e) { toast("Fejl: " + e.message); }
     $("#ptipask").disabled = false;
