@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Craft Anything for the worker.** When Craft Anything is installed, dsh and Claude workers can use 13 of its tools for
+  reading finished programs. A filter only lets those tools through, and only for files in the project folder. On in new reverse
+  engineering projects, off in all others; switch it under ⚙ → Kontrol → Craft Anything til workeren.
 - **Asking for a new tip hides the previous one at once.** The planner tip card now shows "arbejder …" the moment you ask, so the old tip's send button can never send a stale tip.
 - **Send the planner's tip to the worker in one tap.** The tip card now has a direct "Send planlæggerens tip til workeren" button and shows exactly what will be sent; "Rediger først" still drops it into the message box to edit.
 - **The big activity card shows the worker's exact action.** The latest tool call — file and ± lines, or command — instead of a vague phrase like "Retter kode".

@@ -448,6 +448,11 @@ kort grund, aldrig kode.
   metoder, den nævner, går til revieweren, som tjekker, at konklusionerne passer til koden. Vigtige
   fund går til workeren én gang, i samme session. Fra som standard; til i nye reverse
   engineering-projekter, der må bruge skyen (`ORCH_REVIEW_REPORTS`).
+- **Craft Anything til workeren.** Når [Craft Anything](https://github.com/storytold/craft-anything) er
+  installeret, kan workeren (dsh eller Claude, ikke Hermes) få 13 af dets værktøjer til at læse færdige programmer.
+  `craft_proxy.py` lader kun de værktøjer slippe igennem, og kun for filer i projektmappen. De lægger ca.
+  4.300 tokens til hvert modelkald. Fra som standard; til i nye reverse engineering-projekter. Skift det under
+  ⚙ → Kontrol → Craft Anything til workeren (`ORCH_CRAFT_ANYTHING`).
 - **Milepæls-review** med en cloud-model. Milepæls-reviewet bebrejder ikke milepælen commits, du selv
   har lavet undervejs.
 - **Sandkasse.** dsh-workeren kører i en sandkasse. Test-broen kører kun den
@@ -512,6 +517,7 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_LOOP_REVIEWS` | 2 | Reviews fra DeepSeek, når workeren går i ring, pr. forsøg |
 | `ORCH_REVIEW_TESTS` | 1 | `0` slår test-review fra |
 | `ORCH_REVIEW_REPORTS` | 0 | `1` slår review af analyserapporterne i reverse engineering-projekter til (til i nye reverse engineering-projekter, der må bruge skyen) |
+| `ORCH_CRAFT_ANYTHING` | 0 | `1` giver workeren Craft Anythings læseværktøjer til programmer (til i nye reverse engineering-projekter) |
 | `ORCH_TEST_REVIEWER` | `deepseek` | Hvem der laver test- og rapport-review: `deepseek`, `nvidia` eller `local` (virker også med `--no-cloud`) |
 | `ORCH_TEST_REVIEW_NVIDIA_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | Modellen, når NVIDIA laver test-reviewet |
 | `ORCH_TEST_REVIEW_LOCAL_MODEL` | `qwen4-35b-64k:latest` | Ollama-modellen, når en lokal model laver test-reviewet |
@@ -554,6 +560,7 @@ cloud-worker vises ingen pris (den er ukendt).
 |---|---|
 | `orchestrator.py` | Selve orchestratoren: kommandoer, planlægning, worker, test, vagt, review og commit. |
 | `report_review.py` | Review af analyserapporterne i reverse engineering-projekter: sammenligner konklusionerne med de metoder, de nævner. |
+| `craft_proxy.py` | Filter mellem workeren og Craft Anything: kun læseværktøjer, kun filer i projektmappen. |
 | `webview.py` | Websiden (ét Python-modul med HTML, CSS og JS indbygget). |
 | `milestone_restart.py` | Starter en milepæl forfra fra Plan-fanen og ruller projektet en eller flere milepæle tilbage. |
 | `project_delete.py` | Fjerner et projekt fra listen og lægger dets mappe i Papirkurven, hvis du beder om det. |

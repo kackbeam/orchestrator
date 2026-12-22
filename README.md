@@ -452,6 +452,11 @@ a short reason, never code.
   names go to the reviewer, which checks that the conclusions match the code. Important findings go
   to the worker once, in the same session. Off by default; on in new reverse engineering projects
   that may use the cloud (`ORCH_REVIEW_REPORTS`).
+- **Craft Anything for the worker.** When [Craft Anything](https://github.com/storytold/craft-anything) is
+  installed, the worker (dsh or Claude, not Hermes) can get 13 of its tools for reading finished programs.
+  `craft_proxy.py` only passes those tools through, and only for files in the project folder. They add about
+  4,300 tokens to every model call. Off by default; on in new reverse engineering projects. Switch it under
+  ⚙ → Kontrol → Craft Anything til workeren (`ORCH_CRAFT_ANYTHING`).
 - **Milestone review** with a cloud model. The milestone review does not blame the milestone for commits you
   made yourself meanwhile.
 - **Sandbox.** The dsh worker runs in a sandbox. The test bridge only runs the test
@@ -516,6 +521,7 @@ important:
 | `ORCH_LOOP_REVIEWS` | 2 | Reviews by DeepSeek when the worker goes in circles, per attempt |
 | `ORCH_REVIEW_TESTS` | 1 | `0` turns test review off |
 | `ORCH_REVIEW_REPORTS` | 0 | `1` turns on review of the analysis reports in reverse engineering projects (on in new reverse engineering projects that may use the cloud) |
+| `ORCH_CRAFT_ANYTHING` | 0 | `1` gives the worker Craft Anything's reading tools for programs (on in new reverse engineering projects) |
 | `ORCH_TEST_REVIEWER` | `deepseek` | Who reviews the tests and reports: `deepseek`, `nvidia` or `local` (also works with `--no-cloud`) |
 | `ORCH_TEST_REVIEW_NVIDIA_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | The model when NVIDIA reviews the tests |
 | `ORCH_TEST_REVIEW_LOCAL_MODEL` | `qwen4-35b-64k:latest` | The Ollama model when a local model reviews the tests |
@@ -560,6 +566,7 @@ NIM as the cloud worker no cost is shown (it is unknown).
 |---|---|
 | `orchestrator.py` | The orchestrator itself: commands, planning, worker, test, guard, review and commit. |
 | `report_review.py` | Review of the analysis reports in reverse engineering projects: compares the conclusions with the methods they name. |
+| `craft_proxy.py` | Filter between the worker and Craft Anything: only reading tools, only files in the project folder. |
 | `webview.py` | The web view (one Python module with HTML, CSS and JS built in). |
 | `milestone_restart.py` | Starts a milestone over from the Plan tab, and rolls the project back one or more milestones. |
 | `project_delete.py` | Removes a project from the list, and moves its folder to the Recycle Bin if you ask for it. |

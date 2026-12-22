@@ -16,7 +16,7 @@ Usage:
 import base64, argparse, datetime, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, urllib.error, urllib.request
 from pathlib import Path
 import urllib.parse
-import report_review
+import craft_proxy, report_review
 from orch_common import cloud_config, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
 
 # ---------------------------------------------------------------- settings from the web page
@@ -32,7 +32,7 @@ SETTINGS_ENV = {
     "claude_model": "ORCH_CLAUDE_MODEL", "claude_escalate": "ORCH_CLAUDE_ESCALATE_AFTER",
     "claude_worker_model": "ORCH_CLAUDE_WORKER_MODEL",
     "cloud_max": "ORCH_CLOUD_MAX", "review_milestone": "ORCH_REVIEW_MILESTONE",
-    "review_tests": "ORCH_REVIEW_TESTS", "review_reports": "ORCH_REVIEW_REPORTS", "worker_timeout_min": "ORCH_WORKER_TIMEOUT_MIN",
+    "review_tests": "ORCH_REVIEW_TESTS", "review_reports": "ORCH_REVIEW_REPORTS", "craft_anything": "ORCH_CRAFT_ANYTHING", "worker_timeout_min": "ORCH_WORKER_TIMEOUT_MIN",
     "notify_hours": "ORCH_NOTIFY_HOURS", "vision_model": "ORCH_VISION_MODEL",
     "test_reviewer": "ORCH_TEST_REVIEWER", "test_review_nvidia_model": "ORCH_TEST_REVIEW_NVIDIA_MODEL",
     "test_review_local_model": "ORCH_TEST_REVIEW_LOCAL_MODEL",
@@ -3220,6 +3220,19 @@ def write_worker_context(st, task, n, label, model, context_k):
     last.write_text(json.dumps({"worker": label, "model": model}, ensure_ascii=False), encoding="utf-8")
 
 
+CRAFT_TXT = """
+CRAFT ANYTHING: du har også læseværktøjer til færdige programmer (exe, dll, apk, arkiver) fra MCP-serveren
+  "craft". Åbn filen med core_target_open (sti i projektmappen), og brug så fx core_overview_show,
+  native_functions_search, native_strings_find og native_function_study. Brug dem, når opgavens egne værktøjer
+  ikke er nok. Beviser i rapporter skal stadig være værdier, som opgavens test kan finde.
+"""
+
+
+def craft_on():
+    """Craft Anything's reading tools for the worker (craft_proxy.py): dsh and Claude Code only."""
+    return os.environ.get("ORCH_CRAFT_ANYTHING", "0") == "1" and WORKER != "hermes" and bool(craft_proxy.find_cli())
+
+
 def run_worker(st, task, note=""):
     st.logs.mkdir(parents=True, exist_ok=True)
     n = task.get("attempts", 0)
@@ -3265,6 +3278,8 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
 {retry}
 {with_ctx(WORKER_RULES)}
 {worker_extra_rules_block()}"""
+    if craft_on():
+        prompt += CRAFT_TXT
     if on_claude(task):
         write_worker_context(st, task, n, "claude", claude_worker_label(), None)
         prompt += worker_lessons_block(claude_worker_label())
@@ -3307,6 +3322,10 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
             cmd += ["--patch", str(LIVE_PATCH)]
             LIVE.reset(log(".live.txt"))
             log(".live.txt").write_text(f"Live: {task['id']} forsøg {n}\n", encoding="utf-8")
+        if craft_on():
+            craft_patch = st.logs / "dsh-craft.patch.yml"
+            craft_patch.write_text(craft_proxy.dsh_patch(st.proj), encoding="utf-8")
+            cmd += ["--patch", str(craft_patch)]
         cmd += ["--permission-mode", "workspace-write", "--approval-policy", "never", "--json", "-"]
     live = WORKER == "dsh"
     final = {}
@@ -3493,6 +3512,9 @@ def run_claude_worker(st, task, prompt, log):
            "Bash(git reset:*)", "Bash(git rebase:*)", "Bash(git checkout:*)",
            "PowerShell(git commit:*)", "PowerShell(git push:*)", "PowerShell(git reset:*)",
            "PowerShell(git rebase:*)", "PowerShell(git checkout:*)"]
+    if craft_on():
+        cmd[cmd.index("--disallowedTools"):cmd.index("--disallowedTools")] = [f"mcp__{craft_proxy.NAME}"]
+        cmd += ["--mcp-config", craft_proxy.claude_config(st.proj)]
     if model:
         cmd += ["--model", model]
     final, rate, last = {}, {}, {"t": time.time()}
