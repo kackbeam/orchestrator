@@ -4,6 +4,7 @@ the cloud-provider configuration).
 No imports from either module, so both can use the same code without drift or an import cycle."""
 import json
 import os
+import re
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -45,6 +46,32 @@ MODEL_CONTEXT_K = {
     "moonshotai/kimi-k3.1-pro": 1024, "qwen/qwen4-35b-a3b": 1024, "stepfun-ai/step-5-preview": 1024,
     "thinkingmachines/inkling-2-mini": 1024, "thinkingmachines/inkling-2-small": 1024,
 }
+
+
+# ---------------------------------------------------------------- product work or repairs
+REPAIR_STREAK = 2   # so many repair milestones in a row give a warning
+_REPAIR_TITLE = re.compile(r"^\s*(?:M\d+\s*[–:-]\s*)?(?:ret|rettelser?|hærd)\b", re.I)
+
+
+def repair_share(m):
+    """How much of a milestone (0-1) repairs earlier work: review findings, tests and documentation, rather
+    than moving the goal forward. The planner marks each task ("kind"); for milestones planned before it did,
+    the title decides: "Ret ..." = all of it, a review mentioned later in the title = half."""
+    kinds = [t.get("kind") for t in m.get("tasks") or [] if t.get("kind") in ("product", "repair")]
+    if kinds:
+        return round(kinds.count("repair") / len(kinds), 2)
+    title = str(m.get("title") or "")
+    return 1.0 if _REPAIR_TITLE.search(title) else 0.5 if re.search(r"review", title, re.I) else 0.0
+
+
+def repair_streak(milestones):
+    """How many of the newest finished milestones in a row were at least half repairs."""
+    n = 0
+    for m in reversed([m for m in milestones if m.get("status") == "done"]):
+        if repair_share(m) < 0.5:
+            break
+        n += 1
+    return n
 
 
 def ntfy_target():

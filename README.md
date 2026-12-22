@@ -8,7 +8,7 @@ passes, and asks you at every milestone.
 It is built to run for many hours unattended, e.g. overnight, on a local model (Ollama), in
 the cloud (DeepSeek) or a mix. You follow along and answer from your phone.
 
-> What's new: [CHANGELOG.md](CHANGELOG.md) (What's new in 1.5).
+> What's new: [CHANGELOG.md](CHANGELOG.md) (What's new).
 > The user interface and the full manual ([BRUG.md](BRUG.md)) are in Danish. This page is
 > the English overview; the full English documentation is in the
 > 📖 **[wiki](https://github.com/kackbeam/orchestrator/wiki)**. *[Læs på dansk](README.da.md).*
@@ -117,7 +117,8 @@ left off.
 | ☁️ **Local, cloud or mixed** | Ollama model locally, DeepSeek in the cloud, NVIDIA NIM as cloud worker or planner, or cloud only (`--cloud-only`). If NVIDIA is down, the cloud worker switches to DeepSeek for the rest of the run. |
 | 🟠 **Claude Code as worker** | Choose Claude (Opus or Haiku) as the worker for every task: it runs on your Claude subscription, with no API cost. DeepSeek is then only used for reviews. If the subscription limit is reached, the run waits; if Claude isn't signed in, it asks you. |
 | 🕵️ **Cheat guard** | Stops if test files are changed without permission or diagnostic/mock code shows up. |
-| 🔍 **Review** | A cloud model reviews new tests, every finished milestone, and a worker that goes in circles. |
+| 🔍 **Review** | New tests are reviewed as soon as they pass, while the worker still has the task in mind, by DeepSeek, NVIDIA or a local model. A cloud model also reviews every finished milestone and a worker that goes in circles. |
+| 🔧 **New work or repairs** | The Plan tab shows how much of the time went to new work and how much to repairing earlier work. After two repair milestones in a row the planner is told to move the goal forward, and you are warned if it doesn't. |
 | ⭐ **Worker score** | After each milestone the worker model gets a short review and a 1–10 score, shown in the Plan tab with the counted facts behind it, in the question when the milestone is done, and under ⚙ (models in practice) with each milestone's score and review in a foldable list. Claude grades it by default (`ORCH_WORKER_SCORE`, or under ⚙); a project that keeps everything local gets a score calculated from the numbers. The model's average across all projects is shown next to it in the worker lists. |
 | 📱 **Phone web view** | Log, live view of the model, plan, answering questions, pause and settings. |
 | 🔔 **Push notifications** | Notification via ntfy when it stops, asks something or gets stuck. |
@@ -420,16 +421,22 @@ a short reason, never code.
   (Claude is the fallback). The
   guard only looks at what is committed now (staged vs HEAD), so commits made outside
   the orchestrator while the task ran are named in the log and not stopped.
-- **Test review and milestone review** with a cloud model. Important findings send the task
-  back to the worker once. The milestone review does not blame the milestone for commits you
+- **Test review** as soon as the worker's test passes. Important findings about the program go to
+  the worker once, in the same session; findings about how documentation is tested are only noted.
+  DeepSeek does it by default; NVIDIA or a local model can be chosen under ⚙ → Kontrol. Claude as
+  the worker runs the test itself, so its tests are reviewed when it is done.
+- **Milestone review** with a cloud model. The milestone review does not blame the milestone for commits you
   made yourself meanwhile.
-- **Sandbox.** The dsh worker runs in a sandbox. The test bridge only runs the test the
-  planner wrote, and no other commands.
+- **Sandbox.** The dsh worker runs in a sandbox. The test bridge only runs the test
+  command the planner wrote. The scripts that command starts may be written by the worker, and they
+  run outside the sandbox with your user's rights.
+- **API keys are not passed to tests** or to Claude as the worker, so they don't end up in a log by
+  accident. This does not stop hostile code: the keys are still in your Windows user environment.
 - **Secrets stay out of git:** `web-token.txt`, `notify.txt`, `projects.json` and everything
   under `.orch/logs/`.
 - **Cloud means sharing.** In cloud tasks, the project's code is sent to the cloud worker
-  (DeepSeek or NVIDIA NIM); the planner uses DeepSeek or NVIDIA NIM, and reviews always use
-  DeepSeek. Use `--no-cloud` if the code must not leave the machine. A
+  (DeepSeek or NVIDIA NIM); the planner uses DeepSeek or NVIDIA NIM, and reviews use
+  DeepSeek (the test review can use NVIDIA or a local model instead). Use `--no-cloud` if the code must not leave the machine. A
   [reverse engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering)
   project sends the decompiled code to the cloud too unless **Brug kun den lokale model** is
   ticked when it is made.
@@ -478,6 +485,10 @@ important:
 | `ORCH_LOOP_ABORT` | 8 | Stops the worker when it calls the same tool with the same arguments that many times in a row. A tip from the guard first gets a few calls to work; twice the limit always stops. `0` = never |
 | `ORCH_LOOP_REVIEWS` | 2 | Reviews by DeepSeek when the worker goes in circles, per attempt |
 | `ORCH_REVIEW_TESTS` | 1 | `0` turns test review off |
+| `ORCH_TEST_REVIEWER` | `deepseek` | Who reviews the tests: `deepseek`, `nvidia` or `local` (also works with `--no-cloud`) |
+| `ORCH_TEST_REVIEW_NVIDIA_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | The model when NVIDIA reviews the tests |
+| `ORCH_TEST_REVIEW_LOCAL_MODEL` | `qwen4-35b-64k:latest` | The Ollama model when a local model reviews the tests |
+| `ORCH_TEST_KEYS` | | Names of API keys the project's tests may have anyway, separated by commas |
 | `ORCH_REVIEW_MILESTONE` | 1 | `0` turns milestone review off |
 | `ORCH_DOC_GATE` | 1 | `0` turns off re-running the milestone's gate after the documentation step |
 | `ORCH_WORKER_SCORE` | `claude` | Who grades the worker model after each milestone: `claude`, `deepseek` or `0` (off) |
@@ -521,6 +532,7 @@ NIM as the cloud worker no cost is shown (it is unknown).
 | `liveproxy.py` | Proxy between worker and Ollama, so the live view can watch the model write. |
 | `kontekst.mjs` | Shows how much context the worker has used. |
 | `bench.py` / `bench_cases.py` | The model test and its fixed test tasks. |
+| `check.py` | Checks syntax, the page's JavaScript and all tests. `python check.py --install` runs it before every commit. |
 | `worker_score.py` | After each milestone: a short review and a 1-10 score of each worker model, from attempts, failed tests, repeated calls and tool errors. Claude grades it by default (⚙ → Karakter til workeren). An all-local project gets a calculated score. Shown in the Plan tab. |
 | `speed_test.py` | Speed test: the same prompt, 3 runs per model, without tools. Average in tokens/s. Can be started under ⚙ in the web view. |
 | `autostart.ps1` | Puts the shared web page in Windows' Startup folder. |

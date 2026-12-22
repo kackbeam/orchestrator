@@ -12,7 +12,7 @@ import subprocess
 import time
 from pathlib import Path
 
-TASK_KEYS = ("id", "title", "prompt", "files", "test", "done_when", "worker")
+TASK_KEYS = ("id", "title", "prompt", "files", "test", "done_when", "worker", "kind")
 MILESTONE_RESET = ("review", "worker_score", "doc_gate", "finished_at")
 NOT_ORCH = ("--", ".", ":(exclude).orch")
 

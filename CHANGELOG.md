@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+- **The planner reads the newest part of the documents:** `HANDOVER.md` and `analyse.md` grow with every milestone, and only
+  the start was sent along, so in a long project the planner saw old milestones and not the current state. It now gets the
+  introduction, status, next steps and the five newest milestones, plus a list of what was left out.
+- **The documentation step writes only what changed:** the milestone's own section, outdated general sections and the next
+  steps. Before, the model rewrote all of `HANDOVER.md` each time.
+- **Test review while the worker is still at it:** the test is reviewed the moment it passes, and the worker fixes the
+  findings in the same session instead of starting again with an empty context. Findings about how documentation is tested
+  are noted, but no longer send a task back.
+- **Choose who reviews the tests:** ⚙ → Kontrol → **Hvem laver test-reviewet**: DeepSeek, NVIDIA or a local model. A local
+  model also works with the cloud off. If NVIDIA is down, DeepSeek does it.
+- **New work or repairs:** the Plan tab shows how the time was spent and marks repair milestones with 🔧. After two in a row
+  the planner is told to move the goal forward, and the approval question warns if the next one is mostly repairs too.
+- **API keys are kept out of tests** and of Claude as the worker. `ORCH_TEST_KEYS` lets a project's tests have named ones.
+- **`check.py`:** checks syntax, the page's JavaScript and all tests, in parallel. `python check.py --install` runs it
+  before every commit.
+- **Fixes:** the push about the daily budget can be turned off; the logs of earlier attempts are kept when you answer a stuck
+  task; `Test-Path` and `Select-String` alone as a test now fail when nothing is found; a stuck task no longer stops the run
+  with a git error in projects that ignore `.orch`.
+
 ## What's new in 1.6
 
 - **A nicer dashboard:** the reverse engineering sheet is split into sections (Programmet, Dit spørgsmål, Hvor projektet skal ligge, Modeller og regler, Værktøjer), its fields show a focus ring and the dropdowns a custom arrow, and the Dokumentation tab marks the open file with a blue edge and sets its date in a pill.

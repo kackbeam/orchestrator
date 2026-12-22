@@ -8,7 +8,7 @@ består, og spørger dig ved hver milepæl.
 Den er lavet til at køre i mange timer uden opsyn, fx om natten, på en lokal model
 (Ollama), i skyen (DeepSeek) eller en blanding. Du følger med og svarer fra telefonen.
 
-> Ændringer: [CHANGELOG.md](CHANGELOG.md) (Hvad er nyt i 1.5).
+> Ændringer: [CHANGELOG.md](CHANGELOG.md) (Hvad er nyt).
 > Brugerfladen og dokumentationen er på dansk. Den fulde manual står i [BRUG.md](BRUG.md).
 > *[Read this in English](README.md).* · 📖 [Wiki (engelsk)](https://github.com/kackbeam/orchestrator/wiki)
 
@@ -116,7 +116,8 @@ hvor du slap.
 | ☁️ **Lokal, sky eller blandet** | Ollama-model lokalt, DeepSeek i skyen, NVIDIA NIM som cloud-worker eller planlægger, eller kun sky (`--cloud-only`). Er NVIDIA nede, skifter cloud-workeren selv til DeepSeek resten af kørslen. |
 | 🟠 **Claude Code som worker** | Vælg Claude (Opus eller Haiku) som worker til alle opgaver: den kører på dit Claude-abonnement uden API-pris. DeepSeek bruges så kun til reviews. Er abonnementets grænse nået, venter kørslen; mangler login, spørger den. |
 | 🕵️ **Snyd-vagt** | Stopper, hvis testfiler ændres uden lov, eller der dukker diagnose- og mock-kode op. |
-| 🔍 **Review** | En cloud-model gennemgår nye tests, hver færdig milepæl og en worker, der går i ring. |
+| 🔍 **Review** | Nye tests gennemgås, så snart de består, mens workeren stadig har opgaven i hovedet, af DeepSeek, NVIDIA eller en lokal model. En cloud-model gennemgår også hver færdig milepæl og en worker, der går i ring. |
+| 🔧 **Nyt arbejde eller reparation** | Plan-fanen viser, hvor meget af tiden der gik til nyt arbejde, og hvor meget til at reparere tidligere arbejde. Efter to reparationsmilepæle i træk får planlæggeren besked på at flytte målet fremad, og du bliver advaret, hvis den ikke gør det. |
 | ⭐ **Worker-karakter** | Efter hver milepæl får worker-modellen et kort review og en karakter fra 1 til 10, vist på Plan-fanen med tallene bag, i spørgsmålet når milepælen er færdig, og under ⚙ (modeller i praksis) med hver milepæls karakter og review i en liste, der kan foldes ud. Claude bedømmer som standard (`ORCH_WORKER_SCORE`, eller under ⚙); et projekt, der kun kører lokalt, får en karakter regnet ud fra tallene. Modellens gennemsnit på tværs af alle projekter vises ved den i worker-listerne. |
 | 📱 **Webside til telefonen** | Log, live-visning af modellen, plan, svar på spørgsmål, pause og indstillinger. |
 | 🔔 **Push-beskeder** | Besked via ntfy, når den stopper, spørger om noget eller sidder fast. |
@@ -414,16 +415,22 @@ kort grund, aldrig kode.
   Du kan committe alligevel, sende ændringen tilbage, stoppe, eller få den valgte planlægger
   til at analysere den (Claude som reserve). Vagten ser kun på det, der committes nu (staged mod HEAD), så commits
   lavet uden om orchestratoren, mens opgaven kørte, nævnes i loggen og stoppes ikke.
-- **Test-review og milepæls-review** med en cloud-model. Vigtige fund sender opgaven
-  tilbage til workeren én gang. Milepæls-reviewet bebrejder ikke milepælen commits, du selv
+- **Test-review**, så snart workerens test består. Vigtige fund om programmet går til workeren én
+  gang, i samme session; fund om, hvordan dokumentation testes, noteres kun. DeepSeek laver det som
+  standard; NVIDIA eller en lokal model kan vælges under ⚙ → Kontrol. Claude som worker kører selv
+  testen, så dens tests gennemgås, når den er færdig.
+- **Milepæls-review** med en cloud-model. Milepæls-reviewet bebrejder ikke milepælen commits, du selv
   har lavet undervejs.
-- **Sandkasse.** dsh-workeren kører i en sandkasse. Test-broen kører kun den test,
-  planlæggeren har skrevet, og ingen andre kommandoer.
+- **Sandkasse.** dsh-workeren kører i en sandkasse. Test-broen kører kun den
+  testkommando, planlæggeren har skrevet. De scripts, kommandoen starter, kan være skrevet af
+  workeren, og de kører uden for sandkassen med din brugers rettigheder.
+- **API-nøgler gives ikke videre til tests** eller til Claude som worker, så de ikke havner i en log
+  ved et uheld. Det stopper ikke ondsindet kode: nøglerne ligger stadig i dit Windows-brugermiljø.
 - **Hemmeligheder holdes ude af git:** `web-token.txt`, `notify.txt`, `projects.json` og alt
   under `.orch/logs/`.
 - **Cloud betyder deling.** I cloud-opgaver bliver projektets kode sendt til cloud-workeren
   (DeepSeek eller NVIDIA NIM); planlæggeren bruger DeepSeek eller NVIDIA NIM, og reviews bruger
-  altid DeepSeek. Brug `--no-cloud`, hvis koden ikke må forlade maskinen. Et
+  DeepSeek (test-reviewet kan i stedet bruge NVIDIA eller en lokal model). Brug `--no-cloud`, hvis koden ikke må forlade maskinen. Et
   [reverse engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering-da)-projekt
   sender også den oversatte kildekode til skyen, medmindre **Brug kun den lokale model** er
   sat, da det bliver lavet.
@@ -471,6 +478,10 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_LOOP_ABORT` | 8 | Stopper workeren, når den kalder det samme værktøj med de samme argumenter så mange gange i træk. Et tip fra vagten får først nogle kald til at virke; det dobbelte af grænsen stopper altid. `0` = aldrig |
 | `ORCH_LOOP_REVIEWS` | 2 | Reviews fra DeepSeek, når workeren går i ring, pr. forsøg |
 | `ORCH_REVIEW_TESTS` | 1 | `0` slår test-review fra |
+| `ORCH_TEST_REVIEWER` | `deepseek` | Hvem der laver test-reviewet: `deepseek`, `nvidia` eller `local` (virker også med `--no-cloud`) |
+| `ORCH_TEST_REVIEW_NVIDIA_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | Modellen, når NVIDIA laver test-reviewet |
+| `ORCH_TEST_REVIEW_LOCAL_MODEL` | `qwen4-35b-64k:latest` | Ollama-modellen, når en lokal model laver test-reviewet |
+| `ORCH_TEST_KEYS` | | Navne på API-nøgler, som projektets tests gerne må få alligevel, adskilt af komma |
 | `ORCH_REVIEW_MILESTONE` | 1 | `0` slår milepæls-review fra |
 | `ORCH_DOC_GATE` | 1 | `0` slår genkørslen af milepælens gate efter dokumentationstrinnet fra |
 | `ORCH_WORKER_SCORE` | `claude` | Hvem der giver worker-modellen karakter efter hver milepæl: `claude`, `deepseek` eller `0` (fra) |
@@ -512,6 +523,7 @@ cloud-worker vises ingen pris (den er ukendt).
 | `liveproxy.py` | Proxy mellem worker og Ollama, så live-visningen kan se modellen skrive. |
 | `kontekst.mjs` | Viser, hvor meget kontekst workeren har brugt. |
 | `bench.py` / `bench_cases.py` | Modeltesten og dens faste testopgaver. |
+| `check.py` | Tjekker syntaks, sidens JavaScript og alle tests. `python check.py --install` kører det før hvert commit. |
 | `worker_score.py` | Efter hver milepæl: et kort review og en karakter fra 1 til 10 til hver worker-model ud fra forsøg, fejlede tests, gentagne kald og værktøjsfejl. Claude bedømmer som standard (⚙ → Karakter til workeren). Et rent lokalt projekt får en beregnet karakter. Vises på fanen Plan. |
 | `speed_test.py` | Hastighedstest: samme prompt, 3 kørsler pr. model, uden værktøjer. Gennemsnit i tok/s. Kan startes under ⚙ på websiden. |
 | `autostart.ps1` | Lægger den fælles webside i Windows' Startup-mappe. |

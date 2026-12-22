@@ -16,7 +16,7 @@ Usage:
 import base64, argparse, datetime, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, urllib.error, urllib.request
 from pathlib import Path
 import urllib.parse
-from orch_common import cloud_config, WORKER_RULES, parse_cloud_pool, bench_score
+from orch_common import cloud_config, WORKER_RULES, parse_cloud_pool, bench_score, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
 
 # ---------------------------------------------------------------- settings from the web page
 # The phone page's ⚙ tab saves <project>/.orch/settings.json. The `run` child reads it here,
@@ -33,6 +33,8 @@ SETTINGS_ENV = {
     "cloud_max": "ORCH_CLOUD_MAX", "review_milestone": "ORCH_REVIEW_MILESTONE",
     "review_tests": "ORCH_REVIEW_TESTS", "worker_timeout_min": "ORCH_WORKER_TIMEOUT_MIN",
     "notify_hours": "ORCH_NOTIFY_HOURS", "vision_model": "ORCH_VISION_MODEL",
+    "test_reviewer": "ORCH_TEST_REVIEWER", "test_review_nvidia_model": "ORCH_TEST_REVIEW_NVIDIA_MODEL",
+    "test_review_local_model": "ORCH_TEST_REVIEW_LOCAL_MODEL",
     "worker_score": "ORCH_WORKER_SCORE", "worker_extra_rules": "ORCH_WORKER_EXTRA_RULES", "cloud_pool": "ORCH_CLOUD_POOL",
 }
 
@@ -172,6 +174,9 @@ LIVE_CLOUD = None
 REVIEW_MILESTONE = os.environ.get("ORCH_REVIEW_MILESTONE", "1") != "0"
 REVIEW_TESTS = os.environ.get("ORCH_REVIEW_TESTS", "1") != "0"
 REVIEWER = None      # CloudReviewer when the cloud is on
+# Who reviews the tests: deepseek (default, the REVIEWER above) | nvidia | local. Milestone and failure
+# reviews stay on DeepSeek. A local reviewer also works with the cloud off.
+TEST_REVIEWER = None # set in start_test_reviewer
 CLOUD_SPENT = {"in": 0, "cache": 0, "out": 0, "usd": 0.0}
 # USD per 1M tokens (peak), from DeepSeek's price page 2026-12: cache hit, cache miss, output.
 # Off-peak is half: outside 01-04 and 06-10 UTC on weekdays.
@@ -330,10 +335,6 @@ def notify_target():
     return v.rstrip("/") if v.startswith("http") else "https://ntfy.sh/" + v
 
 
-PUSH_DEFAULTS = {"on": True, "events": {"question": True, "error": True, "done": True, "long": True, "loop": True},
-                 "quiet": {"on": False, "from": "22:00", "to": "07:00", "allow": "urgent"}}
-
-
 def push_prefs():
     """Push choices from the web page (.orch/push.json); read on every push, so they apply at once."""
     p = json.loads(json.dumps(PUSH_DEFAULTS))
@@ -417,7 +418,7 @@ def _send_push(msg, priority, cat, actions=None):
 
 def notify(msg, priority=4, cat="info", actions=None):
     """Send a short push message, as the web page's push choices allow. Never raises:
-    a failed push must not stop the run. cat: question, error, done, long, loop, test."""
+    a failed push must not stop the run. cat: question, error, done, long, loop, budget, test."""
     if not notify_target():
         return False
     p = push_prefs()
@@ -563,6 +564,31 @@ def start_reviews():
         REVIEWER = CloudReviewer(None)   # reviews always use the DeepSeek planner model
         say("Cloud-review: " + ", ".join(n for n, on in (("milepæle", REVIEW_MILESTONE),
                                                           ("nye/ændrede tests", REVIEW_TESTS)) if on))
+
+
+def start_test_reviewer(cloud_allowed):
+    """Pick the model that reviews the tests, as chosen under ⚙. `cloud_allowed` is False with --no-cloud:
+    then only a local model may see the code."""
+    global TEST_REVIEWER
+    TEST_REVIEWER = None
+    if not REVIEW_TESTS:
+        return
+    who = os.environ.get("ORCH_TEST_REVIEWER", "").strip().lower() or "deepseek"
+    if who == "local":
+        TEST_REVIEWER = LocalReviewer()
+    elif who == "nvidia" and not cloud_allowed:
+        say("Test-review: slået fra (NVIDIA er valgt, men cloud er slået fra)")
+        return
+    elif who == "nvidia" and not cloud_config("nvidia")["key"]:
+        say("Test-review: NVIDIA_API_KEY mangler" + ("; bruger DeepSeek" if REVIEWER else ", så det er slået fra"))
+        TEST_REVIEWER = REVIEWER
+    elif who == "nvidia":
+        TEST_REVIEWER = NvidiaReviewer()
+    else:
+        TEST_REVIEWER = REVIEWER
+        return   # start_reviews has said it
+    if TEST_REVIEWER is not REVIEWER:
+        say(f"Test-review: {TEST_REVIEWER.label} ({TEST_REVIEWER.model}), gratis")
 
 
 def start_cloud(st, enabled):
@@ -822,7 +848,7 @@ def task_base(st, task):
     if task.get("attempts", 0) == 0 or not ok:
         task["base"], task["started_at"] = head, time.time()
         for k in ("long_notified", "had_fail", "test_review_retry", "review_notes", "_fail_reviews",
-                  "_infra"):
+                  "_infra", "attempts_before", "_test_review"):
             task.pop(k, None)
     return task["base"]
 
@@ -1062,6 +1088,12 @@ FINDINGS_SCHEMA = {
     "additionalProperties": False,
 }
 
+# A test review also says what each finding is about: weak checks of documentation never send a task back.
+TEST_FINDINGS_SCHEMA = json.loads(json.dumps(FINDINGS_SCHEMA))
+_F = TEST_FINDINGS_SCHEMA["properties"]["findings"]["items"]
+_F["properties"]["about"] = {"type": "string", "enum": ["product", "documentation"]}
+_F["required"].append("about")
+
 TEST_REVIEW_SYSTEM = """You review the TEST of one task in an orchestrated project, not the
 product code. A local model wrote it; the orchestrator trusts the test to decide whether
 the task is done, so a weak test lets broken work through. Check:
@@ -1076,6 +1108,9 @@ the task is done, so a weak test lets broken work through. Check:
 - does it clean up processes and temp files?
 severity "important" only for problems that make the test unreliable or not test the
 requirement; everything else "minor". At most 5 findings, none if the test is sound.
+about "documentation" when the finding is about how the test checks documentation (README,
+HANDOVER.md, analyse.md, a manual, a documentation gate) or a report file under findings/;
+"product" when it is about the program's own behaviour.
 Write summary, problem and fix in Danish, short and concrete."""
 
 MILESTONE_REVIEW_SYSTEM = """You are a senior reviewer. Review the complete diff of one
@@ -1097,11 +1132,17 @@ SKIP_REVIEW_RE = re.compile(r"(?:^|/)(?:third_party|vendor|node_modules|findings
                             r"|\.min\.js$|\.(?:png|bmp|jpg|gif|wasm|bin|zip|nes|mpq|dll|exe)$", re.I)
 
 
-def changed_test_files(st, task, base):
-    """Test files (by name or named in the test command) added or changed since base."""
+def changed_test_files(st, task, base, staged=True):
+    """Test files (by name or named in the test command) added or changed since base. With staged=False:
+    in the working tree, new files included (the worker is not done, so nothing is staged yet)."""
     referenced = {norm_path(f) for f in SCRIPT_RE.findall(task.get("test", ""))}
     out = []
-    for line in git(st.proj, "diff", "--cached", "--name-status", base, check=False).splitlines():
+    lines = git(st.proj, "-c", "core.quotepath=false", "diff", *(["--cached"] if staged else []),
+                "--name-status", base, check=False).splitlines()
+    if not staged:
+        lines += ["A\t" + f for f in git(st.proj, "-c", "core.quotepath=false", "ls-files", "--others",
+                                         "--exclude-standard", check=False).splitlines()]
+    for line in lines:
         parts = line.split("\t")
         if len(parts) < 2 or parts[0][0] not in "AMR":
             continue
@@ -1132,21 +1173,42 @@ def show_findings(found):
         print(f"   {mark} {f['file']}: {f['problem']}\n       → {f['fix']}")
 
 
-def review_test(st, task, base):
-    """Review the tests this task added or changed. Returns the important findings."""
-    files = changed_test_files(st, task, base)
-    if not (REVIEWER and REVIEW_TESTS and files):
+def test_files_sig(st, files):
+    """Which test files with which content: a review of the same thing is not asked for twice."""
+    import hashlib
+    h = hashlib.sha256()
+    for f in sorted(files):
+        h.update(f.encode("utf-8", "replace") + b"\0")
+        try:
+            h.update((st.proj / f).read_bytes())
+        except OSError:
+            pass
+    return h.hexdigest()[:16]
+
+
+def sends_back(found):
+    """The findings worth a new round by the worker: important, and about the product."""
+    return [f for f in found if f["severity"] == "important" and f.get("about") != "documentation"]
+
+
+def review_test(st, task, base, staged=True):
+    """Review the tests this task added or changed. Returns the findings that send the task back."""
+    files = changed_test_files(st, task, base, staged)
+    if not (TEST_REVIEWER and REVIEW_TESTS and files):
         return []
+    sig, old = test_files_sig(st, files), task.get("_test_review") or {}
+    if old.get("sig") == sig:   # reviewed while the worker was at it, and not changed since
+        return old["found"]
     body = []
     for f in files:
         body.append(f"## {f} (hele filen)\n```\n{read(st.proj / f, 60000)}\n```")
-        d = git(st.proj, "diff", "--cached", "--no-color", base, "--", f, check=False)
+        d = git(st.proj, "diff", *(["--cached"] if staged else []), "--no-color", base, "--", f, check=False)
         if d and not d.startswith("diff --git a/dev/null"):
             body.append(f"## Ændringer i {f} i denne opgave\n```diff\n{d[:30000]}\n```")
     user = (f"# OPGAVE {task['id']}: {task['title']}\n{task['prompt'][:8000]}\n\n"
             f"# FÆRDIG NÅR\n{task['done_when']}\n\n# TESTKOMMANDO\n{task['test']}\n\n"
             + "\n\n".join(body))
-    r = REVIEWER.review(st, task["id"] + " test", TEST_REVIEW_SYSTEM, user, FINDINGS_SCHEMA)
+    r = TEST_REVIEWER.review(st, task["id"] + " test", TEST_REVIEW_SYSTEM, user, TEST_FINDINGS_SCHEMA)
     if not r:
         return []
     found = r.get("findings", [])
@@ -1156,7 +1218,39 @@ def review_test(st, task, base):
         task.setdefault("review_notes", []).extend(found)
     else:
         say(f"  test-review: ingen fund ({r.get('summary', '')[:120]})")
-    return [f for f in found if f["severity"] == "important"]
+    back = sends_back(found)
+    task["_test_review"] = {"sig": sig, "found": back}
+    return back
+
+
+REVIEW_CLOCK = {"since": None, "total": 0.0}   # time the worker has waited for a test review
+
+
+def review_wait_s():
+    """Seconds spent waiting for test reviews; they do not count in the worker's time limit."""
+    since = REVIEW_CLOCK["since"]
+    return REVIEW_CLOCK["total"] + (time.time() - since if since else 0)
+
+
+def bridge_test_review(st, task):
+    """The worker's test has just passed: review it now, while the worker still knows the task, instead of
+    sending the finished task back to a new worker with an empty context. Once per task; returns the text
+    for the worker ("" = nothing to fix)."""
+    if not (TEST_REVIEWER and REVIEW_TESTS and task.get("base")) or task.get("_test_review") \
+            or task.get("test_review_retry"):
+        return ""
+    REVIEW_CLOCK["since"] = time.time()
+    try:
+        found = review_test(st, task, "HEAD", staged=False)
+    finally:
+        REVIEW_CLOCK["total"], REVIEW_CLOCK["since"] = review_wait_s(), None
+    if not found:
+        return ""
+    task["_test_review"]["told"] = True
+    say("    ↩ test-reviewet fandt vigtige problemer: workeren får dem med det samme")
+    return ("\n\nTESTEN BESTOD, MEN OPGAVEN ER IKKE FÆRDIG: et review af testen fandt problemer. Ret testen eller "
+            "koden, så testen virkelig tester 'færdig når' og er stabil (svæk den ikke), og kør så testen igen:\n"
+            + "\n".join(f"- {f['file']}: {f['problem']} -> {f['fix']}" for f in found))
 
 
 def milestone_base(st, m):
@@ -1928,6 +2022,7 @@ TASK_SCHEMA = {
         "test": {"type": "string"},
         "done_when": {"type": "string"},
         "worker": {"type": "string", "enum": ["local", "cloud"]},
+        "kind": {"type": "string", "enum": ["product", "repair"]},
     },
     "required": ["id", "title", "prompt", "files", "test", "done_when"],
     "additionalProperties": False,
@@ -1962,9 +2057,14 @@ SUMMARY_SCHEMA = {
     "type": "object",
     "properties": {
         "analyse_section": {"type": "string"},
-        "handover_md": {"type": "string"},
+        "handover_section": {"type": "string"},
+        "handover_updates": {"type": "array", "items": {
+            "type": "object",
+            "properties": {"heading": {"type": "string"}, "content": {"type": "string"}},
+            "required": ["heading", "content"], "additionalProperties": False}},
+        "next_steps": {"type": "string"},
     },
-    "required": ["analyse_section", "handover_md"],
+    "required": ["analyse_section", "handover_section", "handover_updates", "next_steps"],
     "additionalProperties": False,
 }
 
@@ -2128,6 +2228,10 @@ def json_object(text):
 
 class LocalPlanner:
     name = "local"
+    model = LOCAL_MODEL
+    num_ctx = 65536   # None = as the model itself declares
+    options = {}      # more Ollama options
+    timeout = 3600    # seconds without a word from the model
 
     def call(self, system, user, schema, effort=None):
         last = None
@@ -2148,11 +2252,11 @@ class LocalPlanner:
 
     def _once(self, system, user, schema):
         out = ollama_chat({
-            "model": LOCAL_MODEL, "format": schema,
-            "options": {"num_ctx": 65536},
+            "model": self.model, "format": schema,
+            "options": {**({"num_ctx": self.num_ctx} if self.num_ctx else {}), **self.options},
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": user}],
-        }, 3600)
+        }, self.timeout)
         say(f"  lokal planner: {out.get('prompt_eval_count')} ind / {out.get('eval_count')} ud tokens")
         return out
 
@@ -2179,8 +2283,13 @@ web access. Every task starts with a fresh, empty context. Therefore each task m
   if the task really works (behaviour, not just "it compiles"), printing a short
   result. Tests should write details to findings\\*.txt. The test already runs inside
   PowerShell: never wrap it in `powershell -Command "..."`. Anything beyond a single
-  command belongs in a Python script (e.g. `python tools\\x.py --check`);
-- list the files it will create or change in `files`.
+  command belongs in a Python script (e.g. `python tools\\x.py --check`). If you still
+  chain commands, put `; if ($LASTEXITCODE -ne 0) { exit 1 }` after each one, or only the
+  last one counts;
+- list the files it will create or change in `files`;
+- have a `kind`: "product" if someone who only uses the finished program would notice the
+  difference (a new feature, a fault fixed); "repair" for all work on tests, gates, regression
+  runs, documentation or review findings about them, also when it is new or the user asked for it.
 The worker runs in a sandbox (workspace-write): it can read and write the project
 folder, but writes to the registry and to anything outside the project are denied,
 and it may not be able to launch GUI programs. The `test` is run by the
@@ -2215,13 +2324,19 @@ does not, how it was tested). It must start with the heading given under SECTION
 It REPLACES any section analyse.md already has for this milestone (shown under EXISTING
 SECTION, often written by the milestone's own documentation task): keep every still-true
 fact and the exact wording of its key terms, since the milestone's own tests may check
-them, and extend it rather than rewrite it. handover_md: the COMPLETE new HANDOVER.md,
-keeping all still-valid facts and key terms from the old one, updating status, adding the
-milestone, and ending with "Næste 3 skridt". Copy text about earlier milestones, sections the
-user wrote and the introduction unchanged unless a fact in it is no longer true; sections for
-other milestones ("## M<n> – ...") are put back word for word anyway. Never reword existing
-text to get around a test's forbidden words. Be factual: only claim what task results and
-tests show. Commits listed as made by the user outside the orchestrator are not the
+them, and extend it rather than rewrite it.
+HANDOVER.md is what the next planner and worker read first. You do not write the whole file,
+only what this milestone changes; everything else stays as it is:
+- handover_section: this milestone's section, short (at most about 25 lines): what changed, how
+  it was tested, open issues. It starts with the heading under SECTION HEADING and replaces an
+  existing section for the milestone (keep the exact wording of its key terms).
+- handover_updates: existing sections that are no longer true after this milestone, typically
+  "## Status": "heading" copied exactly from OLD HANDOVER.md, "content" the complete new text
+  of the section without the heading. Never a section of another milestone ("## M<n> – ...") or
+  text the user wrote, unless a fact in it is wrong. Empty list when nothing needs it.
+- next_steps: the text under "## Næste 3 skridt": the three next steps towards the goal.
+Never reword existing text to get around a test's forbidden words. Be factual: only claim what
+task results and tests show. Commits listed as made by the user outside the orchestrator are not the
 milestone's work: do not credit them to it."""
 
 
@@ -2415,6 +2530,119 @@ class CloudReviewer(DeepSeekPlanner):
         return data
 
 
+PLANNER_MILESTONES = 5   # the newest milestones the planner reads in full in HANDOVER.md and analyse.md
+NEXT_STEPS = "Næste 3 skridt"
+
+
+def doc_sections(text):
+    """The text cut at its level 1 and 2 headings: [(heading line, whole section)]. The text before the
+    first heading has the heading "". Joined, the sections are the text again. A "#" line inside a
+    code block is not a heading."""
+    out, fence = [["", ""]], False
+    for l in text.splitlines(keepends=True):
+        if re.match(r"\s*(```|~~~)", l):
+            fence = not fence
+        if not fence and re.match(r"#{1,2}\s", l):
+            out.append([l.strip(), ""])
+        out[-1][1] += l
+    return [(h, t) for h, t in out if t]
+
+
+def section_milestone(heading):
+    """The milestone number of "## M34 – ..." or "## M34.T2 – ...", else None."""
+    mt = re.match(r"#{1,2}\s+M(\d+)(?!\w)", heading)
+    return int(mt.group(1)) if mt else None
+
+
+def doc_excerpt(text, limit, milestones=PLANNER_MILESTONES):
+    """At most about `limit` characters of a project document, for the planner. The documents grow with
+    every milestone and the newest part is at the end, so the start of the file alone would hide it.
+    Kept, most important first: next steps and status, the introduction, the newest milestones, the other
+    general sections. They come in the file's own order, followed by a list of what was left out."""
+    if len(text) <= limit:
+        return text
+    secs = doc_sections(text)
+    nums = sorted({n for h, _ in secs if (n := section_milestone(h)) is not None}, reverse=True)[:milestones]
+
+    def rank(i):
+        h = secs[i][0]
+        n = section_milestone(h)
+        if n is not None:
+            return (2, nums.index(n), i) if n in nums else None
+        if re.search(r"næste.*skridt|\bstatus\b", h, re.I):
+            return (0, 0, -i)
+        return (1, 0, i) if i == 0 or h.startswith("# ") else (3, 0, i)
+    kept, left, cap = {}, limit, max(1000, limit // 4)
+    for r, i in sorted((r, i) for i in range(len(secs)) if (r := rank(i)) is not None):
+        t = secs[i][1]
+        room = min(left, cap)
+        if len(t) > room:
+            if room < 500:
+                continue
+            t = t[:room].rstrip() + "\n...[afsnittet er afkortet]\n"
+        kept[i] = t
+        left -= len(t)
+    gone = [secs[i][0].lstrip("# ")[:90] for i in range(len(secs)) if i not in kept]
+    out = "".join(kept[i] if kept[i].endswith("\n") else kept[i] + "\n" for i in sorted(kept))
+    if gone:
+        out += (f"\n[{len(gone)} ældre eller mindre vigtige afsnit er udeladt her; de står i filen: "
+                + "; ".join(gone[-40:]) + "]\n")
+    return out
+
+
+class NvidiaReviewer(NvidiaPlanner):
+    """Test reviews on NVIDIA's free endpoints. They are often slow or down: DeepSeek then takes the review,
+    if it is allowed in this run."""
+    name = "nvidia-review"
+
+    def __init__(self):
+        cfg = cloud_config("nvidia")
+        self.URL, self.key, self.max_tokens = cfg["base_url"], cfg["key"], cfg["max_tokens"]
+        self.model = os.environ.get("ORCH_TEST_REVIEW_NVIDIA_MODEL", "").strip() or self.DEFAULT_MODEL
+        self.last_usage = {}
+
+    def review(self, st, what, system, user, schema):
+        say(f"  ☁ review ({what}) med {self.model} (NVIDIA) ...")
+        try:
+            data = norm_findings(pcall(self, f"review ({what})", system, user, schema))
+        except Exception as e:
+            if REVIEWER and not os.environ.get("ORCH_NO_FALLBACK"):
+                say(f"  NVIDIA kunne ikke lave reviewet ({_short(str(e), 120)}): DeepSeek tager det")
+                return REVIEWER.review(st, what, system, user, schema)
+            say(f"  review sprunget over: {e}")
+            return None
+        u = self.last_usage or {}
+        ledger({"task": f"review:{what}", "model": self.model, "in": u.get("prompt_tokens") or 0, "cache": 0,
+                "out": u.get("completion_tokens") or 0, "usd": 0})
+        return data
+
+
+class LocalReviewer(LocalPlanner):
+    """Test reviews on a local Ollama model: free, and the code stays on the machine. The worker waits for
+    the review, so the graphics card is free, but another model than the worker's must be loaded first."""
+    name = "local-review"
+    label = "lokal"
+    options = {"num_predict": 16000}   # a model that goes round in circles must not hold up the worker
+    timeout = 900
+
+    def __init__(self):
+        self.model = os.environ.get("ORCH_TEST_REVIEW_LOCAL_MODEL", "").strip() or LOCAL_MODEL
+        # The worker's own model is asked with the context it is loaded with, so it is not loaded again.
+        same = WORKER == "dsh" and self.model.removesuffix(":latest") == worker_model_name().removesuffix(":latest")
+        self.num_ctx = None if same else 65536
+        self.max_chars = 150_000   # about 45k tokens; Ollama silently cuts the start off a longer prompt
+
+    def review(self, st, what, system, user, schema):
+        say(f"  🏠 review ({what}) med {self.model} (lokal) ...")
+        if len(user) > self.max_chars:
+            user = user[:self.max_chars] + "\n...[afkortet]"
+        try:
+            return norm_findings(pcall(self, f"review ({what})", system, user, schema))
+        except Exception as e:
+            say(f"  review sprunget over: {e}")
+            return None
+
+
 def project_context(st, limit=60000):
     files = git(st.proj, "ls-files", check=False).splitlines()
     tree = "\n".join(files[:300]) + ("\n..." if len(files) > 300 else "")
@@ -2431,10 +2659,10 @@ def project_context(st, limit=60000):
         {st.data['goal']}
 
         # HANDOVER.md
-        {read(st.proj / 'HANDOVER.md', limit)}
+        {doc_excerpt(read(st.proj / 'HANDOVER.md'), limit)}
 
-        # analyse.md (start)
-        {read(st.proj / 'analyse.md', limit // 3)}
+        # analyse.md (the newest milestones)
+        {doc_excerpt(read(st.proj / 'analyse.md'), limit // 3)}
 
         # git log
         {git(st.proj, 'log', '--oneline', '-30', check=False)}
@@ -2708,7 +2936,8 @@ def run_worker(st, task, note=""):
   (browser, emulator, programmer med vindue, registry), og når du vil tjekke, om du er
   færdig. Ret fejl og kør igen; højst {BRIDGE_MAX_RUNS} gange i dette forsøg. Den kan
   tage flere minutter; giver den exit-kode 3, så hent resultatet med kommandoen, den
-  skriver. Den kører kun opgavens test, ikke andre kommandoer.
+  skriver. Exit-kode 4: testen bestod, men et review af den fandt noget, du skal rette
+  (står i output); ret det, og kør den igen. Den kører kun opgavens test, ikke andre kommandoer.
 SE ET BILLEDE: `python {bridge.vision_helper.relative_to(st.proj)} <billedfil> "<spørgsmål>"`
   En billedmodel beskriver billedet som tekst (al tekst ordret, layout, farver, om det
   ser sort/tomt/forkert ud) og svarer på dit spørgsmål, fx et screenshot fra testen.
@@ -2831,11 +3060,17 @@ def claude_escalate_after():
         return 0
 
 
+def tries(task):
+    """Attempts since the task started or since the user's last answer to a stuck task. The limits count
+    these; task["attempts"] goes on, so the logs (<id>-<n>.*) of the earlier attempts are not overwritten."""
+    return task.get("attempts", 0) - task.get("attempts_before", 0)
+
+
 def claude_escalates(task):
     """Does this attempt go to Claude Code? Only with dsh, after N failed attempts, if claude is installed."""
     k = claude_escalate_after()
     # attempts is already counted up for the attempt about to run
-    return bool(WORKER == "dsh" and k and task.get("attempts", 0) > k and shutil.which("claude"))
+    return bool(WORKER == "dsh" and k and tries(task) > k and shutil.which("claude"))
 
 
 def on_claude(task):
@@ -2864,11 +3099,24 @@ def _claude_tool_line(name, inp):
     return f"{name.lower()}: {_short(str(v), 150)}" if v else name.lower()
 
 
+# Keys the orchestrator itself uses. A test runs outside the sandbox and may be a script the worker
+# wrote, and test output goes to the logs and the reviews, so tests and Claude workers do not get them.
+# ORCH_TEST_KEYS="NAME,NAME" lets a project's tests have some of them after all.
+SECRET_ENV = {"DEEPSEEK_API_KEY", "NVIDIA_API_KEY", "ANTHROPIC_API_KEY", "OLLAMA_API_KEY", "ORCH_CLOUD_API_KEY",
+              "ORCH_NTFY"}
+
+
+def env_without_keys():
+    allowed = {x.strip().upper() for x in os.environ.get("ORCH_TEST_KEYS", "").split(",") if x.strip()}
+    drop = (SECRET_ENV | {os.environ.get("ORCH_CLOUD_API_KEY_ENV", "").strip().upper()}) - allowed
+    return {k: v for k, v in os.environ.items() if k.upper() not in drop}
+
+
 def claude_cli_env():
     """Environment for `claude -p`: without ANTHROPIC_API_KEY, which the orchestrator loads for its
     API fallback. With the key set, Claude Code bills the API account instead of the user's
     subscription (and fails with "Credit balance is too low" when that account has no credits)."""
-    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+    env = {k: v for k, v in env_without_keys().items() if k.upper() != "ANTHROPIC_API_KEY"}
     env["PYTHONIOENCODING"] = "utf-8"
     return env
 
@@ -2926,7 +3174,7 @@ def run_claude_worker(st, task, prompt, log):
     model = claude_worker_model()
     if WORKER != "claude":
         say(f"    🟠 eskalering: forsøg {n} kører på Claude Code"
-            f"{' (' + model + ')' if model else ''} efter {n - 1} fejlede forsøg (dit abonnement)")
+            f"{' (' + model + ')' if model else ''} efter {tries(task) - 1} fejlede forsøg (dit abonnement)")
     # The session is saved (no --no-session-persistence) so the user can open it afterwards
     # with `claude --resume <id>` in the project folder; the id is written to the log.
     cmd = [shutil.which("claude"), "-p", "--output-format", "stream-json", "--verbose",
@@ -3025,11 +3273,11 @@ def _drive_worker(cmd, prompt, live, final, log, st):
                                       args=(p.stdout, log(".events.jsonl"), final), daemon=True)
             reader.start()
         t0 = time.time()
-        last_beat = t0
+        last_beat, waited = t0, review_wait_s()
         try:
             while p.poll() is None:
                 time.sleep(5)
-                mins = (time.time() - t0) / 60
+                mins = (time.time() - t0 - (review_wait_s() - waited)) / 60
                 if mins > worker_timeout_min():
                     kill_tree(p.pid)
                     say(f"  worker stoppet efter {worker_timeout_min()} min (timeout)")
@@ -3292,6 +3540,10 @@ def clean_test(test):
     return "; if ($LASTEXITCODE -ne 0) { exit 1 }; ".join(keep), dropped
 
 
+# These print their answer (False, or nothing) but always "succeed", so alone they can never fail.
+_ANSWER_ONLY = re.compile(r"^\s*(?:Test-Path|Select-String)\b[^;|\n]*$", re.I)
+
+
 def test_script(test):
     """Turn a task's test command into a .ps1 body.
 
@@ -3301,6 +3553,8 @@ def test_script(test):
     m = _PS_WRAPPER.match(test)
     if m:
         test = m.group("dq") if m.group("dq") is not None else m.group("sq").replace("''", "'")
+    if _ANSWER_ONLY.match(test):
+        return f"$__r = {test.strip()}\n$__r\nif (-not $__r) {{ exit 1 }}\nexit 0\n"
     # Same exit code rule as -Command: 1 when the last command failed, else 0.
     return test + "\n$__ok = $?\nif (-not $__ok) { exit 1 }\nexit 0\n"
 
@@ -3369,7 +3623,7 @@ def exec_test(st, task, tag):
     # Python scripts in tests then print UTF-8, which we decode as UTF-8; otherwise æøå arrive
     # garbled (cp1252 in a pipe).
     rc, sout, serr = run_capped(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps1)],
-                                TEST_TIMEOUT_MIN * 60, cwd=st.proj, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+                                TEST_TIMEOUT_MIN * 60, cwd=st.proj, env={**env_without_keys(), "PYTHONIOENCODING": "utf-8"})
     out, ok = sout + serr, rc == 0
     if rc is None:   # what it printed before it hung shows where it got stuck
         out += f"\ntest timeout efter {TEST_TIMEOUT_MIN} min"
@@ -3381,7 +3635,8 @@ BRIDGE_HELPER = r'''r"""Bed orchestratoren køre opgavens test UDEN sandkasse og
 
 Brug:  python .orch\logs\bridge\koer_test.py            (bestil en kørsel og vent)
        python .orch\logs\bridge\koer_test.py --vent ID  (hent et resultat, der tog for lang tid)
-Exit-kode = testens exit-kode (0 = bestået). 3 = testen kører stadig.
+Exit-kode = testens exit-kode (0 = bestået). 3 = testen kører stadig. 4 = testen bestod, men et
+review af den fandt noget, der skal rettes (står i output).
 """
 import os, sys, time, uuid
 # Plain ASCII only: dsh's command layer re-encodes tool output and crashed on UTF-8.
@@ -3411,7 +3666,7 @@ with open(res, encoding="utf-8") as f:
 os.remove(res)
 code, _, out = text.partition("\n")
 say(out)
-say("[testens exit-kode: " + code + "]")
+say("[testen bestod, men reviewet har fund, der skal rettes: exit-kode 4]" if code == "4" else "[testens exit-kode: " + code + "]")
 sys.exit(int(code))
 '''
 
@@ -3572,7 +3827,14 @@ class TestBridge:
                                  f"bridge{self.runs}", out) if ok else None)
             code = 0 if ok else 1
             say(f"    ⇄ testen {'bestod' if ok else 'fejlede'}")
-            if not ok:
+            if ok:
+                try:
+                    todo = bridge_test_review(self.st, self.task)
+                    if todo:
+                        code, out = 4, out + todo
+                except Exception as e:   # a review must never break the bridge
+                    say(f"    test-review sprunget over: {e}")
+            else:
                 try:
                     out += review_test_failure(self.st, self.task, out, f"testkørsel #{self.runs}")
                 except Exception as e:   # a review must never break the bridge
@@ -3616,6 +3878,11 @@ def plan_milestone(st, planner, feedback=""):
         user += f"\n# FEEDBACK FROM THE USER ON YOUR PREVIOUS PROPOSAL\n{feedback}\n"
     n = len([m for m in st.data["milestones"] if m["status"] == "done"]) + 1
     user += f"\nPlan the next milestone. Its id prefix is M{n + st.data.get('offset', 0)}."
+    streak = repair_streak(st.data["milestones"])
+    if streak >= REPAIR_STREAK:
+        user += (f"\n\n# TOO MUCH REPAIR WORK\nThe last {streak} milestones mostly repaired earlier work. This milestone must "
+                 "move the overall goal forward: at most one task of kind \"repair\", unless something the user "
+                 "relies on is broken (then say so in the rationale). If the goal is reached, set goal_complete.")
     system = with_ctx(PLANNER_SYSTEM)
     if WORKER == "claude":
         system += claude_worker_note() + '\nSet "worker": "local" on all tasks.'
@@ -3649,6 +3916,15 @@ twice are moved to the cloud automatically, so do not mark tasks "cloud" just in
     m = {"title": plan["title"], "rationale": plan["rationale"], "tasks": plan["tasks"], "status": "proposed"}
     wishes_proposed(m, plan.get("wishes"))
     return m
+
+
+def repair_warning(st, m):
+    """A line for the approval question when milestone after milestone only repairs, else ""."""
+    n = repair_streak(st.data["milestones"])
+    if n < REPAIR_STREAK or repair_share(m) < 0.5:
+        return ""
+    return (f"⚠ De sidste {n} milepæle var mest reparation af tidligere arbejde, og det er denne også. "
+            "Overvej at skrive, hvad du hellere vil have lavet.")
 
 
 def show_milestone(m):
@@ -4105,7 +4381,12 @@ def execute_task(st, planner, m, task):
                     say("Stoppet. Ændringerne ligger ucommittet. Svar ikke 'c' ved næste start, "
                         "før du har set dem igennem (git diff).")
                     sys.exit(0)
+            told = (task.get("_test_review") or {}).get("told")
+            before = (task.get("_test_review") or {}).get("sig")
             important = review_test(st, task, gbase)
+            # The worker already had one round of findings and changed the test: that was its one time.
+            if important and told and (task.get("_test_review") or {}).get("sig") != before:
+                task["test_review_retry"] = True
             if important and not task.get("test_review_retry"):
                 task["test_review_retry"] = True
                 git(st.proj, "reset", "-q", check=False)
@@ -4127,25 +4408,28 @@ def execute_task(st, planner, m, task):
             return
         say(f"✘ test fejlede:\n{tail(test_out, 12, 1200)}")
         check_long_task()
-        if task["attempts"] < MAX_ATTEMPTS and not note:
+        if tries(task) < MAX_ATTEMPTS and not note:
             note = f"Testen fejlede med:\n{test_out}" + review_test_failure(st, task, test_out, "slut-test")
             continue
         if CLOUD and not CLOUD_ONLY and task.get("worker") != "cloud" and not task.get("escalated") \
                 and not over_budget():
             task["worker"], task["escalated"] = "cloud", True
             st.save()
-            say(f"  ☁ den lokale model har fejlet {task['attempts']} gange: {task['id']} flyttes til {CLOUD_MODEL}")
-            note = (f"Den lokale model har prøvet {task['attempts']} gange uden at bestå testen. "
+            say(f"  ☁ den lokale model har fejlet {tries(task)} gange: {task['id']} flyttes til {CLOUD_MODEL}")
+            note = (f"Den lokale model har prøvet {tries(task)} gange uden at bestå testen. "
                     f"Ucommittede ændringer fra de forsøg ligger i projektet (git status/diff); "
                     f"genbrug det, der er godt, og ret resten. Seneste testoutput:\n{test_out}")
             continue
         rv = review_failure(st, planner, m, task, result, test_out)
         say(f"  vurdering: {rv['action']}: {rv['reason']}")
-        if rv["action"] == "retry" and task["attempts"] < MAX_ATTEMPTS + 2:
+        if rv["action"] == "retry" and tries(task) < MAX_ATTEMPTS + 2:
             note = rv["note_to_worker"]
             continue
         if dirty(st.proj):
-            git(st.proj, "stash", "push", "-u", "-m", f"orch: fejlet {task['id']}", "--", ":(exclude).orch")
+            # git refuses the exclude when the project ignores .orch, and ignored files are not stashed anyway
+            ignored = git(st.proj, "check-ignore", ".orch", check=False).strip()
+            git(st.proj, "stash", "push", "-u", "-m", f"orch: fejlet {task['id']}",
+                *([] if ignored else ["--", ":(exclude).orch"]))
             say("  ucommittede ændringer er gemt med git stash")
         if rv["action"] == "split" and rv["new_tasks"]:
             i = m["tasks"].index(task)
@@ -4179,7 +4463,7 @@ def execute_task(st, planner, m, task):
             task["status"], task["ended_at"] = "skipped", time.time()
             st.save()
             return
-        note, task["attempts"] = a, 0
+        note, task["attempts_before"] = a, task["attempts"]   # new tries, but the log numbers go on
 
 
 DOC_GATE = os.environ.get("ORCH_DOC_GATE", "1") != "0"
@@ -4283,22 +4567,38 @@ def run_doc_gate(st, m, tag):
     return []
 
 
-def keep_other_sections(old, new, m):
-    """HANDOVER.md: put the old text of every other milestone's section ("## M<n> – ...") back
-    word for word, so the documentation step only changes the current milestone's part."""
-    me = milestone_key(m)
-    keys = []
-    for l in old.splitlines():
-        mt = re.match(r"##\s+(M\d+)(?![\w.])", l)
-        if mt and mt.group(1) != me and mt.group(1) not in keys:
-            keys.append(mt.group(1))
-    lines = old.splitlines(keepends=True)
-    for k in keys:
-        other = {"title": k}
-        if milestone_sections(new, other):
-            text = "".join("".join(lines[a:b]) for a, b in milestone_sections(old, other))
-            new = replace_milestone_section(new, other, text)
-    return new
+def body_only(text, heading):
+    """The model's text for a section, without the heading if it wrote that too."""
+    text = str(text or "").strip()
+    first, _, rest = text.partition("\n")
+    if re.match(r"#{1,2}\s", first) and first.lstrip("# ").strip().lower() == heading.lstrip("# ").strip().lower():
+        text = rest.strip()
+    return text
+
+
+def new_handover(st, old, m, s, shown):
+    """HANDOVER.md after the documentation step: the milestone's own section, corrected general sections and
+    the next steps (last in the file). All other text is kept word for word. `shown` is what the planner saw
+    of the old file: it may only replace a section it has read in full."""
+    text = old if old.strip() else f"# HANDOVER – {st.proj.name}\n"
+    for u in s.get("handover_updates") or []:
+        if not isinstance(u, dict):
+            continue
+        want = str(u.get("heading") or "").strip()
+        body = body_only(u.get("content"), want)
+        hits = [(h, t) for h, t in doc_sections(text) if h and h.lstrip("# ").lower() == want.lstrip("# ").strip().lower()]
+        if len(hits) != 1 or not body or section_milestone(hits[0][0]) is not None \
+                or not hits[0][0].startswith("## ") or hits[0][1].strip() not in shown:
+            say(f"  HANDOVER.md: afsnittet {want[:60]!r} blev ikke ændret")
+            continue
+        text = text.replace(hits[0][1], f"{hits[0][0]}\n{body}\n\n", 1)
+    if str(s.get("handover_section") or "").strip():
+        text = replace_milestone_section(text, m, fix_section_heading(m, str(s["handover_section"])))
+    steps = body_only(s.get("next_steps"), NEXT_STEPS)
+    if steps:
+        text = "".join(t for h, t in doc_sections(text) if h.lstrip("# ").lower() != NEXT_STEPS.lower())
+        text = text.rstrip("\n") + f"\n\n## {NEXT_STEPS}\n{steps}\n"
+    return text
 
 
 def summarize_milestone(st, planner, m):
@@ -4310,6 +4610,7 @@ def summarize_milestone(st, planner, m):
               + rv.get("summary", "") + "\n" + "\n".join(
                   f"- [{f['severity']}] {f['file']}: {f['problem']}" for f in rv.get("findings", []))
               ) if rv else ""
+    shown = doc_excerpt(read(st.proj / "HANDOVER.md"), 60000)
     user = f"""# TODAY
 {datetime.date.today().isoformat()}
 
@@ -4321,7 +4622,7 @@ def summarize_milestone(st, planner, m):
 {review}
 
 # OLD HANDOVER.md
-{read(st.proj / 'HANDOVER.md')}
+{shown}
 
 # git log
 {git(st.proj, 'log', '--oneline', '-15', check=False)}"""
@@ -4329,9 +4630,12 @@ def summarize_milestone(st, planner, m):
     old_analyse, old_handover = read(analyse_p), read(handover_p)
     lines = old_analyse.splitlines(keepends=True)
     existing = "".join("".join(lines[a:b]) for a, b in milestone_sections(old_analyse, m))
+    lines = old_handover.splitlines(keepends=True)
+    existing_h = "".join("".join(lines[a:b]) for a, b in milestone_sections(old_handover, m))
     _, foreign = milestone_commits(st, m, milestone_base(st, m))
     user += (f"\n\n# SECTION HEADING\n{section_heading(m)}\n\n# EXISTING SECTION FOR THIS MILESTONE "
-             f"IN analyse.md\n{existing[:20000].strip() or '(none)'}\n")
+             f"IN analyse.md\n{existing[:20000].strip() or '(none)'}\n\n# EXISTING SECTION FOR THIS "
+             f"MILESTONE IN HANDOVER.md\n{existing_h[:20000].strip() or '(none)'}\n")
     if foreign:
         user += ("\n# COMMITS MADE BY THE USER OUTSIDE THE ORCHESTRATOR (not this milestone's work)\n"
                  + foreign_commits_text(foreign) + "\n")
@@ -4339,9 +4643,9 @@ def summarize_milestone(st, planner, m):
     s = pcall(planner, "dokumentation af milepælen", SUMMARY_SYSTEM, user, SUMMARY_SCHEMA, effort="medium")
     section = fix_section_heading(m, str(s.get("analyse_section") or ""))
     new_analyse = replace_milestone_section(old_analyse, m, section)
-    new_handover = keep_other_sections(old_handover, str(s.get("handover_md") or "").strip() + "\n", m)
+    handover = new_handover(st, old_handover, m, s, shown)
     analyse_p.write_text(new_analyse, encoding="utf-8")
-    handover_p.write_text(new_handover, encoding="utf-8")
+    handover_p.write_text(handover, encoding="utf-8")
     # The milestone's gate passed before this step: run its tests again (the whole gate), and
     # undo what breaks them rather than commit a red gate.
     gate_note, red = "", False
@@ -4351,11 +4655,11 @@ def summarize_milestone(st, planner, m):
         if failed:
             say("  ⚠ dokumentationen brød milepælens gate: prøver at lægge den gamle tekst tilbage")
             # Undo as little as possible: first each file on its own, then both.
-            tries = [("analyse.md urørt", old_analyse, new_handover),
-                     ("HANDOVER.md urørt", new_analyse, old_handover),
-                     ("analyse.md og HANDOVER.md urørt", old_analyse, old_handover)]
+            undo = [("analyse.md urørt", old_analyse, handover),
+                    ("HANDOVER.md urørt", new_analyse, old_handover),
+                    ("analyse.md og HANDOVER.md urørt", old_analyse, old_handover)]
             last = failed
-            for i, (what, a_txt, h_txt) in enumerate(tries, 2):
+            for i, (what, a_txt, h_txt) in enumerate(undo, 2):
                 analyse_p.write_text(a_txt, encoding="utf-8")
                 handover_p.write_text(h_txt, encoding="utf-8")
                 last = run_doc_gate(st, m, f"doktjek{i}")
@@ -4365,7 +4669,7 @@ def summarize_milestone(st, planner, m):
             else:   # red without the new text too: not the documentation's fault
                 red = True
                 analyse_p.write_text(new_analyse, encoding="utf-8")
-                handover_p.write_text(new_handover, encoding="utf-8")
+                handover_p.write_text(handover, encoding="utf-8")
                 gate_note = ("gaten fejler også uden den nye dokumentation ("
                              + ", ".join(last) + "); se testloggen")
         m["doc_gate"] = {"ok": not red, "failed": failed, "note": gate_note}
@@ -4403,7 +4707,11 @@ def cmd_run(st, planner):
             st.save()
         if m["status"] == "proposed":
             show_milestone(m)
-            a = ask("Godkend milepælen? [j] ja / [q] stop / eller skriv rettelser: ")
+            warn = repair_warning(st, m)
+            if warn:
+                say(warn)
+            a = ask((warn + "\n" if warn else "") + "Godkend milepælen? [j] ja / [q] stop / eller skriv rettelser: ",
+                    push="Godkend milepælen?" + (" ⚠ Endnu en milepæl med mest reparation." if warn else ""))
             if a.lower() in ("q", "n", "nej"):
                 return
             if a.lower() not in ("j", "ja", "y", "yes", ""):
@@ -4670,6 +4978,7 @@ def main():
     CLOUD_ONLY = (CLOUD_ONLY or a.cloud_only) and not a.no_cloud
     start_live(st)
     start_cloud(st, not a.no_cloud)
+    start_test_reviewer(not a.no_cloud)
     if CLOUD_ONLY:
         if not CLOUD:
             say("Cloud-only kræver cloud-workeren, men den kunne ikke startes (se linjen ovenfor). Stopper.")

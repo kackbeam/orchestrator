@@ -13,7 +13,8 @@ runs the task's test, reviews the result and commits it. A web page shows it all
   (DeepSeek or NVIDIA NIM through `liveproxy.py`). After N failed attempts a task can be escalated to
   Claude Code as worker (`claude_escalate`), or Claude Code does every task (`worker` = `claude`,
   model in `claude_worker_model`: `opus` or `haiku`). Then `CLOUD` is off and DeepSeek only reviews.
-- **Reviews**: DeepSeek reviews new/changed tests, failed tests and whole milestones.
+- **Reviews**: DeepSeek reviews new/changed tests, failed tests and whole milestones. The test review runs in the test
+  bridge while the worker is at it, and can use NVIDIA or a local model instead (`test_reviewer`).
 - Each project has its own state in `<project>\.orch\` (`plan.json`, `settings.json`, `logs\`, `RUN.json`, `STOPPED.json`, `QUESTION.json`).
 
 ## Files
@@ -31,8 +32,9 @@ runs the task's test, reviews the result and commits it. A web page shows it all
 | `bench.py`, `bench_cases.py`, `bench_cases_v2.py` | Model test (planner P1–P3, worker W1–W3, v2: W4–W6), results in `bench\results.jsonl`, queue in `bench\queue.json`. |
 | `speed_test.py` | Tokens-per-second test; results in `bench\speed_results.jsonl`. |
 | `watch.py` | Watcher during a model test (warns on silence / error lines, push to phone). |
+| `check.py` | Syntax, page JavaScript and all tests in parallel (~15 s). `--install` makes it the pre-commit hook. |
 | `docs_sync.py` | Post-commit hook: writes README/README.da/wiki updates and pushes "Docs:" commits by itself. |
-| `CHANGELOG.md` | "What's new in x.y" per release. Releases are git tags `Version_1.0`, `Version_1.1`, `Version_1.2`, `Version_1.3`, `Version_1.4`, `Version_1.5`. |
+| `CHANGELOG.md` | "What's new in x.y" per release. Releases are git tags `Version_1.0`, `Version_1.1`, `Version_1.2`, `Version_1.3`, `Version_1.4`, `Version_1.5`, `Version_1.6`. |
 | `tests\` | `python -m unittest discover tests` |
 
 `*.bak*` files are old copies (git-ignored). Ignore them.
@@ -41,7 +43,7 @@ runs the task's test, reviews the result and commits it. A web page shows it all
 
 `<project>\.orch\settings.json`, edited from ⚙ or the header (click Planner / Worker).
 Keys: `planner`, `claude_model`, `nvidia_planner_model`, `deepseek_model`, `worker`, `cloud` (`auto`/`off`/`only`),
-`cloud_provider`, `cloud_model`, `dsh_model`, `cloud_max`, `claude_escalate`, `claude_worker_model`, `review_*`, `worker_timeout_min`, ...
+`cloud_provider`, `cloud_model`, `dsh_model`, `cloud_max`, `claude_escalate`, `claude_worker_model`, `review_*`, `test_reviewer`, `test_review_nvidia_model`, `test_review_local_model`, `worker_timeout_min`, ...
 They map to `ORCH_*` environment variables (`SETTINGS_ENV` in `orchestrator.py`).
 **A saved change is picked up between tasks**: the run restarts itself (`RELOAD_EXIT`) when the settings hash changes.
 

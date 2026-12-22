@@ -44,8 +44,11 @@ orchestratoren om at køre **opgavens egen test** uden sandkasse undervejs:
 python .orch\logs\bridge\koer_test.py
 ```
 
-- Orchestratoren kører kun den test, planneren har skrevet. Workeren kan ikke sende
-  andre kommandoer igennem.
+- Orchestratoren kører kun den testkommando, planneren har skrevet. De scripts, den starter, kan
+  workeren selv have skrevet, og de kører uden sandkasse. Tests får ikke API-nøglerne med i deres
+  miljø (`ORCH_TEST_KEYS=NAVN,NAVN` giver udvalgte videre).
+- Består testen, gennemgås den med det samme (se test-review). Exit-kode 4 betyder: testen bestod,
+  men workeren skal først rette det, reviewet fandt.
 - I hovedvinduet ses det som `⇄ worker bad om testkørsel uden sandkasse (#1)`.
 - Højst 20 kørsler pr. forsøg (`ORCH_BRIDGE_MAX_RUNS`). Hjælperen venter 9 min
   (`ORCH_BRIDGE_WAIT_S`); tager testen længere, giver den exit 3 og en `--vent`-kommando.
@@ -458,19 +461,23 @@ orchestratoren skriver sin egen `.orch\logs\dsh-cloud.patch.yml`.
 
 ## Cloud-review af tests og milepæle
 
-Når cloud-workeren er slået til, laver DeepSeek også to slags review. Det er almindelige
-API-kald, så reviewet kan ikke ændre noget i projektet:
+Når cloud-workeren er slået til, laver DeepSeek også to slags review. Test-reviewet kan i stedet
+laves af NVIDIA (gratis) eller en lokal model (gratis, også uden sky): vælg under ⚙ → Kontrol →
+Hvem laver test-reviewet, eller med `ORCH_TEST_REVIEWER` = `deepseek`, `nvidia` eller `local`. Er
+NVIDIA nede, tager DeepSeek reviewet. Det er almindelige API-kald, så reviewet kan ikke ændre noget i projektet:
 - **Test-review:** Skriver eller ændrer en opgave en test (testkommandoens script, eller
-  `test_*`, `selftest_*`, `check_*`, `tests/`), gennemgås testen før commit: tester den virkelig
+  `test_*`, `selftest_*`, `check_*`, `tests/`), gennemgås testen, så snart den består hos workeren: tester den virkelig
   "færdig når", kan den bestå selvom koden ikke virker, er den ustabil, er der rester af
-  diagnose? Vigtige fund sender opgaven tilbage til workeren én gang.
+  diagnose? Workeren får vigtige fund om programmet med det samme, én gang, og retter
+  dem i samme session. Fund om, hvordan dokumentation testes, noteres kun. Ventetiden tæller ikke med
+  i workerens timeout. Med Claude som worker kommer reviewet først, når den er færdig.
 - **Milepæls-review:** Når milepælens sidste opgave er bestået, gennemgås hele milepælens diff.
   Fundene vises før "Planlæg næste?", står i `.orch\logs\review-M<n>.md`, kommer med i
   dokumentationen, og planlæggeren får de vigtige med, så næste milepæl starter med at rette dem.
 
 Prisen står efter hvert review og i `cloud-usage.jsonl` (prøvekørslerne kostede ca. 1 cent
 pr. review). `ORCH_REVIEW_TESTS=0` og `ORCH_REVIEW_MILESTONE=0` slår dem fra hver for sig;
-`--no-cloud` slår begge fra.
+`--no-cloud` slår begge fra (undtagen et lokalt test-review).
 
 ## Nye regler uden genstart
 

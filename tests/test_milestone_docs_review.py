@@ -232,9 +232,10 @@ class SummarizeDocGateTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_summary(self, section, handover="# Handover\nny\n"):
-        with mock.patch.object(orchestrator, "pcall",
-                               return_value={"analyse_section": section, "handover_md": handover}) as pc, \
+    def run_summary(self, section, handover="ny", updates=(), steps=""):
+        answer = {"analyse_section": section, "handover_section": handover, "handover_updates": list(updates),
+                  "next_steps": steps}
+        with mock.patch.object(orchestrator, "pcall", return_value=answer) as pc, \
                 mock.patch.object(orchestrator, "say"), \
                 mock.patch.object(orchestrator, "notify") as nt, \
                 mock.patch.object(orchestrator, "wishes_done"):
@@ -256,7 +257,8 @@ class SummarizeDocGateTest(unittest.TestCase):
     def test_section_that_breaks_the_gate_is_undone(self):
         pc, nt = self.run_summary("## M1 – Test (2026-12-20)\nomskrevet uden nøgleordet\n")
         self.assertEqual((self.root / "analyse.md").read_text(encoding="utf-8"), self.old)
-        self.assertEqual((self.root / "HANDOVER.md").read_text(encoding="utf-8"), "# Handover\nny\n")
+        self.assertRegex((self.root / "HANDOVER.md").read_text(encoding="utf-8"),
+                         r"\A# Handover\n\n## M1 – Test \([\d-]+\)\n\nny\n\Z")
         self.assertTrue(self.m["doc_gate"]["ok"])
         self.assertEqual(self.m["doc_gate"]["failed"], ["M1.T1"])
         self.assertIn("analyse.md urørt", self.m["doc_gate"]["note"])
@@ -281,13 +283,27 @@ class SummarizeDocGateTest(unittest.TestCase):
         old = ("# Handover\n\n## M0 – Før (2026-12-19)\nIngen medicinske påstande.\n\n"
                "## M1 – Test (2026-12-20)\ngammel\n")
         (self.root / "HANDOVER.md").write_text(old, encoding="utf-8")
-        reworded = ("# Handover\n\n## M0 – Før (2026-12-19)\nIngen affirmative påstande.\n\n"
-                    "## M1 – Test (2026-12-20)\nny status\n")
-        self.run_summary("## M1 – Test (2026-12-20)\nrækkefølge og mere\n", handover=reworded)
+        self.run_summary("## M1 – Test (2026-12-20)\nrækkefølge og mere\n", handover="## M1 – Test (2026-12-20)\nny status",
+                         updates=[{"heading": "## M0 – Før (2026-12-19)", "content": "Ingen affirmative påstande."}])
         text = (self.root / "HANDOVER.md").read_text(encoding="utf-8")
         self.assertIn("Ingen medicinske påstande.", text)
         self.assertNotIn("affirmative", text)
         self.assertIn("ny status", text)          # the current milestone's part may change
+        self.assertNotIn("gammel", text)
+
+    def test_only_what_changed_is_written_and_next_steps_come_last(self):
+        old = ("# Handover\nIntro.\n\n## Status\nM0 kører\n\n## Næste 3 skridt\n1. gammelt\n\n"
+               "## Fra brugeren\nRør ikke.\n")
+        (self.root / "HANDOVER.md").write_text(old, encoding="utf-8")
+        self.run_summary("## M1 – Test (2026-12-20)\nrækkefølge\n", steps="## Næste 3 skridt\n1. nyt",
+                         updates=[{"heading": "## Status", "content": "## Status\nM1 kører"},
+                                  {"heading": "## Findes ikke", "content": "x"}])
+        text = (self.root / "HANDOVER.md").read_text(encoding="utf-8")
+        self.assertIn("## Status\nM1 kører\n", text)
+        self.assertIn("## Fra brugeren\nRør ikke.\n", text)
+        self.assertNotIn("Findes ikke", text)
+        self.assertEqual(text.count("## Næste 3 skridt"), 1)
+        self.assertTrue(text.endswith("## Næste 3 skridt\n1. nyt\n"))
 
     def test_whole_gate_runs_after_the_doc_step(self):
         # A non-doc task's test guards an older text in HANDOVER.md outside any milestone section.
@@ -298,8 +314,9 @@ class SummarizeDocGateTest(unittest.TestCase):
         exe = sys.executable.replace("'", "''")
         self.m["tasks"].append({"id": "M1.T2", "status": "done", "title": "gate", "done_when": "x",
                                 "test": f"& '{exe}' check_intro.py", "files": ["check_intro.py"]})
+        (self.root / "HANDOVER.md").write_text("# Handover\n\n## Regler\nIngen medicinske påstande.\n", encoding="utf-8")
         self.run_summary("## M1 – Test (2026-12-20)\nrækkefølge og mere\n",
-                         handover="# Handover\nIngen affirmative påstande.\n")
+                         updates=[{"heading": "## Regler", "content": "Ingen affirmative påstande."}])
         self.assertIn("Ingen medicinske", (self.root / "HANDOVER.md").read_text(encoding="utf-8"))
         self.assertIn("rækkefølge og mere", (self.root / "analyse.md").read_text(encoding="utf-8"))
         self.assertEqual(self.m["doc_gate"]["failed"], ["M1.T2"])

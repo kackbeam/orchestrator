@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlparse
 import orch_common
 if "_LOADED_MTIME" in globals():   # hot reload of the page: take the shared rules and model lists along
     __import__("importlib").reload(orch_common)
-from orch_common import CLOUD_MODELS, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score
+from orch_common import CLOUD_MODELS, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
 
 HERE = Path(__file__).resolve().parent
 TOKEN_FILE = HERE / "web-token.txt"
@@ -480,6 +480,7 @@ def project_state(orch):
                               "review": bool(cur.get("review")),
                               "restarts": len(cur.get("restarts") or [])},
         "milestones_done": sum(1 for m in ms if m.get("status") == "done"),
+        "repair_streak": repair_streak(ms),
         "milestones": [{"number": i + 1 + int(plan.get("offset") or 0), "title": m.get("title"),
                         "status": m.get("status"), "tasks": len(m.get("tasks") or []),
                         **_ms_stats(m),
@@ -1055,6 +1056,8 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "cloud_effort": ("choice", ["", "off", "low", "high", "max"]),
     "cloud_max": ("int", (0, 50)),
     "review_milestone": ("choice", ["", "1", "0"]), "review_tests": ("choice", ["", "1", "0"]),
+    "test_reviewer": ("choice", ["", "deepseek", "nvidia", "local"]),   # who reviews the tests
+    "test_review_nvidia_model": ("model", None), "test_review_local_model": ("model", None),
     "worker_score": ("choice", ["", "claude", "deepseek", "0"]),   # who grades the worker after a milestone
     "worker_timeout_min": ("int", (5, 600)), "notify_hours": ("num", (0, 48)),
     "budget_day": ("num", (0, 1000)),
@@ -1070,7 +1073,8 @@ def _ms_stats(m):
     work = sum(max(0, (r.get("t1") or 0) - (r.get("t0") or 0)) for t in ts for r in (t.get("runs") or []) if r.get("t1"))
     return {"work": round(work), "attempts": sum(int(t.get("attempts") or 0) for t in ts),
             "usd": round(sum(float(t.get("usd") or 0) for t in ts), 4),
-            "failed": sum(1 for t in ts if t.get("status") in ("failed", "skipped"))}
+            "failed": sum(1 for t in ts if t.get("status") in ("failed", "skipped")),
+            "repair": repair_share(m)}
 
 
 def settings_sig(orch):
@@ -1956,9 +1960,6 @@ def spend_history(orch):
     }
 
 
-PUSH_DEFAULTS = {"on": True, "events": {"question": True, "error": True, "done": True, "long": True, "loop": True,
-                                       "budget": True},
-                 "quiet": {"on": False, "from": "22:00", "to": "07:00", "allow": "urgent"}}
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d\Z")
 
 
@@ -3397,6 +3398,7 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #pinfo .tlb{height:9px;border-radius:5px;background:#2a2e36;overflow:hidden}
 #pinfo .tlb i{display:block;height:100%;border-radius:5px;background:var(--green)}
 #pinfo .tlb i.hi{background:var(--amber)} #pinfo .tlb i.max{background:var(--red)}
+#pinfo .prep{display:flex;height:12px;border-radius:6px;overflow:hidden;margin:2px 0 8px} #pinfo .prep i{background:var(--green)} #pinfo .prep u{background:var(--amber)}
 #pinfo .tlv{color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums;font-size:12px}
 #hnow{position:relative;padding-right:330px}
 #hnow .hctx{display:none}
@@ -5848,7 +5850,7 @@ function renderPlan(s){
     const c = x.status === "done" ? "done" : x.status === "proposed" ? "ask" : isCur ? "cur" : "";
     h += `<div class="pm ${c}${open ? " open" : ""}"><button data-m="${x.number}" class="${sel.k === "m" && sel.n === x.number ? "on" : ""}">` +
       `<i class="pd">${c === "done" ? "✓" : c === "ask" ? "?" : c === "cur" && s.running ? "▶" : ""}</i><span><em>M${x.number}</em>${esc(title)}` +
-      `<small>${c === "ask" ? "venter på din godkendelse" : `${dn} af ${cnt(list.length, "opgave", "opgaver")}${c === "cur" ? (s.running ? " · i gang" : " · sat på pause") : ""}`}${bad ? ` · <b>${bad} fejlet</b>` : ""}</small>` +
+      `<small>${c === "ask" ? "venter på din godkendelse" : `${dn} af ${cnt(list.length, "opgave", "opgaver")}${c === "cur" ? (s.running ? " · i gang" : " · sat på pause") : ""}`}${x.repair >= 0.5 ? " · 🔧 reparation" : ""}${bad ? ` · <b>${bad} fejlet</b>` : ""}</small>` +
       (c === "cur" ? `<u><s style="width:${list.length ? Math.round(end / list.length * 100) : 0}%"></s></u>` : "") + `</span></button>`;
     if (open) h += `<div class="pts">` + (pFind ? hits : list).map(t => { const now = cur && cur.id === t.id;
       return `<button data-t="${esc(t.id)}" data-n="${x.number}" class="${now ? "isnow" : esc(t.status || "")}${sel.k === "t" && sel.id === t.id ? " on" : ""}">` +
@@ -5937,7 +5939,15 @@ function planOverview(s){
   return `<h2>${esc(s.project || "Projektet")}</h2><p class="plead">${esc(lead)}</p><div class="tiles">` + pTile(`${s.milestones_done}/${ms.length}`, "🏁 milepæle færdige") +
     pTile(`${ok}/${tasks.length}`, "✅ opgaver bestået") + pTile(work ? dur(work) : "–", "⏱ arbejdstid i alt") + pTile(usdTxt(usd), "💰 betalt til skyen", "usd") + (bad ? pTile(bad, "❌ opgaver fejlet", "warn") : "") + `</div>` +
     pCard("🎯", "Projektets mål", s.goal ? `<details class="pmore" data-k="goal"${s.goal.length < 700 ? " open" : ""}><summary>${esc(firstSentence(s.goal.replace(/^#+\s*/gm, ""), 220))}</summary><div class="ptx">${esc(s.goal)}</div></details>` : "") +
+    pCard("🔧", "Nyt eller reparation?", pRepair(s, L, work)) +
     pCard("📈", "Milepælene side om side", rows && `<div class="phint">Jo længere bjælke, jo længere tid tog den. Gul og rød betyder mange forsøg pr. opgave.</div>${rows}`);
+}
+function pRepair(s, L, work){   // how much of the time went to repairing earlier work
+  if (!work || L.length < 2) return "";
+  const rep = L.reduce((a, x) => a + x.work * (x.repair || 0), 0), p = Math.round(rep / work * 100), n = +s.repair_streak || 0;
+  return `<div class="prep"><i style="width:${100 - p}%"></i><u style="width:${p}%"></u></div>` +
+    `<div class="phint"><b>${100 - p} % nyt</b> (${dur(work - rep)}) · <b>${p} % reparation</b> (${dur(rep)}). Reparation er rettelser af tests, dokumentation og review-fund fra tidligere milepæle. For ældre milepæle er det gættet ud fra titlen.</div>` +
+    (n >= 2 ? `<div class="note important"><b>${n} reparationsmilepæle i træk</b>Projektet flytter sig ikke mod målet. Planlæggeren får besked om at lave noget nyt i næste milepæl; du kan også skrive et 💡 ønske.</div>` : "");
 }
 function planMilestone(d, s){
   const ts = d.tasks, n = ts.length, isCur = d.number === pCurrent(s) && d.status !== "done", cur = isCur && s.running ? curTask(s) : null;
@@ -6575,7 +6585,7 @@ function renderOrch(){
       ${orchSet("ocloudmax", "Højst ☁-opgaver pr. milepæl", "Standard: 4.", num(0, 50, 1, "Standard", d.cloud_max))}
       <h4>Review</h4>
       ${orchSet("orevm", "Review af milepæl", "Cloud-review af hele milepælens ændringer. Standard: Til.", sel(d.review_milestone, [["", "Standard"], ["1", "Til"], ["0", "Fra"]]))}
-      ${orchSet("orevt", "Review af tests", "Tjekker, at testene faktisk tester noget. Standard: Til.", sel(d.review_tests, [["", "Standard"], ["1", "Til"], ["0", "Fra"]]))}
+      ${orchSet("orevt", "Review af tests", "Tjekker, at testene faktisk tester noget. Modellen vælges under ⚙ → Kontrol. Standard: Til.", sel(d.review_tests, [["", "Standard"], ["1", "Til"], ["0", "Fra"]]))}
       <div class="obar"><span></span><button id="oksave" class="pri" ${orchRunDirty ? "" : "disabled"}>Gem kørsel</button></div></section>
     <div class="o-side">
     <section class="osec"><h3><i>✍️</i>Ekstra regler til workeren</h3>
@@ -6778,14 +6788,17 @@ const SET = [
   ["nvidia_planner_model", "🧠", "Planlægger-model (NVIDIA)", "nvm", null, "Kun med planlægger = NVIDIA. Standard: Nemotron 3.5 Super."],
   ["claude_escalate", "🟠", "Claude som worker efter fejl", "seg", [["0","Aldrig"],["2","2"],["3","3"],["4","4"],["5","5"]], "Efter så mange fejlede forsøg på én opgave tager Claude Code over som worker (dit abonnement, ingen API-pris). Bruger den model, du vælger under »Claude-model som planlægger«. Standard: 3."],
   ["local_model", "🏠", "Planlægger-model (lokal)", "ollama", null, "Kun med planlægger = Lokal. Standard: Qwen4 35B · 64k."],
-  ["cloud_provider", "☁️", "Cloud-worker-leverandør", "seg", [["deepseek","DeepSeek"],["nvidia","NVIDIA"]], "Hvilken API cloud-workeren bruger. Planlæggeren vælges for sig under »Planlægger«; reviews bliver ved DeepSeek."],
+  ["cloud_provider", "☁️", "Cloud-worker-leverandør", "seg", [["deepseek","DeepSeek"],["nvidia","NVIDIA"]], "Hvilken API cloud-workeren bruger. Planlæggeren vælges for sig under »Planlægger«; reviews laves af DeepSeek, men test-reviewet kan flyttes under »Kontrol«."],
   ["cloud_model", "☁️", "Cloud-worker-model", "cloudm", null, "Standard: DeepSeek Flash, ved NVIDIA Nemotron 3.5 Super."],
   ["cloud_effort", "💭", "Cloud-tænkning", "seg", [["off","Fra"],["low","Lav"],["high","Høj"],["max","Maks"]], "Standard: Høj."],
   ["cloud_max", "🔢", "Højst ☁-opgaver pr. milepæl", "int", [0, 50, 1], "Standard: 4."],
   ["budget_day", "💰", "Dagsbudget for DeepSeek ($)", "num", [0, 1000, 0.5], "Når det er brugt, kører resten af døgnet lokalt: ingen ☁-opgaver, ingen eskalering og ingen reviews (med »Kun sky« stopper kørslen). Tæller alle projekter. Tom = intet loft."],
   ["🛡️", "Kontrol"],
   ["review_milestone", "🔎", "Review af milepæl", "seg", [["1","Til"],["0","Fra"]], "Cloud-review af hele milepælens ændringer. Standard: Til."],
-  ["review_tests", "🧪", "Review af tests", "seg", [["1","Til"],["0","Fra"]], "Tjekker, at testene faktisk tester noget. Standard: Til."],
+  ["review_tests", "🧪", "Review af tests", "seg", [["1","Til"],["0","Fra"]], "Tjekker, at testene faktisk tester noget. Vigtige fund om selve programmet sendes til workeren én gang; fund om test af dokumentation noteres kun. Standard: Til."],
+  ["test_reviewer", "🧑‍⚖️", "Hvem laver test-reviewet", "seg", [["deepseek","DeepSeek"],["nvidia","NVIDIA"],["local","Lokal"]], "DeepSeek koster ca. en cent pr. review. NVIDIA er gratis, men kan være langsom eller nede; så tager DeepSeek reviewet. Lokal er gratis, og koden bliver på pc'en; det virker også uden sky. Standard: DeepSeek."],
+  ["test_review_nvidia_model", "🧑‍⚖️", "Test-review-model (NVIDIA)", "nvm", null, "Kun når NVIDIA laver test-reviewet. Standard: Nemotron 3.5 Super."],
+  ["test_review_local_model", "🧑‍⚖️", "Test-review-model (lokal)", "ollama", null, "Kun når en lokal model laver test-reviewet. Workerens egen model er hurtigst, for så skal der ikke skiftes model på grafikkortet. Standard: Qwen4 35B · 64k."],
   ["worker_score", "⭐", "Karakter til workeren", "seg", [["claude","Claude"],["deepseek","DeepSeek"],["0","Fra"]], "Efter hver milepæl får worker-modellen et kort review og 1-10. Claude bruger lidt af dit abonnement. Kan dommeren ikke svare, regnes karakteren ud fra tallene. Standard: Claude."],
   ["worker_timeout_min", "⏱", "Worker-timeout (minutter)", "int", [5, 600, 15], "Standard: 150 (dsh) / 90 (Hermes)."],
   ["notify_hours", "🔔", "Push, hvis en opgave varer over (timer)", "num", [0, 48, 0.5], "Standard: 3. 0 = aldrig."],
@@ -7578,6 +7591,7 @@ function mDefault(k){
   const o = setData.options || {};
   if (k === "cloud_model") return cloudProvider() === "nvidia" ? "nvidia/nemotron-3.5-super-vl-120b-a12b" : "deepseek-flash";
   return {dsh_model: o.dsh_default, deepseek_model: "deepseek-flash", nvidia_planner_model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+          test_review_nvidia_model: "nvidia/nemotron-3.5-super-vl-120b-a12b", test_review_local_model: "qwen4-35b-64k",
           local_model: "qwen4-35b-64k"}[k] || "";
 }
 function pickHTML(k, kind, v){
