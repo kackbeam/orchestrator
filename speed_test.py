@@ -3,7 +3,7 @@
 Only measures speed. No tools, no grading. Results: bench/speed_results.jsonl (one line per run),
 summary printed at the end. Run:  python speed_test.py [--runs 3] [--models a,b] [--local]
 """
-import argparse, json, os, sys, time, urllib.request
+import argparse, json, sys, time, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent

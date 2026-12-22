@@ -1,4 +1,3 @@
-import re
 """Live view of what the worker model writes, while it writes it.
 
 dsh headless only reports a step when the model has finished it, which can take
@@ -10,7 +9,7 @@ follows. The proxy does not alter responses. Requests are passed on unchanged, e
 that a message from the user (the web page's 📝 tip, via `inject`) is added to the end of
 a chat request; if anything about that fails, the original request goes through.
 """
-import http.client, json, queue, threading, time
+import http.client, json, queue, re, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
@@ -189,10 +188,10 @@ class LiveProxy:
 
     # ------------------------------------------------------------ relay
     def _parse_sse(self, buf, chunk):
-        buf += chunk.decode("utf-8", errors="replace")
-        *lines, buf = buf.split("\n")
+        # Bytes until the line is whole: a chunk may end in the middle of an æ, ø or å.
+        *lines, buf = (buf + chunk).split(b"\n")
         for line in lines:
-            line = line.strip()
+            line = line.decode("utf-8", errors="replace").strip()
             if not line.startswith("data:"):
                 continue
             data = line[5:].strip()
@@ -281,7 +280,7 @@ class LiveProxy:
         err_status = None
         errbuf = b""
         at_boundary = True
-        buf = ""
+        buf = b""
         try:
             while True:
                 try:

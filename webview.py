@@ -10,7 +10,7 @@ Access needs the secret key in web-token.txt next to this file: open the printed
 once (…/?k=<key>) and the browser keeps a cookie. Meant for the home network and
 Tailscale; do not forward the port on the router.
 """
-import hmac, importlib, json, os, re, secrets, socket, subprocess, sys, threading, time
+import gzip, hmac, importlib, json, os, re, secrets, socket, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -112,6 +112,41 @@ def read_json(p):
         return json.loads(p.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return None
+
+
+_PLAN_CACHE = {}   # path -> ((mtime_ns, size), plan)
+
+
+def read_plan(orch):
+    """plan.json, parsed again only when the file has changed: every status poll needs it, and a long
+    project's plan is several MB. Shared between requests, so callers must not change it."""
+    f = orch / "plan.json"
+    try:
+        s = f.stat()
+    except OSError:
+        return {}
+    sig, hit = (s.st_mtime_ns, s.st_size), _PLAN_CACHE.get(str(f))
+    if hit and hit[0] == sig:
+        return hit[1]
+    plan = read_json(f)
+    if not isinstance(plan, dict):   # being replaced right now: the last good one, not an empty page
+        return hit[1] if hit else {}
+    _PLAN_CACHE[str(f)] = (sig, plan)
+    return plan
+
+
+def read_tail(path, size):
+    """The last `size` bytes of a text file as whole lines ('' if it cannot be read)."""
+    try:
+        with open(path, "rb") as f:
+            n = f.seek(0, os.SEEK_END)
+            f.seek(max(0, n - size))
+            data = f.read()
+    except OSError:
+        return ""
+    if n > size:
+        data = data[data.find(b"\n") + 1:]
+    return data.decode("utf-8", "replace")
 
 
 def read_chunk(path, pos):
@@ -323,10 +358,7 @@ def stop_reason_of(orch):
     reason = (read_json(orch / "STOPPED.json") or {}).get("reason")
     if reason:
         return reason
-    try:
-        lines = (orch / "logs" / "orchestrator.log").read_text(encoding="utf-8", errors="replace").splitlines()[-400:]
-    except OSError:
-        lines = []
+    lines = read_tail(orch / "logs" / "orchestrator.log", 100_000).splitlines()[-400:]
     for l in reversed(lines):
         if "Pause (PAUSE-filen" in l or "⏸ Pause" in l:
             return "Pause efter opgaven (du bad om det)"
@@ -357,7 +389,7 @@ def user_note_save(orch, text):
 
 
 def project_state(orch):
-    plan = read_json(orch / "plan.json") or {}
+    plan = read_plan(orch)
     run = read_json(orch / "RUN.json") or {}
     running = run_alive(run)
     q = read_json(orch / "QUESTION.json") if running else None
@@ -528,7 +560,7 @@ def orch_prompt(orch, name):
 
 def task_detail(orch, tid):
     """Everything about one task for the detail view: plan data, its commit's diff, the last test output."""
-    plan = read_json(orch / "plan.json") or {}
+    plan = read_plan(orch)
     num, m, t = find_task(plan, tid)
     if t is None:
         return None
@@ -600,7 +632,7 @@ def night_report(since):
                     "waiting": 0, "errors": 0}
     for pid, proj in projects():
         orch = proj / ".orch"
-        plan = read_json(orch / "plan.json") or {}
+        plan = read_plan(orch)
         ms = plan.get("milestones") or []
         passed, failed, mdone, attempts = [], [], [], 0
         for i, m in enumerate(ms):
@@ -765,7 +797,7 @@ def _exclude(proj, *patterns):
 def tips_state(orch):
     lst = read_json(orch / "TIPS.json")
     lst = lst if isinstance(lst, list) else []
-    plan = read_json(orch / "plan.json") or {}
+    plan = read_plan(orch)
     out = []
     for t in lst[-8:]:
         _, _, task = find_task(plan, t.get("task") or "")
@@ -791,7 +823,7 @@ def tip_add(orch, text, remove=None):
     if remove:
         lst = [t for t in lst if not (t.get("id") == remove and not t.get("seen"))]
     else:
-        plan = read_json(orch / "plan.json") or {}
+        plan = read_plan(orch)
         running = None
         if project_running(orch.parent):
             for m in plan.get("milestones") or []:
@@ -875,11 +907,14 @@ def stop_set(orch, mode, at=""):
 
 
 def newest_live(logs):
+    """The live file written to last. The folder listing already has the times, so only the newest few
+    are looked up one by one (the listing can lag for a file that is still open)."""
     try:
-        files = sorted(logs.glob("*.live.txt"), key=lambda f: f.stat().st_mtime)
+        with os.scandir(logs) as it:
+            files = sorted(((e.stat().st_mtime, e.path) for e in it if e.name.endswith(".live.txt")), reverse=True)[:8]
+        return max((Path(p) for _, p in files), key=lambda f: f.stat().st_mtime, default=None)
     except OSError:
         return None
-    return files[-1] if files else None
 
 
 # ---------------------------------------------------------------- settings (⚙ tab)
@@ -2026,7 +2061,7 @@ def projects_info(current):
     out = []
     for i, d in projects(current):
         orch = d / ".orch"
-        plan = read_json(orch / "plan.json") or {}
+        plan = read_plan(orch)
         ms = plan.get("milestones") or []
         cur = next((m for m in ms if m.get("status") != "done"), None) or (ms[-1] if ms else None)
         tasks = (cur or {}).get("tasks") or []
@@ -2146,7 +2181,8 @@ def kill_run(orch, reason, wait=False):
     os.replace(tmp, orch / "STOPPED.json")
     if pid and run_alive(run):   # never kill a process that only reuses the pid
         if os.name == "nt":
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         else:
             os.kill(pid, 9)
         for _ in range(50 if wait else 0):
@@ -2344,8 +2380,14 @@ class Handler(BaseHTTPRequestHandler):
             body = json.dumps(body, ensure_ascii=False)
         if isinstance(body, str):
             body = body.encode("utf-8")
+        packed = len(body) > 1500 and "gzip" in (self.headers.get("Accept-Encoding") or "") and not ctype.startswith("image/")
+        if packed:   # the page is 350 KB and mostly text: about a fifth over the phone's connection
+            body = gzip.compress(body, 5)
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        if packed:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -2410,6 +2452,12 @@ def _route_get(self):
             return self._send(200, json.dumps(d))
         if u.path == "/api/state":
             st = project_state(self.orch)
+            # The milestone list and the goal are by far the largest part and rarely change: the page
+            # says which version it has, and they are left out while that is still the right one.
+            import hashlib
+            st["plan_sig"] = hashlib.sha1(json.dumps([st["pid"], st["milestones"], st["goal"]]).encode()).hexdigest()[:12]
+            if (q.get("plan") or [""])[0] == st["plan_sig"]:
+                del st["milestones"], st["goal"]
             logs = self.orch / "logs"
             lp = int((q.get("log_pos") or ["-1"])[0])
             txt, pos, reset = read_chunk(logs / "orchestrator.log", lp)
@@ -3244,6 +3292,52 @@ b.mdl{font-weight:600}
 #log.f-imp .k-test,#log.f-imp .blank,#log.f-imp .lr.cont:not(.k-err):not(.k-warn){display:none}
 #log.f-imp .lgrp .lr{display:grid}
 #log.f-err .lr:not(.k-err):not(.k-warn):not(.k-task),#log.f-err .lgrp{display:none}
+/* Log tab: one card per task, a quiet clock (once a minute), filters in one pill */
+#logbar{gap:8px}
+#logbar .seg{display:flex;padding:3px;border-radius:999px;background:#1a1d23;border:1px solid var(--line)}
+#logbar .seg button{flex:none;overflow:visible;white-space:nowrap;padding:4px 13px;background:none;border:0}
+#logbar .seg button.on{background:linear-gradient(#34475f,#2a3a4e);box-shadow:inset 0 1px 0 #ffffff1f,0 1px 3px #0007}
+#logbar .seg .c{display:none;margin-left:6px;padding:0 6px;border-radius:99px;background:#3d3418;color:var(--amber);font:600 11px/1.6 system-ui,sans-serif}
+#logbar .seg .c.on{display:inline-block} #logbar .seg .c.bad{background:#4a2424;color:#ffaaaa}
+#logbar.srch .seg,#logbar.srch #lfold{display:none}
+#logbar #lfold,#logbar #lsb{padding:5px 11px}
+#log .tsec{margin:12px 0;border:1px solid var(--line);border-left:3px solid #3a404a;border-radius:12px;background:#171a1f;box-shadow:0 2px 8px #0004}
+#log .tsec>summary{border:0;border-radius:0 11px 0 0;padding:10px 32px 10px 10px;background:linear-gradient(#20262f,#1b2028);box-shadow:none}
+#log .tsec[open]>summary{border-bottom:1px solid var(--line)}
+#log .tsec:not([open])>summary{border-radius:0 11px 11px 0}
+#log .tsec>summary:hover{background:#242b35}
+#log .tsec.ok{border-left-color:#3c8f5b} #log .tsec.fail{border-left-color:#a84444}
+#log .tsec.run{border-left-color:var(--blue);box-shadow:0 0 0 1px #7cc4ff2b,0 2px 12px #0006}
+#log .tsec.retry{border-left-color:#b08a2c}
+#log .tsec .sb{padding:7px 10px 9px}
+#log .tsec>summary .lr{margin:0}
+#log .lr .tm{font-size:11.5px;font-variant-numeric:tabular-nums}
+#log .lr .tm i{font-style:normal;opacity:.55}
+#log .lr .tm.rep{opacity:0} #log .lr:hover .tm.rep{opacity:.65}
+#log .k-tool .tag,#log .k-test .tag{border-radius:99px}
+.k-test .tag{display:inline-block;min-width:3.6em;margin-right:7px;padding:0 6px;background:#33290f;color:#f0c66b;
+  font:600 11.5px/1.75 system-ui,sans-serif;text-align:center;vertical-align:1px}
+#log .k-say:not(.k-res) .tx{color:#bfe7cb}
+#log .lr.k-res{margin:6px -4px} #log .lr.bn{margin:5px -4px}
+#log .lr.hb{opacity:.75}
+#log .tsec .k-task .try{display:none}
+/* the chip row says which attempt, from the second one on */
+#log .lgrp{margin:8px 0;border-radius:12px;background:#171a1f}
+#log .sb .lgrp{margin-left:calc(4.9em + 3px);background:#1b1f25}
+#log:empty::after,#log.f-err[data-bad="0"]::after{content:"Loggen er tom endnu";display:block;padding:44px 12px;text-align:center;color:var(--dim)}
+#log.f-err[data-bad="0"]:not(:empty)::after{content:"✅ Ingen fejl eller advarsler i den viste log"}
+#log.f-err .tsec:not(:has(.sb .k-err,.sb .k-warn)){display:none}
+/* a long command is cut; a click on the row shows all of it */
+#log .lr.k-tool{cursor:pointer}
+#log .lr.k-tool.full .tx{white-space:pre-wrap;flex-wrap:wrap} #log .lr.k-tool.full .tt{white-space:pre-wrap;word-break:break-word;overflow:visible;flex:1 1 60%}
+@media (max-width:999px){
+  #log .lr.k-tool:not(.full) .tx{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+}
+@media (max-width:600px){
+  #log .lr{grid-template-columns:2.9em 1.6em minmax(0,1fr)} #log .lgrp .lr{grid-template-columns:0 1.6em minmax(0,1fr)}
+  #log .lr .tm i{display:none} #log .tsm{margin-left:0} #log .sb .lgrp{margin-left:0}
+  #logbar .seg button{padding:4px 11px} #log .tsm span.wm{margin-left:4px}
+}
 .lr.k-start{margin-top:12px;padding:6px 0;border-top:2px solid var(--line)} .k-start .tx{color:var(--violet);font-weight:600}
 .l-tool{color:var(--blue)} .l-err{color:var(--red)} .l-ok{color:var(--green)}
 .l-warn{color:var(--amber)} .l-say{color:var(--violet)} .l-beat{color:var(--dim)}
@@ -3660,7 +3754,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .tdd pre.tout{margin:0;max-height:46vh;overflow:auto;font:11.5px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:#cfd6df}
 .tdd .note{margin:6px 0}
 .tdruns{display:flex;gap:3px;height:12px;margin:8px 0 2px}
-.tdruns i{flex:1;border-radius:3px;background:#2f6b45} .tdruns i.cl{background:#3a5f8f} .tdruns i.bad{background:#7a3434} .tdruns i.now{background:repeating-linear-gradient(45deg,#3a5f8f,#3a5f8f 4px,#2a4466 4px,#2a4466 8px)}
+.tdruns i,.tdruns i.now{flex:1;height:auto;margin:0;padding:0;border:0} .tdruns i{border-radius:3px;background:#2f6b45} .tdruns i.cl{background:#3a5f8f} .tdruns i.bad{background:#7a3434} .tdruns i.now{background:repeating-linear-gradient(45deg,#3a5f8f,#3a5f8f 4px,#2a4466 4px,#2a4466 8px)}
 .tdempty{color:var(--dim);font-size:13.5px;padding:18px 6px;text-align:center}
 /* plan: timeline */
 .gantt{margin:10px 0 4px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:#181a1f}
@@ -3741,7 +3835,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .orow{display:flex;align-items:center;gap:10px;margin:4px 0} .orow label{flex:1;font-size:14px}
 .orow input{width:120px;background:#14171c;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:14px system-ui}
 /* Orchestrator tab: each section is a card; labels sit in a fixed column beside their field */
-#p-orch,#p-orch *{scrollbar-color:#3a4454 transparent;scrollbar-width:thin}
+#p-orch,#p-orch *,#p-log,#p-log *{scrollbar-color:#3a4454 transparent;scrollbar-width:thin}
 #revcard,#orchc{max-width:1240px;margin:0 auto;box-sizing:border-box}
 #revcard{display:flex;align-items:center;gap:14px;margin-bottom:14px;background:linear-gradient(100deg,#1b2c44,#171b22 70%);border:1px solid #34557f;border-radius:14px;padding:13px 16px}
 #revcard>i{font-style:normal;font-size:24px;flex:none} #revcard>div{flex:1;min-width:0}
@@ -4108,9 +4202,9 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 <button id="other"><span></span><b>👁 Vis</b></button>
 <nav><button data-p="log" class="on">Log</button><button data-p="live">Live</button><button data-p="todo">📋 To-do</button><button data-p="think">💭 Overvejelser</button><button data-p="plan">Plan</button><button data-p="orch">Orchestrator</button><button data-p="docs">Dokumentation</button><button data-p="set">⚙</button></nav>
 <main>
-  <div class="pane on" id="p-log"><div id="logbar"><button data-f="all">Alle</button><button data-f="imp">Vigtige</button>
-    <button data-f="err">Fejl</button><input id="lq" placeholder="Søg i loggen …" autocomplete="off" enterkeyhint="search">
-    <span class="n" id="logn"></span><button id="lsb" title="Søg">🔍</button></div><div id="log"></div><div id="tdpane"></div></div>
+  <div class="pane on" id="p-log"><div id="logbar"><span class="seg"><button data-f="all">Alle</button><button data-f="imp">Vigtige</button>
+    <button data-f="err">Fejl<b class="c" id="lcw" title="Advarsler"></b><b class="c bad" id="lce" title="Fejl"></b></button></span><input id="lq" placeholder="Søg i loggen …" autocomplete="off" enterkeyhint="search">
+    <span class="n" id="logn"></span><button id="lfold" title="Fold alle opgaver sammen eller ud">⇕</button><button id="lsb" title="Søg">🔍</button></div><div id="log"></div><div id="tdpane"></div></div>
   <div class="pane" id="p-live">
     <div id="lnow"><span class="ph" id="lph">–</span><span class="c" id="lnt"></span><span class="c" id="lel"></span><span class="ctx" id="lctx"></span></div>
     <div id="lrow"><div id="lcol">
@@ -4737,9 +4831,11 @@ function kind(t){
   if ((m = t.match(/^»\s*RESULTAT:\s?(.*)$/))) return {i:"🏁", c:"k-say k-res", t:resText(m[1])};
   const sym = [["»","💬","k-say"],["☁","☁️","k-cloud"],["◆","🔬","k-cloud"],["⇄","🔁","k-bridge"],["▶","▶️","k-task"],
     ["✔","✅","k-ok"],["✘","❌","k-err"],["⚠","⚠️","k-warn"],["❗","❗","k-warn"],["·","•","k-fix"],
-    ["→","↳","k-fix"],["⏸","⏸️","k-warn"],["↻","🔄","k-dim"],["⚙","⚙️","k-dim"],["❓","❓","k-ask"]];
+    ["→","↳","k-fix"],["⏸","⏸️","k-warn"],["↻","🔄","k-dim"],["⚙","⚙️","k-dim"],["❓","❓","k-ask"],
+    ["🛡","🛡️","k-cloud"],["🟠","🟠","k-cloud"],["💰","💰","k-warn"],["💡","💡","k-plan"],["🔀","🔀","k-warn"],["👁","👁️","k-bridge"],["📝","📝","k-bridge"],["ℹ","ℹ️","k-dim"]];
   for (const [s, i, c] of sym) if (t.startsWith(s)) return {i, c, t: t.slice(s.length).replace(/^\uFE0F?\s?/, "")};
-  if (/^test:\s/.test(t) || /^(Testkørsel|kører test)/i.test(t)) return {i:"🧪", c:"k-test mono", t};
+  if (/^test:\s/.test(t)) return {i:"🧪", c:"k-test mono", tag:"test", t: t.slice(5).trim()};
+  if (/^(Testkørsel|kører test)/i.test(t)) return {i:"🧪", c:"k-test mono", t};
   if (/worker arbejder|mellem modelkald/.test(t)) return {i:"⏳", c:"k-dim", t};
   if (/^(review kostede|deepseek: \d|worker brugte|worker fik|\(i alt)/i.test(t)) return {i:"📊", c:"k-dim", t};
   if (/^(planlægning|planlægger|DeepSeek-planner|Claude-planner|lokal planlægger)/i.test(t)) return {i:"🧠", c:"k-plan", t};
@@ -4751,7 +4847,7 @@ function kind(t){
   const old = cls(t);
   return {i:"", c: old === "l-err" ? "k-err" : old === "l-ok" ? "k-ok" : old === "l-warn" ? "k-warn" : "", t};
 }
-let logCtxLast = -99;
+let logCtxLast = -99, logMin = "";   // logMin: the minute shown last; the same minute is not repeated on every row
 // The worker's result often arrives as ```json { "summary": "…" }: show just the summary.
 function resText(t){
   const raw = String(t).replace(/^\s*```(?:json)?\s*/i, "").replace(/\s*```\s*$/, "");
@@ -4793,7 +4889,9 @@ function logRow(line){
       "";   // the model is shown on the chip row (.tsm .wm)
   }
   if (tm && ind <= 1 && /^k-(ok|err|warn)/.test(k.c)) extra = " bn";
-  return `<div class="lr ${k.c}${extra}${tm ? "" : " cont"}"><span class="tm">${tm}</span><span class="ic">${k.i}</span>` +
+  const hm = tm.slice(0, 5), beat = /worker arbejder|mellem modelkald/.test(body), again = hm && hm === logMin;
+  if (hm && !beat) logMin = hm;   // a heartbeat row is replaced later, so it must not carry the minute alone
+  return `<div class="lr ${k.c}${extra}${tm ? "" : " cont"}"><span class="tm${again ? " rep" : ""}">${hm}<i>${tm.slice(5)}</i></span><span class="ic">${k.i}</span>` +
     `<span class="tx"${pad}>${k.tag ? `<span class="tag ${toolCls(k.tag)}">${esc(k.tag)}</span><span class="tt">${html}</span>` : html}${ctx}</span></div>`;
 }
 // Start-up blocks and review reports are folded into cards; everything else is a row.
@@ -4836,8 +4934,10 @@ function logPlace(el, line){
     liveTps = 0;
     const wl = wm ? `<span class="wm" title="${esc(wm[2])}">${wm[1]} Worker ${wnh}` +
       `${wk && wk[1].toLowerCase() !== "dsh" ? ` · ${esc(wk[1])}` : ""}</span>` : "";
+    logMin = "";
     el.insertAdjacentHTML("beforeend", `<details class="tsec run" open><summary>${logRow(line)}` +
       `<div class="tsm"><span class="st">▶ i gang</span>${tr > 1 ? `<span class="tr">🔁 forsøg ${tr}</span>` : ""}<span class="tn">🔧 0</span><span class="tdl" data-t="${esc(id)}" title="Ændringer, testoutput og review">🧾 detaljer</span>${wl}</div></summary><div class="sb"></div></details>`);
+    logMin = "";   // the card's first row shows the time again
     const d = el.lastElementChild;
     curSec = {el: d, body: d.querySelector(".sb"), t0: tsecs(tm), tools: 0, id};
     secClose(d); return;
@@ -4891,12 +4991,19 @@ function logPlace(el, line){
   tgt.insertAdjacentHTML("beforeend", html);
 }
 function logCount(){
-  const t = [];
-  if (logCnt.w) t.push(`⚠️ ${logCnt.w}`); if (logCnt.e) t.push(`❌ ${logCnt.e}`);
-  if (!$("#logbar").classList.contains("srch")) $("#logn").textContent = t.join("  ");
+  [["#lcw", logCnt.w], ["#lce", logCnt.e]].forEach(([id, n]) => { const e = $(id); e.textContent = n; e.classList.toggle("on", n > 0); });
+  $("#log").dataset.bad = logCnt.w + logCnt.e;
+  if (!$("#logbar").classList.contains("srch")) $("#logn").textContent = "";
 }
+$("#lfold").onclick = () => {   // fold all task cards, or unfold them when all are folded
+  const all = [...document.querySelectorAll("#log .tsec")], open = !all.some(d => d.open);
+  all.forEach(d => { d.open = open; d.dataset.user = "1"; });
+};
 $("#logn").onclick = () => setLogFilter("err");
 $("#log").addEventListener("click", e => { const s = e.target.closest(".tsec>summary"); if (s) s.parentElement.dataset.user = "1"; });
+$("#log").addEventListener("click", e => {   // not while text is being selected
+  const r = e.target.closest(".lr.k-tool"); if (r && !String(getSelection())) r.classList.toggle("full");
+});
 $("#lsb").onclick = () => {
   const bar = $("#logbar"), on = !bar.classList.toggle("srch");
   if (on) { $("#lq").value = ""; logSearch(); logCount(); } else { $("#lq").focus(); $("#logn").textContent = ""; }
@@ -5293,12 +5400,15 @@ $("#plan").addEventListener("click", e => {   // tap a segment: jump to that tas
   if (c.tagName === "DETAILS") c.open = true;
   c.scrollIntoView({block: "center"}); c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash");
 });
+let planPart = {sig: ""};   // the milestone list and goal from the last poll that had them
 async function poll(){
   try {
-    const u = `/api/state?log_pos=${logPos}&live_name=${encodeURIComponent(liveName)}&live_pos=${livePos}`;
+    const u = `/api/state?log_pos=${logPos}&live_name=${encodeURIComponent(liveName)}&live_pos=${livePos}&plan=${planPart.sig}`;
     const r = await fetch(u, {cache:"no-store"});
     if (r.status === 403) { location.reload(); return; }
     const s = await r.json();
+    if (s.milestones) planPart = {sig: s.plan_sig, milestones: s.milestones, goal: s.goal};
+    else { s.milestones = planPart.milestones; s.goal = planPart.goal; }   // unchanged, so not sent again
     if (s.ver && s.ver !== PAGE_VER) verReload();
     if (s.pid && PAGE_PID.length === 10 && s.pid !== PAGE_PID) { location.reload(); return; }
     // one bad line in a feed must not stop the status updates ("ingen forbindelse")

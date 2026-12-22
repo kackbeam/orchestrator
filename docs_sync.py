@@ -13,7 +13,7 @@ wiki edits a commit in the wiki. Both are pushed.
 Turn it off for one commit with ORCH_DOCS_SYNC=0, or for good with an empty file .docs-sync-off.
 Log: .git/docs-sync.log.  Last synced commit: .git/docs-sync-last.
 """
-import argparse, datetime, json, os, re, subprocess, sys, time
+import argparse, datetime, os, re, subprocess, sys, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent

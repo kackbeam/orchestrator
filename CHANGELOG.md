@@ -1,6 +1,27 @@
 # Changelog
 
-## Since 1.4 (not released yet)
+## What's new in 1.5
+
+**New on the web page**
+
+- **Reverse engineering (Orchestrator tab):** pick a program with Browse, write what you want to know, and the orchestrator sets up an analysis project. It unpacks installers and archives without installing them and picks the tool: ILSpy for C# and Unity, jadx for apk and jar, Ghidra for ordinary exe and dll files. Missing tools can be fetched from their official sources. The program itself is never started.
+- **Dokumentation tab:** a file tree with the README, handover, wiki and other documentation of the project and the orchestrator, and a reader with working links.
+- **Start a milestone over:** **↺ Start forfra** on the Plan tab runs the newest milestone again, with the files rolled back or kept as they are.
+- **New Log tab:** each task is a card with its status colour, the time is shown once a minute, and the **Fejl** filter shows the number of warnings and errors. **⇕** folds all tasks, and a click on a long command shows all of it.
+- **Bar for the other project:** when another project than the one you are looking at runs or waits for your answer, a bar says so. Click it to switch.
+- **Orchestrator tab side by side:** the cards stand in two columns on a computer and three on a wide screen.
+- **3D look** for the round gauges and the progress bar.
+- **Model test queue:** each model shows whether it is being tested, waits for the graphics card or stands in the queue. The waiting time no longer counts towards the time cap.
+
+**Fixes and speed (code review)**
+
+- **A hanging test can no longer hold up the run:** at the timeout the test's child processes are stopped too, and what it printed so far is kept. The same goes for Claude Code as planner.
+- **The plan file is safe in a crash:** it is written to a temporary file first and then swapped in.
+- **The push "Ollama svarer ikke"** was sent with a priority that ntfy does not accept. It is now sent with a valid one.
+- **æ, ø and å in the live view** no longer break when a letter is split between two pieces of the answer.
+- **Lighter page:** it is compressed (about 100 KB instead of 350 KB), the plan is only sent when it has changed, and a long log is no longer read in full at every update.
+
+**Planner, guard and model test**
 
 - **Ask the planner for a tip:** the Tip sheet has a button to ask the planner for one concrete tip about the project, with an optional question. The answer comes with a short explanation and a suggested message to the worker, which you can send from the same sheet.
 - **No more review-on-review milestones:** the planner is told to fix important review findings in the product first, as before. Findings that are only about tests, reports or documentation get at most one task, never a milestone of their own, and do not keep a project from finishing.
@@ -15,11 +36,12 @@
 - **Model test log is fixed:** the small log under the live window shows the newest 10 lines in a fixed box with nothing to scroll. On phones the box is 300 px high.
 - **Model test releases the model:** when a local test is done or stopped, the model is unloaded from Ollama's memory, so the GPU is free for the next job. Stop now also unloads at once, instead of waiting for the running call.
 - **Stale cloud proxies are closed:** when the cloud model changes, the previous proxy is shut down first, so no old port stays open until the process ends.
-- **Orchestrator tab is tidier:** each section is a card with even spacing, fixed label columns, and a row for adding cloud models.
 - **docs_sync no longer skips commits:** the commit list is read once at the start of each run, so a commit made during a run is not marked as documented without being documented.
 - **Model test live window:** while the model reads a long prompt, the window shows the end of the previous case first, then a separator and the new case, with a waiting label.
 - **Model test live output:** the model's output and reasoning are shown in a large window during a test, without any command to run.
 - **Fix:** the planner name dictionary no longer clashes with the live-view label.
+
+Rollback to 1.4: `git checkout Version_1.4`.
 
 ## What's new in 1.4
 

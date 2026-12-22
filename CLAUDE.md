@@ -19,15 +19,18 @@ runs the task's test, reviews the result and commits it. A web page shows it all
 
 | File | What |
 |---|---|
-| `orchestrator.py` (~3.3k lines) | The run loop: planner classes, `run_worker`, test bridge, reviews, questions, cloud fallback, Claude worker. `python orchestrator.py run <project>`; subcommands `web`, `pause`, `svar`, `status`, `live`, `notify`. |
-| `webview.py` (~6k lines) | The web page (one HTML/CSS/JS string + HTTP API). Tabs Log, Live, Overvejelser, Plan, ⚙. |
+| `orchestrator.py` (~4.2k lines) | The run loop: planner classes, `run_worker`, test bridge, reviews, questions, cloud fallback, Claude worker. `python orchestrator.py run <project>`; subcommands `web`, `pause`, `svar`, `status`, `live`, `notify`. |
+| `webview.py` (~7.2k lines) | The web page (one HTML/CSS/JS string + HTTP API). Tabs Log, Live, Overvejelser (phone), Plan, Orchestrator, Dokumentation, ⚙. `read_plan()` is cached and shared: do not change what it returns. |
+| `milestone_restart.py` | "↺ Start forfra": runs the newest milestone again, with or without rolling the files back. |
+| `docfiles.py` | Files behind the Dokumentation tab. Only documentation can be opened. |
+| `reverse.py` | "🔬 Reverse engineering": unpacks a program, picks ILSpy/jadx/Ghidra and sets up the project. |
 | `orch_common.py` | Shared config: `CLOUD_MODELS`, `CLOUD_PRESETS`, `cloud_config()`. |
 | `liveproxy.py` | Proxy between dsh and Ollama/cloud; live text, token counts, tool-name rewriting (`shell`/`bash` → `pwsh`). |
-| `bench.py`, `bench_cases.py` | Model test (planner P1–P3, worker W1–W3), results in `bench\results.jsonl`, queue in `bench\queue.json`. |
+| `bench.py`, `bench_cases.py`, `bench_cases_v2.py` | Model test (planner P1–P3, worker W1–W3, v2: W4–W6), results in `bench\results.jsonl`, queue in `bench\queue.json`. |
 | `speed_test.py` | Tokens-per-second test; results in `bench\speed_results.jsonl`. |
 | `watch.py` | Watcher during a model test (warns on silence / error lines, push to phone). |
 | `docs_sync.py` | Post-commit hook: writes README/README.da/wiki updates and pushes "Docs:" commits by itself. |
-| `CHANGELOG.md` | "What's new in x.y" per release. Releases are git tags `Version_1.0`, `Version_1.1`, `Version_1.2`, `Version_1.3`, `Version_1.4`. |
+| `CHANGELOG.md` | "What's new in x.y" per release. Releases are git tags `Version_1.0`, `Version_1.1`, `Version_1.2`, `Version_1.3`, `Version_1.4`, `Version_1.5`. |
 | `tests\` | `python -m unittest discover tests` |
 
 `*.bak*` files are old copies (git-ignored). Ignore them.
@@ -58,6 +61,7 @@ They map to `ORCH_*` environment variables (`SETTINGS_ENV` in `orchestrator.py`)
 - Test commands in a plan must be real PowerShell commands, not prose ("-> OK, eller ..."). Chain with `; if ($LASTEXITCODE -ne 0) { exit 1 }`.
 - `settings.json` must be written without a BOM, or it is silently ignored.
 - When patching `orchestrator.py` by script, check that no class or function ends up defined twice (the last copy wins in Python).
+- `subprocess.run(timeout=…)` with captured output waits for child processes on Windows. Use `run_capped()` for commands that may start other programs.
 - One bad log line must not stop the page's status poll (that showed as "ingen forbindelse").
 - Free NVIDIA endpoints are often slow or down (`DEGRADED`, 404 "Function not found for account", 504). The worker falls back to DeepSeek; the NVIDIA planner has a 5-minute timeout.
 - A test run by the worker that passed is reused by the final check when nothing changed (`ORCH_TEST_REUSE=0` turns it off).

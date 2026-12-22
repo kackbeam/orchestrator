@@ -8,7 +8,7 @@ passes, and asks you at every milestone.
 It is built to run for many hours unattended, e.g. overnight, on a local model (Ollama), in
 the cloud (DeepSeek) or a mix. You follow along and answer from your phone.
 
-> What's new: [CHANGELOG.md](CHANGELOG.md) (What's new in 1.4).
+> What's new: [CHANGELOG.md](CHANGELOG.md) (What's new in 1.5).
 > The user interface and the full manual ([BRUG.md](BRUG.md)) are in Danish. This page is
 > the English overview; the full English documentation is in the
 > 📖 **[wiki](https://github.com/kackbeam/orchestrator/wiki)**. *[Læs på dansk](README.da.md).*
@@ -262,8 +262,10 @@ running and shows all projects. The interface is in Danish.
   temperature and watts, or RAM used – including how many GB of the model that could not fit
   in VRAM.
 - **☀️ Skærm (screen):** keeps the phone's screen on while the page is open (needs https via Tailscale).
-- **Log:** everything the console shows, with the filters All, Important and Errors. Tool calls
-  have coloured chips (read, edit, run), and the context % only shows when it changes.
+- **Log:** everything the console shows, one card per task, with the filters All, Important and
+  Errors (with the number of warnings and errors). Tool calls have coloured chips (read, edit,
+  run), and the context % only shows when it changes. ⇕ folds all tasks, and a click on a long
+  command shows all of it.
 - **Live:** the model's thoughts and actions as it writes. Tool calls have coloured chips, and
   a JSON answer (e.g. a review or a plan) is shown as quiet code with the field names
   highlighted. On the phone 💭 Overvejelser has a tab of its own, and 📋 To-do stands beside
@@ -309,7 +311,7 @@ computer they are three equal panes side by side. On the phone 📋 To-do stands
 
 ![Live view on a computer](docs/screenshots/desktop-live.png)
 
-**Log** groups each task into a section with status, attempts, number of tool calls and time.
+**Log** shows each task as a card with status, attempts, number of tool calls and time.
 
 ![Log on a computer](docs/screenshots/desktop-log.png)
 

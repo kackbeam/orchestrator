@@ -867,18 +867,16 @@ def claude_cli_call(system, user, schema, timeout=600, model=None):
     if not exe:
         raise RuntimeError("Claude Code (claude) er ikke installeret")
     with tempfile.TemporaryDirectory() as tmp:   # empty folder: no project files or CLAUDE.md
-        try:
-            p = subprocess.run([exe, "-p", "--output-format", "json", "--tools", "", "--no-session-persistence",
-                                "--strict-mcp-config", "--json-schema", json.dumps(schema), "--system-prompt", system]
-                               + (["--model", model] if model else []),
-                               input=user, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                               cwd=tmp, timeout=timeout, env=claude_cli_env())
-        except subprocess.TimeoutExpired:
-            raise RuntimeError(f"Claude Code svarede ikke inden for {timeout // 60} min") from None
+        rc, out, err = run_capped([exe, "-p", "--output-format", "json", "--tools", "", "--no-session-persistence",
+                                   "--strict-mcp-config", "--json-schema", json.dumps(schema), "--system-prompt", system]
+                                  + (["--model", model] if model else []),
+                                  timeout, stdin_text=user, cwd=tmp, env=claude_cli_env())
+        if rc is None:
+            raise RuntimeError(f"Claude Code svarede ikke inden for {timeout // 60} min")
     try:
-        r = json.loads(p.stdout.strip().splitlines()[-1])
+        r = json.loads(out.strip().splitlines()[-1])
     except (ValueError, IndexError):
-        raise RuntimeError(f"Claude Code gav ikke et brugbart svar: {(p.stderr or p.stdout).strip()[:200]}") from None
+        raise RuntimeError(f"Claude Code gav ikke et brugbart svar: {(err or out).strip()[:200]}") from None
     if r.get("is_error"):
         raise RuntimeError(f"Claude Code: {r.get('result') or r.get('terminal_reason')}")
     out = r.get("structured_output")
@@ -1488,7 +1486,7 @@ def exclude_pause_file(st):
         return
     have = read(ex)
     add = [p for p in (".orch/PAUSE*", ".orch/SVAR*", ".orch/QUESTION*", ".orch/RUN.*", ".orch/settings*",
-                       ".orch/TIPS*", ".orch/STOP*", ".orch/WISHES*",
+                       ".orch/TIPS*", ".orch/STOP*", ".orch/WISHES*", ".orch/*.tmp",
                        ".orch/USER_NOTE*") if p not in have]
     if add:
         with open(ex, "a", encoding="utf-8") as f:
@@ -1665,6 +1663,34 @@ def kill_tree(pid):
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
 
 
+def run_capped(cmd, timeout, stdin_text=None, **kw):
+    """Run a command and return (exit code, stdout, stderr); exit code None = timeout. subprocess.run
+    stops only the command itself at the timeout and then waits for its child processes, which keep the
+    output open, so a test that left a server running could hang the run. Here the output goes to
+    files, and a timeout stops the whole process tree."""
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        p = subprocess.Popen(cmd, stdin=subprocess.PIPE if stdin_text is not None else None,
+                             stdout=out, stderr=err, **kw)
+        try:
+            p.communicate(None if stdin_text is None else stdin_text.encode("utf-8"), timeout=timeout)
+            rc = p.returncode
+        except subprocess.TimeoutExpired:
+            kill_tree(p.pid)
+            rc = None
+            try:
+                p.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                pass
+        except BaseException:   # Ctrl+C: do not leave the command running
+            kill_tree(p.pid)
+            raise
+        texts = []
+        for f in (out, err):
+            f.seek(0)
+            texts.append(f.read().decode("utf-8", "replace").replace("\r\n", "\n"))
+    return rc, texts[0], texts[1]
+
+
 class _Tee:
     """Copy of everything printed, for the web view (.orch/logs/orchestrator.log)."""
     def __init__(self, stream, f):
@@ -1717,6 +1743,9 @@ def start_log_copy(st, args):
 
 
 # ---------------------------------------------------------------- state
+_SAVE_LOCK = threading.Lock()   # the test bridge saves from its own thread
+
+
 class State:
     def __init__(self, proj):
         self.proj = Path(proj).resolve()
@@ -1726,7 +1755,19 @@ class State:
         self.data = json.loads(self.file.read_text(encoding="utf-8")) if self.file.exists() else None
 
     def save(self):
-        self.file.write_text(json.dumps(self.data, indent=2, ensure_ascii=False), encoding="utf-8")
+        """Written to a temporary file first: a crash mid-write cannot damage the plan, and the web
+        page never reads half a file. Windows refuses the swap while someone reads the plan, so retry."""
+        with _SAVE_LOCK:
+            tmp = self.dir / "plan.json.tmp"
+            tmp.write_text(json.dumps(self.data, indent=2, ensure_ascii=False), encoding="utf-8")
+            for i in range(40):
+                try:
+                    os.replace(tmp, self.file)
+                    return
+                except PermissionError:
+                    if i == 39:
+                        raise
+                    time.sleep(0.05)
 
     def current(self):
         return next((m for m in self.data["milestones"] if m["status"] != "done"), None)
@@ -3055,17 +3096,13 @@ def exec_test(st, task, tag):
             pass
     ps1 = st.logs / f"{base}.ps1"
     ps1.write_text(test_script(task["test"]), encoding="utf-8-sig")
-    try:
-        r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-                            "-File", str(ps1)],
-                           cwd=st.proj, capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=TEST_TIMEOUT_MIN * 60,
-                           # Python scripts in tests then print UTF-8, which we decode as
-                           # UTF-8; otherwise æøå arrive garbled (cp1252 in a pipe).
-                           env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-        out, ok = (r.stdout + r.stderr), r.returncode == 0
-    except subprocess.TimeoutExpired:
-        out, ok = f"test timeout efter {TEST_TIMEOUT_MIN} min", False
+    # Python scripts in tests then print UTF-8, which we decode as UTF-8; otherwise æøå arrive
+    # garbled (cp1252 in a pipe).
+    rc, sout, serr = run_capped(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps1)],
+                                TEST_TIMEOUT_MIN * 60, cwd=st.proj, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    out, ok = sout + serr, rc == 0
+    if rc is None:   # what it printed before it hung shows where it got stuck
+        out += f"\ntest timeout efter {TEST_TIMEOUT_MIN} min"
     (st.logs / f"{base}.txt").write_text(out, encoding="utf-8")
     return ok, tail(out, 40, 3000)
 
@@ -3481,7 +3518,7 @@ def wait_for_model(task):
     if model_up():
         return
     say("⚠ Ollama svarer ikke. Venter på, at den kommer igen (start Ollama; Ctrl+C stopper) ...")
-    notify(f"{task['id']}: Ollama svarer ikke. Orchestratoren venter; start Ollama.", "high", "error")
+    notify(f"{task['id']}: Ollama svarer ikke. Orchestratoren venter; start Ollama.", 4, "error")
     t0 = time.time()
     while not model_up():
         time.sleep(30)

@@ -8,7 +8,7 @@ består, og spørger dig ved hver milepæl.
 Den er lavet til at køre i mange timer uden opsyn, fx om natten, på en lokal model
 (Ollama), i skyen (DeepSeek) eller en blanding. Du følger med og svarer fra telefonen.
 
-> Ændringer: [CHANGELOG.md](CHANGELOG.md) (Hvad er nyt i 1.4).
+> Ændringer: [CHANGELOG.md](CHANGELOG.md) (Hvad er nyt i 1.5).
 > Brugerfladen og dokumentationen er på dansk. Den fulde manual står i [BRUG.md](BRUG.md).
 > *[Read this in English](README.md).* · 📖 [Wiki (engelsk)](https://github.com/kackbeam/orchestrator/wiki)
 
@@ -257,8 +257,10 @@ viser alle projekter.
   kontekstens tokens og tok/s, grafikkortets navn, VRAM, temperatur og watt, eller
   RAM-forbruget – også hvor mange GB af modellen der ikke kunne være i VRAM.
 - **☀️ Skærm:** holder telefonens skærm tændt, mens siden er åben (kræver https via Tailscale).
-- **Log:** alt det, konsollen viser, med filtrene Alle, Vigtige og Fejl. Værktøjskald har farvede
-  mærker (læs, ret, kør), og kontekst-% vises kun, når den ændrer sig.
+- **Log:** alt det, konsollen viser, med ét kort pr. opgave og filtrene Alle, Vigtige og Fejl (med
+  antallet af advarsler og fejl). Værktøjskald har farvede mærker (læs, ret, kør), og kontekst-%
+  vises kun, når den ændrer sig. ⇕ folder alle opgaver, og et klik på en lang kommando viser
+  den hele.
 - **Live:** modellens overvejelser og handlinger, mens den skriver. Værktøjskald har farvede
   mærker, og svar i JSON (fx reviews og planer) vises som dæmpet kode med fremhævede feltnavne.
   På telefonen har 💭 Overvejelser sin egen fane, og 📋 To-do står ved siden af 🛠 Handlinger.
@@ -303,7 +305,7 @@ siden af 🛠 Handlinger, og 💭 Overvejelser har sin egen fane.
 
 ![Live-visning på en computer](docs/screenshots/desktop-live.png)
 
-**Log** samler hver opgave i en sektion med status, forsøg, antal værktøjskald og tid.
+**Log** viser hver opgave som et kort med status, forsøg, antal værktøjskald og tid.
 
 ![Log på en computer](docs/screenshots/desktop-log.png)
 

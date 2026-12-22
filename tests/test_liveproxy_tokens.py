@@ -28,27 +28,27 @@ class TokenCountTest(unittest.TestCase):
 
     def test_big_cloud_piece_counts_many_tokens(self):
         # One piece with 400 characters (as NVIDIA/DeepSeek may send) is ~100 tokens, not 1.
-        self.p._parse_sse("", sse(delta(content="x" * 400)))
+        self.p._parse_sse(b"", sse(delta(content="x" * 400)))
         self.assertEqual(self.p.tokens, 100)
 
     def test_small_ollama_pieces_count_one_each(self):
-        buf = ""
+        buf = b""
         for word in (" the", " cat", " sat", "!"):
             buf = self.p._parse_sse(buf, sse(delta(content=word)))
         self.assertEqual(self.p.tokens, 4)
 
     def test_tool_call_arguments_are_estimated(self):
         args = json.dumps({"path": "a.py", "content": "print('hej')\n" * 40})
-        self.p._parse_sse("", sse(delta(tool_calls=[{"function": {"name": "write", "arguments": args}}])))
+        self.p._parse_sse(b"", sse(delta(tool_calls=[{"function": {"name": "write", "arguments": args}}])))
         self.assertGreater(self.p.tokens, 100)
 
     def test_usage_is_remembered(self):
-        self.p._parse_sse("", sse(delta(content="abc")) + sse({"choices": [], "usage": {"completion_tokens": 321}}))
+        self.p._parse_sse(b"", sse(delta(content="abc")) + sse({"choices": [], "usage": {"completion_tokens": 321}}))
         self.assertEqual(self.p.usage_tokens, 321)
 
     def test_split_line_across_chunks(self):
         raw = sse(delta(content="y" * 80))
-        buf = self.p._parse_sse("", raw[:15])
+        buf = self.p._parse_sse(b"", raw[:15])
         self.assertEqual(self.p.tokens, 0)
         self.p._parse_sse(buf, raw[15:])
         self.assertEqual(self.p.tokens, 20)
