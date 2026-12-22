@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 TASK_KEYS = ("id", "title", "prompt", "files", "test", "done_when", "worker")
-MILESTONE_RESET = ("review", "doc_gate", "finished_at")
+MILESTONE_RESET = ("review", "worker_score", "doc_gate", "finished_at")
 NOT_ORCH = ("--", ".", ":(exclude).orch")
 
 

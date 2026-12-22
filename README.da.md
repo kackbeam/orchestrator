@@ -509,6 +509,7 @@ cloud-worker vises ingen pris (den er ukendt).
 | `liveproxy.py` | Proxy mellem worker og Ollama, så live-visningen kan se modellen skrive. |
 | `kontekst.mjs` | Viser, hvor meget kontekst workeren har brugt. |
 | `bench.py` / `bench_cases.py` | Modeltesten og dens faste testopgaver. |
+| `worker_score.py` | Efter hver milepæl: et kort review og en karakter fra 1 til 10 til hver worker-model ud fra forsøg, fejlede tests, gentagne kald og værktøjsfejl. Claude bedømmer som standard (⚙ → Karakter til workeren). Et rent lokalt projekt får en beregnet karakter. Vises på fanen Plan. |
 | `speed_test.py` | Hastighedstest: samme prompt, 3 kørsler pr. model, uden værktøjer. Gennemsnit i tok/s. Kan startes under ⚙ på websiden. |
 | `autostart.ps1` | Lægger den fælles webside i Windows' Startup-mappe. |
 | `docs_sync.py` | Holder README og wiki i takt med koden efter hvert commit via en post-commit-hook og DeepSeek. |

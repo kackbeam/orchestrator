@@ -440,7 +440,8 @@ def milestone_detail(orch, number):
             "rationale": m.get("rationale", ""), "finished": m.get("finished_at"), "tasks": task_rows(m, claude_worker_of(orch)),
             "wishes": [{"text": str(texts[w["id"]])[:600], "planned": bool(w.get("planned")), "reason": w.get("reason") or ""}
                        for w in (m.get("wishes") or []) if isinstance(w, dict) and texts.get(w.get("id"))],
-            "review": rv and {"summary": str(rv.get("summary") or "")[:3000], "findings": _findings(rv.get("findings"))}}
+            "review": rv and {"summary": str(rv.get("summary") or "")[:3000], "findings": _findings(rv.get("findings"))},
+            "score": m.get("worker_score") if isinstance(m.get("worker_score"), dict) else None}
 
 
 def project_state(orch):
@@ -1051,6 +1052,7 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "cloud_effort": ("choice", ["", "off", "low", "high", "max"]),
     "cloud_max": ("int", (0, 50)),
     "review_milestone": ("choice", ["", "1", "0"]), "review_tests": ("choice", ["", "1", "0"]),
+    "worker_score": ("choice", ["", "claude", "deepseek", "0"]),   # who grades the worker after a milestone
     "worker_timeout_min": ("int", (5, 600)), "notify_hours": ("num", (0, 48)),
     "budget_day": ("num", (0, 1000)),
     "worker_extra_rules": ("text", 4000),   # own rules added to every worker prompt (Orchestrator tab)
@@ -3688,6 +3690,10 @@ b.mdl{font-weight:600}
 #pinfo .tile{padding:11px 13px;border-radius:13px} #pinfo .tile b{font-size:20px} #pinfo .tile small{font-size:12.5px;margin-top:2px}
 .pc{margin-top:14px;padding:14px 16px 15px;border-radius:14px;background:#171b21;border:1px solid var(--line);box-shadow:0 2px 8px #0003}
 .s1a{display:flex;gap:10px;align-items:flex-start;margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:13.5px;cursor:pointer} .s1a input{margin-top:3px;flex:none} .s1a small{display:block;color:var(--dim);font-size:12px;margin-top:2px}
+.psc{display:flex;gap:16px;align-items:flex-start;padding:4px 0 10px} .psc+.psc{border-top:1px solid var(--line);padding-top:14px}
+.psc>b{flex:none;min-width:74px;text-align:center;font-size:30px;line-height:1;padding:12px 8px;border-radius:14px;background:#1a1e25;border:1px solid var(--line);font-variant-numeric:tabular-nums} .psc>b small{font-size:13px;color:var(--dim);font-weight:500}
+.psc .hi{color:var(--green)} .psc .mid{color:var(--amber)} .psc .lo{color:#ff9b9b} .psc>div{min-width:0} .psc ul{list-style:none;margin:8px 0 0;padding:0;font-size:13.5px;line-height:1.5} .psc li.g{color:#a8d8b0} .psc li.b{color:#e9b9a6}
+.pscf{color:var(--dim);font-size:12.5px;border-top:1px solid var(--line);padding-top:9px}
 .plv pre{margin:0;height:min(52vh,520px);overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12.5px;line-height:1.5;color:#c9d2dc;background:#101318;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .plv.busy{border-color:#3d5a78} .plv.busy h3 i{animation:pulse 1.6s ease-in-out infinite}
 .pc h3{display:flex;align-items:baseline;gap:8px;margin:0 0 9px;font-size:16px} .pc h3 i{font-style:normal} .pc h3 small{margin-left:auto;font-size:12px;font-weight:400;color:var(--dim)}
@@ -5909,9 +5915,16 @@ function planMilestone(d, s){
     pCard("💡", "Hvorfor denne milepæl?", d.rationale ? `<div class="ptx">${esc(d.rationale)}</div>` : "") +
     pCard("📋", "Opgaver", rows, "tryk på en opgave for at læse mere") +
     pCard("🙋", "Dine ønsker", d.wishes.map(w => `<div class="pwish"><b>${w.planned ? "✅ Med i milepælen" : "⏭ Udsat"}</b>${esc(w.text)}${!w.planned && w.reason ? `<small>${esc(w.reason)}</small>` : ""}</div>`).join("")) +
+    pCard("⭐", "Workerens karakter", d.score && (d.score.workers || []).length ? pScore(d.score) : "", d.score ? (d.score.by ? "bedømt af " + esc(d.score.by) : "regnet ud fra tallene") : "") +
     pCard("🧐", "Gennemgang af milepælen", d.review ? (d.review.summary ? `<div class="ptx">${esc(d.review.summary)}</div>` : "") +
       (d.review.findings.length ? `<details class="pmore" data-k="rev"><summary>Se ${cnt(d.review.findings.length, "fund", "fund")}</summary>${pNotes(d.review.findings)}</details>` : "") : "") +
     pCard("🕒", "Tidslinje", gantt(d, s));
+}
+function pScore(sc){   // the worker model's score for the milestone
+  const f = sc.facts || {}, many = (sc.workers || []).length > 1, li = (l, c, i) => (l || []).map(x => `<li class="${c}">${i} ${esc(x)}</li>`).join("");
+  return sc.workers.map(w => `<div class="psc"><b class="${w.score >= 8 ? "hi" : w.score >= 5 ? "mid" : "lo"}">${+w.score}<small>/10</small></b><div><strong>${esc(niceModel(w.model))}</strong>` +
+    `<div class="ptx">${esc(w.review)}</div><ul>${li(w.good, "g", "＋")}${li(w.bad, "b", "－")}</ul></div></div>`).join("") +
+    `<div class="pscf">${cnt(+f.tasks || 0, "opgave", "opgaver")} · ${+f.attempts || 0} forsøg · ${cnt(+f.failed_tests || 0, "fejlet test", "fejlede tests")} · ${+f.repeated || 0} gentagne af ${+f.calls || 0} værktøjskald · ${+f.tool_errors || 0} værktøjsfejl${many ? " (alle modeller)" : ""}</div>`;
 }
 function planTask(d, s, sel){
   const cur = s.running ? curTask(s) : null, now = cur && cur.id === d.id, w = tWork(d, now ? s.now : 0), res = tResult(d.result), tr = +d.attempts || 0;
@@ -6704,6 +6717,7 @@ const SET = [
   ["🛡️", "Kontrol"],
   ["review_milestone", "🔎", "Review af milepæl", "seg", [["1","Til"],["0","Fra"]], "Cloud-review af hele milepælens ændringer. Standard: Til."],
   ["review_tests", "🧪", "Review af tests", "seg", [["1","Til"],["0","Fra"]], "Tjekker, at testene faktisk tester noget. Standard: Til."],
+  ["worker_score", "⭐", "Karakter til workeren", "seg", [["claude","Claude"],["deepseek","DeepSeek"],["0","Fra"]], "Efter hver milepæl får worker-modellen et kort review og 1-10. Claude bruger lidt af dit abonnement. Kan dommeren ikke svare, regnes karakteren ud fra tallene. Standard: Claude."],
   ["worker_timeout_min", "⏱", "Worker-timeout (minutter)", "int", [5, 600, 15], "Standard: 150 (dsh) / 90 (Hermes)."],
   ["notify_hours", "🔔", "Push, hvis en opgave varer over (timer)", "num", [0, 48, 0.5], "Standard: 3. 0 = aldrig."],
 ];

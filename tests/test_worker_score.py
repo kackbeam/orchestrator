@@ -1,0 +1,122 @@
+"""The review and 1-10 score of the worker model after a milestone."""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import worker_score as ws  # noqa: E402
+
+
+def call(tool, **args):
+    return {"type": "tool_call", "tool": tool, "input": args}
+
+
+class WorkerScoreTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.logs = Path(tmp.name)
+
+    def attempt(self, tid, k, events, model="m-a"):
+        (self.logs / f"{tid}-{k}.events.jsonl").write_text("\n".join(map(json.dumps, events)) + "\nnot json\n", encoding="utf-8")
+        (self.logs / f"{tid}-{k}.context.json").write_text(json.dumps({"model": model}), encoding="utf-8")
+
+    def milestone(self, **kw):
+        return {"title": "M1", "tasks": [{"id": "M1.T1", "title": "x", "status": "done", "attempts": 1, "runs": [], **kw},
+                                         {"id": "M1.T2", "title": "never run", "status": "skipped", "attempts": 0}]}
+
+    def test_repeats_ignore_the_description_waiting_and_calls_after_an_edit(self):
+        a = ("pwsh", {"command": "t", "description": "one"})
+        b = ("pwsh", {"command": "t", "description": "two"})
+        self.assertEqual(ws.repeats([a, b, a]), (2, 3))
+        self.assertEqual(ws.repeats([a, ("edit", {"f": 1}), b]), (0, 1))
+        self.assertEqual(ws.repeats([("job_output", {"id": 1})] * 5), (0, 0))
+
+    def test_reads_both_log_formats(self):
+        self.attempt("M1.T1", 1, [call("read", p=1), {"type": "tool_result", "status": "error", "error": {"code": "X"}},
+                                  {"type": "tool_result", "status": "completed"}])
+        self.attempt("M1.T2", 1, [{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read", "input": {}}]}},
+                                  {"type": "user", "message": {"content": [{"type": "tool_result", "is_error": True}]}},
+                                  {"type": "user", "message": {"content": "text"}}])
+        for t in ("M1.T1", "M1.T2"):
+            calls, errors = ws.calls_of(self.logs / f"{t}-1.events.jsonl")
+            self.assertEqual((len(calls), errors), (1, 1))
+
+    def test_calculated_score_falls_with_trouble(self):
+        self.attempt("M1.T1", 1, [call("read", p=1)])
+        good = ws.score_milestone(self.logs, self.milestone(), [])
+        self.assertEqual((good["by"], good["workers"][0]["score"], good["facts"]["tasks"]), ("", 10, 1))
+        self.attempt("M1.T1", 1, [call("read", p=1)] * 6)
+        self.attempt("M1.T1", 2, [call("read", p=1)] * 6)
+        bad = ws.score_milestone(self.logs, self.milestone(attempts=2, fails=2), [])
+        self.assertEqual(bad["workers"][0]["score"], 5)
+        self.assertEqual(bad["facts"]["repeated"], 10)
+
+    def test_next_judge_takes_over_and_a_bad_answer_never_raises(self):
+        self.attempt("M1.T1", 1, [])
+        ok = {"workers": [{"model": "m-a", "score": 14, "review": "Fint.", "good": ["a"] * 9, "bad": []}]}
+        said = []
+        r = ws.score_milestone(self.logs, self.milestone(), [("A", mock.Mock(side_effect=RuntimeError("limit"))),
+                                                             ("B", lambda *a: {"workers": [{"score": "x"}]}), ("C", lambda *a: None),
+                                                             ("D", lambda *a: ok)], said.append)
+        self.assertEqual((r["by"], r["workers"][0]["score"], len(r["workers"][0]["good"]), len(said)), ("D", 10, 3, 3))
+
+    def test_every_model_gets_its_own_score(self):
+        self.attempt("M1.T1", 1, [], "m-a")
+        self.attempt("M1.T1", 2, [], "claude-opus")
+        m = self.milestone(attempts=2, fails=1)
+        one = {"workers": [{"model": "m-a", "score": 3, "review": "", "good": [], "bad": []}]}
+        self.assertEqual(ws.score_milestone(self.logs, m, [("A", lambda *a: one)], lambda t: None)["by"], "")   # one is missing
+        self.assertEqual({w["model"] for w in ws.calculated(ws.milestone_facts(self.logs, m), m)}, {"m-a", "claude-opus"})
+
+    def test_long_review_ends_at_a_sentence(self):
+        self.assertEqual(ws.short("a" * 100 + ". " + "b" * 400), "a" * 100 + ".")
+        self.assertTrue(ws.short("ord " * 200).endswith("ord …"))
+        self.assertEqual(ws.short(" Kort  tekst. "), "Kort tekst.")
+
+    def test_no_attempts_gives_no_score(self):
+        self.assertIsNone(ws.score_milestone(self.logs, {"tasks": []}, []))
+
+
+class RunTest(unittest.TestCase):
+    """score_workers in the run: who is asked, and that a local project sends nothing."""
+
+    def run_it(self, **patch):
+        import orchestrator as o
+        st, m = mock.Mock(logs=Path(".")), {"title": "M1", "tasks": []}
+        ws_ret = {"by": "x", "workers": [{"model": "m", "score": 7, "review": "r"}], "facts": {}}
+        base = {"WORKER_SCORE": "claude", "WORKER": "dsh", "CLOUD": False, "REVIEWER": None, "ACTIVE_PLANNER": None, "say": lambda *a: None}
+        with mock.patch.multiple(o, **{**base, **patch}), mock.patch.object(ws, "score_milestone", return_value=ws_ret) as f:
+            o.score_workers(st, m)
+        return o, m, [n for n, _ in f.call_args[0][2]] if f.called else None
+
+    def test_judges(self):
+        local = mock.Mock()
+        local.name = "local"
+        self.assertEqual(self.run_it(ACTIVE_PLANNER=local)[2], [])
+        self.assertEqual(self.run_it(ACTIVE_PLANNER=local, WORKER="claude")[2], ["Claude"])
+        self.assertEqual(self.run_it(REVIEWER=mock.Mock())[2], ["Claude", "DeepSeek"])
+        self.assertEqual(self.run_it(REVIEWER=mock.Mock(), WORKER_SCORE="deepseek")[2], ["DeepSeek"])
+        self.assertIsNone(self.run_it(WORKER_SCORE="0")[2])
+
+    def test_claude_answer_with_and_without_the_result_wrapper(self):
+        import orchestrator as o
+        for out in ({"workers": []}, {"type": "result", "structured_output": {"workers": []}}, {"type": "result", "result": '{"workers": []}'}):
+            with mock.patch.object(o.shutil, "which", return_value="claude"), \
+                    mock.patch.object(o, "run_capped", return_value=(0, json.dumps(out), "")):
+                self.assertEqual(o.claude_cli_call("s", "u", {}, live=False), {"workers": []})
+        with mock.patch.object(o.shutil, "which", return_value="claude"), \
+                mock.patch.object(o, "run_capped", return_value=(0, json.dumps({"type": "result", "is_error": True, "result": "limit"}), "")):
+            self.assertRaises(RuntimeError, o.claude_cli_call, "s", "u", {}, live=False)
+
+    def test_saved_on_the_milestone(self):
+        o, m, _ = self.run_it()
+        self.assertEqual(o.score_text(m), "m 7/10")
+        self.assertEqual(o.score_text({}), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

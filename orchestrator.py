@@ -33,7 +33,7 @@ SETTINGS_ENV = {
     "cloud_max": "ORCH_CLOUD_MAX", "review_milestone": "ORCH_REVIEW_MILESTONE",
     "review_tests": "ORCH_REVIEW_TESTS", "worker_timeout_min": "ORCH_WORKER_TIMEOUT_MIN",
     "notify_hours": "ORCH_NOTIFY_HOURS", "vision_model": "ORCH_VISION_MODEL",
-    "worker_extra_rules": "ORCH_WORKER_EXTRA_RULES", "cloud_pool": "ORCH_CLOUD_POOL",
+    "worker_score": "ORCH_WORKER_SCORE", "worker_extra_rules": "ORCH_WORKER_EXTRA_RULES", "cloud_pool": "ORCH_CLOUD_POOL",
 }
 
 
@@ -184,7 +184,8 @@ PLANNER_LIVE_DIR = None   # set in main for `run` (st.logs); None = no streaming
 # code compiles, it saves state and exits with RELOAD_EXIT, and the supervisor starts it
 # again on the new code. All state is in plan.json, so nothing is lost.
 RELOAD_EXIT = 75
-CODE_FILES = [Path(__file__).resolve(), Path(__file__).resolve().parent / "liveproxy.py"]
+CODE_FILES = [Path(__file__).resolve(), Path(__file__).resolve().parent / "liveproxy.py",
+              Path(__file__).resolve().parent / "worker_score.py"]
 CODE_SIG = None      # set at start of the child
 BAD_SIG = None       # new code that did not compile (warned once)
 # Review of failed test runs: when a test the worker asked for fails (and when the
@@ -902,7 +903,7 @@ def claude_live_line(live, line):
     live.tick()
 
 
-def claude_cli_call(system, user, schema, timeout=600, model=None):
+def claude_cli_call(system, user, schema, timeout=600, model=None, live=True):
     """One question to Claude through the Claude Code CLI (claude -p), which runs on the user's
     Claude subscription. No tools, no MCP, no session saved; the prompt goes in on stdin.
     Returns the parsed JSON answer, or raises RuntimeError."""
@@ -914,7 +915,7 @@ def claude_cli_call(system, user, schema, timeout=600, model=None):
                 "--strict-mcp-config", "--json-schema", json.dumps(schema), "--system-prompt", system]
                + (["--model", model] if model else []))
         kw = dict(stdin_text=user, cwd=tmp, env=claude_cli_env())
-        if planner_live_on():   # the last line is the same result object as with plain json
+        if live and planner_live_on():   # the last line is the same result object as with plain json
             with PlannerLive(f"Claude {model or ''}".strip()) as live:
                 rc, out, err = run_capped(cmd + ["--output-format", "stream-json", "--verbose", "--include-partial-messages"],
                                           timeout, on_line=lambda line: claude_live_line(live, line), **kw)
@@ -926,6 +927,10 @@ def claude_cli_call(system, user, schema, timeout=600, model=None):
         r = json.loads(out.strip().splitlines()[-1])
     except (ValueError, IndexError):
         raise RuntimeError(f"Claude Code gav ikke et brugbart svar: {(err or out).strip()[:200]}") from None
+    if not isinstance(r, dict):
+        raise RuntimeError("Claude Code gav ikke et brugbart svar")
+    if r.get("type") != "result":   # plain json with a schema: newer versions print the answer itself
+        return r
     if r.get("is_error"):
         raise RuntimeError(f"Claude Code: {r.get('result') or r.get('terminal_reason')}")
     out = r.get("structured_output")
@@ -1268,6 +1273,41 @@ def review_milestone(st, m):
     print(f"\nReview af milepælen: {r.get('summary', '')}")
     show_findings(r.get("findings", []))
     return r
+
+
+WORKER_SCORE = os.environ.get("ORCH_WORKER_SCORE", "") or "claude"   # who grades the worker: claude | deepseek | 0
+
+
+def score_workers(st, m):
+    """A short review and a 1-10 score of each worker model in the finished milestone (m["worker_score"])."""
+    if WORKER_SCORE == "0" or m.get("worker_score"):
+        return None
+    try:
+        import worker_score as ws
+        judges = []
+        # A project that keeps everything local gets the calculated score: nothing is sent to a cloud.
+        if getattr(ACTIVE_PLANNER, "name", "") != "local" or WORKER == "claude" or CLOUD or REVIEWER:
+            if WORKER_SCORE == "claude":
+                judges.append(("Claude", lambda s, u, sc: claude_cli_call(s, u, sc, timeout=240, model="sonnet", live=False)))
+            if REVIEWER:
+                judges.append(("DeepSeek", lambda s, u, sc: REVIEWER.review(st, "karakter til workeren", s, u, sc)))
+        say("Giver workeren karakter for milepælen ...")
+        r = ws.score_milestone(st.logs, m, judges, say)
+        if not r:
+            return None
+        m["worker_score"] = {**r, "at": time.time()}
+        st.save()
+        for w in r["workers"]:
+            say(f"  ⭐ {w['model']}: {w['score']}/10. {w['review']}")
+        return r
+    except Exception as e:   # extra information only
+        say(f"  karakter til workeren sprunget over: {e}")
+        return None
+
+
+def score_text(m):
+    ws = (m.get("worker_score") or {}).get("workers") or []
+    return ", ".join(f"{w['model']} {w['score']}/10" for w in ws)
 
 
 def code_sig():
@@ -4382,6 +4422,7 @@ def cmd_run(st, planner):
                 execute_task(st, planner, m, t)
         rv = m.get("review") or review_milestone(st, m)
         summarize_milestone(st, planner, m)
+        score_workers(st, m)
         show_milestone(m)
         if check_stop_milestone(st, m):
             return
@@ -4391,6 +4432,7 @@ def cmd_run(st, planner):
                   "(planlæggeren får de vigtige med til næste milepæl).")
         a = ask("Milepælen er færdig. Planlæg næste? [j] ja / [q] stop: ",
                 push="Milepælen er færdig" + (f" (review: {imp} vigtige fund)" if rv else "")
+                     + (f". Karakter: {score_text(m)}" if score_text(m) else "")
                      + ". Planlæg næste?")
         if a.lower() not in ("j", "ja", "y", "yes", ""):
             return
