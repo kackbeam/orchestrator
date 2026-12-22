@@ -1373,6 +1373,11 @@ def queue_clear():
     return 200, "Køen er ryddet (den kørende test stopper ikke)"
 
 
+def bench_waiting(st):
+    """True while a model test waits for a project that uses the graphics card (bench.wait_for_gpu)."""
+    return str(st.get("phase") or "").startswith("venter på at ")
+
+
 def bench_queue_loop():
     """Background loop: starts the next queued model when no test runs, and stops a model that
     goes over its time cap on one task (each task gets the cap anew), so the next one can start."""
@@ -1386,7 +1391,7 @@ def bench_queue_loop():
                 busy = bool(st.get("running")) and pid_alive(st.get("pid"))
                 if busy:
                     key = (st.get("pid"), st.get("i"), st.get("case"))
-                    if key != case_key:   # a new task started: its own clock
+                    if key != case_key or bench_waiting(st):   # a new task: its own clock; waiting is not counted
                         case_key, case_t0 = key, time.time()
                     if q.get("started") and time.time() - case_t0 > q["cap"]:
                         bench_stop(f"tidsgrænse nået ({int(q['cap'] // 60)} min på én opgave)")
@@ -3966,6 +3971,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .bent .rk{font-weight:700;color:var(--dim);text-align:center} .bent.r1 .rk{color:#f2c14e}
 .bent .nm{min-width:0} .bent .nm b{font-size:14px;overflow-wrap:anywhere} .bent .nm .ch{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 .bent .ch span{font-size:11.5px;padding:1px 7px;border-radius:99px;background:#262a31;color:#c9d1db}
+.bent .ch .bnow{background:#26364a;color:var(--blue)} .bent summary .bre.busy{color:var(--blue);border-color:#3b5f8a}
 .bent .ch .g{background:#1f3a29;color:var(--green)} .bent .ch .y{background:#3d3418;color:var(--amber)} .bent .ch .r{background:#3a2222;color:#ff9b9b}
 .bent .sc{font:700 20px system-ui,sans-serif;text-align:right;min-width:2.6em} .bent .sc small{display:block;font-size:10.5px;font-weight:400;color:var(--dim)}
 .bent .sc.g{color:var(--green)} .bent .sc.y{color:var(--amber)} .bent .sc.r{color:#ff9b9b}
@@ -6386,16 +6392,26 @@ function renderBench(){
   }
   const ag = benchAgg(benchType);
   const isLoc = m => m.kind === "local", BTOP = 6;
+  const q0 = (benchData && benchData.queue && benchData.queue.items) || [], waiting = run && /^venter på at /.test(st.phase || "");
+  const reState = m => {   // what "Test igen" has already led to for this model
+    const a = m.all[0], same = x => x.type === benchType && x.kind === a.kind;
+    if (run && same(st) && ((st.model || "") === (a.model || "") || a.kind === "deepseek" || a.kind === "cloud"))
+      return waiting ? "⏳ venter på grafikkortet" : "🧪 testes nu";
+    const i = q0.findIndex(x => same(x) && (x.model || "") === (a.model || ""));
+    return i < 0 ? "" : `⏳ nr. ${i + 1} i køen`;
+  };
   const card = (m, ix) => {
+      const rs = reState(m);
       const ch = BCASES[benchType].map(c => m.last[c] ? `<span class="${scCls(m.last[c].score || 0)}">${c} ${m.last[c].score || 0}</span>` : `<span>${c} ${m.stop[c] ? "⏹" : "–"}</span>`);
       if (m.secs) ch.push(`<span>⏱ ${m.secs >= 90 ? dur(m.secs) : Math.round(m.secs) + " s"} pr. opgave</span>`);
       if (m.wait != null) ch.push(`<span title="Gennemsnitlig ventetid på modellens første svar">⏳ ${m.wait.toFixed(1).replace(".", ",")} s</span>`);
       if (m.tps) ch.push(`<span title="${m.tpsOld ? "Gammel måling, hvor ventetid er regnet med" : "Tokens pr. sekund"}">⚡ ${Math.round(m.tps)} tok/s${m.tpsOld ? "*" : ""}</span>`);
       if (m.usd) ch.push(`<span>💰 $${m.usd.toFixed(3)}</span>`);
+      if (rs) ch.unshift(`<span class="bnow">${rs}</span>`);
       const key = benchType + ":" + m.name, top = m === ag[0];
       return `<details class="bent${top ? " r1" : ""}" data-bk="${esc(key)}"${benchOpen[key] ? " open" : ""}><summary><span class="rk">${top ? "🏆" : ix + 1}</span>` +
         `<span class="nm"><b>${esc(m.name)}</b><span class="ch">${ch.join("")}</span></span>` +
-        `<button type="button" class="bre" data-bre="${encodeURIComponent(JSON.stringify({kind: m.all[0].kind || "", model: m.all[0].model || "", cases: "full"}))}" title="Test igen (fuld test, sættes i køen)">` +
+        `<button type="button" class="bre${rs ? " busy" : ""}" data-rs="${esc(rs)}" data-bre="${encodeURIComponent(JSON.stringify({kind: m.all[0].kind || "", model: m.all[0].model || "", cases: "full"}))}" title="${rs ? esc(rs) : "Test igen (fuld test, sættes i køen)"}">` +
         `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-14.3 4.9"/><path d="M4 12a8 8 0 0 1 14.3-4.9"/><path d="M18.5 3v4.2h-4.2"/><path d="M5.5 21v-4.2h4.2"/></svg></button>` +
         `<span class="sc ${scCls(m.avg)}">${Math.round(m.avg)}<small>${m.n}/3 opgaver</small></span></summary>` +
         `<div class="bd">${BCASES[benchType].flatMap(c => [m.last[c], m.stop[c]]).filter(Boolean).map(benchCase).join("")}</div></details>`;
@@ -6438,11 +6454,13 @@ function renderBench(){
   });
   e.querySelectorAll("[data-bre]").forEach(b => b.onclick = async ev => {   // test the same model again (through the queue)
     ev.preventDefault(); ev.stopPropagation();
+    if (b.dataset.rs) return toast(`Testen er allerede bestilt: ${b.dataset.rs}`);
     const it = JSON.parse(decodeURIComponent(b.dataset.bre)), cap = Number(($("#bqcap") || {}).value || 15) * 60;
     b.classList.add("spin");
     try { const r = await post("/api/bench-queue-add", {type: benchType, cases: it.cases, cap, items: [{kind: it.kind, model: it.model}]});
-      toast(`↻ Sat i køen igen (${it.cases === "full" ? "fuld" : "hurtig"} test)`); }
+      toast(`↻ Sat i køen (${it.cases === "full" ? "fuld" : "hurtig"} test)` + (benchType === "worker" && bsuite === "v1" ? ". Resultatet kommer under Testsæt v2 (W4–W6)" : "")); }
     catch (err) { toast("Fejl: " + err.message); }
+    b.classList.remove("spin");
     setTimeout(loadBench, 600);
   });
   e.querySelectorAll(".bqc").forEach(c => { c.checked = bqSel.has(c.value); c.onchange = () => { c.checked ? bqSel.add(c.value) : bqSel.delete(c.value); }; });
