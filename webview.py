@@ -2140,6 +2140,33 @@ def project_running(proj):
     return run_alive(read_json(Path(proj) / ".orch" / "RUN.json"))
 
 
+def project_load(proj):
+    """What a project's run leans on: {"local": may use a local model, "claude": Claude is the worker}.
+    Saved settings win; a running project's own start options fill the gaps."""
+    orch = Path(proj) / ".orch"
+    s = read_json(orch / "settings.json") or {}
+    run = (read_json(orch / "RUN.json") or {}) if project_running(proj) else {}
+    worker = s.get("worker") or run.get("worker") or "dsh"
+    cloud = s.get("cloud") or ("only" if run.get("cloud_only") else "auto")
+    planner = s.get("planner") or run.get("planner") or "deepseek"
+    return {"local": planner == "local" or worker == "hermes" or (worker == "dsh" and cloud != "only"),
+            "claude": worker == "claude"}
+
+
+def parallel_notes(target, busy):
+    """What the user should know before `target` runs at the same time as the `busy` projects."""
+    mine, others = project_load(target), [project_load(d) for d in busy]
+    notes = []
+    if mine["local"] and any(o["local"] for o in others):
+        notes.append("⚠ Begge kan bruge en lokal model og må deles om grafikkortet. Det kan blive meget langsomt. "
+                     "Vælg »Kun sky« eller Claude som worker i det ene.")
+    if mine["claude"] and any(o["claude"] for o in others):
+        notes.append("Begge bruger Claude som worker og deler abonnementets grænse, så den nås hurtigere.")
+    notes.append("Begge projekters tests kører på pc'en. Åbner de spil, browser eller emulator samtidig, "
+                 "kan de forstyrre hinanden, så en test fejler uden grund.")
+    return notes
+
+
 def pick_orch(handler):
     """The .orch folder this request is about: the browser's choice, else a running
     project, else the server's own, else the first one."""
@@ -2329,7 +2356,8 @@ def restart_milestone(orch, body):
                 raise mr.RestartError("Milepælen er skiftet; genindlæs siden")
             if body.get("rollback") and not i["can_rollback"]:
                 raise mr.RestartError("Milepælens startpunkt findes ikke i git, så filerne kan ikke rulles tilbage")
-            if project_running(proj):
+            was_running = project_running(proj)
+            if was_running:
                 if (read_json(orch / "RUN.json") or {}).get("pid") == os.getpid():
                     raise mr.RestartError("Kørslen viser selv denne side. Stop den først, og prøv igen")
                 if not kill_run(orch, "Stoppet, fordi milepælen startes forfra", wait=True):
@@ -2337,7 +2365,8 @@ def restart_milestone(orch, body):
             r = mr.restart(proj, bool(body.get("rollback")), i["number"])
         except (mr.RestartError, subprocess.TimeoutExpired, OSError) as e:
             return 409, {"error": str(e)}
-        busy = next((d.name for _, d in projects(orch) if d != proj and project_running(d)), None)
+        # it ran next to the other project already, so it may go on doing that
+        busy = None if was_running else next((d.name for _, d in projects(orch) if d != proj and project_running(d)), None)
         if not busy:
             try:
                 launch_run(proj)
@@ -2879,10 +2908,11 @@ def _route_projects(self, path, body):
     if project_running(target):
         return self._send(409, {"error": f"{target.name} kører allerede"})
     busy = [d for i, d in lst.items() if i != pid and project_running(d)]
-    if busy:
+    if busy and not body.get("parallel"):
         other = busy[0]
         if not body.get("after_pause"):
-            return self._send(409, {"error": f"{other.name} kører", "busy": other.name})
+            return self._send(409, {"error": f"{' og '.join(d.name for d in busy)} kører", "busy": other.name,
+                                    "running": [d.name for d in busy], "notes": parallel_notes(target, busy)})
         added = not any((other / ".orch").glob("PAUSE*"))
         (other / ".orch" / "PAUSE").write_text("", encoding="utf-8")
         tmp = QUEUE_FILE.with_suffix(".tmp")
@@ -2895,7 +2925,14 @@ def _route_projects(self, path, body):
         launch_run(target)
     except OSError as e:
         return self._send(500, {"error": f"kunne ikke starte: {e}"})
-    QUEUE_FILE.unlink(missing_ok=True)
+    q = read_json(QUEUE_FILE) or {}
+    if not busy or q.get("id") == pid:   # next to a running project, another project's place in the queue is kept
+        QUEUE_FILE.unlink(missing_ok=True)
+        if busy and q.get("paused_by_queue") and q.get("after"):   # it no longer waits: undo the pause we added
+            for p in (Path(q["after"]) / ".orch").glob("PAUSE*"):
+                p.unlink(missing_ok=True)
+    if pid in line_read()["ids"]:
+        line_edit(pid, "remove")
     return self._send(200, {"ok": True, "started": target.name})
 
 
@@ -4738,7 +4775,8 @@ $("#pjl").addEventListener("click", async ev => {
     if (a === "linerm") { await post("/api/line", {id, action: "remove"}); toast(`${name} er taget ud af køen`); }
     if (a === "lineup") { await post("/api/line", {id, action: "up"}); }
     if (a === "start") {
-      const r = await startProject(id, name, (pjData.projects.find(p => p.status !== "stop" && p.id !== id) || {}).name);
+      const r = await startProject(id, name);
+      if (!r) { b.disabled = false; return; }
       if (r.queued) toast(`⏳ ${name} starter, når ${r.after} har holdt pause`);
       else { toast(`▶ ${name} startes i et nyt vindue på pc'en`); await post("/api/select", {id}); setTimeout(() => location.reload(), 2500); }
     }
@@ -4750,12 +4788,22 @@ pjLoad();
 // ---------------------------------------------------------------- 🔬 reverse engineering
 let revT = null, revSeen = "";
 const revKeep = {file: "", question: "", name: "", local: false};   // survives a redraw of the sheet
-async function startProject(id, name, busy){   // shared rule: a running project is only paused after a yes
+// Start a project. Does another one run, the user picks: side by side, or pause the other first. null = regretted.
+let startPick = null;
+async function startProject(id, name){
+  let d;
   try { return await post("/api/start", {id}); }
-  catch (e) {
-    if (!busy || !confirm(`${busy} kører. Sæt ${busy} på pause og start ${name}, når opgaven, der kører nu, er committet?`)) throw e;
-    return post("/api/start", {id, after_pause: true});
-  }
+  catch (e) { d = e.data || {}; if (!d.busy) throw e; }
+  const how = await new Promise(done => {
+    const o = (k, ic, b, sub) => `<button class="gopt" data-h="${k}"><span class="gi">${ic}</span><span style="flex:1;min-width:0"><b>${b}</b><small>${sub}</small></span></button>`;
+    openG("start", `▶ Start ${name}`, `<div class="gnote">${esc((d.running || [d.busy]).join(" og "))} kører allerede.</div>` +
+      o("parallel", "⏩", "Kør samtidig", `${esc(name)} starter nu i sit eget vindue, og ${esc(d.busy)} fortsætter`) +
+      o("after_pause", "⏸", `Sæt ${esc(d.busy)} på pause først`, `${esc(name)} starter, når opgaven, der kører nu, er committet`) +
+      (d.notes || []).map(n => `<div class="gnote">${esc(n)}</div>`).join(""));
+    startPick = done;
+    $("#gbody").querySelectorAll(".gopt").forEach(b => b.onclick = () => { startPick = null; closeG(); done(b.dataset.h); });
+  });
+  return how ? post("/api/start", {id, [how]: true}) : null;
 }
 async function revOpen(){ pjOpen(false); revSeen = ""; openG("rev", "🔬 Reverse engineer et program", `<div class="gnote">Henter …</div>`); revPoll(); }
 async function revPoll(){
@@ -4783,8 +4831,8 @@ function revDraw(d){
     $("#rvstart").onclick = async e => {
       e.target.disabled = true;
       try {
-        const run = ((pjData || {}).projects || []).find(p => p.status !== "stop" && p.id !== j.id);
-        const r = await startProject(j.id, j.name, run && run.name);
+        const r = await startProject(j.id, j.name);
+        if (!r) return revOpen();
         await post("/api/select", {id: j.id});
         toast(r.queued ? `⏳ ${j.name} starter, når ${r.after} har holdt pause` : `▶ ${j.name} startes i et nyt vindue på pc'en`);
         setTimeout(() => location.reload(), 2500);
@@ -5615,7 +5663,7 @@ async function post(path, body){
   const r = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json","X-Orch":"1"},
                                body: JSON.stringify(body)});
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || r.status);
+  if (!r.ok) throw Object.assign(new Error(j.error || r.status), {data: j});
   return j;
 }
 let qMin = false;
@@ -5856,13 +5904,8 @@ $("#pause").onclick = async () => {
   const id = state.pid, name = state.project || "projektet", pb = $("#pause");
   pb.disabled = true;
   try {
-    let r;
-    try { r = await post("/api/start", {id}); }
-    catch (e) {
-      const busy = ((typeof pjData !== "undefined" && pjData && pjData.projects) || []).find(p => p.status !== "stop" && p.id !== id);
-      if (!busy || !confirm(`${busy.name} kører. Sæt ${busy.name} på pause og start ${name}, når opgaven, der kører nu, er committet?`)) throw e;
-      r = await post("/api/start", {id, after_pause: true});
-    }
+    const r = await startProject(id, name);
+    if (!r) { pb.disabled = false; return; }
     if (r.queued) toast(`⏳ ${name} starter, når ${r.after} har holdt pause`);
     else { startClicked = Date.now(); toast(`▶ ${name} startes i et nyt vindue på pc'en`); }
   } catch (e) { toast("Fejl: " + e.message); }
@@ -7191,7 +7234,8 @@ try {
 let gKind = null;
 function openG(kind, title, html){ gKind = kind; $("#gtitle").textContent = title; $("#gbody").innerHTML = html;
   $("#mback").classList.add("show"); $("#gsheet").classList.add("show"); }
-function closeG(){ $("#gsheet").classList.remove("show"); if (!$("#msheet").classList.contains("show")) $("#mback").classList.remove("show"); gKind = null; }
+function closeG(){ $("#gsheet").classList.remove("show"); if (!$("#msheet").classList.contains("show")) $("#mback").classList.remove("show"); gKind = null;
+  if (startPick) { const f = startPick; startPick = null; f(null); } }   // closed without a choice
 $("#gclose").onclick = closeG;
 // ---------------------------------------------------------------- ⏸ stop menu
 function stopMenu(s, refresh){

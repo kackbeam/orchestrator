@@ -284,8 +284,9 @@ viser alle projekter.
   Under ⚙ Kørsel ligger **🧭 Stående instrukser**: faste regler til planlæggeren (fx "commit efter
   hver milepæl"), som også milepæls-reviewet skal respektere.
 - **Spørgsmål:** knapper til godkendelse, et felt til rettelser og **🧭 Spørg planlæggeren, hvad du skal svare**, som forklarer spørgsmålet og markerer det svar, den anbefaler. Du svarer stadig selv.
-- **Projektvælger:** skift mellem projekter, og start eller sæt dem på pause. Der kører kun ét
-  ad gangen; et nyt kan sættes i kø. Kører et andet projekt end det viste, eller venter det på
+- **Projektvælger:** skift mellem projekter, og start eller sæt dem på pause. Starter du ét,
+  mens et andet kører, vælger du, om de skal køre samtidig, eller om det andet skal på pause først; et
+  projekt kan også sættes i kø. Kører et andet projekt end det viste, eller venter det på
   svar, står det i en bjælke over fanerne, og ét tryk skifter til det. Knappen **🔬 Reverse engineer et program** i vælgeren
   laver en programfil om til et analyseprojekt (se [Reverse engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering-da)).
   Samme ark åbnes fra kortet **🔬 Reverse engineering** øverst på Orchestrator-fanen.
