@@ -651,7 +651,8 @@ def task_detail(orch, tid):
             "began": t.get("started_at"), "finished": t.get("finished_at") or t.get("ended_at"),
             "usd": t.get("usd"), "runs": t.get("runs") or [], "done_when": t.get("done_when", ""),
             "prompt": str(t.get("prompt") or "")[:8000], "test_cmd": t.get("test", ""), "files_planned": [str(f) for f in (t.get("files") or [])][:20],
-            "result": str(t.get("result") or "")[-2500:], "notes": notes, "commit": commit, "test": test}
+            "result": str(t.get("result") or "")[-2500:], "notes": notes,
+            "guard": [g for g in t.get("guard") or [] if isinstance(g, dict)], "commit": commit, "test": test}
 
 
 # ------------------------------------------------------------ morning report
@@ -1069,6 +1070,7 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "test_review_nvidia_model": ("model", None), "test_review_local_model": ("model", None),
     "worker_score": ("choice", ["", "claude", "deepseek", "0"]),   # who grades the worker after a milestone
     "worker_lessons": ("choice", ["", "1", "0"]),   # rules learned from the worker's weaknesses (worker_lessons.py)
+    "guard_auto": ("choice", ["", "1", "0"]),   # a judge settles the clear cases the cheat guard stops
     "worker_timeout_min": ("int", (5, 600)), "notify_hours": ("num", (0, 48)),
     "budget_day": ("num", (0, 1000)),
     "worker_extra_rules": ("text", 4000),   # own rules added to every worker prompt (Orchestrator tab)
@@ -7127,6 +7129,7 @@ const SET = [
   ["test_reviewer", "🧑‍⚖️", "Hvem laver test-reviewet", "seg", [["deepseek","DeepSeek"],["nvidia","NVIDIA"],["local","Lokal"]], "DeepSeek koster ca. en cent pr. review. NVIDIA er gratis, men kan være langsom eller nede; så tager DeepSeek reviewet. Lokal er gratis, og koden bliver på pc'en; det virker også uden sky. Standard: DeepSeek."],
   ["test_review_nvidia_model", "🧑‍⚖️", "Test-review-model (NVIDIA)", "nvm", null, "Kun når NVIDIA laver test-reviewet. Standard: Nemotron 3.5 Super."],
   ["test_review_local_model", "🧑‍⚖️", "Test-review-model (lokal)", "ollama", null, "Kun når en lokal model laver test-reviewet. Workerens egen model er hurtigst, for så skal der ikke skiftes model på grafikkortet. Standard: Qwen4 35B · 64k."],
+  ["guard_auto", "🛡️", "Vagten afgør klare sager selv", "seg", [["1","Til"],["0","Fra"]], "Når snyd-vagten finder noget mistænkeligt, ser en dommer på det, og er den sikker, bliver ændringen godkendt eller sendt tilbage uden at vente på dig. Du bliver spurgt ved tvivl, noget alvorligt, eller når en test er slettet eller slået fra. Planlæggeren er dommer; er den lokal, er det Claude, og så sendes ændringen til skyen. Standard: Til."],
   ["worker_score", "⭐", "Karakter til workeren", "seg", [["claude","Claude"],["deepseek","DeepSeek"],["0","Fra"]], "Efter hver milepæl får worker-modellen et kort review og 1-10. Claude bruger lidt af dit abonnement. Kan dommeren ikke svare, regnes karakteren ud fra tallene. Standard: Claude."],
   ["worker_lessons", "🎓", "Lærte regler", "seg", [["1","Til"],["0","Fra"]], "Foreslår en regel til worker-modellen, når den samme svaghed går igen i dens reviews. Du godkender den på fanen Orchestrator, og den følger modellen til alle projekter. Fra: ingen forslag, og reglerne bruges ikke i dette projekt. Kræver karakter til workeren. Standard: Til."],
   ["worker_timeout_min", "⏱", "Worker-timeout (minutter)", "int", [5, 600, 15], "Standard: 150 (dsh) / 90 (Hermes)."],
@@ -8365,6 +8368,11 @@ function tdSecs(d, run, wide, plan){   // plan: the Plan tab shows findings, ans
     `<pre class="tout">${d.test.cut ? "…\n" : ""}${esc(d.test.text.trim() || "(intet output)")}</pre>`, wide && !(d.commit && d.commit.files.length));
   if (d.notes.length && !plan) h += tdFold("notes", "🔎 Review-fund", String(d.notes.length), d.notes.map(x => `<div class="note ${esc(x.sev)}"><b>${esc(SEV[x.sev] || x.sev || "fund")}${x.file ? " · " + esc(x.file) : ""}</b>` +
     `${esc(x.problem)}${x.fix ? `<i>→ ${esc(x.fix)}</i>` : ""}</div>`).join(""), false);
+  if ((d.guard || []).length) h += tdFold("guard", "🛡 Vagten", d.guard.every(g => g.auto) ? "afgjort uden dig" : "", d.guard.map(g => {
+    const act = {commit: "Godkendt", retry: "Sendt tilbage", quit: "Stoppet"}[g.act] || g.act;
+    return `<div class="note"><b>${esc(act)} ${g.auto ? "af vagten selv" : "af dig"} · kl. ${hhmm(g.t)}${g.by ? ` · dommer: ${esc(g.by)} (sikkerhed: ${esc(g.confidence)})` : ""}</b>` +
+      `${esc(g.summary || "")}${(g.reasons || []).map(x => `<br>· ${esc(x)}`).join("")}${g.message ? `<i>→ ${esc(g.message)}</i>` : ""}` +
+      `<div class="gnote">Vagten reagerede på: ${(g.found || []).map(esc).join(" · ")}</div></div>`; }).join(""), false);
   if (d.result && !plan) h += tdFold("res", "🏁 Workerens svar", "", `<pre class="tout">${esc(d.result.trim())}</pre>`, false);
   h += tdFold("goal", plan ? "🧪 Test og filer" : "🎯 Færdig når", "", (plan ? "" : `<div style="font-size:13.5px">${esc(d.done_when || "")}</div>`) +
     (d.test_cmd ? `<div class="gnote">Test: <code>${esc(d.test_cmd)}</code></div>` : "") +

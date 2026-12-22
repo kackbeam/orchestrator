@@ -116,8 +116,7 @@ python orchestrator.py web <projekt>
 
 ## Snyd-vagt før commit
 
-Når testen er bestået, kigger orchestratoren på ændringerne, før den committer. Den stopper
-og spørger dig, hvis
+Når testen er bestået, kigger orchestratoren på ændringerne, før den committer. Vagten reagerer, hvis
 - en testfil (testkommandoens script, eller `test_*`, `selftest_*`, `check_*`, `tests/`) er
   ændret, slettet eller omdøbt, uden at den står i opgavens filer (rapporter i `findings/`,
   f.eks. `findings/test_byg_firmware.txt`, er ikke testfiler og tæller ikke), eller
@@ -131,11 +130,23 @@ og spørger dig, hvis
 JVM-test. Det gælder ikke testkommandoens egne scripts, og `TEMP DIAG` o.l. bliver stadig fanget
 overalt.
 
-Du svarer `c` (commit alligevel), `r` (send tilbage til workeren med en forklaring), `q`
+**Vagten afgør selv de klare sager.** En dommer læser opgaven, vagtens fund og hele ændringen. Er den
+sikker, bliver ændringen godkendt eller sendt tilbage til workeren uden at vente på dig. Det står i loggen
+med 🛡, og begrundelsen ligger i opgavens detaljer (🧾). Planlæggeren er dommer med Claude i reserve. Er
+planlæggeren lokal, er Claude dommer, og så sendes ændringen til skyen. Du bliver spurgt, når
+- dommeren er i tvivl eller mener, at noget er alvorligt galt,
+- en test er slettet, slået fra eller intet tjekker, og dommeren vil godkende det,
+- ændringen er for stor til, at dommeren så det hele,
+- vagten allerede har sendt opgaven tilbage to gange, eller
+- kun en lokal model kunne svare, eller ingen kunne.
+
+Slå det fra under ⚙ → Kontrol → **Vagten afgør klare sager selv** (`ORCH_GUARD_AUTO=0`); så spørger den hver gang.
+
+Bliver du spurgt, svarer du `c` (commit alligevel), `r` (send tilbage til workeren med en forklaring), `q`
 (stop; ændringerne ligger ucommittet) eller skriver din egen besked til workeren.
 Se ændringerne med `git diff --cached` i projektmappen.
 
-Er du i tvivl, så svar `a` (send til Claude for analyse). Claude læser opgaven, vagtens fund
+Er der ingen analyse endnu, så svar `a` (send til dommeren for analyse). Claude læser opgaven, vagtens fund
 og hele ændringen og anbefaler commit, send tilbage eller stop med en kort begrundelse.
 Spørgsmålet kommer igen med anbefalingen, og du vælger selv. Foreslår Claude at sende
 tilbage, sender `m` Claudes besked til workeren. Orchestratoren bruger først Claude Code

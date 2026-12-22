@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The cheat guard settles clear cases itself.** A judge (the planner, or Claude when the planner is local) reads every flagged
+  change; when it is sure, the change is approved or sent back without waiting for you. You are still asked when it is in doubt,
+  when something looks serious, when a test was deleted or turned off, and after two send-backs of the same task. The decision is
+  in the log (🛡) and in the task's details. Turn it off under ⚙ → Kontrol.
 - **Fairer worker scores:** the judge now reads the whole stored summary (it was cut in the middle, and the worker got the
   blame), and it is told when nobody reviewed the work. Scores with and without a review are no longer averaged together.
 - **The guard also checks commits the worker made itself.** They used to be taken for the user's own and were skipped.
