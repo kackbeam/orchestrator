@@ -8,4 +8,6 @@ Værktøjer: brug almindelig søgning og læsning i work\source\. Filerne kan v�
 JSON-format for rapporter:
 {"claims": [{"file": "sti under work/source", "symbol": "Klasse.Metode", "summary": "hvad koden gør", "confidence": "high|medium|low",
  "evidence": [{"kind": "code", "value": "en linje kopieret ordret fra filen"}]}], "open_questions": ["..."]}
+Et citat skal stå i den metode, som "symbol" nævner (variabler må citeres frit). Handler noget om flere metoder, så lav en
+claim til hver. Tjek også betingelserne rundt om koden: gælder den altid, eller kun i én gren?
 Alle filnavne skal også stå i .md-filen. Citér kun korte linjer; kopiér ikke hele metoder ind i rapporterne.

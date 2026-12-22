@@ -27,6 +27,7 @@ runs the task's test, reviews the result and commits it. A web page shows it all
 | `project_delete.py` | "🗑 Slet" in the project list: off the list, or the folder to the Recycle Bin. `why_not()` lists folders that are never deleted. |
 | `docfiles.py` | Files behind the Dokumentation tab. Only documentation can be opened. |
 | `reverse.py` | "🔬 Reverse engineering": unpacks a program, picks ILSpy/jadx/Ghidra and sets up the project. |
+| `report_review.py` | Review af rapporter i reverse engineering-projekter: rapporten og de metoder, den nævner, sendes til test-review-modellen (`review_reports`). Finder metoderne med `members()` i `reverse_template/tests/check_report.py`. |
 | `worker_score.py` | Karakter (1-10) og kort review af worker-modellen efter hver milepæl; gemmes i milepælens `worker_score`. |
 | `worker_lessons.py` | Lærte regler pr. worker-model: forslag ud fra det, test-reviewene sender opgaver tilbage for (må skærpe en fast regel), ellers ud fra gentagne svagheder i `worker_score`; godkendes på Orchestrator-fanen, gemmes i `worker-lessons.json` (ikke i git) og gælder i alle projekter. |
 | `orch_common.py` | Shared config: `CLOUD_MODELS`, `CLOUD_PRESETS`, `cloud_config()`. |

@@ -1066,6 +1066,7 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "cloud_effort": ("choice", ["", "off", "low", "high", "max"]),
     "cloud_max": ("int", (0, 50)),
     "review_milestone": ("choice", ["", "1", "0"]), "review_tests": ("choice", ["", "1", "0"]),
+    "review_reports": ("choice", ["", "1", "0"]),   # analysis reports against the code (report_review.py)
     "test_reviewer": ("choice", ["", "deepseek", "nvidia", "local"]),   # who reviews the tests
     "test_review_nvidia_model": ("model", None), "test_review_local_model": ("model", None),
     "worker_score": ("choice", ["", "claude", "deepseek", "0"]),   # who grades the worker after a milestone
@@ -5624,7 +5625,7 @@ function kind(t){
   if (/worker arbejder|mellem modelkald/.test(t)) return {i:"⏳", c:"k-dim", t};
   if (/^(review kostede|deepseek: \d|worker brugte|worker fik|\(i alt)/i.test(t)) return {i:"📊", c:"k-dim", t};
   if (/^(planlægning|planlægger|DeepSeek-planner|Claude-planner|lokal planlægger)/i.test(t)) return {i:"🧠", c:"k-plan", t};
-  if (/^(Test-review|Review af milepælen|test-reviewet)/i.test(t)) return {i:"🔎", c:"k-cloud", t};
+  if (/^(Test-review|Rapport-review|Review af milepælen|test-reviewet|reviewet)/i.test(t)) return {i:"🔎", c:"k-cloud", t};
   if (/^(Worker:|Push-beskeder|Cloud-|Live-visning|dsh-worker bruger)/.test(t)) return {i:"⚙️", c:"k-dim", t};
   if (/^\[\w\] /.test(t) || /\? \[\w\]/.test(t) || /\[\w\] [^\[]+\/ \[\w\]/.test(t)) return {i:"❓", c:"k-ask", t};
   if (/^={3,}.*={3,}$/.test(t)) return {i:"🚀", c:"k-start", t: t.replace(/^=+\s*|\s*=+$/g, "")};
@@ -5735,7 +5736,7 @@ function logPlace(el, line){
       `<span class="sm">indstillinger</span><span class="ar">›</span></summary><div class="gb"></div></details>`);
     logGrp = {kind: "start", body: el.lastElementChild.querySelector(".gb"), n: 0}; return;
   }
-  if ((sm = body.match(/^(Test-review af [\w.]+|Review af milepælen[^:]*):\s?(.*)$/))) {
+  if ((sm = body.match(/^((?:Test|Rapport)-review af [\w.]+|Review af milepælen[^:]*):\s?(.*)$/))) {
     tgt.insertAdjacentHTML("beforeend", `<details class="lgrp g-rev"><summary><span>🔎</span><span class="st">${esc(sm[1])}</span>` +
       `<span class="sm">ingen fund</span><span class="ar">›</span></summary><div class="gb"></div></details>`);
     logGrp = {kind: "rev", el: tgt.lastElementChild, body: tgt.lastElementChild.querySelector(".gb"), n: 0};
@@ -7130,7 +7131,8 @@ const SET = [
   ["🛡️", "Kontrol"],
   ["review_milestone", "🔎", "Review af milepæl", "seg", [["1","Til"],["0","Fra"]], "Cloud-review af hele milepælens ændringer. Standard: Til."],
   ["review_tests", "🧪", "Review af tests", "seg", [["1","Til"],["0","Fra"]], "Tjekker, at testene faktisk tester noget. Vigtige fund om selve programmet sendes til workeren én gang; fund om test af dokumentation noteres kun. Standard: Til."],
-  ["test_reviewer", "🧑‍⚖️", "Hvem laver test-reviewet", "seg", [["deepseek","DeepSeek"],["nvidia","NVIDIA"],["local","Lokal"]], "DeepSeek koster ca. en cent pr. review. NVIDIA er gratis, men kan være langsom eller nede; så tager DeepSeek reviewet. Lokal er gratis, og koden bliver på pc'en; det virker også uden sky. Standard: DeepSeek."],
+  ["review_reports", "🔬", "Review af rapporter", "seg", [["1","Til"],["0","Fra"]], "Kun reverse engineering: tjekker, at rapporternes konklusioner passer til koden. Rapporten og de metoder, den nævner, sendes til modellen nedenfor, og vigtige fund sendes til workeren én gang. Ca. 1-3 cent pr. rapport hos DeepSeek. Standard: Fra, men til i nye reverse engineering-projekter, der må bruge skyen."],
+  ["test_reviewer", "🧑‍⚖️", "Hvem laver test- og rapport-review", "seg", [["deepseek","DeepSeek"],["nvidia","NVIDIA"],["local","Lokal"]], "DeepSeek koster ca. en cent pr. review. NVIDIA er gratis, men kan være langsom eller nede; så tager DeepSeek reviewet. Lokal er gratis, og koden bliver på pc'en; det virker også uden sky. Standard: DeepSeek."],
   ["test_review_nvidia_model", "🧑‍⚖️", "Test-review-model (NVIDIA)", "nvm", null, "Kun når NVIDIA laver test-reviewet. Standard: Nemotron 3.5 Super."],
   ["test_review_local_model", "🧑‍⚖️", "Test-review-model (lokal)", "ollama", null, "Kun når en lokal model laver test-reviewet. Workerens egen model er hurtigst, for så skal der ikke skiftes model på grafikkortet. Standard: Qwen4 35B · 64k."],
   ["guard_auto", "🛡️", "Vagten afgør klare sager selv", "seg", [["1","Til"],["0","Fra"]], "Når snyd-vagten finder noget mistænkeligt, ser en dommer på det, og er den sikker, bliver ændringen godkendt eller sendt tilbage uden at vente på dig. Du bliver spurgt ved tvivl, noget alvorligt, eller når en test er slettet eller slået fra. Planlæggeren er dommer; er den lokal, er det Claude, og så sendes ændringen til skyen. Standard: Til."],
@@ -7895,11 +7897,11 @@ async function warmClick(btn){
 }
 function opt(v, label, cur){ return `<option value="${esc(v)}"${v===cur?" selected":""}>${esc(label)}</option>`; }
 const PRESETS = [
-  ["🏠", "Kun lokalt", "Gratis: ingen DeepSeek-kald", {worker: "dsh", planner: "local", cloud: "off", review_milestone: "0", review_tests: "0"}],
+  ["🏠", "Kun lokalt", "Gratis: ingen DeepSeek-kald", {worker: "dsh", planner: "local", cloud: "off", review_milestone: "0", review_tests: "0", review_reports: "0"}],
   ["⚖️", "Standard", "Som orchestratoren blev startet", {}],
   ["🚀", "Maks kvalitet", "Stærkeste modeller, koster mere",
    {worker: "dsh", planner: "deepseek", cloud: "auto", cloud_effort: "max", deepseek_model: "deepseek-v4-pro", cloud_model: "deepseek-v4-pro",
-    review_milestone: "1", review_tests: "1"}],
+    review_milestone: "1", review_tests: "1", review_reports: "1"}],
 ];
 const MDESC = {"deepseek-flash": "hurtig og billig", "deepseek-v4-pro": "stærkest · dyrere",
   "z-ai/glm-5.3-flash": "NVIDIA · gratis endpoint · multimodal"};

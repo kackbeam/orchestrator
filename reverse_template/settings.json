@@ -8,5 +8,6 @@
  "claude_escalate": "0",
  "review_milestone": "0",
  "review_tests": "1",
+ "review_reports": "1",
  "worker_timeout_min": "30"
 }

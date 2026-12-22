@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Report review in reverse engineering projects.** The report test proves that quoted code exists, not that the conclusion is
+  right. When it passes, the review model now compares the report with the methods it names. Important findings go to the worker
+  once, while it is still at it, and can become learned rules; minor ones are kept in the task's details. About 1-3 cents per
+  report with DeepSeek. On in new projects that may use the cloud, off in projects that keep everything on the PC and in existing
+  ones; switch it under ⚙ → Kontrol → Review af rapporter. Programs in machine code (Ghidra) are not covered.
+- **Stricter report test in new reverse engineering projects:** a quote must come from the method the claim names. Fields and
+  class lines may be quoted freely. The error says which method the code is really in.
 - **Test review is on in new reverse engineering projects.** It only runs when the worker writes or changes a test; the reports
   themselves are still checked by `tests/check_report.py`. Projects that keep everything on the PC still send nothing.
 - **Learned rules now come from the test reviews.** When the same kind of fault gets a model's tasks sent back at least three

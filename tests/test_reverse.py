@@ -173,7 +173,9 @@ class WorkerTest(unittest.TestCase):
 
     def test_tests_are_reviewed_in_new_projects(self):
         s = json.loads((reverse.TEMPLATE / "settings.json").read_text(encoding="utf-8"))
-        self.assertEqual((s["review_tests"], s["review_milestone"]), ("1", "0"))
+        self.assertEqual((s["review_tests"], s["review_reports"], s["review_milestone"]), ("1", "1", "0"))
+        for k in ("review_tests", "review_reports"):
+            self.assertIn(s[k], webview.SETTINGS_SPEC[k][1])
 
     def test_settings_are_accepted_by_the_page(self):
         for c in ("deepseek", "claude:haiku", "nvidia:" + reverse.CLOUD_MODELS["nvidia"][0], "local:q:latest"):
@@ -290,6 +292,45 @@ class ReportTest(unittest.TestCase):
         self.assertTrue(self.errors(evidence=[]))
         self.assertTrue(self.errors(symbol="Wing.Drag"))
         self.assertTrue(self.errors(file="Missing.cs"))
+
+    TWO = """class Wing {
+	[Range(0f, 1f)] public float area = 0.25f;
+	private string[] names = new string[2] { "left", "}right" };
+	float Lift(float v) { if (v > 1f) { return v * v * 0.5f; } return 0f; }
+	float Drag(float v) { return v * v * 0.02f; }
+	void Reset() { area = 1f; }
+}"""
+
+    def test_a_quote_must_come_from_the_named_method(self):
+        (self.m.ROOT / "work/source/Wing.cs").write_text(self.TWO)
+        quote = lambda *v, **k: self.errors(evidence=[{"kind": "code", "value": x} for x in v], **k)
+        self.assertEqual(quote("return v * v * 0.5f;", "public float area = 0.25f;", '"left", "}right"', "class Wing"), [])
+        wrong = quote("return v * v * 0.02f;")
+        self.assertEqual(len(wrong), 1)
+        self.assertIn("Drag", wrong[0])
+        self.assertEqual(quote("void Reset() { area = 1f; }", symbol="Wing.area"), [])     # it uses the field the claim is about
+        self.assertTrue(quote("return v * v * 0.02f;", symbol="Wing.area"))
+        self.assertTrue(quote("return v * v * 0.02f;", symbol="Wing"))                     # a class name is no way around it
+
+    def test_a_file_that_cannot_be_read_is_not_held_against_the_report(self):
+        (self.m.ROOT / "work/source/Wing.cs").write_text(self.TWO + "\n}")
+        self.assertEqual(self.errors(evidence=[{"kind": "code", "value": "return v * v * 0.02f;"}]), [])
+
+    def test_members_of_java_and_csharp(self):
+        names = lambda code: [(n, c) for _, _, n, c in self.m.members(code)]
+        self.assertEqual(names("""@Metadata(d1 = {"a{"}, d2 = {"()V"}, k = 1)
+public final class A<T extends List<T>> extends B {
+    static final int[] T = {1, 2};
+    private final char c = '{';
+    private final Runnable r = new Runnable() { @Override public void run() { tick(); } };
+    @Override // B
+    public void go() throws IOException { if (a) { b(); } else { new C(() -> { d(); }); } }
+}"""), [("T", False), ("c", False), ("r", False), ("run", True), ("go", True)])
+        self.assertEqual(names("""namespace N { public class A : B<int> where T : class {
+ public int P { get { return 1; } set { q = value; } }
+ public float Speed => v * 2f;
+ public IEnumerator<T> All<T>(T[] v) where T : class { yield return $"{v[0]}"; string p = @"C:\\"; int Local(int k) { return k; } }
+}}"""), [("P", True), ("Speed", True), ("All", True), ("Local", True)])
 
     def test_no_file_outside_the_source_folder(self):
         self.assertTrue(self.errors(file="../../secret.cs", symbol="Secret", evidence=[{"kind": "code", "value": "int hidden = 12345;"}]))

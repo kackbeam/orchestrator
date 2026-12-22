@@ -16,6 +16,7 @@ Usage:
 import base64, argparse, datetime, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, urllib.error, urllib.request
 from pathlib import Path
 import urllib.parse
+import report_review
 from orch_common import cloud_config, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
 
 # ---------------------------------------------------------------- settings from the web page
@@ -31,7 +32,7 @@ SETTINGS_ENV = {
     "claude_model": "ORCH_CLAUDE_MODEL", "claude_escalate": "ORCH_CLAUDE_ESCALATE_AFTER",
     "claude_worker_model": "ORCH_CLAUDE_WORKER_MODEL",
     "cloud_max": "ORCH_CLOUD_MAX", "review_milestone": "ORCH_REVIEW_MILESTONE",
-    "review_tests": "ORCH_REVIEW_TESTS", "worker_timeout_min": "ORCH_WORKER_TIMEOUT_MIN",
+    "review_tests": "ORCH_REVIEW_TESTS", "review_reports": "ORCH_REVIEW_REPORTS", "worker_timeout_min": "ORCH_WORKER_TIMEOUT_MIN",
     "notify_hours": "ORCH_NOTIFY_HOURS", "vision_model": "ORCH_VISION_MODEL",
     "test_reviewer": "ORCH_TEST_REVIEWER", "test_review_nvidia_model": "ORCH_TEST_REVIEW_NVIDIA_MODEL",
     "test_review_local_model": "ORCH_TEST_REVIEW_LOCAL_MODEL",
@@ -173,6 +174,9 @@ LIVE_CLOUD = None
 # changes, before the commit. Off with --no-cloud, or one by one with these settings.
 REVIEW_MILESTONE = os.environ.get("ORCH_REVIEW_MILESTONE", "1") != "0"
 REVIEW_TESTS = os.environ.get("ORCH_REVIEW_TESTS", "1") != "0"
+# Reports in reverse engineering projects against the code (report_review.py). Off unless the project turns it on:
+# older projects never agreed to send their code to a reviewer.
+REVIEW_REPORTS = os.environ.get("ORCH_REVIEW_REPORTS", "0") == "1"
 REVIEWER = None      # CloudReviewer when the cloud is on
 # Who reviews the tests: deepseek (default, the REVIEWER above) | nvidia | local. Milestone and failure
 # reviews stay on DeepSeek. A local reviewer also works with the cloud off.
@@ -190,7 +194,8 @@ PLANNER_LIVE_DIR = None   # set in main for `run` (st.logs); None = no streaming
 # again on the new code. All state is in plan.json, so nothing is lost.
 RELOAD_EXIT = 75
 CODE_FILES = [Path(__file__).resolve(), Path(__file__).resolve().parent / "liveproxy.py",
-              Path(__file__).resolve().parent / "worker_score.py", Path(__file__).resolve().parent / "worker_lessons.py", Path(__file__).resolve().parent / "orch_common.py"]
+              Path(__file__).resolve().parent / "worker_score.py", Path(__file__).resolve().parent / "worker_lessons.py", Path(__file__).resolve().parent / "orch_common.py",
+              Path(report_review.__file__).resolve(), Path(report_review.check_report.__file__).resolve()]
 CODE_SIG = None      # set at start of the child
 BAD_SIG = None       # new code that did not compile (warned once)
 # Review of failed test runs: when a test the worker asked for fails (and when the
@@ -560,18 +565,18 @@ def cloud_price(model, tin, tcache, tout, provider="deepseek"):
 
 def start_reviews():
     global REVIEWER
-    if REVIEW_MILESTONE or REVIEW_TESTS:
+    if REVIEW_MILESTONE or REVIEW_TESTS or REVIEW_REPORTS:
         REVIEWER = CloudReviewer(None)   # reviews always use the DeepSeek planner model
         say("Cloud-review: " + ", ".join(n for n, on in (("milepæle", REVIEW_MILESTONE),
-                                                          ("nye/ændrede tests", REVIEW_TESTS)) if on))
+                                                          ("nye/ændrede tests", REVIEW_TESTS), ("rapporter", REVIEW_REPORTS)) if on))
 
 
 def start_test_reviewer(cloud_allowed):
-    """Pick the model that reviews the tests, as chosen under ⚙. `cloud_allowed` is False with --no-cloud:
+    """Pick the model that reviews the tests and the reports, as chosen under ⚙. `cloud_allowed` is False with --no-cloud:
     then only a local model may see the code."""
     global TEST_REVIEWER
     TEST_REVIEWER = None
-    if not REVIEW_TESTS:
+    if not (REVIEW_TESTS or REVIEW_REPORTS):
         return
     who = os.environ.get("ORCH_TEST_REVIEWER", "").strip().lower() or "deepseek"
     if who == "local":
@@ -1290,10 +1295,9 @@ SKIP_REVIEW_RE = re.compile(r"(?:^|/)(?:third_party|vendor|node_modules|findings
                             r"|\.min\.js$|\.(?:png|bmp|jpg|gif|wasm|bin|zip|nes|mpq|dll|exe)$", re.I)
 
 
-def changed_test_files(st, task, base, staged=True):
-    """Test files (by name or named in the test command) added or changed since base. With staged=False:
-    in the working tree, new files included (the worker is not done, so nothing is staged yet)."""
-    referenced = {norm_path(f) for f in SCRIPT_RE.findall(task.get("test", ""))}
+def changed_files(st, task, base, staged=True):
+    """Files added or changed since base. With staged=False: in the working tree, new files included (the worker
+    is not done, so nothing is staged yet)."""
     outside = set(task.get("_outside") or [])
     out = []
     lines = git(st.proj, "-c", "core.quotepath=false", "diff", *(["--cached"] if staged else []),
@@ -1306,9 +1310,15 @@ def changed_test_files(st, task, base, staged=True):
         if len(parts) < 2 or parts[0][0] not in "AMR":
             continue
         p = norm_path(parts[-1])
-        if not p.startswith(".orch/") and p not in outside and (p in referenced or is_test(parts[-1])):
+        if not p.startswith(".orch/") and p not in outside:
             out.append(parts[-1])
     return out
+
+
+def changed_test_files(st, task, base, staged=True):
+    """The changed files that are tests, by name or named in the test command."""
+    referenced = {norm_path(f) for f in SCRIPT_RE.findall(task.get("test", ""))}
+    return [f for f in changed_files(st, task, base, staged) if norm_path(f) in referenced or is_test(f)]
 
 
 def norm_findings(data):
@@ -1351,13 +1361,69 @@ def sends_back(found):
 
 
 def review_test(st, task, base, staged=True):
-    """Review the tests this task added or changed. Returns the findings that send the task back."""
-    files = changed_test_files(st, task, base, staged)
-    if not (TEST_REVIEWER and REVIEW_TESTS and files):
+    """Review the tests and the analysis reports this task added or changed. Returns the findings that send the
+    task back."""
+    if not TEST_REVIEWER:
         return []
-    sig, old = test_files_sig(st, files), task.get("_test_review") or {}
+    files = changed_test_files(st, task, base, staged) if REVIEW_TESTS else []
+    reports = report_review.changed_reports(st.proj, task.get("test"), changed_files(st, task, base, staged)) if REVIEW_REPORTS else []
+    if not (files or reports):
+        return []
+    sig = test_files_sig(st, files + [f for r in reports for f in (r, r[:-5] + ".md")])
+    old = task.get("_test_review") or {}
     if old.get("sig") == sig:   # reviewed while the worker was at it, and not changed since
         return old["found"]
+    answers = [ask_test_review(st, task, files, base, staged)] if files else []
+    if len(reports) > report_review.MAX_REPORTS:
+        say(f"  rapport-review: kun de første {report_review.MAX_REPORTS} af {len(reports)} rapporter gennemgås")
+    for name in reports[:report_review.MAX_REPORTS]:
+        answers.append(ask_report_review(st, task, name))
+    if not any(answers):
+        return []
+    back = sends_back([f for r in answers if r for f in r.get("findings", [])])
+    task["_test_review"] = {"sig": sig, "found": back}
+    return back
+
+
+def keep_review(task, what, r):
+    """Show a review's findings in the log and keep them with the task. what: "Test-review" or "Rapport-review"."""
+    found = r.get("findings", [])
+    if found:
+        print(f"  {what} af {task['id']}: {r.get('summary', '')}")
+        show_findings(found)
+        task.setdefault("review_notes", []).extend(found)
+    else:
+        say(f"  {what.lower()}: ingen fund ({r.get('summary', '')[:120]})")
+    return r
+
+
+def ask_report_review(st, task, name):
+    """One report against the code it names. The model's answer, or None. A review must never stop a task."""
+    try:
+        r = report_review.review(st.proj, task, name, lambda system, user, schema:
+                                 TEST_REVIEWER.review(st, task["id"] + " rapport", system, user, schema))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        say(f"  rapport-review af {name} sprunget over: {type(e).__name__}: {e}")
+        return None
+    return keep_review(task, "Rapport-review", r) if r else None
+
+
+def review_todo(found):
+    """What the worker is told to do about the findings that send its task back."""
+    tests, reports = [f for f in found if not f.get("report")], [f for f in found if f.get("report")]
+    out = []
+    if tests:
+        out.append("Et review af testen fandt problemer. Ret testen eller koden, så testen virkelig tester 'færdig når' "
+                   "og er stabil (svæk den ikke):\n" + "\n".join(f"- {f['file']}: {f['problem']} -> {f['fix']}" for f in tests))
+    if reports:
+        out.append("Et review af rapporten fandt konklusioner, som ikke passer til koden. Slå hver af dem op i kildekoden, "
+                   "og ret både .json- og .md-filen. Reviewet kan tage fejl: viser koden, at rapporten har ret, så lad "
+                   "sætningen stå, og skriv hvorfor i RESULTAT.\n" + "\n".join(report_review.for_worker(f) for f in reports))
+    return "\n\n".join(out)
+
+
+def ask_test_review(st, task, files, base, staged):
+    """The changed tests against the task. The model's answer, or None."""
     body = []
     for f in files:
         body.append(f"## {f} (hele filen)\n```\n{read(st.proj / f, 60000)}\n```")
@@ -1368,18 +1434,7 @@ def review_test(st, task, base, staged=True):
             f"# FÆRDIG NÅR\n{task['done_when']}\n\n# TESTKOMMANDO\n{task['test']}\n\n"
             + "\n\n".join(body))
     r = TEST_REVIEWER.review(st, task["id"] + " test", TEST_REVIEW_SYSTEM, user, TEST_FINDINGS_SCHEMA)
-    if not r:
-        return []
-    found = r.get("findings", [])
-    if found:
-        print(f"  Test-review af {task['id']}: {r.get('summary', '')}")
-        show_findings(found)
-        task.setdefault("review_notes", []).extend(found)
-    else:
-        say(f"  test-review: ingen fund ({r.get('summary', '')[:120]})")
-    back = sends_back(found)
-    task["_test_review"] = {"sig": sig, "found": back}
-    return back
+    return keep_review(task, "Test-review", r) if r else None
 
 
 REVIEW_CLOCK = {"since": None, "total": 0.0}   # time the worker has waited for a test review
@@ -1395,7 +1450,7 @@ def bridge_test_review(st, task):
     """The worker's test has just passed: review it now, while the worker still knows the task, instead of
     sending the finished task back to a new worker with an empty context. Once per task; returns the text
     for the worker ("" = nothing to fix)."""
-    if not (TEST_REVIEWER and REVIEW_TESTS and task.get("base")) or task.get("_test_review") \
+    if not (TEST_REVIEWER and task.get("base")) or task.get("_test_review") \
             or task.get("test_review_retry"):
         return ""
     REVIEW_CLOCK["since"] = time.time()
@@ -1406,10 +1461,8 @@ def bridge_test_review(st, task):
     if not found:
         return ""
     task["_test_review"]["told"] = True
-    say("    ↩ test-reviewet fandt vigtige problemer: workeren får dem med det samme")
-    return ("\n\nTESTEN BESTOD, MEN OPGAVEN ER IKKE FÆRDIG: et review af testen fandt problemer. Ret testen eller "
-            "koden, så testen virkelig tester 'færdig når' og er stabil (svæk den ikke), og kør så testen igen:\n"
-            + "\n".join(f"- {f['file']}: {f['problem']} -> {f['fix']}" for f in found))
+    say("    ↩ reviewet fandt vigtige problemer: workeren får dem med det samme")
+    return f"\n\nTESTEN BESTOD, MEN OPGAVEN ER IKKE FÆRDIG. Ret det her, og kør så testen igen.\n{review_todo(found)}"
 
 
 def milestone_base(st, m):
@@ -3189,7 +3242,7 @@ def run_worker(st, task, note=""):
   (browser, emulator, programmer med vindue, registry), og når du vil tjekke, om du er
   færdig. Ret fejl og kør igen; højst {BRIDGE_MAX_RUNS} gange i dette forsøg. Den kan
   tage flere minutter; giver den exit-kode 3, så hent resultatet med kommandoen, den
-  skriver. Exit-kode 4: testen bestod, men et review af den fandt noget, du skal rette
+  skriver. Exit-kode 4: testen bestod, men et review fandt noget, du skal rette
   (står i output); ret det, og kør den igen. Den kører kun opgavens test, ikke andre kommandoer.
 SE ET BILLEDE: `python {bridge.vision_helper.relative_to(st.proj)} <billedfil> "<spørgsmål>"`
   En billedmodel beskriver billedet som tekst (al tekst ordret, layout, farver, om det
@@ -4089,7 +4142,7 @@ class TestBridge:
                     if todo:
                         code, out = 4, out + todo
                 except Exception as e:   # a review must never break the bridge
-                    say(f"    test-review sprunget over: {e}")
+                    say(f"    review sprunget over: {e}")
             else:
                 try:
                     out += review_test_failure(self.st, self.task, out, f"testkørsel #{self.runs}")
@@ -4658,21 +4711,20 @@ def execute_task(st, planner, m, task):
             told = (task.get("_test_review") or {}).get("told")
             before = (task.get("_test_review") or {}).get("sig")
             important = review_test(st, task, gbase)
-            # The worker already had one round of findings and changed the test: that was its one time.
-            if important and told and (task.get("_test_review") or {}).get("sig") != before:
+            # The worker already had one round of findings and changed the test: that was its one time. Findings
+            # about a report it may reject after reading the code, so there an unchanged report is an answer too.
+            if important and told and ((task.get("_test_review") or {}).get("sig") != before or all(f.get("report") for f in important)):
                 task["test_review_retry"] = True
             if important and not task.get("test_review_retry"):
                 task["test_review_retry"] = True
                 git(st.proj, "reset", "-q", check=False)
                 st.save()
-                say("  test-reviewet fandt vigtige problemer: sendes tilbage til workeren én gang")
-                note = ("Testen bestod, men et review af testen fandt problemer, der skal rettes, "
-                        "før opgaven committes (ret testen eller koden, så testen virkelig tester "
-                        "'færdig når' og er stabil; svæk den ikke):\n" +
-                        "\n".join(f"- {f['file']}: {f['problem']} → {f['fix']}" for f in important))
+                say("  reviewet fandt vigtige problemer: sendes tilbage til workeren én gang")
+                note = f"Testen bestod, men noget skal rettes, før opgaven committes.\n{review_todo(important)}"
                 continue
             if important:
-                say("  ⚠ test-reviewet har stadig vigtige fund; committes alligevel og tages op i milepæls-reviewet")
+                say("  ⚠ reviewet har stadig vigtige fund; committes alligevel og "
+                    + ("tages op i milepæls-reviewet" if REVIEW_MILESTONE else "står i opgavens detaljer"))
             if git(st.proj, "status", "--porcelain", check=False):
                 git(st.proj, "commit", "-m", f"{task['id']}: {task['title']}\n\nAutomatisk commit fra orchestrator (test bestået).")
             task["status"] = "done"

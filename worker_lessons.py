@@ -57,7 +57,7 @@ REVIEW_SCHEMA = {
     "properties": {"rules": {"type": "array", "description": "3 to 6 general kinds of fault, each with a rule against it", "items": {
         "type": "object",
         "properties": {
-            "kind": {"type": "string", "description": "how the test falls short, in words that fit any project"},
+            "kind": {"type": "string", "description": "how the test or report falls short, in words that fit any project"},
             "tasks": {"type": "array", "items": {"type": "integer"}, "description": "numbers of every task that shows this kind"},
             "text": SCHEMA["properties"]["rules"]["items"]["properties"]["text"],
             "why": {"type": "string", "description": "Danish, at most 20 words, for a reader who does not program: which fault it is against"},
@@ -69,12 +69,14 @@ REVIEW_SCHEMA = {
 # A rule from one project's findings must hold in every project: no files, identifiers or milestone numbers.
 SPECIFIC_RE = re.compile(r"[\w*]\.(?:py|js|ts|html|css|md|txt|json|kt|java|cs|cpp|exe|apk)\b|\w_\w|\*_|_\*|\bM\d+\b")
 REVIEW_SYSTEM = f"""You help a coding worker (an AI model with tools) get its tasks approved the first time. After
-each task a reviewer reads the test the worker wrote and sends the task back when the test does not prove the work.
+each task a reviewer reads the test the worker wrote and sends the task back when the test does not prove the work. In
+projects that analyse a program it instead compares the worker's report with the code, and sends back wrong conclusions.
 You get the tasks that were sent back, with the reviewer's findings. Sort the findings into 3 to 6 kinds of fault and
 write one standing rule for this model against each kind. The program picks the kind that is most common across
 milestones, so sort honestly and do not choose yourself.
-- A kind is HOW the test falls short, not what the task was about. Examples: "looks for a text instead of running the
-  code", "would also pass if the feature were missing", "covers only one of the cases that were asked for". Tasks from one
+- A kind is HOW the test or the report falls short, not what the task was about. Examples: "looks for a text instead of running the
+  code", "would also pass if the feature were missing", "covers only one of the cases that were asked for", "states as a
+  general rule what the code only does in one branch". A rule against faults in reports starts with "I rapporter:". Tasks from one
   milestone often share a subject; that subject is not a kind.
 - "tasks" lists every task with a finding of that kind, and no others. A task may be under several kinds.
 - The model already has the fixed rules, and still makes the fault. So your rule may SHARPEN a fixed rule: turn the

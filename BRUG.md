@@ -482,6 +482,12 @@ NVIDIA nede, tager DeepSeek reviewet. Det er almindelige API-kald, så reviewet 
   diagnose? Workeren får vigtige fund om programmet med det samme, én gang, og retter
   dem i samme session. Fund om, hvordan dokumentation testes, noteres kun. Ventetiden tæller ikke med
   i workerens timeout. Med Claude som worker kommer reviewet først, når den er færdig.
+- **Rapport-review (reverse engineering):** Rapporttesten beviser, at de citerede kodestumper findes, ikke at
+  forklaringen er rigtig. Når den består, sammenligner den samme model derfor rapporten med de metoder, den nævner.
+  Vigtige fund går til workeren med det samme, én gang, og kan blive til lærte regler; mindre fund noteres i opgavens
+  detaljer. Koster ca. 1-3 cent pr. rapport hos DeepSeek. Slås til under ⚙ → Kontrol → Review af rapporter
+  (`ORCH_REVIEW_REPORTS=1`). Det er til i nye projekter, der må bruge skyen, og fra i helt lokale og i ældre projekter.
+  Programmer i maskinkode (Ghidra) gennemgås ikke.
 - **Milepæls-review:** Når milepælens sidste opgave er bestået, gennemgås hele milepælens diff.
   Fundene vises før "Planlæg næste?", står i `.orch\logs\review-M<n>.md`, kommer med i
   dokumentationen, og planlæggeren får de vigtige med, så næste milepæl starter med at rette dem.

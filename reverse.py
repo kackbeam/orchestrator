@@ -525,7 +525,7 @@ def _build(file, question, dest, local, step, chosen):
     if local:       # wins over a chosen planner and worker: nothing may leave the PC
         model = {k: chosen[k] for k in ("local_model", "dsh_model", "worker_extra_rules") if chosen.get(k)}
         settings = {"planner": "local", "worker": "dsh", "cloud": "off", "claude_escalate": "0",
-                    "review_milestone": "0", "review_tests": "0", **model}
+                    "review_milestone": "0", "review_tests": "0", "review_reports": "0", **model}
     git(dest, "init", "-q", "-b", "main")
     r = run([python_console(), HERE / "orchestrator.py", "init", dest, "--goal-file", dest / "goal.md"],
             env=dict(os.environ, PYTHONIOENCODING="utf-8"))
