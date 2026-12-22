@@ -121,10 +121,10 @@ left off.
 | ☁️ **Local, cloud or mixed** | Ollama model locally, DeepSeek in the cloud, NVIDIA NIM as cloud worker or planner, or cloud only (`--cloud-only`). If NVIDIA is down, the cloud worker switches to DeepSeek for the rest of the run. |
 | 🟠 **Claude Code as worker** | Choose Claude (Opus or Haiku) as the worker for every task: it runs on your Claude subscription, with no API cost. DeepSeek is then only used for reviews. If the subscription limit is reached, the run waits; if Claude isn't signed in, it asks you. |
 | 🕵️ **Cheat guard** | Stops if test files are changed without permission, a test is turned off or checks nothing, or diagnostic/mock code shows up. A judge (the planner, or Claude when the planner is local) settles the clear cases itself: it commits or sends the change back without waiting for you, and asks you in doubt. |
-| 🔍 **Review** | New tests are reviewed as soon as they pass, while the worker still has the task in mind, by DeepSeek, NVIDIA or a local model. A cloud model also reviews every finished milestone and a worker that goes in circles. |
+| 🔍 **Review** | New tests are reviewed as soon as they pass, while the worker still has the task in mind, by DeepSeek, NVIDIA or a local model. In reverse engineering projects the analysis reports are reviewed against the code too (on in new projects). A cloud model also reviews every finished milestone and a worker that goes in circles. |
 | 🔧 **New work or repairs** | The Plan tab shows how much of the time went to new work and how much to repairing earlier work. After two repair milestones in a row the planner is told to move the goal forward, and you are warned if it doesn't. |
 | ⭐ **Worker score** | After each milestone the worker model gets a short review and a 1–10 score, shown in the Plan tab with the counted facts behind it, in the question when the milestone is done, and under ⚙ (models in practice) with each milestone's score and review in a foldable list. Claude grades it by default (`ORCH_WORKER_SCORE`, or under ⚙); a project that keeps everything local gets a score calculated from the numbers. The judge sees the worker's whole summary and is told when nobody reviewed the work; scores from unreviewed milestones are kept apart from reviewed ones in the average, and a calculated score only counts for a model no judge has graded. The model's average across all projects is shown next to it in the worker lists. |
-| 🎓 **Learned rules** | When the test review keeps sending the worker model's tasks back for the same kind of fault (at least three tasks from two milestones), or the same weakness shows up in the model's review in at least two milestones, a short rule against it is suggested. A rule may sharpen one of the worker's fixed rules, but never loosen one; a rule that names a file, an identifier or a milestone from a single project is refused. A rule is only used after you approve it under 🎓 Lærte regler on the Orchestrator tab, then follows the model into every project, regardless of context size. A rule from the test reviews shows how many tasks were sent back before and after it; the other kind shows the model's average score before and after, comparing only milestones of the same kind (with or without a review). Turned off under ⚙ → Kontrol; the model test never uses them. |
+| 🎓 **Learned rules** | When the test review, or the report review in reverse engineering projects, keeps sending the worker model's tasks back for the same kind of fault (at least three tasks from two milestones), or the same weakness shows up in the model's review in at least two milestones, a short rule against it is suggested. A rule may sharpen one of the worker's fixed rules, but never loosen one; a rule that names a file, an identifier or a milestone from a single project is refused. A rule is only used after you approve it under 🎓 Lærte regler on the Orchestrator tab, then follows the model into every project, regardless of context size. A rule from the test reviews shows how many tasks were sent back before and after it; the other kind shows the model's average score before and after, comparing only milestones of the same kind (with or without a review). Turned off under ⚙ → Kontrol; the model test never uses them. |
 | 📱 **Phone web view** | Log, live view of the model, plan, answering questions, pause and settings. Swipe sideways on the phone to switch tab (left = next, right = previous). |
 | 🔔 **Push notifications** | Notification via ntfy when it stops, asks something or gets stuck. |
 | 🗂️ **Multiple projects** | One shared web page for all projects. Start and pause from the phone. |
@@ -137,7 +137,7 @@ left off.
 | 💡 **Feature wish** | Ask for a new feature from the web view or with `ønske`. The planner takes it into the next milestone with code, test and documentation; a planned wish is written into the goal. **✨ Gør ønsket mere præcist** lets the planner turn a short wish into a precise order first, which you can change before you send it. |
 | 🌅 **Morning report** | Push and a foldable card on the web view with the night's result: passed, failed, cost and whether anything is waiting. |
 | 🧾 **Task details and timeline** | Commit diff, test output, review and guard decisions per task, a timeline of the attempts and one of the milestones in Plan. |
-| 📜 **Orchestrator tab** | Shows the worker's fixed rules, the latest worker prompts with the worker and model each attempt got (and whether the model changed) and the worker model's learned rules (approve, edit or reject a suggested rule), lets you add your own rules to every worker attempt from the next one, and set the worker timeout, daily DeepSeek budget, milestone and test review, the worker score, learned rules, max ☁ tasks per milestone, cloud worker, cloud thinking, a cloud model pool to pick from per cloud task and when Claude takes over as worker after failures. |
+| 📜 **Orchestrator tab** | Shows the worker's fixed rules, the latest worker prompts with the worker and model each attempt got (and whether the model changed) and the worker model's learned rules (approve, edit or reject a suggested rule), lets you add your own rules to every worker attempt from the next one, and set the worker timeout, daily DeepSeek budget, milestone, test and report review, the worker score, learned rules, max ☁ tasks per milestone, cloud worker, cloud thinking, a cloud model pool to pick from per cloud task and when Claude takes over as worker after failures. |
 | 📄 **Documentation** | The **Dokumentation** tab shows a file tree of the project's and the orchestrator's doc files and wiki copies and reads each one: Markdown rendered, links between docs and pictures working, and a filter to find files. Only doc files can be read. |
 | ⏭️ **Project queue** | Several projects in a queue that start by themselves when the running one stops. |
 | 👆 **Answer from the push** | The question's choices (e.g. Yes / Commit) are buttons in the push, with one-time codes. |
@@ -299,7 +299,7 @@ running and shows all projects. The interface is in Danish.
   work stays in git, and a copy of the plan is kept in `.orch/logs/`. A task that has not begun can be
   removed with **🗑 Slet opgave** (delete task). See
   [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#plan).
-- **Orchestrator:** the worker's fixed rules as they are written, your own extra rules (saved with the settings and added to every worker prompt from the next attempt), the learned rules per worker model (a suggested rule waits until you approve it with **✔ Brug**; you can edit or reject it), the worker timeout, daily DeepSeek budget, milestone and test review on/off, max ☁ tasks per milestone, the cloud worker (on / off / cloud only), the cloud thinking level, when Claude takes over as worker after failed attempts, a cloud model pool the orchestrator picks from per cloud task, and the prompt each worker attempt got.
+- **Orchestrator:** the worker's fixed rules as they are written, your own extra rules (saved with the settings and added to every worker prompt from the next attempt), the learned rules per worker model (a suggested rule waits until you approve it with **✔ Brug**; you can edit or reject it), the worker timeout, daily DeepSeek budget, milestone, test and report review on/off, max ☁ tasks per milestone, the cloud worker (on / off / cloud only), the cloud thinking level, when Claude takes over as worker after failed attempts, a cloud model pool the orchestrator picks from per cloud task, and the prompt each worker attempt got.
 - **Dokumentation:** a file tree of the project's and the orchestrator's Markdown documentation and wiki copies, with a reader for each file (see [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#dokumentation)).
 - **⚙ Settings:** cloud worker, planner (DeepSeek, Claude, NVIDIA or local), Claude model for the planner, worker (dsh, Hermes or Claude with Opus or Haiku), models, reviews, the worker score, timeouts and daily budget. The planner and
   the worker can also be chosen with the two pills at the top while a project runs. The presets (Kun lokalt, Standard, Maks kvalitet) set the planner too. The tabs at the top split them into
@@ -447,6 +447,10 @@ a short reason, never code.
   the worker once, in the same session; findings about how documentation is tested are only noted.
   DeepSeek does it by default; NVIDIA or a local model can be chosen under ⚙ → Kontrol. Claude as
   the worker runs the test itself, so its tests are reviewed when it is done.
+- **Report review** in reverse engineering projects where it is on. The report and the methods it
+  names go to the reviewer, which checks that the conclusions match the code. Important findings go
+  to the worker once, in the same session. Off by default; on in new reverse engineering projects
+  that may use the cloud (`ORCH_REVIEW_REPORTS`).
 - **Milestone review** with a cloud model. The milestone review does not blame the milestone for commits you
   made yourself meanwhile.
 - **Sandbox.** The dsh worker runs in a sandbox. The test bridge only runs the test
@@ -458,7 +462,7 @@ a short reason, never code.
   under `.orch/logs/`.
 - **Cloud means sharing.** In cloud tasks, the project's code is sent to the cloud worker
   (DeepSeek or NVIDIA NIM); the planner uses DeepSeek or NVIDIA NIM, and reviews use
-  DeepSeek (the test review can use NVIDIA or a local model instead). A change the cheat
+  DeepSeek (the test and report review can use NVIDIA or a local model instead). A change the cheat
   guard flags is read by its judge too: the planner, or Claude when the planner is local. Use
   `--no-cloud` if the code must not leave the machine, and turn the guard's auto-judgement
   off under ⚙ → Kontrol (`ORCH_GUARD_AUTO=0`) when the planner is local. A
@@ -510,7 +514,8 @@ important:
 | `ORCH_LOOP_ABORT` | 8 | Stops the worker when it calls the same tool with the same arguments that many times in a row. A tip from the guard first gets a few calls to work; twice the limit always stops. `0` = never |
 | `ORCH_LOOP_REVIEWS` | 2 | Reviews by DeepSeek when the worker goes in circles, per attempt |
 | `ORCH_REVIEW_TESTS` | 1 | `0` turns test review off |
-| `ORCH_TEST_REVIEWER` | `deepseek` | Who reviews the tests: `deepseek`, `nvidia` or `local` (also works with `--no-cloud`) |
+| `ORCH_REVIEW_REPORTS` | 0 | `1` turns on review of the analysis reports in reverse engineering projects (on in new reverse engineering projects that may use the cloud) |
+| `ORCH_TEST_REVIEWER` | `deepseek` | Who reviews the tests and reports: `deepseek`, `nvidia` or `local` (also works with `--no-cloud`) |
 | `ORCH_TEST_REVIEW_NVIDIA_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | The model when NVIDIA reviews the tests |
 | `ORCH_TEST_REVIEW_LOCAL_MODEL` | `qwen4-35b-64k:latest` | The Ollama model when a local model reviews the tests |
 | `ORCH_TEST_KEYS` | | Names of API keys the project's tests may have anyway, separated by commas |
@@ -553,6 +558,7 @@ NIM as the cloud worker no cost is shown (it is unknown).
 | File | Contents |
 |---|---|
 | `orchestrator.py` | The orchestrator itself: commands, planning, worker, test, guard, review and commit. |
+| `report_review.py` | Review of the analysis reports in reverse engineering projects: compares the conclusions with the methods they name. |
 | `webview.py` | The web view (one Python module with HTML, CSS and JS built in). |
 | `milestone_restart.py` | Starts a milestone over from the Plan tab, and rolls the project back one or more milestones. |
 | `project_delete.py` | Removes a project from the list, and moves its folder to the Recycle Bin if you ask for it. |
@@ -562,7 +568,7 @@ NIM as the cloud worker no cost is shown (it is unknown).
 | `bench.py` / `bench_cases.py` | The model test and its fixed test tasks. |
 | `check.py` | Checks syntax, the page's JavaScript and all tests. `python check.py --install` runs it before every commit. |
 | `worker_score.py` | After each milestone: a short review and a 1-10 score of each worker model, from attempts, failed tests, repeated calls and tool errors. Claude grades it by default (⚙ → Karakter til workeren). An all-local project gets a calculated score. Shown in the Plan tab. |
-| `worker_lessons.py` | Learned rules per worker model: a recurring fault that the test review sends the model's tasks back for, or a recurring weakness in its milestone scores, becomes a suggested rule, which you approve on the Orchestrator tab. Kept in `worker-lessons.json` (not in git). The model test never uses them. |
+| `worker_lessons.py` | Learned rules per worker model: a recurring fault that the test review (or the report review in reverse engineering projects) sends the model's tasks back for, or a recurring weakness in its milestone scores, becomes a suggested rule, which you approve on the Orchestrator tab. Kept in `worker-lessons.json` (not in git). The model test never uses them. |
 | `speed_test.py` | Speed test: the same prompt, 3 runs per model, without tools. Average in tokens/s. Can be started under ⚙ in the web view. |
 | `autostart.ps1` | Puts the shared web page in Windows' Startup folder. |
 | `docs_sync.py` | Keeps README and wiki in step with the code after every commit, via a post-commit hook and DeepSeek. |

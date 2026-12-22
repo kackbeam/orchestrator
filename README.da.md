@@ -120,10 +120,10 @@ hvor du slap.
 | ☁️ **Lokal, sky eller blandet** | Ollama-model lokalt, DeepSeek i skyen, NVIDIA NIM som cloud-worker eller planlægger, eller kun sky (`--cloud-only`). Er NVIDIA nede, skifter cloud-workeren selv til DeepSeek resten af kørslen. |
 | 🟠 **Claude Code som worker** | Vælg Claude (Opus eller Haiku) som worker til alle opgaver: den kører på dit Claude-abonnement uden API-pris. DeepSeek bruges så kun til reviews. Er abonnementets grænse nået, venter kørslen; mangler login, spørger den. |
 | 🕵️ **Snyd-vagt** | Stopper, hvis testfiler ændres uden lov, en test slås fra eller tjekker intet, eller der dukker diagnose- og mock-kode op. En dommer (planlæggeren, eller Claude når planlæggeren er lokal) afgør selv de klare sager: den committer eller sender ændringen tilbage uden at vente på dig og spørger dig ved tvivl. |
-| 🔍 **Review** | Nye tests gennemgås, så snart de består, mens workeren stadig har opgaven i hovedet, af DeepSeek, NVIDIA eller en lokal model. En cloud-model gennemgår også hver færdig milepæl og en worker, der går i ring. |
+| 🔍 **Review** | Nye tests gennemgås, så snart de består, mens workeren stadig har opgaven i hovedet, af DeepSeek, NVIDIA eller en lokal model. I reverse engineering-projekter gennemgås analyserapporterne også mod koden (til i nye projekter). En cloud-model gennemgår også hver færdig milepæl og en worker, der går i ring. |
 | 🔧 **Nyt arbejde eller reparation** | Plan-fanen viser, hvor meget af tiden der gik til nyt arbejde, og hvor meget til at reparere tidligere arbejde. Efter to reparationsmilepæle i træk får planlæggeren besked på at flytte målet fremad, og du bliver advaret, hvis den ikke gør det. |
 | ⭐ **Worker-karakter** | Efter hver milepæl får worker-modellen et kort review og en karakter fra 1 til 10, vist på Plan-fanen med tallene bag, i spørgsmålet når milepælen er færdig, og under ⚙ (modeller i praksis) med hver milepæls karakter og review i en liste, der kan foldes ud. Claude bedømmer som standard (`ORCH_WORKER_SCORE`, eller under ⚙); et projekt, der kun kører lokalt, får en karakter regnet ud fra tallene. Dommeren ser hele workerens resumé og får at vide, når ingen har reviewet arbejdet; karakterer uden review holdes adskilt fra dem med i gennemsnittet, og en beregnet karakter tæller kun for en model, ingen dommer har bedømt. Modellens gennemsnit på tværs af alle projekter vises ved den i worker-listerne. |
-| 🎓 **Lærte regler** | Når test-reviewet bliver ved med at sende worker-modellens opgaver tilbage for den samme slags fejl (mindst tre opgaver fra to milepæle), eller den samme svaghed går igen i modellens review i mindst to milepæle, foreslås en kort regel mod det. En regel må skærpe en af workerens faste regler, men aldrig lempe en; en regel, der nævner en fil, et navn eller en milepæl fra et enkelt projekt, afvises. Reglen bruges først, når du godkender den under 🎓 Lærte regler på Orchestrator-fanen, og følger så modellen i alle projekter, uanset kontekststørrelse. En regel fra test-reviewene viser, hvor mange opgaver der blev sendt tilbage før og efter den; den anden slags viser modellens gennemsnitskarakter før og efter, kun blandt milepæle af samme slags (med eller uden review). Slås fra under ⚙ → Kontrol; modeltesten bruger dem aldrig. |
+| 🎓 **Lærte regler** | Når test-reviewet, eller rapport-reviewet i reverse engineering-projekter, bliver ved med at sende worker-modellens opgaver tilbage for den samme slags fejl (mindst tre opgaver fra to milepæle), eller den samme svaghed går igen i modellens review i mindst to milepæle, foreslås en kort regel mod det. En regel må skærpe en af workerens faste regler, men aldrig lempe en; en regel, der nævner en fil, et navn eller en milepæl fra et enkelt projekt, afvises. Reglen bruges først, når du godkender den under 🎓 Lærte regler på Orchestrator-fanen, og følger så modellen i alle projekter, uanset kontekststørrelse. En regel fra test-reviewene viser, hvor mange opgaver der blev sendt tilbage før og efter den; den anden slags viser modellens gennemsnitskarakter før og efter, kun blandt milepæle af samme slags (med eller uden review). Slås fra under ⚙ → Kontrol; modeltesten bruger dem aldrig. |
 | 📱 **Webside til telefonen** | Log, live-visning af modellen, plan, svar på spørgsmål, pause og indstillinger. Stryg til siden på telefonen for at skifte fane (til venstre = næste, til højre = forrige). |
 | 🔔 **Push-beskeder** | Besked via ntfy, når den stopper, spørger om noget eller sidder fast. |
 | 🗂️ **Flere projekter** | Én fælles webside til alle projekter. Start og pause fra telefonen. |
@@ -136,7 +136,7 @@ hvor du slap.
 | 💡 **Ønske** | Bed om en ny funktion fra websiden eller med `ønske`. Planlæggeren tager den med i næste milepæl med kode, test og dokumentation; et planlagt ønske skrives ind i målet. **✨ Gør ønsket mere præcist** lader først planlæggeren skrive et kort ønske om til en præcis bestilling, som du kan rette, før du sender den. |
 | 🌅 **Morgenrapport** | Push og et sammenklappeligt kort på websiden med nattens resultat: bestået, fejlet, pris og om noget venter. |
 | 🧾 **Opgavedetaljer og tidslinje** | Commit-diff, testoutput, review og vagtens afgørelser pr. opgave, en tidslinje over forsøgene og en over milepælene i Plan. |
-| 📜 **Orchestrator-fane** | Viser workerens faste regler, de seneste worker-prompts med worker og model pr. forsøg (og om modellen er skiftet) og worker-modellens lærte regler (godkend, ret eller afvis et forslag), lader dig tilføje egne regler til hvert worker-forsøg fra det næste, og sætte worker-timeout, dagsbudget for DeepSeek, milepæls- og test-review, karakter til workeren, lærte regler, højst antal ☁-opgaver pr. milepæl, cloud-worker, cloud-tænkning, en cloud-modelpulje at vælge fra pr. cloud-opgave og hvornår Claude tager over som worker efter fejl. |
+| 📜 **Orchestrator-fane** | Viser workerens faste regler, de seneste worker-prompts med worker og model pr. forsøg (og om modellen er skiftet) og worker-modellens lærte regler (godkend, ret eller afvis et forslag), lader dig tilføje egne regler til hvert worker-forsøg fra det næste, og sætte worker-timeout, dagsbudget for DeepSeek, milepæls-, test- og rapport-review, karakter til workeren, lærte regler, højst antal ☁-opgaver pr. milepæl, cloud-worker, cloud-tænkning, en cloud-modelpulje at vælge fra pr. cloud-opgave og hvornår Claude tager over som worker efter fejl. |
 | 📄 **Dokumentation** | Fanen **Dokumentation** viser et filtræ over projektets og orchestratorens dokumentfiler og wiki-kopier og læser hver enkelt: Markdown vist, links mellem dokumenter og billeder virker, og et filter finder filer. Kun dokumentfiler kan læses. |
 | ⏭️ **Projektkø** | Flere projekter i kø, der starter af sig selv, når det kørende stopper. |
 | 👆 **Svar fra push** | Spørgsmålets valg (fx Ja / Commit) er knapper i push-beskeden, med engangskoder. |
@@ -294,7 +294,7 @@ viser alle projekter.
   arbejde bliver i git, og en kopi af planen gemmes i `.orch/logs/`. En opgave, der ikke er begyndt,
   kan fjernes med **🗑 Slet opgave**. Se
   [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#plan).
-- **Orchestrator:** workerens faste regler som de står, dine egne ekstra regler (gemmes med indstillingerne og føjes til hver worker-prompt fra næste forsøg), de lærte regler pr. worker-model (et forslag venter, til du godkender det med **✔ Brug**; du kan rette eller afvise det), worker-timeout, dagsbudget for DeepSeek, milepæls- og test-review til/fra, højst antal ☁-opgaver pr. milepæl, cloud-worker (Til / Fra / Kun sky), cloud-tænkning, hvornår Claude tager over som worker efter fejlede forsøg, en cloud-modelpulje, som orchestratoren vælger model fra pr. cloud-opgave, og prompten, som hvert worker-forsøg fik.
+- **Orchestrator:** workerens faste regler som de står, dine egne ekstra regler (gemmes med indstillingerne og føjes til hver worker-prompt fra næste forsøg), de lærte regler pr. worker-model (et forslag venter, til du godkender det med **✔ Brug**; du kan rette eller afvise det), worker-timeout, dagsbudget for DeepSeek, milepæls-, test- og rapport-review til/fra, højst antal ☁-opgaver pr. milepæl, cloud-worker (Til / Fra / Kun sky), cloud-tænkning, hvornår Claude tager over som worker efter fejlede forsøg, en cloud-modelpulje, som orchestratoren vælger model fra pr. cloud-opgave, og prompten, som hvert worker-forsøg fik.
 - **Dokumentation:** et filtræ over projektets og orchestratorens Markdown-dokumentation og wiki-kopier med en læsevisning til hver fil (se [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#dokumentation)).
 - **⚙ Indstillinger:** cloud-worker, planlægger (DeepSeek, Claude, NVIDIA eller lokal), Claude-model til planlæggeren, worker (dsh, Hermes eller Claude med Opus eller Haiku), modeller, reviews, karakteren til workeren, timeouts og dagsbudget. Planlæggeren og
   workeren kan også vælges med de to knapper øverst, mens et projekt kører. Forvalgene (Kun lokalt, Standard, Maks kvalitet) sætter også planlæggeren. Fanerne øverst deler dem i ⚙ Kørsel, 🧪 Modeller og test og 🖥 System (eller Alle). Ændringer
@@ -442,6 +442,10 @@ kort grund, aldrig kode.
   gang, i samme session; fund om, hvordan dokumentation testes, noteres kun. DeepSeek laver det som
   standard; NVIDIA eller en lokal model kan vælges under ⚙ → Kontrol. Claude som worker kører selv
   testen, så dens tests gennemgås, når den er færdig.
+- **Rapport-review** i reverse engineering-projekter, hvor det er slået til. Rapporten og de
+  metoder, den nævner, går til revieweren, som tjekker, at konklusionerne passer til koden. Vigtige
+  fund går til workeren én gang, i samme session. Fra som standard; til i nye reverse
+  engineering-projekter, der må bruge skyen (`ORCH_REVIEW_REPORTS`).
 - **Milepæls-review** med en cloud-model. Milepæls-reviewet bebrejder ikke milepælen commits, du selv
   har lavet undervejs.
 - **Sandkasse.** dsh-workeren kører i en sandkasse. Test-broen kører kun den
@@ -453,7 +457,7 @@ kort grund, aldrig kode.
   under `.orch/logs/`.
 - **Cloud betyder deling.** I cloud-opgaver bliver projektets kode sendt til cloud-workeren
   (DeepSeek eller NVIDIA NIM); planlæggeren bruger DeepSeek eller NVIDIA NIM, og reviews bruger
-  DeepSeek (test-reviewet kan i stedet bruge NVIDIA eller en lokal model). En ændring,
+  DeepSeek (test- og rapport-reviewet kan i stedet bruge NVIDIA eller en lokal model). En ændring,
   snyd-vagten markerer, bliver også læst af dens dommer: planlæggeren, eller Claude når
   planlæggeren er lokal. Brug `--no-cloud`, hvis koden ikke må forlade maskinen, og slå
   vagtens automatiske afgørelse fra under ⚙ → Kontrol (`ORCH_GUARD_AUTO=0`), når planlæggeren
@@ -505,7 +509,8 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_LOOP_ABORT` | 8 | Stopper workeren, når den kalder det samme værktøj med de samme argumenter så mange gange i træk. Et tip fra vagten får først nogle kald til at virke; det dobbelte af grænsen stopper altid. `0` = aldrig |
 | `ORCH_LOOP_REVIEWS` | 2 | Reviews fra DeepSeek, når workeren går i ring, pr. forsøg |
 | `ORCH_REVIEW_TESTS` | 1 | `0` slår test-review fra |
-| `ORCH_TEST_REVIEWER` | `deepseek` | Hvem der laver test-reviewet: `deepseek`, `nvidia` eller `local` (virker også med `--no-cloud`) |
+| `ORCH_REVIEW_REPORTS` | 0 | `1` slår review af analyserapporterne i reverse engineering-projekter til (til i nye reverse engineering-projekter, der må bruge skyen) |
+| `ORCH_TEST_REVIEWER` | `deepseek` | Hvem der laver test- og rapport-review: `deepseek`, `nvidia` eller `local` (virker også med `--no-cloud`) |
 | `ORCH_TEST_REVIEW_NVIDIA_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | Modellen, når NVIDIA laver test-reviewet |
 | `ORCH_TEST_REVIEW_LOCAL_MODEL` | `qwen4-35b-64k:latest` | Ollama-modellen, når en lokal model laver test-reviewet |
 | `ORCH_TEST_KEYS` | | Navne på API-nøgler, som projektets tests gerne må få alligevel, adskilt af komma |
@@ -546,6 +551,7 @@ cloud-worker vises ingen pris (den er ukendt).
 | Fil | Indhold |
 |---|---|
 | `orchestrator.py` | Selve orchestratoren: kommandoer, planlægning, worker, test, vagt, review og commit. |
+| `report_review.py` | Review af analyserapporterne i reverse engineering-projekter: sammenligner konklusionerne med de metoder, de nævner. |
 | `webview.py` | Websiden (ét Python-modul med HTML, CSS og JS indbygget). |
 | `milestone_restart.py` | Starter en milepæl forfra fra Plan-fanen og ruller projektet en eller flere milepæle tilbage. |
 | `project_delete.py` | Fjerner et projekt fra listen og lægger dets mappe i Papirkurven, hvis du beder om det. |
@@ -555,7 +561,7 @@ cloud-worker vises ingen pris (den er ukendt).
 | `bench.py` / `bench_cases.py` | Modeltesten og dens faste testopgaver. |
 | `check.py` | Tjekker syntaks, sidens JavaScript og alle tests. `python check.py --install` kører det før hvert commit. |
 | `worker_score.py` | Efter hver milepæl: et kort review og en karakter fra 1 til 10 til hver worker-model ud fra forsøg, fejlede tests, gentagne kald og værktøjsfejl. Claude bedømmer som standard (⚙ → Karakter til workeren). Et rent lokalt projekt får en beregnet karakter. Vises på fanen Plan. |
-| `worker_lessons.py` | Lærte regler pr. worker-model: en tilbagevendende slags fejl, som test-reviewet sender modellens opgaver tilbage for, eller en tilbagevendende svaghed i dens milepæls-karakterer, bliver til et regelforslag, som du godkender på Orchestrator-fanen. Gemmes i `worker-lessons.json` (ikke i git). Modeltesten bruger dem aldrig. |
+| `worker_lessons.py` | Lærte regler pr. worker-model: en tilbagevendende slags fejl, som test-reviewet (eller rapport-reviewet i reverse engineering-projekter) sender modellens opgaver tilbage for, eller en tilbagevendende svaghed i dens milepæls-karakterer, bliver til et regelforslag, som du godkender på Orchestrator-fanen. Gemmes i `worker-lessons.json` (ikke i git). Modeltesten bruger dem aldrig. |
 | `speed_test.py` | Hastighedstest: samme prompt, 3 kørsler pr. model, uden værktøjer. Gennemsnit i tok/s. Kan startes under ⚙ på websiden. |
 | `autostart.ps1` | Lægger den fælles webside i Windows' Startup-mappe. |
 | `docs_sync.py` | Holder README og wiki i takt med koden efter hvert commit via en post-commit-hook og DeepSeek. |
