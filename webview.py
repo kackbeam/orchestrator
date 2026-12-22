@@ -444,7 +444,12 @@ def milestone_detail(orch, number):
             "wishes": [{"text": str(texts[w["id"]])[:600], "planned": bool(w.get("planned")), "reason": w.get("reason") or ""}
                        for w in (m.get("wishes") or []) if isinstance(w, dict) and texts.get(w.get("id"))],
             "review": rv and {"summary": str(rv.get("summary") or "")[:3000], "findings": _findings(rv.get("findings"))},
-            "score": m.get("worker_score") if isinstance(m.get("worker_score"), dict) else None}
+            "score": {**m["worker_score"], "reviewed": _was_reviewed(m)} if isinstance(m.get("worker_score"), dict) else None}
+
+
+def _was_reviewed(m):
+    import worker_score
+    return worker_score.reviewed(m)
 
 
 def project_state(orch):
@@ -2252,9 +2257,10 @@ def projects(extra=None):
 
 def worker_scores(extra=None, items=False):
     """Each worker model's average score (1-10) over the milestones of all projects: {model: {avg, n, judged}}.
-    Scores from a judge and calculated ones are not on the same scale: the calculated ones only count
-    for a model no judge has graded. With items=True each model also gets its milestone reviews."""
-    judged, calc, revs = {}, {}, {}
+    The scores are on three scales: from a judge who had a review to go by, from a judge who had none, and
+    calculated. Only the best kind a model has counts. With items=True each model also gets its milestone reviews."""
+    import worker_score
+    judged, blind, calc, revs = {}, {}, {}, {}
     for _, d in projects(extra):
         plan = read_plan(d / ".orch")
         off = int(plan.get("offset") or 0)
@@ -2265,18 +2271,20 @@ def worker_scores(extra=None, items=False):
                     name, score = re.sub(r":latest$", "", str(w["model"])), float(w["score"])
                 except (KeyError, TypeError, ValueError):
                     continue
-                (judged if sc.get("by") else calc).setdefault(name, []).append(score)
+                seen = worker_score.reviewed(m)
+                (calc if not sc.get("by") else judged if seen else blind).setdefault(name, []).append(score)
                 if items:
                     revs.setdefault(name, []).append({
                         "proj": d.name, "m": i + 1 + off, "score": score,
                         "review": str(w.get("review") or "")[:600],
                         "good": [str(x)[:200] for x in (w.get("good") or [])][:4],
                         "bad": [str(x)[:200] for x in (w.get("bad") or [])][:4],
-                        "by": sc.get("by") or ""})
-    out = {m: {"avg": round(sum(v) / len(v), 1), "n": len(v), "judged": m in judged} for m, v in {**calc, **judged}.items()}
+                        "by": sc.get("by") or "", "reviewed": seen})
+    out = {m: {"avg": round(sum(v) / len(v), 1), "n": len(v), "judged": m in judged or m in blind, "reviewed": m in judged}
+           for m, v in {**calc, **blind, **judged}.items()}
     if items:
         for m, lst in revs.items():
-            out.setdefault(m, {"avg": 0, "n": 0, "judged": False})["items"] = lst[::-1]
+            out.setdefault(m, {"avg": 0, "n": 0, "judged": False, "reviewed": False})["items"] = lst[::-1]
     return out
 
 
@@ -5873,7 +5881,7 @@ async function qpOpen(kind){
   let sp = []; try { sp = (await (await fetch("/api/speed", {cache: "no-store"})).json()).results || []; } catch (e) {}
   let wsc = {}; if (kind === "worker") try { const r = await fetch("/api/worker-scores", {cache: "no-store"}); if (r.ok) wsc = await r.json(); } catch (e) {}
   const starOf = ch => { const m = ch.claude_worker_model ? "claude-" + ch.claude_worker_model : modelOf(ch), t = scoreTxt(wsc, m), x = wsc[String(m).replace(/:latest$/, "")];
-    return t ? ` <span class="st" title="Gennemsnit af ${cnt(x.n, "milepæl", "milepæle")} i alle projekter${x.judged ? "" : ", regnet ud fra tallene"}">${t}</span>` : ""; };
+    return t ? ` <span class="st" title="Gennemsnit af ${cnt(x.n, "milepæl", "milepæle")} i alle projekter${!x.judged ? ", regnet ud fra tallene" : x.reviewed ? "" : ", uden reviews at bygge på"}">${t}</span>` : ""; };
   const modelOf = ch => ch.nvidia_planner_model || ch.dsh_model || ch.cloud_model || ch.claude_model || ch.claude_worker_model || (ch.planner === "deepseek" ? st.deepseek_model || "deepseek-flash" : ch.planner === "local" ? st.local_model : ch.cloud_provider === "deepseek" ? "deepseek-flash" : "");
   const ctxOf = ch => {   // context window; a local planner always runs with 64k
     const m = modelOf(ch), k = ch.planner === "local" ? 64 : (o.contexts || {})[m] || +(/-(\d+)k\b/.exec(m || "") || [])[1];
@@ -6243,11 +6251,12 @@ function planMilestone(d, s){
     pCard("💡", "Hvorfor denne milepæl?", d.rationale ? `<div class="ptx">${esc(d.rationale)}</div>` : "") +
     pCard("📋", "Opgaver", rows, "tryk på en opgave for at læse mere") +
     pCard("🙋", "Dine ønsker", d.wishes.map(w => `<div class="pwish"><b>${w.planned ? "✅ Med i milepælen" : "⏭ Udsat"}</b>${esc(w.text)}${!w.planned && w.reason ? `<small>${esc(w.reason)}</small>` : ""}</div>`).join("")) +
-    pCard("⭐", "Workerens karakter", d.score && (d.score.workers || []).length ? pScore(d.score) : "", d.score ? (d.score.by ? "bedømt af " + esc(d.score.by) : "regnet ud fra tallene") : "") +
+    pCard("⭐", "Workerens karakter", d.score && (d.score.workers || []).length ? pScore(d.score) : "", d.score ? pScoreBy(d.score) : "") +
     pCard("🧐", "Gennemgang af milepælen", d.review ? (d.review.summary ? `<div class="ptx">${esc(d.review.summary)}</div>` : "") +
       (d.review.findings.length ? `<details class="pmore" data-k="rev"><summary>Se ${cnt(d.review.findings.length, "fund", "fund")}</summary>${pNotes(d.review.findings)}</details>` : "") : "") +
     pCard("🕒", "Tidslinje", gantt(d, s));
 }
+const pScoreBy = sc => (sc.by ? "bedømt af " + esc(sc.by) : "regnet ud fra tallene") + (sc.reviewed ? "" : " · ingen review af arbejdet");
 function pScore(sc){   // the worker model's score for the milestone
   const f = sc.facts || {}, many = (sc.workers || []).length > 1, li = (l, c, i) => (l || []).map(x => `<li class="${c}">${i} ${esc(x)}</li>`).join("");
   return sc.workers.map(w => `<div class="psc"><b class="${w.score >= 8 ? "hi" : w.score >= 5 ? "mid" : "lo"}">${+w.score}<small>/10</small></b><div><strong>${esc(niceModel(w.model))}</strong>` +
@@ -6446,7 +6455,7 @@ function buildQuestion(q, s){
     const dm = s.milestones.filter(x => x.status === "done"), last = dm[dm.length - 1], want = q.asked;
     if (last) fetch(`/api/milestone?n=${last.number}`, {cache: "no-store"}).then(r => r.ok ? r.json() : null).then(d => {
       if (!d || !d.score || !(d.score.workers || []).length || lastAsked !== want) return;
-      sc.innerHTML = `<div class="qsc"><div class="qsch">⭐ Workerens karakter <small>${d.score.by ? "bedømt af " + esc(d.score.by) : "regnet ud fra tallene"}</small></div>${pScore(d.score)}</div>`;
+      sc.innerHTML = `<div class="qsc"><div class="qsch">⭐ Workerens karakter <small>${pScoreBy(d.score)}</small></div>${pScore(d.score)}</div>`;
       sc.style.display = "";
     }).catch(() => {});
   }
@@ -7286,7 +7295,7 @@ function renderStats(){
         `<div class="sb"><i class="ok" style="width:${(r * 100).toFixed(1)}%"></i><i class="no" style="width:${(100 - r * 100).toFixed(1)}%"></i></div>` +
         (ws && ws.items && ws.items.length ? `<details class="srev"><summary>⭐ Se ${ws.items.length === 1 ? "karakteren og reviewet" : ws.items.length + " karakterer og reviews"}</summary>` +
           ws.items.map(it => `<div class="psc"><b class="${it.score >= 8 ? "hi" : it.score >= 5 ? "mid" : "lo"}">${+it.score}<small>/10</small></b>` +
-            `<div><strong>M${it.m} · ${esc(it.proj)}</strong>${it.by ? ` <small>bedømt af ${esc(it.by)}</small>` : ""}` +
+            `<div><strong>M${it.m} · ${esc(it.proj)}</strong> <small>${pScoreBy(it)}</small>` +
             `<div class="ptx">${esc(it.review)}</div><ul>${(it.good || []).map(x => `<li class="g">＋ ${esc(x)}</li>`).join("")}${(it.bad || []).map(x => `<li class="b">－ ${esc(x)}</li>`).join("")}</ul></div></div>`).join("") +
           `</details>` : "") +
         (s.guessed ? `<div class="sub" style="margin:5px 0 0">${s.guessed === s.attempts ? "Alle" : s.guessed + " af"} forsøgene er fra før modellen blev skrevet i loggen; ` +

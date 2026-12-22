@@ -111,6 +111,13 @@ class LessonsTest(unittest.TestCase):
         row = wl.info(self.plans)[0]["rules"][0]
         self.assertEqual((row["before"], row["after"]), ({"avg": 5.5, "n": 2}, {"avg": 8, "n": 1}))
 
+    def test_before_and_after_compare_the_same_kind(self):
+        h = lambda at, score, reviewed: {"at": at, "score": score, "reviewed": reviewed}
+        avg = lambda a, n: {"avg": a, "n": n}
+        self.assertEqual(wl.before_after([h(1, 6, True), h(1, 10, False), h(1, 10, False), h(3, 7, True)], 2), (avg(6, 1), avg(7, 1)))
+        self.assertEqual(wl.before_after([h(1, 6, True), h(3, 9, False)], 2), (avg(6, 1), None))   # nothing to compare with yet
+        self.assertEqual(wl.before_after([], 2), (None, None))
+
     def test_a_damaged_file_is_not_overwritten(self):
         wl.FILE.write_text("{broken", encoding="utf-8")
         self.assertEqual((wl.block("m"), wl.waiting(), webview.lessons_info()), ("", 0, []))

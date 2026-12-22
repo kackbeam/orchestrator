@@ -72,6 +72,25 @@ class WorkerScoreTest(unittest.TestCase):
         self.assertEqual(ws.score_milestone(self.logs, m, [("A", lambda *a: one)], lambda t: None)["by"], "")   # one is missing
         self.assertEqual({w["model"] for w in ws.calculated(ws.milestone_facts(self.logs, m), m)}, {"m-a", "claude-opus"})
 
+    def test_the_judge_gets_the_whole_summary(self):
+        self.attempt("M1.T1", 1, [])
+        m = self.milestone(result="Start af resumeet. " + "x" * 2000)
+        self.assertIn("Start af resumeet.", ws.prompt(self.logs, m, ws.milestone_facts(self.logs, m)))
+        self.assertIn("never criticise one for a missing start", " ".join(ws.SYSTEM.split()))
+
+    def test_not_reviewed_is_not_no_findings(self):
+        self.attempt("M1.T1", 1, [])
+        text = lambda m: ws.prompt(self.logs, m, ws.milestone_facts(self.logs, m))
+        plain = self.milestone()
+        self.assertFalse(ws.reviewed(plain))
+        self.assertIn("not reviewed: nobody", text(plain))
+        self.assertIn('"test_reviewed": false', text(plain))
+        seen = {**self.milestone(), "review": {"summary": "ok", "findings": []}}
+        self.assertTrue(ws.reviewed(seen))
+        self.assertTrue(text(seen).split("important findings\n")[1].startswith("none"))
+        for k in ("_test_review", "review_notes", "test_review_retry"):
+            self.assertTrue(ws.reviewed(self.milestone(**{k: {"sig": "x"}})))
+
     def test_long_review_ends_at_a_sentence(self):
         self.assertEqual(ws.short("a" * 100 + ". " + "b" * 400), "a" * 100 + ".")
         self.assertTrue(ws.short("ord " * 200).endswith("ord …"))
@@ -90,8 +109,14 @@ class AverageTest(unittest.TestCase):
         with mock.patch.object(webview, "projects", return_value=[(k, Path(k)) for k in plans]), \
                 mock.patch.object(webview, "read_plan", lambda o: plans[o.parent.name]):
             r = webview.worker_scores()
-        self.assertEqual(r, {"x": {"avg": 6.5, "n": 2, "judged": True}, "q": {"avg": 8.0, "n": 1, "judged": True},
-                             "y": {"avg": 9.0, "n": 1, "judged": False}})
+        row = lambda avg, n, judged, reviewed=False: {"avg": avg, "n": n, "judged": judged, "reviewed": reviewed}
+        self.assertEqual(r, {"x": row(6.5, 2, True), "q": row(8.0, 1, True), "y": row(9.0, 1, False)})
+        plans["a"]["milestones"][0]["review"] = {"findings": []}      # x was reviewed once: only that score counts now
+        with mock.patch.object(webview, "projects", return_value=[(k, Path(k)) for k in plans]), \
+                mock.patch.object(webview, "read_plan", lambda o: plans[o.parent.name]):
+            r = webview.worker_scores(items=True)
+        self.assertEqual({k: r["x"][k] for k in ("avg", "n", "reviewed")}, {"avg": 5.0, "n": 1, "reviewed": True})
+        self.assertEqual(sorted(i["reviewed"] for i in r["x"]["items"]), [False, False, True])
 
 
 class RunTest(unittest.TestCase):

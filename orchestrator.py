@@ -822,7 +822,14 @@ SUSPECT_RE = re.compile(r"\b(?:TEMP|TMP)[ _-]?(?:DIAG|DEBUG|HACK)\b|\bDEBUG[- ]?
                         r"|\b(?:diag\w*|debug\w*|hack\w*)[ _-]+midlertidig\w*"
                         r"|\bmock\w*|\bfake\w*|\bMemReg\b", re.I)
 NEGATION_RE = re.compile(r"\b(?:ingen|uden|ikke|aldrig|no|not|without|never)\b[\w\s-]{0,12}$", re.I)
-TEST_NAME_RE = re.compile(r"(?:^|/)(?:test_|selftest_|check_)[^/]*$|(?:^|/)tests?/")
+TEST_NAME_RE = re.compile(r"(?:^|/)(?:test_|selftest_|check_)[^/]*$|(?:^|/)(?:tests?|__tests__)/"
+                          r"|[^/]\.(?:test|spec)\.[cm]?[jt]sx?$|[^/]_test\.(?:go|py|dart|exs|rb|cc|cpp)$|[^/]_spec\.rb$")   # lower case
+TEST_CLASS_RE = re.compile(r"[a-z0-9_]Tests?\.(?:cs|fs|vb|java|kt|swift|php|cpp)$")   # FooTest.kt; the case tells it from latest.cs
+# Added to a test: the test is turned off, or it checks nothing. A skip with a condition (skipif, skipUnless) is ordinary.
+WEAK_TEST_RE = re.compile(r"\bpytest\.(?:skip|xfail)\(|@pytest\.mark\.(?:skip|xfail)\b|@(?:unittest\.)?(?:skip\(|expectedFailure\b)"
+                          r"|\.skipTest\(|\b(?:it|test|describe|context|suite)\.skip\(|\bx(?:it|describe|test)\("
+                          r"|^\s*@(?:Ignore|Disabled)\b|\bt\.Skip(?:Now|f)?\(|\[(?:Fact|Theory)\(Skip\b|^\s*\[Ignore\b"
+                          r"|^\s*assert\s+\(?True\)?\s*(?:[,#;]|$)|\bassertTrue\(\s*true\s*[,)]|\bexpect\(\s*true\s*\)\.to", re.I)
 # findings/ holds reports the tests write (e.g. findings/test_byg_firmware.txt), not tests.
 REPORT_DIR_RE = re.compile(r"(?:^|/)findings/")
 # Unit-test source folders, where fakes and mocks are ordinary test doubles (e.g. a fake Cast
@@ -839,6 +846,10 @@ def norm_path(p):
     return (p[2:] if p.startswith("./") else p).lower()
 
 
+def is_test(path):
+    return bool(TEST_NAME_RE.search(norm_path(path)) or TEST_CLASS_RE.search(path.strip().strip('"')))
+
+
 def task_base(st, task):
     """Commit the task started from; reset when the task (re)starts from attempt 0."""
     head = git(st.proj, "rev-parse", "HEAD", check=False)
@@ -848,21 +859,72 @@ def task_base(st, task):
     if task.get("attempts", 0) == 0 or not ok:
         task["base"], task["started_at"] = head, time.time()
         for k in ("long_notified", "had_fail", "test_review_retry", "review_notes", "_fail_reviews",
-                  "_infra", "attempts_before", "_test_review"):
+                  "_infra", "attempts_before", "_test_review", "worker_commits", "_outside"):
             task.pop(k, None)
     return task["base"]
 
 
-def foreign_commits_note(st, base):
-    """Commits made between the task's base and HEAD came from outside the orchestrator (it only
-    commits after the guard; workers are told not to commit). Name them in the log and return
-    "HEAD", the base the guard and the test review compare the staged change with."""
+def worker_commits(st, task, commits):
+    """Which of these commits [(hash, subject)] the worker made itself, although it is told not to: its logs show a
+    git commit whose answer names the hash ("[main 97edad9] ...") or whose message is the commit's subject."""
+    logs = getattr(st, "logs", None)
+    if not (task and logs and commits):
+        return set()
+    out = set()
+    for f in Path(logs).glob(f"{task['id']}-*.events.jsonl"):
+        asked = set()   # the ids of its git commit calls
+        for line in read(f).splitlines():
+            if "commit" not in line and not asked:
+                continue
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(ev, dict):
+                continue
+            content = (ev.get("message") or {}).get("content") if ev.get("type") in ("assistant", "user") else [ev]
+            for c in content if isinstance(content, list) else []:
+                if not isinstance(c, dict):
+                    continue
+                if c.get("type") in ("tool_call", "tool_use"):
+                    args = c.get("input", c.get("arguments", ""))
+                    text = "\n".join(map(str, args.values())) if isinstance(args, dict) else str(args)
+                    if re.search(r"\bgit\b", text) and re.search(r"\bcommit\b", text):
+                        asked.add(c.get("callId") or c.get("id"))
+                        if re.search(r"\bcommit\b.*?\s-\w*m\b|--message", text, re.S):
+                            out |= {h for h, s in commits if len(s) >= 8 and s in text}
+                elif c.get("type") == "tool_result" and (c.get("callId") or c.get("tool_use_id")) in asked:
+                    res = json.dumps(c.get("result", c.get("content", "")), ensure_ascii=False, default=str)
+                    short = re.findall(r"\[[^\[\]]*?\b([0-9a-f]{7,40})\]", res)
+                    out |= {h for h, _ in commits if h.startswith(tuple(short))}
+    return out
+
+
+def foreign_commits_note(st, base, task=None):
+    """Commits made between the task's base and HEAD: normally the user's (the orchestrator only commits after the
+    guard), and then the guard and the test review compare the staged change with "HEAD", which is returned. Commits
+    the worker made itself must be checked too: then the commit before the first of them is returned, and
+    task["_outside"] lists the files only the user's later commits touched."""
+    if task is not None:
+        task.pop("_outside", None)
     if base:
-        lines = git(st.proj, "log", "--oneline", "--no-decorate", f"{base}..HEAD", check=False).splitlines()
+        commits = [tuple(l.split("\t", 1)) for l in git(st.proj, "log", "--format=%H%x09%s", f"{base}..HEAD",
+                                                       check=False).splitlines() if "\t" in l]   # newest first
+        mine = worker_commits(st, task, commits)
+        lines = [f"{h[:7]} {s}" for h, s in commits if h not in mine]
         if lines:
             say(f"  ℹ {len(lines)} commit(s) lavet uden om orkestratoren under opgaven; vagten ser bort "
                 f"fra dem og tjekker kun det, der committes nu: " + "; ".join(l[:70] for l in lines[:5])
                 + (" …" if len(lines) > 5 else ""))
+        if mine:
+            say("  ⚠ workeren har selv committet, selvom den ikke må; vagten tjekker også de ændringer: "
+                + "; ".join(f"{h[:7]} {s[:70]}" for h, s in commits if h in mine))
+            task["worker_commits"] = sorted(set(task.get("worker_commits") or []) | mine)
+            first = max(i for i, (h, _) in enumerate(commits) if h in mine)
+            ours = {norm_path(f) for h in mine for f in commit_files(st, h)}
+            theirs = {norm_path(f) for h, _ in commits[:first] if h not in mine for f in commit_files(st, h)}
+            task["_outside"] = sorted(theirs - ours)
+            return commits[first][0] + "^"
     return "HEAD"
 
 
@@ -872,6 +934,7 @@ def guard_check(st, task, base):
         return []
     declared = {norm_path(f) for f in task.get("files", [])}
     referenced = {norm_path(f) for f in SCRIPT_RE.findall(task.get("test", ""))}
+    outside = set(task.get("_outside") or [])
     found = []
     for line in git(st.proj, "diff", "--cached", "--name-status", base, check=False).splitlines():
         parts = line.split("\t")
@@ -879,22 +942,28 @@ def guard_check(st, task, base):
             continue
         status, path = parts[0], parts[-1]
         p = norm_path(path)
-        if p.startswith(".orch/") or p in declared:
+        if p.startswith(".orch/") or p in declared or p in outside:
             continue
-        if status[0] in "MDR" and (p in referenced or (TEST_NAME_RE.search(p) and not REPORT_DIR_RE.search(p))):
+        if status[0] in "MDR" and (p in referenced or (is_test(path) and not REPORT_DIR_RE.search(p))):
             what = {"M": "ændret", "D": "slettet", "R": "omdøbt"}[status[0]]
             found.append(f"testfil {what}, men står ikke i opgavens filer: {path}")
     diff = git(st.proj, "diff", "--cached", "--no-color", "-U0", base, "--", ".",
                ":(exclude).orch", ":(exclude)*.md", check=False)
     cur = None
-    doubles_ok = False
+    doubles_ok = testing = False
     for l in diff.splitlines():
         if l.startswith("+++ "):
             cur = l[6:] if l.startswith("+++ b/") else None
+            if cur and norm_path(cur) in outside:
+                cur = None
+            testing = bool(cur and (norm_path(cur) in referenced or is_test(cur)) and not REPORT_DIR_RE.search(norm_path(cur)))
             doubles_ok = bool(cur and UNIT_TEST_RE.search(norm_path(cur))
                               and norm_path(cur) not in referenced)
             continue
         if cur is None or not l.startswith("+") or len(l) > 300:   # skip minified/vendored lines
+            continue
+        if testing and WEAK_TEST_RE.search(l[1:]):
+            found.append(f'{cur}: testen er slået fra eller tjekker intet: "{l[1:].strip()[:120]}"')
             continue
         for mt in SUSPECT_RE.finditer(l):
             if doubles_ok and DOUBLE_RE.match(mt.group(0)):
@@ -1138,6 +1207,7 @@ def changed_test_files(st, task, base, staged=True):
     """Test files (by name or named in the test command) added or changed since base. With staged=False:
     in the working tree, new files included (the worker is not done, so nothing is staged yet)."""
     referenced = {norm_path(f) for f in SCRIPT_RE.findall(task.get("test", ""))}
+    outside = set(task.get("_outside") or [])
     out = []
     lines = git(st.proj, "-c", "core.quotepath=false", "diff", *(["--cached"] if staged else []),
                 "--name-status", base, check=False).splitlines()
@@ -1149,7 +1219,7 @@ def changed_test_files(st, task, base, staged=True):
         if len(parts) < 2 or parts[0][0] not in "AMR":
             continue
         p = norm_path(parts[-1])
-        if not p.startswith(".orch/") and (p in referenced or TEST_NAME_RE.search(p)):
+        if not p.startswith(".orch/") and p not in outside and (p in referenced or is_test(parts[-1])):
             out.append(parts[-1])
     return out
 
@@ -1278,6 +1348,7 @@ def milestone_commits(st, m, base):
     session outside the orchestrator, "Manuelle ændringer før orchestrator-opgave" included.
     Returns (own, foreign), each a list of (hash, subject, files)."""
     ids = {t.get("id") for t in m.get("tasks", []) if t.get("id")}
+    by_worker = {h for t in m.get("tasks", []) for h in t.get("worker_commits") or []}
     own, foreign = [], []
     if not base:
         return own, foreign
@@ -1287,7 +1358,7 @@ def milestone_commits(st, m, base):
         if not h.strip():
             continue
         tid = subj.split(":", 1)[0].strip() if ":" in subj else ""
-        mine = tid in ids or subj.startswith(f"{m.get('title', '')}: dokumentation")
+        mine = tid in ids or h in by_worker or subj.startswith(f"{m.get('title', '')}: dokumentation")
         (own if mine else foreign).append((h, subj, commit_files(st, h)))
     return own, foreign
 
@@ -4472,7 +4543,7 @@ def execute_task(st, planner, m, task):
             # The guard and the test review look at what is committed now (staged vs HEAD), not at
             # everything since the task's base: commits made outside the orchestrator while the task
             # ran (by the user, another session) are not the worker's work and must not be sent back.
-            gbase = foreign_commits_note(st, base)
+            gbase = foreign_commits_note(st, base, task)
             found = guard_check(st, task, gbase)
             if found:
                 act, gnote = guard_prompt(st, task, found, gbase)

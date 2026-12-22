@@ -12,6 +12,8 @@ import json, os, re, secrets, time
 from contextlib import contextmanager
 from pathlib import Path
 
+import worker_score
+
 FILE = Path(__file__).resolve().parent / "worker-lessons.json"
 MAX_ACTIVE = 8          # rules cost context in every call, and a long list is followed less
 MAX_WAITING = 3
@@ -138,7 +140,7 @@ def history(model, plans):
             for w in sc.get("workers") or []:
                 if isinstance(w, dict) and family(w.get("model")) == family(model) and isinstance(w.get("score"), (int, float)):
                     out.append({"p": p, "title": str(m.get("title") or ""), "at": float(sc.get("at") or 0), "score": w["score"],
-                                "bad": [tidy(x)[:200] for x in w.get("bad") or []]})
+                                "reviewed": worker_score.reviewed(m), "bad": [tidy(x)[:200] for x in w.get("bad") or []]})
     return sorted(out, key=lambda h: h["at"])
 
 
@@ -191,6 +193,15 @@ def waiting():
         return 0
 
 
+def before_after(hist, since):
+    """The average score before and after a rule. Milestones with and without a review are on different scales, so
+    only one kind is compared: the kind found on both sides, else the kind most milestones before the rule have."""
+    avg = lambda s: {"avg": round(sum(s) / len(s), 1), "n": len(s)} if s else None
+    side = lambda kind, late: [x["score"] for x in hist if x["reviewed"] == kind and (x["at"] >= since) == late]
+    kinds = sorted((True, False), key=lambda k: (bool(side(k, False) and side(k, True)), len(side(k, False)), len(side(k, True))))
+    return avg(side(kinds[-1], False)), avg(side(kinds[-1], True))
+
+
 def info(plans):
     """The rules per model, each approved rule with the model's average score before and after it was approved."""
     out, hist = {}, {}
@@ -198,9 +209,7 @@ def info(plans):
         h = hist.setdefault(r["model"], history(r["model"], plans))
         row = {k: r.get(k) for k in ("id", "status", "text", "why", "seen", "projects")}
         if r.get("status") == "active" and r.get("since"):
-            avg = lambda s: {"avg": round(sum(s) / len(s), 1), "n": len(s)} if s else None
-            row["before"] = avg([x["score"] for x in h if x["at"] < r["since"]])
-            row["after"] = avg([x["score"] for x in h if x["at"] >= r["since"]])
+            row["before"], row["after"] = before_after(h, r["since"])
         out.setdefault(r["model"], []).append(row)
     return [{"model": m, "rules": rules} for m, rules in sorted(out.items())]
 

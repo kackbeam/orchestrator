@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Fairer worker scores:** the judge now reads the whole stored summary (it was cut in the middle, and the worker got the
+  blame), and it is told when nobody reviewed the work. Scores with and without a review are no longer averaged together.
+- **The guard also checks commits the worker made itself.** They used to be taken for the user's own and were skipped.
+- **The guard spots tests that are turned off** (`skip`, `@Disabled`, `assert True` ...) and knows more test file names
+  (`app.test.ts`, `foo_test.go`, `FooTests.cs` ...).
 - **No Dokumentation tab on the phone:** the files are too hard to read on a small screen. The computer still has it.
 - **Low task header in the phone's Log:** the header of the open task, which stays on screen while you scroll, is now one line
   with id, title and 🧾 (details). A folded task still shows status, tool calls and model.
