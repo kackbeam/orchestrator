@@ -1,13 +1,13 @@
 """Reverse engineering projects: turn a chosen file into a project the orchestrator can analyse.
 
-  python reverse.py create FILE "QUESTION" [--name NAME] [--root FOLDER] [--planner KIND[:MODEL]]
+  python reverse.py create FILE [FILE ...] "QUESTION" [--name NAME] [--root FOLDER] [--planner KIND[:MODEL]]
                     [--worker KIND[:MODEL]] [--rules TEXT] [--local]
   python reverse.py install TOOL
   python reverse.py tools
 
 The file type decides what happens. Installers and archives are unpacked first, C# (also Unity) is
 decompiled with ILSpy, Java/Android with jadx, and native code is analysed with Ghidra. The program
-is only read, never started or installed. All of this runs outside the worker's sandbox, so the
+is only read, never started or installed. Several files become one project with one question. All of this runs outside the worker's sandbox, so the
 worker gets finished material plus tools that do work inside it.
 
 The web page starts these commands in the background and reads JOB_FILE for progress.
@@ -425,17 +425,24 @@ def worker_settings(choice):
     raise Problem(f"Ukendt worker: {str(choice)[:80]}")
 
 
-def create(file, question, name=None, local=False, dest_root=None, step=print, planner=None, worker=None, rules=None):
-    file = Path(file)
-    if not file.is_file():
-        raise Problem(f"Filen findes ikke: {file}")
+FILES_MAX = 20      # in one project
+
+
+def create(files, question, name=None, local=False, dest_root=None, step=print, planner=None, worker=None, rules=None):
+    """Make one project from one file or a list of files."""
+    files = [Path(f) for f in (files if isinstance(files, (list, tuple)) else [files])]
+    if not 0 < len(files) <= FILES_MAX:
+        raise Problem(f"Vælg mellem 1 og {FILES_MAX} filer.")
+    for file in files:
+        if not file.is_file():
+            raise Problem(f"Filen findes ikke: {file}")
     if not question.strip():
         raise Problem("Skriv, hvad du gerne vil vide om programmet.")
     chosen = {**planner_settings(planner), **worker_settings(worker)}
     if (rules or "").strip():
         chosen["worker_extra_rules"] = rules.strip()[:4000]     # as "Ekstra regler til workeren" on the page
     root = check_root(dest_root)
-    dest = root / slug(name or "re-" + file.stem)
+    dest = root / slug(name or "re-" + files[0].stem)
     if dest.exists():
         raise Problem(f"Der findes allerede et projekt i {dest}. Vælg et andet navn.")
     made = [p for p in (root, *root.parents) if not p.exists()]     # innermost first
@@ -444,7 +451,7 @@ def create(file, question, name=None, local=False, dest_root=None, step=print, p
     except OSError as e:
         raise Problem(f"Kan ikke oprette mappen {dest}: {e.strerror or e}")
     try:
-        _build(file, question.strip(), dest, local, step, chosen)
+        _build(files, question.strip(), dest, local, step, chosen)
     except BaseException:
         shutil.rmtree(dest, ignore_errors=True)   # made by this call; a leftover would block the next try
         for p in made:
@@ -456,53 +463,101 @@ def create(file, question, name=None, local=False, dest_root=None, step=print, p
     return dest
 
 
-def _build(file, question, dest, local, step, chosen):
-    step("Undersøger filen")
-    work, program, kind = dest / "work", file, kind_of(file)
+def find_program(file, unpacked, step):
+    """The program in a chosen file and its kind: dotnet, java or native. Packages are unpacked first."""
+    program, kind = file, kind_of(file)
     for depth in range(3):      # an archive may hold an installer that holds the program
         if kind not in ("msi", "nsis", "archive"):
             break
         step(f"Pakker {program.name} ud (intet installeres)")
-        out = work / f"unpacked{depth or ''}"
+        out = unpacked.with_name(f"{unpacked.name}{f'-{depth}' if depth else ''}")
         (unpack_msi if kind == "msi" else unpack_archive)(program, out)
         program = main_program(out)
         kind = kind_of(program)
     if kind == "unity":
         program, kind = program.parent / f"{program.stem}_Data" / "Managed" / "Assembly-CSharp.dll", "dotnet"
     if kind == "inno":
-        raise Problem("Det er en Inno Setup-installationsfil, som ikke kan pakkes ud her. Vælg selve programfilen i stedet.")
+        raise Problem(f"{program.name} er en Inno Setup-installationsfil, som ikke kan pakkes ud her. Vælg selve programfilen i stedet.")
     if kind not in ("dotnet", "java", "native"):
         raise Problem(f"Filtypen understøttes ikke: {program.name}")
+    return program, kind
+
+
+def same_mode(programs):
+    """native or source. One project has one kind of evidence, so the two cannot be mixed."""
+    native = [p.name for p, kind in programs if kind == "native"]
+    source = [p.name for p, kind in programs if kind != "native"]
+    if native and source:
+        raise Problem(f"Filerne kan ikke analyseres i samme projekt. Maskinkode (Ghidra): {', '.join(native)}. "
+                      f"Kan oversættes til kildekode: {', '.join(source)}. Lav et projekt til hver slags.")
+    return "native" if native else "source"
+
+
+def unique_name(name, taken):
+    """A name that is safe in a .bat command line and not used yet (Windows ignores case)."""
+    p = Path(re.sub(r"[^A-Za-z0-9._-]+", "_", name))
+    safe, n = p.name, 1
+    while safe.lower() in taken:
+        n += 1
+        safe = f"{p.stem}-{n}{p.suffix}"
+    taken.add(safe.lower())
+    return safe
+
+
+def _build(files, question, dest, local, step, chosen):
+    step("Undersøger filen" if len(files) == 1 else f"Undersøger {len(files)} filer")
+    work = dest / "work"
+    programs = [find_program(f, work / ("unpacked" if len(files) == 1 else f"unpacked-{i}"), step) for i, f in enumerate(files, 1)]
+    mode = same_mode(programs)
 
     shutil.copytree(TEMPLATE, dest, dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns("__pycache__", "goal_*.md", "export", *(["ghidra*"] if kind != "native" else [])))
+                    ignore=shutil.ignore_patterns("__pycache__", "goal_*.md", "export", *(["ghidra*"] if mode != "native" else [])))
     (dest / "gitignore.txt").rename(dest / ".gitignore")
     for d in ("target", "findings"):
         (dest / d).mkdir(exist_ok=True)
     (dest / "findings/.gitkeep").touch()
-    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", program.name)     # safe in a .bat command line
-    copy = dest / "target" / safe
-    shutil.copyfile(program, copy)
+    targets, taken, seen = [], set(), set()     # targets: (program, kind, copy, its entry in target.json)
+    for program, kind in programs:
+        digest = sha256(program)
+        if digest in seen:      # the same program chosen twice, e.g. as a file and in a zip
+            continue
+        seen.add(digest)
+        copy = dest / "target" / unique_name(program.name, taken)
+        shutil.copyfile(program, copy)
+        targets.append((program, kind, copy, {"file": copy.name, "sha256": digest}))
+    several = len(targets) > 1
     work.mkdir(exist_ok=True)
-    info = {"file": safe, "sha256": sha256(copy), "mode": "native" if kind == "native" else "source"}
+    # The first program is the default; "more" is only there when the project has several.
+    info = targets[0][3]
+    info["mode"] = mode
+    if several:
+        info["more"] = [t[3] for t in targets[1:]]
     target_json = dest / "tests/target.json"
     target_json.write_text(json.dumps(info, indent=1), encoding="utf-8")
 
-    extra = threading.Thread(target=rea_overview, args=(copy, kind, work / "rea-overview.txt"), daemon=True)
-    if kind != "java":
-        extra.start()
-    if kind == "native":
+    def rea_all():
+        for i, (_, kind, copy, _) in enumerate(targets):
+            if kind != "java":
+                rea_overview(copy, kind, work / (f"rea-overview-{copy.name}.txt" if i else "rea-overview.txt"))
+
+    extra = threading.Thread(target=rea_all, daemon=True)
+    extra.start()
+    if mode == "native":
         need("ghidra"), need("jdk")
-        step(f"Ghidra analyserer {program.name}. Det tager fra et minut til længere tid for store programmer")
-        r = run([python_console(), dest / "tools/ghidra.py", "import"])
-        if r.returncode:
-            raise Problem(f"Ghidra kunne ikke analysere filen: {(r.stdout + r.stderr).strip()[-400:]}")
-        info["facts_sha256"] = sha256(work / "facts.json")
-        overview = "Overblik: " + r.stdout.strip()
+        lines = []
+        for i, (program, _, copy, entry) in enumerate(targets):
+            step(f"Ghidra analyserer {program.name}. Det tager fra et minut til længere tid for store programmer")
+            r = run([python_console(), dest / "tools/ghidra.py", "import", "--program", copy.name])
+            if r.returncode:
+                raise Problem(f"Ghidra kunne ikke analysere {program.name}: {(r.stdout + r.stderr).strip()[-400:]}")
+            entry["facts_sha256"] = sha256(work / (f"facts-{copy.name}.json" if i else "facts.json"))
+            lines.append((f"{copy.name}: " if several else "") + r.stdout.strip())
+        overview = "Overblik: " + "\n".join(lines)
     else:
-        step(f"Oversætter {program.name} til kildekode")
         source = work / "source"
-        decompile(program, kind, source)
+        for program, kind, copy, _ in targets:
+            step(f"Oversætter {program.name} til kildekode")
+            decompile(program, kind, source / copy.name if several else source)
         info["source_sha256"] = load_check(dest).tree_digest(source)
         rows = source_overview(source)
         (work / "overview.txt").write_text("\n".join(f"{n:>7} {p}" for n, p in rows), encoding="utf-8")
@@ -516,7 +571,13 @@ def _build(file, question, dest, local, step, chosen):
     step("Opretter projektet")
     goal = (TEMPLATE / "goal.md").read_text(encoding="utf-8")
     tools = (TEMPLATE / f"goal_{info['mode']}.md").read_text(encoding="utf-8").strip()
-    label = program.name if program == file else f"{program.name} (fra {file.name})"
+    if several:
+        names = ", ".join(t[2].name for t in targets)
+        tools += "\n\n" + (TEMPLATE / f"goal_{mode}_several.md").read_text(encoding="utf-8").strip().replace("@@PROGRAMS@@", names)
+        label = names
+        goal = goal.replace("programmet @@NAME@@ virker", "programmerne @@NAME@@ virker")
+    else:
+        label = programs[0][0].name if programs[0][0] == files[0] else f"{programs[0][0].name} (fra {files[0].name})"
     # The question goes in last, so text in it is never taken for a placeholder.
     goal = goal.replace("@@NAME@@", label).replace("@@TOOLS@@", tools).replace("@@OVERVIEW@@", overview).replace("@@QUESTION@@", question)
     (dest / "goal.md").write_text(goal, encoding="utf-8")
@@ -565,14 +626,13 @@ def spawn(args):
     return p.pid
 
 
-def pick_file():
-    """Windows' own file dialog on this PC. Returns the path, or '' if it was cancelled."""
+def pick_files():
+    """Windows' own file dialog on this PC (Ctrl+click for several). Returns the paths, or [] if it was cancelled."""
     code = ("import tkinter, tkinter.filedialog as d, sys; r = tkinter.Tk(); r.withdraw(); r.attributes('-topmost', True); "
-            "sys.stdout.reconfigure(encoding='utf-8'); print(d.askopenfilename(parent=r, title='Vælg det program, der skal analyseres', "
-            "filetypes=[('Programmer og pakker', '*.exe *.dll *.msi *.apk *.jar *.zip *.7z *.rar *.cab *.so'), ('Alle filer', '*.*')]))")
+            "sys.stdout.reconfigure(encoding='utf-8'); print(*d.askopenfilenames(parent=r, title='Vælg det, der skal analyseres (Ctrl+klik for flere)', "
+            "filetypes=[('Programmer og pakker', '*.exe *.dll *.msi *.apk *.jar *.zip *.7z *.rar *.cab *.so'), ('Alle filer', '*.*')]), sep='\\n')")
     r = run([python_console(), "-c", code], timeout=600)
-    path = r.stdout.strip()
-    return str(Path(path)) if path else ""
+    return [str(Path(p)) for p in r.stdout.splitlines() if p.strip()]
 
 
 PROGRAMS = (".exe", ".dll", ".msi", ".apk", ".jar", ".zip", ".7z", ".rar", ".cab", ".so")
@@ -698,7 +758,7 @@ def main():
     ap.add_argument("--job", action="store_true", help=argparse.SUPPRESS)
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("create")
-    c.add_argument("file")
+    c.add_argument("files", nargs="+", metavar="file")
     c.add_argument("question")
     c.add_argument("--name")
     c.add_argument("--root", help="arbejdsmappe; projektet får sin egen undermappe i den")
@@ -730,8 +790,9 @@ def main():
             install(a.tool, step)
             job.update(state="done", message=f"{TOOLS[a.tool]['label']} er klar")
         else:
-            dest = create(a.file, a.question, a.name, a.local, a.root, step=step, planner=a.planner, worker=a.worker, rules=a.rules)
-            drop_upload(a.file)     # the project has its own copy
+            dest = create(a.files, a.question, a.name, a.local, a.root, step=step, planner=a.planner, worker=a.worker, rules=a.rules)
+            for f in a.files:
+                drop_upload(f)      # the project has its own copy
             job.update(state="done", project=str(dest), name=dest.name, message=f"{dest.name} er klar")
     except Problem as e:
         job.update(state="error", message=str(e))

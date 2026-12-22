@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Several files in one reverse engineering project.** Pick up to 20 files with Ctrl+click, in Windows' own dialog, in the page's
+  file list (on a phone: press the 📄 icon) or from another device. They share one question and one project, so you can ask how a
+  program and its dll files work together. The files must be of the same kind: machine code (Ghidra) or decompiled source.
 - **Craft Anything for the worker.** When Craft Anything is installed, dsh and Claude workers can use 13 of its tools for
   reading finished programs. A filter only lets those tools through, and only for files in the project folder. On in new reverse
   engineering projects, off in all others; switch it under ⚙ → Kontrol → Craft Anything til workeren.

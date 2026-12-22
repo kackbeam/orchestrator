@@ -1,5 +1,5 @@
 """Reverse engineering: file types, tool downloads, the report check and the page's API."""
-import importlib.util, io, json, struct, sys, tempfile, unittest, zipfile
+import importlib.util, io, json, struct, subprocess, sys, tempfile, unittest, zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -115,6 +115,81 @@ class CreateTest(unittest.TestCase):
             (Path(d) / "mine/keep.txt").write_text("x")
             self.assertRaises(reverse.Problem, reverse.create, f, "what?", name="mine", dest_root=d, step=lambda t: None)
             self.assertTrue((Path(d) / "mine/keep.txt").exists())
+
+
+class SeveralTest(unittest.TestCase):
+    """Several files in one project. The decompilers are replaced; the files and the reports are real."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name).resolve()
+
+    def file(self, name, data):
+        f = self.dir / name
+        f.parent.mkdir(exist_ok=True)
+        f.write_bytes(data)
+        return f
+
+    def create(self, files):
+        def fake_run(cmd, **kw):        # Ghidra's import, which writes the facts of one program; else the real command
+            if "import" not in cmd:
+                return real_run(cmd, **kw) if cmd[0] == "git" else self.init(cmd)
+            root, name = Path(cmd[1]).parents[1], cmd[-1]
+            first = json.loads((root / "tests/target.json").read_text())["file"] == name
+            (root / "work" / ("facts.json" if first else f"facts-{name}.json")).write_text(
+                json.dumps({"functions": {"401000": {"imports": [], "strings": [name], "constants": [], "calls": []}}}))
+            return SimpleNamespace(returncode=0, stdout="1 functions", stderr="")
+
+        def fake_decompile(program, kind, source):
+            source.mkdir(parents=True)
+            (source / "A.cs").write_text("class A { }")
+
+        real_run = reverse.run
+        with mock.patch.object(reverse, "run", fake_run), mock.patch.object(reverse, "decompile", fake_decompile), \
+                mock.patch.object(reverse, "need"), mock.patch.object(reverse, "rea_overview"):
+            return reverse.create(files, "what?", dest_root=self.dir / "out", step=lambda t: None)
+
+    def init(self, cmd):
+        (Path(cmd[3]) / ".orch").mkdir()
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    def report(self, dest, **claim):
+        claim = {"summary": "This function does something", "confidence": "low", **claim}
+        (dest / "findings/x.json").write_text(json.dumps({"claims": [claim], "open_questions": []}))
+        (dest / "findings/x.md").write_text("0x401000 A.cs")
+        r = subprocess.run([sys.executable, "tests/check_report.py", "--all"], cwd=dest, capture_output=True, text=True)
+        return r.returncode, r.stdout + r.stderr
+
+    def test_native_programs_have_their_own_facts(self):
+        dest = self.create([self.file("a.exe", pe()), self.file("x/A.exe", pe(extra=b"2")), self.file("copy.exe", pe())])
+        info = json.loads((dest / "tests/target.json").read_text())
+        self.assertEqual([info["file"], *(p["file"] for p in info["more"])], ["a.exe", "A-2.exe"])      # the copy counts once
+        goal = (dest / "goal.md").read_text(encoding="utf-8")
+        self.assertIn("a.exe, A-2.exe", goal)
+        self.assertNotIn("@@", goal)
+        same = {"function": "0x401000", "evidence": [{"kind": "string", "value": "A-2.exe"}]}
+        self.assertEqual(self.report(dest, program="A-2.exe", **same)[0], 0)
+        self.assertEqual(self.report(dest, program="a.exe", **same)[0], 1)      # that string is in the other program
+        self.assertIn("must be one of: a.exe, A-2.exe", self.report(dest, **same)[1])
+        (dest / "target/A-2.exe").write_bytes(b"changed")
+        self.assertIn("A-2.exe in target/ was changed", self.report(dest, program="A-2.exe", **same)[1])
+
+    def test_source_programs_have_their_own_folder(self):
+        dest = self.create([self.file("a.exe", pe(clr=1)), self.file("b.dll", pe(clr=1, extra=b"2"))])
+        claim = {"symbol": "A", "evidence": [{"kind": "code", "value": "class A { }"}]}
+        self.assertEqual(self.report(dest, file="b.dll/A.cs", **claim), (0, "REPORT OK (1 checked)\n"))
+        self.assertEqual(self.report(dest, file="A.cs", **claim)[0], 1)
+
+    def test_one_program_looks_as_before(self):
+        dest = self.create([self.file("a.exe", pe())])
+        info = json.loads((dest / "tests/target.json").read_text())
+        self.assertEqual(sorted(info), ["facts_sha256", "file", "mode", "sha256"])
+        self.assertEqual(self.report(dest, function="0x401000", evidence=[{"kind": "string", "value": "a.exe"}])[0], 0)
+
+    def test_two_kinds_are_refused(self):
+        with self.assertRaisesRegex(reverse.Problem, "a.exe.*b.dll"):
+            self.create([self.file("a.exe", pe()), self.file("b.dll", pe(clr=1))])
+        self.assertFalse((self.dir / "out").exists())
 
 
 class RootTest(unittest.TestCase):
@@ -345,7 +420,7 @@ class ApiTest(unittest.TestCase):
         for h in (self.handler(host="pc.example.ts.net"), self.handler(addr="192.168.1.5"),
                   self.handler(**{"X-Forwarded-For": "100.1.2.3"})):
             self.assertFalse(webview.on_this_pc(h))
-            with mock.patch.object(reverse, "pick_file") as pick:
+            with mock.patch.object(reverse, "pick_files") as pick:
                 self.assertEqual(webview.reverse_post(h, "/api/reverse/browse", {})[0], 409)
                 pick.assert_not_called()
 
@@ -362,6 +437,16 @@ class ApiTest(unittest.TestCase):
             spawn.assert_not_called()
             self.assertEqual(post("create", file=f'"{f}"', question="--local", name="--job"), 200)
             self.assertEqual(spawn.call_args[0][0], ["create", "--name=--job", "--", str(f), "--local"])
+            g = Path(d) / "b.dll"
+            g.write_bytes(pe())
+            self.assertEqual(post("create", files=[str(f), f'"{g}"', "", str(f)], question="x"), 200)     # doubles count once
+            self.assertEqual(spawn.call_args[0][0], ["create", "--", str(f), str(g), "x"])
+            self.assertEqual(post("create", files=[str(f), str(Path(d) / "missing.dll")], question="x"), 400)
+            self.assertEqual(post("create", files=[], question="x"), 400)
+            many = [Path(d) / f"{i}.dll" for i in range(reverse.FILES_MAX + 1)]
+            for m in many:
+                m.write_bytes(pe())
+            self.assertEqual(post("create", files=[str(m) for m in many], question="x"), 400)
             self.assertEqual(post("create", file=str(f), question="x", root="relative"), 400)
             self.assertEqual(post("create", file=str(f), question="x", root=str(Path(d) / "-- ny")), 200)
             self.assertEqual(spawn.call_args[0][0], ["create", f"--root={(Path(d) / '-- ny').resolve()}", "--", str(f), "x"])

@@ -7,6 +7,7 @@
   python tools/ghidra.py info ADDRESS                 calls, callers, strings and constants
   python tools/ghidra.py decompile ADDRESS [ADDRESS]  C-like code, also saved in work/out/
 
+A project with several programs: add --program NAME after the command (default: the first one).
 Only `import` and `decompile` start Ghidra; the rest read work/facts.json. The program is never run.
 """
 import argparse
@@ -20,12 +21,26 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORK = ROOT / "work"
-FACTS = WORK / "facts.json"
 MAX_LINES = 300
+PROGRAM = ""    # from --program; empty = the first program
+
+
+def programs():
+    info = json.loads((ROOT / "tests/target.json").read_text(encoding="utf-8"))
+    return [p["file"] for p in [info, *info.get("more", [])]]
 
 
 def target():
-    return ROOT / "target" / json.loads((ROOT / "tests/target.json").read_text(encoding="utf-8"))["file"]
+    names = programs()
+    name = next((n for n in names if n.lower() == PROGRAM.lower()), None) if PROGRAM else names[0]
+    if not name:
+        sys.exit(f"no program named {PROGRAM}; use one of: {', '.join(names)}")
+    return ROOT / "target" / name
+
+
+def facts_file():
+    name = target().name
+    return WORK / ("facts.json" if name == programs()[0] else f"facts-{name}.json")
 
 
 def find_ghidra():
@@ -90,9 +105,10 @@ def run_ghidra(mode, request):
 
 
 def facts():
-    if not FACTS.exists():
-        sys.exit("work/facts.json is missing: run `python tools/ghidra.py import` first")
-    return json.loads(FACTS.read_text(encoding="utf-8"))
+    path = facts_file()
+    if not path.exists():
+        sys.exit(f"work/{path.name} is missing: run `python tools/ghidra.py import` first")
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def normalize(address):
@@ -106,7 +122,7 @@ def show(lines):
 
 
 def cmd_import():
-    run_ghidra(["-import", str(target()), "-overwrite", "-analysisTimeoutPerFile", "2400"], {"action": "facts", "out": str(FACTS)})
+    run_ghidra(["-import", str(target()), "-overwrite", "-analysisTimeoutPerFile", "2400"], {"action": "facts", "out": str(facts_file())})
     data = facts()
     print(f"{len(data['functions'])} functions, {len(data['strings'])} strings, {data['language']}")
 
@@ -145,7 +161,8 @@ def cmd_info(address):
 
 def cmd_decompile(addresses):
     keys = [normalize(a) for a in addresses]
-    out = WORK / "out" / ("-".join(keys[:4]) + ".c")
+    prefix = "" if target().name == programs()[0] else target().name + "-"
+    out = WORK / "out" / (prefix + "-".join(keys[:4]) + ".c")
     out.parent.mkdir(exist_ok=True)
     mode = ["-process", target().name, "-noanalysis", "-readOnly"]
     show(run_ghidra(mode, {"action": "decompile", "addresses": keys, "out": str(out)}).splitlines())
@@ -162,7 +179,10 @@ def main():
     sub.add_parser("search").add_argument("text")
     sub.add_parser("info").add_argument("address")
     sub.add_parser("decompile").add_argument("addresses", nargs="+")
+    for p in sub.choices.values():
+        p.add_argument("--program", default="", help="name of the program, when the project has several")
     args = vars(ap.parse_args())
+    globals()["PROGRAM"] = args.pop("program")
     globals()["cmd_" + args.pop("cmd")](**args)
 
 

@@ -183,8 +183,8 @@ def check_native_claim(claim, text, errors, functions):
             errors.append(f"0x{key}: {kind} {item['value']!r} is not in this function")
 
 
-def check(path, functions):
-    """Errors in one report. functions is None when the program was analysed as source."""
+def check(path, programs):
+    """Errors in one report. programs is {program: its functions}, or None when they were analysed as source."""
     errors = []
     report = json.loads(path.read_text(encoding="utf-8"))
     markdown = path.with_suffix(".md")
@@ -196,8 +196,13 @@ def check(path, functions):
     if not report.get("claims"):
         errors.append("claims is empty")
     for claim in report.get("claims") or []:
-        if functions is None:
+        if programs is None:
             check_source_claim(claim, text, errors)
+            continue
+        name = claim.get("program") or (next(iter(programs)) if len(programs) == 1 else "")
+        functions = next((f for p, f in programs.items() if p.lower() == str(name).lower()), None)
+        if functions is None:
+            errors.append(f"{claim['function']}: \"program\" must be one of: {', '.join(programs)}")
         else:
             check_native_claim(claim, text, errors, functions)
     return errors
@@ -206,23 +211,28 @@ def check(path, functions):
 def main(args):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     expected = json.loads((ROOT / "tests/target.json").read_text(encoding="utf-8"))
-    if digest(ROOT / "target" / expected["file"]) != expected["sha256"]:
-        sys.exit("FAIL: the program in target/ was changed")
-    functions = None
+    entries = [expected, *expected.get("more", [])]      # the first program, and the others when there are several
+    for e in entries:
+        if digest(ROOT / "target" / e["file"]) != e["sha256"]:
+            sys.exit(f"FAIL: {e['file']} in target/ was changed")
+    programs = None
     if expected["mode"] == "source":
         if tree_digest(ROOT / "work/source") != expected["source_sha256"]:
             sys.exit("FAIL: work/source was changed")
     else:
-        if digest(ROOT / "work/facts.json") != expected["facts_sha256"]:
-            sys.exit("FAIL: work/facts.json was changed")
-        functions = json.loads((ROOT / "work/facts.json").read_text(encoding="utf-8"))["functions"]
+        programs = {}
+        for i, e in enumerate(entries):
+            facts = ROOT / "work" / (f"facts-{e['file']}.json" if i else "facts.json")
+            if digest(facts) != e["facts_sha256"]:
+                sys.exit(f"FAIL: work/{facts.name} was changed")
+            programs[e["file"]] = json.loads(facts.read_text(encoding="utf-8"))["functions"]
     paths = sorted((ROOT / "findings").glob("*.json")) if args == ["--all"] else [ROOT / a for a in args]
     if not paths:
         sys.exit("FAIL: no reports to check")
     failed = False
     for path in paths:
         try:
-            errors = check(path, functions)
+            errors = check(path, programs)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
             errors = [f"{type(e).__name__}: {e}"]
         for e in errors:

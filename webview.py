@@ -2490,13 +2490,20 @@ def reverse_post(handler, path, body):
         try:
             if body.get("folder"):
                 return 200, {"ok": True, "path": reverse.pick_folder(str(body.get("start") or ""))}
-            return 200, {"ok": True, "path": reverse.pick_file()}
+            return 200, {"ok": True, "paths": reverse.pick_files()}
         except (OSError, subprocess.SubprocessError) as e:
             return 500, {"error": f"Vinduet kunne ikke åbnes: {e}"}
     if path == "/api/reverse/create":
-        file, question = str(body.get("file") or "").strip().strip('"'), str(body.get("question") or "").strip()[:4000]
-        if not re.match(r"[A-Za-z]:[\\/]", file) or not Path(file).is_file():
-            return 400, {"error": "Filen findes ikke på pc'en"}
+        chosen = body.get("files") if isinstance(body.get("files"), list) else [body.get("file")]
+        files = list(dict.fromkeys(f for f in (str(x or "").strip().strip('"') for x in chosen) if f))
+        question = str(body.get("question") or "").strip()[:4000]
+        if not files:
+            return 400, {"error": "Vælg et program"}
+        if len(files) > reverse.FILES_MAX:
+            return 400, {"error": f"Vælg højst {reverse.FILES_MAX} filer"}
+        for f in files:
+            if not re.match(r"[A-Za-z]:[\\/]", f) or not Path(f).is_file():
+                return 400, {"error": f"Filen findes ikke på pc'en: {f[:200]}"}
         if not question:
             return 400, {"error": "Skriv, hvad du gerne vil vide"}
         try:
@@ -2514,7 +2521,7 @@ def reverse_post(handler, path, body):
             return 400, {"error": "Reglerne må højst fylde 4000 tegn"}
         args += [f"--rules={rules}"] if rules else []
         name = str(body.get("name") or "").strip()[:60]
-        args += ([f"--name={name}"] if name else []) + ["--", file, question]
+        args += ([f"--name={name}"] if name else []) + ["--", *files, question]
     elif path == "/api/reverse/install":
         if body.get("tool") not in reverse.TOOLS:
             return 400, {"error": "ukendt værktøj"}
@@ -3510,7 +3517,7 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 .micw.ta>.mic{top:7px;height:32px;transform:none} .micw>.mic:hover{background:#ffffff24}
 #logbar:not(.srch) .micw,.micw:has(>[style*="display: none"]){display:none}   /* a hidden field hides its microphone */
 .micw>.mic.on{background:#8a2626;color:#fff;animation:pulse 1s ease-in-out infinite}
-.rev .rf{display:flex;gap:8px} .rev .rf input{flex:1;min-width:0}
+.rev .rf{display:flex;gap:8px} .rev .rf input,.rev .rf textarea{flex:1;min-width:0} .rev #rvfile{min-height:0;resize:none;white-space:pre;overflow:auto;scrollbar-width:none} .rev .rf button{align-self:flex-start}
 .fb:not(:empty){margin-top:8px;padding:10px;border-radius:11px;border:1px solid #2e5478;background:#14161a}
 .fbp{display:flex;flex-wrap:wrap;gap:6px} .fbp button{padding:6px 10px;font-size:13px}
 .rev .rup{width:100%;margin-top:8px;padding:11px} .upl:not(:empty){margin-top:8px;padding:10px 12px;border-radius:11px;border:1px solid #2e5478;background:#14161a;font-size:14px}
@@ -3518,7 +3525,7 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 .upl .upb{height:6px;margin-top:9px;border-radius:3px;background:#2a313c;overflow:hidden} .upl .upb i{display:block;height:100%;background:#7cc4ff}
 #rvdest{overflow-wrap:anywhere} .fbh{margin:9px 2px 6px;font-size:13px;font-weight:600;overflow-wrap:anywhere} .fbl{max-height:260px;overflow:auto}
 .fbr{display:flex;gap:9px;align-items:center;width:100%;padding:9px 8px;margin:0;border:0;border-radius:8px;background:none;text-align:left;font-size:14px}
-.fbr:hover{background:#222a35} .fbr i{font-style:normal;flex:none} .fbr span{flex:1;min-width:0;overflow-wrap:anywhere} .fbr small{color:var(--dim);flex:none}
+.fbr:hover{background:#222a35} .fbr.on{background:#24405e} .fbr i{font-style:normal;flex:none} .fbr span{flex:1;min-width:0;overflow-wrap:anywhere} .fbr small{color:var(--dim);flex:none}
 .fbf{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px} .fbf[hidden]{display:none} .fbf input{flex:1 1 160px!important;width:auto!important;min-width:0} .fbf button{flex:none}
 .rev .revl{display:flex;gap:9px;align-items:center;color:var(--text);font-size:14px}
 .rev .orules{max-height:230px;font-size:12px;color:#b9c2cd}
@@ -5266,11 +5273,13 @@ async function startProject(id, name){
   return how ? post("/api/start", {id, [how]: true}) : null;
 }
 // 📂 The page's own file browser, for when the page is not open on the PC itself (phone, Tailscale).
-// A second press on Browse closes it. done(path) gets the chosen file or folder.
+// A second press on Browse closes it. done(path) gets the chosen folder, or a list of files: a press takes one,
+// Ctrl+click (or a press on the icon, for a phone) marks several, also across folders.
 async function fbOpen(sel, start, files, done){
   const box = $(sel), was = box.innerHTML;
   document.querySelectorAll(".fb").forEach(x => x.innerHTML = ""); if (was) return;
   const join = (a, b) => a.replace(/\\$/, "") + "\\" + b, mb = n => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + " kB" : Math.round(n / 1048576) + " MB";
+  const marked = new Set();
   const show = async path => {
     let l; try { l = await post("/api/reverse/list", {path, files}); } catch (e) { toast(e.message); return; }
     const row = (k, p, ic, n, x) => `<button type="button" class="fbr" data-k="${k}" data-p="${esc(p)}"><i>${ic}</i><span>${esc(n)}</span>${x ? `<small>${x}</small>` : ""}</button>`;
@@ -5279,10 +5288,18 @@ async function fbOpen(sel, start, files, done){
       `<div class="fbh">${esc(l.path)}</div><div class="fbl">` + (l.up ? row("dir", l.up, "⬆️", "Op til mappen over") : "") +
       l.dirs.map(n => row("dir", join(l.path, n), "📁", n)).join("") + l.files.map(f => row("file", join(l.path, f.name), "📄", f.name, mb(f.size))).join("") +
       (!l.dirs.length && !l.files.length ? `<div class="gnote">${files ? "Ingen mapper eller programmer her." : "Ingen undermapper her."}</div>` : "") + `</div>` +
-      (files ? `<div class="gnote">Tryk på et program for at vælge det.</div>` : `<div class="fbf"><button type="button" class="pri" data-k="pick">✔ Vælg denne mappe</button></div>`);
+      (files ? `<div class="gnote">Tryk på et program for at vælge det. ${matchMedia("(pointer:coarse)").matches ? "Tryk på 📄 for at vælge flere." : "Ctrl+klik for at vælge flere."}</div><div class="fbf" data-many hidden><button type="button" class="pri" data-k="many"></button><button type="button" data-k="none">Fravælg alle</button></div>` : `<div class="fbf"><button type="button" class="pri" data-k="pick">✔ Vælg denne mappe</button></div>`);
     const nw = box.querySelector("[data-new]"), inp = nw.querySelector("input"), mk = nw.querySelector("button");
     inp.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); mk.click(); } };
-    box.querySelectorAll("button").forEach(b => b.onclick = () => {
+    const mark = () => {
+      box.querySelectorAll('[data-k="file"]').forEach(b => { const on = marked.has(b.dataset.p); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); b.querySelector("i").textContent = on ? "☑️" : "📄"; });
+      const many = box.querySelector("[data-many]"); if (many) { many.hidden = !marked.size; many.querySelector("button").textContent = `✔ Vælg ${cnt(marked.size, "fil", "filer")}`; }
+    };
+    mark();
+    box.querySelectorAll("button").forEach(b => b.onclick = e => {
+      if (b.dataset.k === "file" && (e.ctrlKey || e.metaKey || marked.size || e.target.tagName === "I")) { if (!marked.delete(b.dataset.p)) marked.add(b.dataset.p); return mark(); }
+      if (b.dataset.k === "none") { marked.clear(); return mark(); }
+      if (b.dataset.k === "many") { box.innerHTML = ""; return done([...marked]); }
       if (b.dataset.k === "dir") return show(b.dataset.p);
       if (b.dataset.k === "new") { nw.hidden = !nw.hidden; if (!nw.hidden) inp.focus(); return; }
       if (b.dataset.k === "make") {
@@ -5291,15 +5308,14 @@ async function fbOpen(sel, start, files, done){
           .catch(e => { toast(e.message); b.disabled = false; });
         return;
       }
-      const p = b.dataset.k === "pick" ? l.path : b.dataset.p;
-      box.innerHTML = ""; done(p);
+      box.innerHTML = ""; done(b.dataset.k === "pick" ? l.path : [b.dataset.p]);
     });
     box.scrollIntoView({block: "nearest"});
   };
   await show(start);
 }
 // 📱 A program from the phone's own storage. It is sent in pieces, so a short break or a locked screen only costs one piece.
-let revUp = null;   // the transfer: {name, size, sent, id, stop, wait, done, error}
+let revUp = null;   // the transfer: {name, size, sent, id, stop, wait, done, error, nr, of}; several files are sent one after the other
 const revSending = () => !!revUp && !revUp.done && !revUp.error;
 function revUpDraw(){
   const box = $("#rvups"), u = revUp; if (!box) return;
@@ -5307,13 +5323,24 @@ function revUpDraw(){
   if (!u) { box.innerHTML = ""; return; }
   const mb = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0).replace(".", ","), pct = Math.floor(100 * u.sent / u.size);
   box.innerHTML = u.error ? `<div class="upt"><span>✘ ${esc(u.name)}: ${esc(u.error)}</span></div>`
-    : u.done ? `<div class="upt"><span>✅ ${esc(u.name)} er sendt til pc'en (${mb(u.size)} MB)</span></div>`
-    : `<div class="upt"><span>${esc(u.name)}</span><button type="button">Annuller</button></div><div class="upb"><i style="width:${pct}%"></i></div>
+    : u.done ? `<div class="upt"><span>✅ ${u.of > 1 ? u.of + " filer" : esc(u.name)} er sendt til pc'en (${mb(u.total)} MB)</span></div>`
+    : `<div class="upt"><span>${u.of > 1 ? `Fil ${u.nr} af ${u.of}: ` : ""}${esc(u.name)}</span><button type="button">Annuller</button></div><div class="upb"><i style="width:${pct}%"></i></div>
       <div class="gnote">${u.wait ? "Ingen forbindelse. Prøver igen …" : `${pct} % · ${mb(u.sent)} af ${mb(u.size)} MB. Hold siden åben imens.`}</div>`;
   const b = box.querySelector("button"); if (b) b.onclick = () => { u.stop.abort(); revUp = null; revUpDraw(); };
 }
-async function revSend(file){
-  const u = revUp = {name: file.name, size: file.size, sent: 0, id: "", stop: new AbortController()}, off = u.stop.signal;
+async function revSendAll(files){   // all or nothing: a stop or an error also removes the files already sent
+  const stop = new AbortController(), paths = [], ids = [], total = files.reduce((n, f) => n + f.size, 0);
+  for (let i = 0; i < files.length; i++) {
+    const u = {name: files[i].name, size: files[i].size, total, sent: 0, id: "", stop, nr: i + 1, of: files.length}, path = await revSend(files[i], u);
+    if (!path) { ids.forEach(id => post("/api/reverse/upload-cancel", {id}).catch(() => {})); return; }
+    paths.push(path); ids.push(u.id);
+  }
+  revUp.done = true; revKeep.file = revKeep.sent = paths.join("\n");
+  const e = $("#rvfile"); if (e) { e.value = revKeep.file; e.oninput(); }
+  revUpDraw(); toast("📱 " + (files.length > 1 ? files.length + " filer" : files[0].name) + " er sendt til pc'en");
+}
+async function revSend(file, u){   // the path on the PC, or "" when it was stopped or failed
+  const off = u.stop.signal; revUp = u;
   revUpDraw();
   let fails = 0, path = "";
   try {
@@ -5337,11 +5364,9 @@ async function revSend(file){
       revUpDraw();
     }
   } catch (e) { u.error = e.message; }
-  if (!path) { if (u.id) post("/api/reverse/upload-cancel", {id: u.id}).catch(() => {}); if (!off.aborted) revUpDraw(); return; }
-  if (off.aborted) { post("/api/reverse/upload-cancel", {id: u.id}).catch(() => {}); return; }
-  u.done = true; revKeep.file = revKeep.sent = path;
-  const e = $("#rvfile"); if (e) { e.value = path; e.oninput(); }
-  revUpDraw(); toast("📱 " + u.name + " er sendt til pc'en");
+  if (!path) { if (u.id) post("/api/reverse/upload-cancel", {id: u.id}).catch(() => {}); if (!off.aborted) revUpDraw(); return ""; }
+  if (off.aborted) { post("/api/reverse/upload-cancel", {id: u.id}).catch(() => {}); return ""; }
+  return path;
 }
 async function revOpen(){ pjOpen(false); revSeen = ""; openG("rev", "🔬 Reverse engineer et program", `<div class="gnote">Henter …</div>`); revPoll(); }
 async function revPoll(){
@@ -5381,10 +5406,10 @@ function revDraw(d){
   }
   box.innerHTML = `<div class="rev">${j && j.state === "error" ? `<div class="rerr">✘ ${esc(j.message)}</div>` : ""}
     <div class="rsec">📦 Programmet</div>
-    <label for="rvfile">Program</label>
-    <div class="rf"><input type="text" id="rvfile" placeholder="C:\\sti\\til\\program.exe" spellcheck="false"><button id="rvbrowse">📂 ${d.here ? "Browse" : "På pc'en"}</button></div><div class="fb" id="rvfb1"></div>
-    ${d.here ? "" : `<button type="button" class="rup" id="rvup">${matchMedia("(pointer:coarse)").matches ? "📱 Vælg fra telefonen" : "💻 Vælg fra denne computer"}</button><input type="file" id="rvupf" hidden><div class="upl" id="rvups"></div>`}
-    <div class="gnote">exe, dll, msi, apk, jar, zip … Programmet bliver kun læst, aldrig startet eller installeret.</div>
+    <label for="rvfile">Program (flere: én sti pr. linje)</label>
+    <div class="rf"><textarea id="rvfile" rows="1" wrap="off" placeholder="C:\\sti\\til\\program.exe" spellcheck="false"></textarea><button id="rvbrowse">📂 ${d.here ? "Browse" : "På pc'en"}</button></div><div class="fb" id="rvfb1"></div>
+    ${d.here ? "" : `<button type="button" class="rup" id="rvup">${matchMedia("(pointer:coarse)").matches ? "📱 Vælg fra telefonen" : "💻 Vælg fra denne computer"}</button><input type="file" id="rvupf" multiple hidden><div class="upl" id="rvups"></div>`}
+    <div class="gnote">exe, dll, msi, apk, jar, zip … Programmet bliver kun læst, aldrig startet eller installeret. Vælg flere filer med Ctrl+klik; de bliver til ét projekt og skal være af samme slags.</div>
     <div class="rsec">❓ Dit spørgsmål</div>
     <label for="rvq">Hvad vil du gerne vide?</label>
     <textarea id="rvq" placeholder="Fx: Hvordan beregner programmet …?"></textarea>
@@ -5410,13 +5435,14 @@ function revDraw(d){
     ${d.tools.map(t => `<div class="rt">${t.ok ? "✅" : t.optional ? "➖" : "⚠️"}<span>${esc(t.label)}<small>${esc(t.use)}${t.ok ? "" : " · fra " + esc(t.source)}</small></span>${t.ok ? "" : `<button data-t="${esc(t.id)}">⬇ Hent</button>`}</div>`).join("")}</div>`;
   if (revKeep.root == null) { try { revKeep.root = localStorage.orchRevRoot || d.root; } catch (e) { revKeep.root = d.root; } }
   const slug = t => t.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "program";   // as slug() in reverse.py
-  const dest = () => { const stem = revKeep.file.replace(/"/g, "").split(/[\\/]/).pop().replace(/(.)\.[^.]*$/, "$1"), root = (revKeep.root.trim() || d.root).replace(/"/g, "").replace(/[\\/]+$/, "");
+  const files = () => revKeep.file.split("\n").map(x => x.trim()).filter(Boolean);
+  const dest = () => { $("#rvfile").rows = Math.min(8, revKeep.file.split("\n").length); const stem = (files()[0] || "").replace(/"/g, "").split(/[\\/]/).pop().replace(/(.)\.[^.]*$/, "$1"), root = (revKeep.root.trim() || d.root).replace(/"/g, "").replace(/[\\/]+$/, "");
     $("#rvdest").textContent = `Projektet får sin egen mappe: ${root}\\${revKeep.name.trim() ? slug(revKeep.name) : stem ? slug("re-" + stem) : "re-<program>"}. Findes arbejdsmappen ikke, bliver den oprettet.`; };
   if (revKeep.rules == null) { try { revKeep.rules = localStorage.orchRevRules || ""; } catch (e) { revKeep.rules = ""; } }
   const f = {rvrules: "rules", rvfile: "file", rvq: "question", rvname: "name", rvroot: "root"};
   for (const id in f) { const e = $("#" + id); e.value = revKeep[f[id]]; e.oninput = () => { revKeep[f[id]] = e.value; dest(); }; }
   dest();
-  const setFile = p => { revKeep.file = p; if ($("#rvfile")) { $("#rvfile").value = p; dest(); } };
+  const setFiles = l => { revKeep.file = l.join("\n"); if ($("#rvfile")) { $("#rvfile").value = revKeep.file; dest(); } };
   const setRoot = p => { revKeep.root = p; if ($("#rvroot")) { $("#rvroot").value = p; dest(); } };
   $("#rvfolder").onclick = async e => {
     if (!d.here) return fbOpen("#rvfb2", revKeep.root, false, setRoot);   // Windows' own dialog only opens on the PC
@@ -5462,25 +5488,25 @@ function revDraw(d){
   lc.checked = revKeep.local; lc.onchange = () => { revKeep.local = lc.checked; plan(); };
   plan();
   $("#rvbrowse").onclick = async e => {
-    if (!d.here) return fbOpen("#rvfb1", revKeep.file, true, setFile);
+    if (!d.here) return fbOpen("#rvfb1", files()[0] || "", true, setFiles);
     e.target.disabled = true;
-    try { const r = await post("/api/reverse/browse", {}); if (r.path) setFile(r.path); }
+    try { const r = await post("/api/reverse/browse", {}); if (r.paths.length) setFiles(r.paths); }
     catch (x) { toast("Fejl: " + x.message); }
     e.target.disabled = false;
   };
   if (!d.here) {
     const pick = $("#rvupf");
     $("#rvup").onclick = () => pick.click();
-    pick.onchange = () => { const f = pick.files[0]; pick.value = ""; if (f) revSend(f); };
+    pick.onchange = () => { const l = [...pick.files]; pick.value = ""; if (l.length > 20) toast("Vælg højst 20 filer"); else if (l.length) revSendAll(l); };
     revUpDraw();
   }
   const go = async (path, body, b) => {
     b.disabled = true;
     try { await post(path, body); revKeep.again = false; revSeen = ""; revPoll(); } catch (x) { toast("Fejl: " + x.message); b.disabled = false; }
   };
-  $("#rvgo").onclick = e => { if (revSending()) { toast("Vent, til filen er sendt til pc'en"); return; }
+  $("#rvgo").onclick = e => { if (revSending()) { toast("Vent, til filerne er sendt til pc'en"); return; }
     try { localStorage.orchRevRoot = revKeep.root.trim(); localStorage.orchRevPlanner = revKeep.planner; localStorage.orchRevWorker = revKeep.worker; localStorage.orchRevRules = revKeep.rules.trim(); } catch (x) {}
-    go("/api/reverse/create", {file: revKeep.file, question: revKeep.question, name: revKeep.name, local: revKeep.local, root: revKeep.root.trim(), planner: ps.value, worker: ws.value, rules: revKeep.rules.trim()}, e.target); };
+    go("/api/reverse/create", {files: files(), question: revKeep.question, name: revKeep.name, local: revKeep.local, root: revKeep.root.trim(), planner: ps.value, worker: ws.value, rules: revKeep.rules.trim()}, e.target); };
   box.querySelectorAll("button[data-t]").forEach(b => b.onclick = () => go("/api/reverse/install", {tool: b.dataset.t}, b));
 }
 $("#revbtn").addEventListener("click", revOpen);
