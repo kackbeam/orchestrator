@@ -155,7 +155,8 @@ class PlannerTest(unittest.TestCase):
         self.assertEqual(ps("local"), {"planner": "local"})
         self.assertEqual(ps("claude:haiku"), {"planner": "claude", "claude_model": "haiku"})
         self.assertEqual(ps(f"nvidia:{m}"), {"planner": "nvidia", "nvidia_planner_model": m})
-        for bad in ("x", ":opus", "claude:gpt", "nvidia:none", "deepseek:x", "--local"):
+        self.assertEqual(ps("local:q-64k:latest"), {"planner": "local", "local_model": "q-64k:latest"})
+        for bad in ("local:a b", "x", ":opus", "claude:gpt", "nvidia:none", "deepseek:x", "--local"):
             self.assertRaises(reverse.Problem, ps, bad)
 
 

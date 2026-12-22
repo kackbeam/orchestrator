@@ -388,13 +388,18 @@ def check_root(root):
     return path
 
 
+LOCAL_NAME = re.compile(r"([\w.:/@-]{1,120})?")     # an Ollama model, or empty for the default
+
+
 def planner_settings(choice):
     """The project settings for a planner written as KIND or KIND:MODEL, e.g. claude:opus."""
     kind, _, model = str(choice or "").strip().partition(":")
     if not kind and not model:
         return {}
-    if kind in ("deepseek", "local") and not model:
+    if kind == "deepseek" and not model:
         return {"planner": kind}
+    if kind == "local" and LOCAL_NAME.fullmatch(model):
+        return {"planner": kind, **({"local_model": model} if model else {})}
     if kind == "claude" and model in ("", "opus", "sonnet", "haiku"):
         return {"planner": kind, **({"claude_model": model} if model else {})}
     if kind == "nvidia" and (not model or model in CLOUD_MODELS["nvidia"]):
@@ -413,7 +418,7 @@ def worker_settings(choice):
         return {"worker": "claude", "claude_worker_model": model or "opus"}
     if kind == "nvidia" and model in CLOUD_MODELS["nvidia"]:
         return {"worker": "dsh", "cloud": "only", "cloud_provider": "nvidia", "cloud_model": model}
-    if kind == "local" and re.fullmatch(r"([\w.:/@-]{1,120})?", model):
+    if kind == "local" and LOCAL_NAME.fullmatch(model):
         return {"worker": "dsh", "cloud": "off", **({"dsh_model": model} if model else {})}
     raise Problem(f"Ukendt worker: {str(choice)[:80]}")
 
@@ -514,7 +519,7 @@ def _build(file, question, dest, local, step, chosen):
     settings = json.loads((dest / "settings.json").read_text(encoding="utf-8"))
     settings.update(chosen)
     if local:       # wins over a chosen planner and worker: nothing may leave the PC
-        model = {"dsh_model": chosen["dsh_model"]} if chosen.get("dsh_model") else {}
+        model = {k: chosen[k] for k in ("local_model", "dsh_model") if chosen.get(k)}
         settings = {"planner": "local", "worker": "dsh", "cloud": "off", "claude_escalate": "0",
                     "review_milestone": "0", "review_tests": "0", **model}
     git(dest, "init", "-q", "-b", "main")
@@ -639,7 +644,7 @@ def main():
     c.add_argument("question")
     c.add_argument("--name")
     c.add_argument("--root", help="arbejdsmappe; projektet får sin egen undermappe i den")
-    c.add_argument("--planner", help="deepseek, claude[:opus|sonnet|haiku], nvidia[:model] eller local")
+    c.add_argument("--planner", help="deepseek, claude[:opus|sonnet|haiku], nvidia[:model] eller local[:model]")
     c.add_argument("--worker", help="deepseek, claude[:opus|haiku], nvidia:model eller local[:model]")
     c.add_argument("--local", action="store_true", help="brug kun den lokale model")
     i = sub.add_parser("install")
