@@ -12,7 +12,7 @@ worker gets finished material plus tools that do work inside it.
 
 The web page starts these commands in the background and reads JOB_FILE for progress.
 """
-import argparse, hashlib, json, os, re, shutil, struct, subprocess, sys, threading, time, urllib.request, zipfile
+import argparse, hashlib, json, os, re, secrets, shutil, struct, subprocess, sys, threading, time, urllib.request, zipfile
 from pathlib import Path
 from orch_common import CLOUD_MODELS
 
@@ -20,6 +20,8 @@ HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE / "reverse_template"
 TOOLS_DIR = HERE / "re-tools"
 JOB_FILE = HERE / "reverse-job.json"
+UPLOADS = HERE / "re-uploads"      # programs sent from the phone, each in its own folder
+CHUNK_MAX = 8 * 2**20       # the page sends 4 MB at a time
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 SKIP_OVER = 20 * 2**20      # larger files without code (sound, graphics) stay in the package
 CODE_EXT = (".exe", ".dll", ".so", ".jar", ".dex", ".apk")
@@ -627,6 +629,59 @@ def make_folder(parent, name):
     return str(path)
 
 
+def upload_name(name):
+    """A safe file name on Windows for a file from another device. The ending is kept."""
+    name = re.sub(r'[<>:"|?*\x00-\x1f]', "_", re.split(r"[\\/]", str(name or ""))[-1]).strip(" .")
+    p = Path(name or "program")
+    stem = "_" + p.stem if re.fullmatch(r"(con|prn|aux|nul|com\d|lpt\d)(\..*)?", p.stem, re.I) else p.stem
+    return stem[:100].rstrip(" .") + p.suffix[:12]
+
+
+def upload_folder(uid):
+    folder = UPLOADS / uid if re.fullmatch(r"[0-9a-f]{16}", str(uid or "")) else None
+    if folder is None or not folder.is_dir():
+        raise Problem("Overførslen findes ikke længere. Vælg filen igen.")
+    return folder
+
+
+def upload(name, total, offset, data, uid=""):
+    """Save one piece of a file from the phone. The first piece has no uid and gets one back. A piece may
+    come twice (the answer got lost), so it is written at its offset. "path" is set once the file is complete."""
+    if total < 1:
+        raise Problem("Filen er tom")
+    if not data or offset < 0 or offset + len(data) > total:
+        raise Problem("Overførslen passer ikke med filens størrelse. Vælg filen igen.")
+    if uid:
+        folder = upload_folder(uid)
+    else:
+        if offset:
+            raise Problem("Overførslen mangler sin begyndelse. Vælg filen igen.")
+        UPLOADS.mkdir(exist_ok=True)
+        for old in UPLOADS.iterdir():       # left over: never analysed, or broken off
+            if time.time() - old.stat().st_mtime > 86400:
+                shutil.rmtree(old, ignore_errors=True)
+        if shutil.disk_usage(UPLOADS).free < total + 2**30:
+            raise Problem("Der er ikke plads til filen på pc'en")
+        folder = UPLOADS / secrets.token_hex(8)
+        folder.mkdir()
+    file = folder / upload_name(name)
+    size = file.stat().st_size if file.is_file() else 0
+    if offset > size:
+        raise Problem("Der mangler et stykke af filen. Vælg den igen.")
+    with open(file, "r+b" if size else "wb") as f:
+        f.seek(offset)
+        f.write(data)
+    size = max(size, offset + len(data))
+    return {"ok": True, "id": folder.name, "size": size, "path": str(file) if size == total else ""}
+
+
+def drop_upload(file):
+    """Delete a file sent from the phone. Any other file on the PC is left alone."""
+    folder = Path(file).parent
+    if folder.parent == UPLOADS and re.fullmatch(r"[0-9a-f]{16}", folder.name):
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def pick_folder(start=""):
     """Windows' own folder dialog on this PC. Returns the path, or '' if it was cancelled."""
     code = ("import tkinter, tkinter.filedialog as d, sys; r = tkinter.Tk(); r.withdraw(); r.attributes('-topmost', True); "
@@ -675,6 +730,7 @@ def main():
             job.update(state="done", message=f"{TOOLS[a.tool]['label']} er klar")
         else:
             dest = create(a.file, a.question, a.name, a.local, a.root, step=step, planner=a.planner, worker=a.worker, rules=a.rules)
+            drop_upload(a.file)     # the project has its own copy
             job.update(state="done", project=str(dest), name=dest.name, message=f"{dest.name} er klar")
     except Problem as e:
         job.update(state="error", message=str(e))

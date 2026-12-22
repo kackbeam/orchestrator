@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Reverse engineer a file on the phone:** when the page is open on another device, the reverse engineering sheet has
+  **📱 Vælg fra telefonen** next to the PC's own files. The file is sent to the PC in pieces with a progress bar, continues
+  after a short break in the connection, and is deleted again once the project has its own copy.
 - **Roll back more than one milestone:** every milestone in the Plan tab has **⏪ Rul tilbage hertil**. The files go back to
   before that milestone, the ones after it leave the plan, and the chosen one runs again or is planned anew. Wishes built in
   the removed milestones wait for the planner again. Git history is kept, and so is a copy of the old plan.

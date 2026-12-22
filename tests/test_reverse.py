@@ -212,6 +212,53 @@ class BrowseTest(unittest.TestCase):
             self.assertTrue(Path(reverse.browse(odd)["path"]).is_relative_to(Path.home()))
 
 
+class UploadTest(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.dir = Path(t.name) / "re-uploads"
+        p = mock.patch.object(reverse, "UPLOADS", self.dir)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_pieces_become_the_file(self):
+        a = reverse.upload("Min app.apk", 10, 0, b"01234")
+        self.assertEqual((a["size"], a["path"]), (5, ""))
+        for _ in range(2):      # the same piece again: its answer got lost
+            b = reverse.upload("Min app.apk", 10, 5, b"56789", a["id"])
+            self.assertEqual(Path(b["path"]).read_bytes(), b"0123456789")
+        self.assertEqual(Path(b["path"]), self.dir / a["id"] / "Min app.apk")
+        reverse.upload("Min app.apk", 10, 0, b"01234", a["id"])     # a late copy of the first piece
+        self.assertEqual(Path(b["path"]).read_bytes(), b"0123456789")
+
+    def test_bad_pieces_are_refused(self):
+        uid = reverse.upload("a.exe", 10, 0, b"0123")["id"]
+        for total, offset, data, i in ((0, 0, b"", ""), (10, 5, b"x", ""), (10, 5, b"x", uid), (10, 4, b"1234567", uid),
+                                       (10, -1, b"x", uid), (10, 4, b"", uid), (10, 4, b"x", ".."), (10, 4, b"x", "0" * 16)):
+            self.assertRaises(reverse.Problem, reverse.upload, "a.exe", total, offset, data, i)
+        with mock.patch.object(reverse.shutil, "disk_usage", return_value=SimpleNamespace(free=2**30)):
+            self.assertRaises(reverse.Problem, reverse.upload, "a.exe", 10, 0, b"x")
+        self.assertEqual([p.name for p in self.dir.iterdir()], [uid])
+
+    def test_names_stay_inside_the_folder(self):
+        for name, safe in (("..\\..\\x.exe", "x.exe"), ("a/b:c?.apk", "b_c_.apk"), ("nul.exe", "_nul.exe"), ("", "program"),
+                           ("..", "program"), ("a" * 300 + ".msi", "a" * 100 + ".msi"), ("æøå 1.2.zip", "æøå 1.2.zip")):
+            self.assertEqual(reverse.upload_name(name), safe)
+
+    def test_only_sent_files_are_deleted(self):
+        own = self.dir.parent / "own.exe"
+        own.write_bytes(b"x")
+        reverse.drop_upload(own)
+        self.assertTrue(own.exists())
+        sent = Path(reverse.upload("a.exe", 1, 0, b"x")["path"])
+        reverse.drop_upload(sent)
+        self.assertFalse(sent.parent.exists())
+        old = Path(reverse.upload("a.exe", 1, 0, b"x")["path"]).parent
+        reverse.os.utime(old, (1, 1))
+        new = Path(reverse.upload("b.exe", 1, 0, b"x")["path"]).parent      # clears out what was left behind
+        self.assertEqual(list(self.dir.iterdir()), [new])
+
+
 class ReportTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
