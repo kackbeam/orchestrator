@@ -3530,6 +3530,14 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #hnow .hdo{margin-top:7px;font-size:15.5px;line-height:1.35;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0}
 #hnow .hdo:empty,#hnow .hact:empty,#hnow .hwhim:empty{display:none}
 #hnow .hact{color:#dfe5ec;font-weight:600}
+#hnow .hact .k-tool{display:inline}
+#hnow .hact .tag{display:inline-block;min-width:3.4em;margin-right:7px;padding:0 6px;border-radius:6px;background:#1f2a38;color:var(--blue);font-weight:600;text-align:center}
+#hnow .hact .tag.t-read{background:#1c2a3b;color:#8fc1ff} #hnow .hact .tag.t-edit{background:#33290f;color:#f0c66b}
+#hnow .hact .tag.t-run{background:#15302f;color:#7fe0d2} #hnow .hact .tag.t-oth{background:#2a2e36;color:#b9c1cc}
+#hnow .hact .tag.t-gh{background:#3a1f2b;color:#ff9fb8} #hnow .hact .tag.t-rea{background:#2b2342;color:#c9b0ff}
+#hnow .hact .dir{color:var(--dim)} #hnow .hact b{color:#e6eef7;font-weight:600}
+#hnow .hact .cmd{color:#c4d3e2} #hnow .hact .ex{margin-left:4px;font:12px system-ui,sans-serif;color:var(--dim)}
+#hnow .hact .dl{color:#ff9b9b} #hnow .hact .ad{color:#8fe0a8}
 #hnow .hwhim{font-style:italic;font-size:14.5px;background:linear-gradient(90deg,var(--hc) 0%,#fff 45%,var(--hc) 90%);background-size:220% 100%;
   -webkit-background-clip:text;background-clip:text;color:transparent;animation:hshim 2.6s linear infinite}
 #hnow .hwhim.plain{animation:none;background:none;color:var(--dim)}
@@ -5040,7 +5048,7 @@ function cstep(){
 function hnow(){
   const s = state, card = $("#hnow"); if (!s || !card) return;
   const run = !!s.running, t = curTask(s), lg = run ? hlog() : null;
-  let ph, label, act = "", tip = "", fun = true, cs = null;
+  let ph, label, act = "", actHtml = null, tip = "", fun = true, cs = null;
   if (s.question) { ph = "ask"; label = "❓ venter på dig"; act = $("#qtt") ? $("#qtt").textContent : ""; fun = false; }
   else if (!run) { ph = "stop"; label = "⏹ stoppet"; act = "Orchestratoren kører ikke · " + (s.stop_reason || "ingen årsag registreret"); fun = false; }
   else if (lphase === "idle" && !xpTest() && !lg && (s.run && s.run.worker === "claude" || t && t.claude) && (cs = cstep())) {
@@ -5057,14 +5065,17 @@ function hnow(){
   else if (lg && lphase === "idle") { [ph, label, tip] = lg; act = ph === "test" ? "Tester uden for sandkassen" : "Planlægger næste skridt"; }
   else {
     ph = lphase; label = LPH[lphase] || "⏳ venter";
-    if (ph === "tool" || ph === "wait") {
-      const lt = [...document.querySelectorAll("#lact .k-tool .tx")].pop(), tg = lt && lt.querySelector(".tag");
-      tip = lt ? lt.textContent.replace(/\s+/g, " ").trim() : ""; act = hdoing(tg && tg.textContent.trim(), tip);
-    }
-    else if (ph === "think") act = "Overvejer næste skridt";
+    const lt = [...document.querySelectorAll("#lact .k-tool .tx")].pop();
+    if (ph === "think") act = "Overvejer næste skridt";
     else if (ph === "say") act = "Skriver sit svar";
     else if (ph === "prompt") act = "Læser opgaven og samtalen indtil nu";
+    else if (ph === "tool" || ph === "wait") { const tg = lt && lt.querySelector(".tag");
+      act = hdoing(tg && tg.textContent.trim(), lt ? lt.textContent.replace(/\s+/g, " ").trim() : ""); }
     else { act = "Mellem to skridt"; tip = lastBeat().replace(/^\[[\d:]+\]\s*/, ""); }
+    // The big card echoes the worker's latest tool call — the exact file or command, like the compact rows —
+    // instead of a vague phrase. Drop the context badge; the ring already shows it.
+    if (lt) { const c = lt.cloneNode(true); c.querySelectorAll(".ctx").forEach(x => x.remove());
+      actHtml = `<span class="k-tool">${c.innerHTML}</span>`; if (!tip) tip = lt.textContent.replace(/\s+/g, " ").trim(); }
   }
   card.className = ph;
   const e = $("#hph"); e.className = "hph" + (run && !["idle", "stop", "ask"].includes(ph) ? " run" : ""); e.textContent = hcap(label);
@@ -5080,7 +5091,7 @@ function hnow(){
       hset("ctx", p);
       g.title = on ? `Workerens kontekst: ${c[1]}k af ${c[2]}k tokens` + (lstat.tps ? ` · ${lstat.tps} tok/s` : "") : "Workerens kontekst (ingen model i gang)"; } }
   hplan(s, run);
-  $("#hact").textContent = hcap(act);
+  if (actHtml != null) $("#hact").innerHTML = actHtml; else $("#hact").textContent = hcap(act);
   $("#hdo").title = (t ? t.id + " " + (t.title || "") : hsub) + (tip ? "\n" + tip : "");
   const wh = $("#hwhim"); wh.textContent = fun ? hwhim(ph) : ""; wh.className = "hwhim" + (ph === "idle" ? " plain" : "");
   hwait(run && ph === "wait");
