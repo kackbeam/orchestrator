@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Skridt above Plan on the To-do tab.** The live step log comes first, the extracted plan below it.
 - **To-do tab shows the current item first.** The task being worked on is now at the top instead of the bottom: the worker
   list and the plan put the active item first, then what is pending, then the finished ones, and the step log is reversed
   so the newest step is on top. A plain numbered plan keeps its order.
