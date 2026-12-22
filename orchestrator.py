@@ -3447,6 +3447,75 @@ def cmd_tip(st, planner_name, question):
         say(f"⚠ Tip fra {planner_name} mislykkedes: {str(e)[:160]}")
 
 
+WISH_DRAFT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "wish": {"type": "string"},
+        "assumptions": {"type": "array", "items": {"type": "string"}},
+        "questions": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["wish", "assumptions", "questions"],
+    "additionalProperties": False,
+}
+
+
+def cmd_wish_draft(st, planner_name):
+    """Ask the planner to make the user's wish precise before it is sent. The web page has written the
+    wish to WISHES_DRAFT.json (status "working"); the answer goes into the same file. If the user has
+    dropped that draft or asked again meanwhile, the answer is thrown away."""
+    f = st.dir / "WISHES_DRAFT.json"
+
+    def load():
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return d if isinstance(d, dict) else {}
+
+    draft = load()
+    text = str(draft.get("text") or "").strip()
+    if not text or draft.get("status") != "working":
+        say("Der er intet ønske at gøre mere præcist.")
+        return
+
+    def write(**more):
+        if load().get("id") != draft.get("id"):
+            return False
+        tmp = st.dir / "WISHES_DRAFT.tmp"
+        tmp.write_text(json.dumps({**draft, "planner": planner_name, "at": time.time(), **more},
+                                  ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, f)
+        return True
+
+    system = ("Brugeren, som ikke er programmør, har skrevet et ønske om en ny funktion i projektet. Omskriv det til "
+              "en præcis bestilling, som en planlægger kan lave opgaver og test ud fra. Bevar hensigten, og find ikke "
+              "på ekstra funktioner. "
+              "wish: bestillingen på dansk som sammenhængende tekst uden overskrifter og punkttegn, højst 1200 tegn. "
+              "Skriv, hvor i projektet funktionen hører til (nævn kun dele, der findes i oplysningerne herunder), hvad "
+              "brugeren ser og gør, fornuftige standardvalg, hvad der sker ved fejl eller tomme data, og hvordan man "
+              "kan se, at det virker. Skriv ikke kode. "
+              "assumptions: højst fire korte valg, du selv har truffet, og som brugeren måske vil ændre. "
+              "questions: højst tre korte spørgsmål, som kun brugeren kan svare på, og som ændrer resultatet; tom, hvis "
+              "ønsket er klart nok. Brug almindelige ord i assumptions og questions. Brug ikke firkantede parenteser.")
+    user = f"{project_context(st, 20000)}\n\n# BRUGERENS ØNSKE\n{text}"
+    try:
+        planner = {"claude": ClaudePlanner, "deepseek": DeepSeekPlanner, "local": LocalPlanner,
+                   "nvidia": NvidiaPlanner}[planner_name]()
+        r = pcall(planner, "ønske", system, user, WISH_DRAFT_SCHEMA, effort="medium")
+        wish = " ".join(str(r.get("wish") or "").split())[:2000] if isinstance(r, dict) else ""
+        if not wish:
+            raise RuntimeError("planlæggeren gav intet brugbart svar")
+
+        def short(key, n):
+            v = r.get(key)
+            return [str(x)[:300] for x in v if str(x).strip()][:n] if isinstance(v, list) else []
+        if write(status="done", wish=wish, assumptions=short("assumptions", 4), questions=short("questions", 3)):
+            say(f"💡 {planner_name} har gjort et ønske mere præcist: {wish[:160]}")
+    except Exception as e:
+        if write(status="error", error=str(e)[:300]):
+            say(f"⚠ {planner_name} kunne ikke gøre ønsket mere præcist: {str(e)[:160]}")
+
+
 def planner_advice(st, planner, task, reason, test_out):
     """When the worker is stuck and the user must choose: the planner explains in detail what it
     sees and recommends one way forward. Returns the parsed answer, or None if the planner fails."""
@@ -4041,6 +4110,7 @@ def main():
     tp = sub.add_parser("tip", help="bed planlæggeren om et tip til projektet")
     tp.add_argument("project")
     tp.add_argument("--planner", choices=["claude", "deepseek", "local", "nvidia"], default=None)
+    tp.add_argument("--wish-draft", action="store_true", help=argparse.SUPPRESS)   # used by the web page's 💡 sheet
     lv = sub.add_parser("live", help="følg modellens tekst, mens den skriver")
     lv.add_argument("project")
     wb = sub.add_parser("web", help="webside til telefonen (log, live, plan, svar, pause)")
@@ -4111,6 +4181,9 @@ def main():
     if a.cmd == "tip":
         planner = a.planner or (SETTINGS.get("planner") if SETTINGS.get("planner") in
                                 ("claude", "deepseek", "local", "nvidia") else "deepseek")
+        if a.wish_draft:
+            cmd_wish_draft(st, planner)
+            return
         cmd_tip(st, planner, os.environ.get("ORCH_TIP_QUESTION", "").strip()[:1000])
         return
     if a.cmd == "web":

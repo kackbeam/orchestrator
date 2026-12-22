@@ -428,6 +428,7 @@ def project_state(orch):
         "tips": tips_state(orch),
         "planner_tip": planner_tip_state(orch),
         "wishes": wishes_state(orch),
+        "wish_draft": planner_tip_state(orch, "WISHES_DRAFT.json"),
         "milestone": cur and {"title": cur.get("title"), "status": cur.get("status"),
                               "rationale": cur.get("rationale", ""), "tasks": tasks,
                               "number": ms.index(cur) + 1 + int(plan.get("offset") or 0),
@@ -807,9 +808,10 @@ def tips_state(orch):
     return out
 
 
-def planner_tip_state(orch):
-    """The planner's last tip (PLANNER_TIP.json). A "working" tip older than 15 min is reported as failed."""
-    t = read_json(orch / "PLANNER_TIP.json")
+def planner_tip_state(orch, name="PLANNER_TIP.json"):
+    """The planner's last answer to the user: a tip, or a wish made precise (WISHES_DRAFT.json).
+    A "working" one older than 15 min is reported as failed."""
+    t = read_json(orch / name)
     if not isinstance(t, dict):
         return None
     if t.get("status") == "working" and time.time() - float(t.get("started") or 0) > 900:
@@ -842,6 +844,46 @@ def wishes_state(orch):
     lst = lst if isinstance(lst, list) else []
     return [{k: x.get(k) for k in ("id", "text", "at", "status", "milestone", "note", "done_at")} for x in lst[-40:]
             if isinstance(x, dict)]
+
+
+def ask_planner(orch, *args, **extra_env):
+    """Start `orchestrator.py tip` in the background with the project's chosen planner."""
+    s = read_json(orch / "settings.json") or {}
+    planner = s.get("planner") if s.get("planner") in ("claude", "deepseek", "local", "nvidia") else "deepseek"
+    # ORCH_CHILD makes the child read the project's settings, as a run does.
+    env = {**os.environ, "ORCH_CHILD": "1", "PYTHONIOENCODING": "utf-8", **extra_env}
+    script = str(Path(__file__).resolve().with_name("orchestrator.py"))
+    subprocess.Popen([_python_console(), script, "tip", str(orch.parent), "--planner", planner, *args],
+                     cwd=str(orch.parent), env=env, close_fds=True)
+    return planner
+
+
+def wish_draft(orch, body):
+    """Ask the planner to make a wish precise, or drop the last proposal. Returns an error or None."""
+    f = orch / "WISHES_DRAFT.json"
+    with _WISH_LOCK:
+        if body.get("drop"):
+            f.unlink(missing_ok=True)   # an answer still on its way is thrown away
+            return None
+        cur = planner_tip_state(orch, f.name)
+        if cur and cur.get("status") == "working":
+            return "Planlæggeren arbejder allerede på et ønske."
+        text = " ".join(str(body.get("text") or "").split())[:2000]
+        if not text:
+            return "tomt ønske"
+        _exclude(orch.parent, ".orch/WISHES*")
+        s = read_json(orch / "settings.json") or {}
+        tmp = orch / "WISHES_DRAFT.tmp"
+        tmp.write_text(json.dumps({"id": secrets.token_hex(4), "status": "working", "started": time.time(), "text": text,
+                                   "planner": s.get("planner") or "deepseek", "wish_id": str(body.get("id") or "")[:16]},
+                                  ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, f)
+        try:
+            ask_planner(orch, "--wish-draft")
+        except OSError as e:
+            f.unlink(missing_ok=True)
+            return f"planlæggeren kunne ikke startes: {e}"
+    return None
 
 
 def wish_edit(orch, body):
@@ -2624,15 +2666,9 @@ def _route_post(self):
             if cur and cur.get("status") == "working":
                 return self._send(409, {"error": "Planlæggeren arbejder allerede på et tip."})
             question = " ".join(str(body.get("question", "")).split())[:1000]
-            s = read_json(orch / "settings.json") or {}
-            planner = s.get("planner") if s.get("planner") in ("claude", "deepseek", "local", "nvidia") else "deepseek"
-            # ORCH_CHILD makes the child read the project's settings, as a run does. The question goes in
-            # an environment variable so it cannot be read as a command-line option.
-            env = {**os.environ, "ORCH_CHILD": "1", "PYTHONIOENCODING": "utf-8", "ORCH_TIP_QUESTION": question}
             _exclude(orch.parent, ".orch/PLANNER_TIP*")   # the tip file is never committed
-            script = str(Path(__file__).resolve().with_name("orchestrator.py"))
-            subprocess.Popen([_python_console(), script, "tip", str(orch.parent), "--planner", planner],
-                             cwd=str(orch.parent), env=env, close_fds=True)
+            # In an environment variable, so the question cannot be read as a command-line option.
+            ask_planner(orch, ORCH_TIP_QUESTION=question)
             return self._send(200, {"ok": True, "planner_tip": planner_tip_state(orch)})
         if u.path == "/api/user_note":
             try:
@@ -2640,6 +2676,10 @@ def _route_post(self):
             except OSError as e:
                 return self._send(500, {"error": str(e)})
             return self._send(200, {"ok": True, "user_note": text})
+        if u.path == "/api/wish_draft":
+            err = wish_draft(orch, body if isinstance(body, dict) else {})
+            return self._send(400, {"error": err}) if err else self._send(
+                200, {"ok": True, "wish_draft": planner_tip_state(orch, "WISHES_DRAFT.json")})
         if u.path == "/api/wish":
             err = wish_edit(orch, body if isinstance(body, dict) else {})
             return self._send(400, {"error": err}) if err else self._send(200, {"ok": True, "wishes": wishes_state(orch)})
@@ -3710,6 +3750,13 @@ footer #wishb .bd{position:absolute;top:-5px;right:-5px;min-width:17px;height:17
   font:700 11px/17px system-ui,sans-serif;text-align:center;padding:0 4px}
 @media (max-width:480px){footer #wishb .wl{display:none}}
 .wishr .ts.plan{color:#8cc4ff} .wishr .ts.done{color:var(--green)} .wishr .ts.def{color:#ffb38a}
+#wisht{min-height:104px}
+.wbtns{display:flex;gap:8px;flex-wrap:wrap} .wbtns .gbtn{flex:1 1 220px;width:auto}
+.gbtn.ask{background:#2b2740;color:#d9ccff;border:1px solid #4a4270} .gbtn.ask:disabled{opacity:.6}
+#wishd .wd{margin:10px 0 4px;padding:11px 12px;border-radius:12px;background:#1b1927;border:1px solid #433b66}
+#wishd .wd h5{margin:0 0 6px;font-size:13px;color:#cbbcff} #wishd .wd p{margin:0;font-size:14.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+#wishd .wd h6{margin:10px 0 3px;font-size:12.5px;color:var(--dim)} #wishd .wd ul{margin:0;padding-left:19px;font-size:13.5px;line-height:1.5}
+#wishd .wd .q{color:var(--amber)} #wishd .wdb{display:flex;gap:7px;flex-wrap:wrap;margin-top:11px} #wishd .wdb button{padding:7px 13px;font-size:13.5px}
 .wishr .wb{display:flex;flex-direction:column;gap:5px;flex:none}
 #gbody h4.wh{margin:14px 0 7px}
 footer #tipb .bd{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;border-radius:9px;background:var(--amber);color:#1b1e24;
@@ -3835,7 +3882,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .orow{display:flex;align-items:center;gap:10px;margin:4px 0} .orow label{flex:1;font-size:14px}
 .orow input{width:120px;background:#14171c;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:14px system-ui}
 /* Orchestrator tab: each section is a card; labels sit in a fixed column beside their field */
-#p-orch,#p-orch *,#p-log,#p-log *{scrollbar-color:#3a4454 transparent;scrollbar-width:thin}
+*{scrollbar-color:#3a4454 transparent;scrollbar-width:thin}   /* thin and dark everywhere; the few hidden ones say so themselves */
 #revcard,#orchc{max-width:1240px;margin:0 auto;box-sizing:border-box}
 #revcard{display:flex;align-items:center;gap:14px;margin-bottom:14px;background:linear-gradient(100deg,#1b2c44,#171b22 70%);border:1px solid #34557f;border-radius:14px;padding:13px 16px}
 #revcard>i{font-style:normal;font-size:24px;flex:none} #revcard>div{flex:1;min-width:0}
@@ -5165,7 +5212,10 @@ function render(s){
   const ww = (s.wishes || []).filter(x => x.status === "waiting").length;
   $("#wishb").innerHTML = `💡<span class="wl"> Ønske</span>` + (ww ? `<span class="bd">${ww}</span>` : "");
   if (gKind === "tip") { tipList(s); ptipRender(s); }
-  if (gKind === "wish") wishList(s);
+  if (gKind === "wish") { wishList(s); wishDraft(s); }
+  const wd = (s.wish_draft || {}).status || "";
+  if (wishWas === "working" && wd === "done") toast("✨ Forslaget til dit ønske er klar");
+  wishWas = wd;
   if (gKind === "stop") stopMenu(s, true);
   tdAuto(s);
 }
@@ -7070,23 +7120,61 @@ function ptipRender(s){
 }
 // ---------------------------------------------------------------- 💡 feature wishes for the planner
 let wishEdit = null;   // id of the wish being changed
+let wishWas = "";      // status of the planner's proposal at the last poll
 $("#wishb").onclick = () => { if (!state) return;
   wishEdit = null;
   openG("wish", "💡 Ønsk en ny funktion", `<textarea id="wisht" maxlength="2000" placeholder="Fx: Mulighed for at udskrive loggen som PDF, eller en indstilling i ⚙ for hvor ofte radaren måler"></textarea>` +
     `<div class="gnote">Planlæggeren tager ønsket med, når den planlægger næste milepæl, og laver opgaver med kode, test og ` +
     `dokumentation til det. Du godkender milepælen som altid. Planlagte ønsker skrives ind i projektets mål, så de bliver ved med at virke.</div>` +
-    `<button class="pri gbtn" id="wishs">Send ønsket</button><div id="wishl"></div>`);
-  wishList(state);
+    `<div class="wbtns"><button class="gbtn ask" id="wisha" title="Planlæggeren skriver ønsket om til en præcis bestilling, som du kan rette, før den sendes">✨ Gør ønsket mere præcist</button>` +
+    `<button class="pri gbtn" id="wishs">Send ønsket</button></div><div id="wishd"></div><div id="wishl"></div>`);
+  wishList(state); wishDraft(state);
+  $("#wisha").onclick = async () => {
+    const t = $("#wisht").value.trim(); if (!t) return $("#wisht").focus();
+    $("#wisha").disabled = true;
+    try { const r = await post("/api/wish_draft", {text: t, id: wishEdit || ""}); state.wish_draft = r.wish_draft; wishWas = "working"; }
+    catch (e) { toast("Fejl: " + e.message); }
+    $("#wisha").disabled = false; wishDraft(state);
+  };
   $("#wishs").onclick = async () => {
     const t = $("#wisht").value.trim(); if (!t) return $("#wisht").focus();
     $("#wishs").disabled = true;
     try { const r = await post("/api/wish", wishEdit ? {action: "edit", id: wishEdit, text: t} : {text: t});
-      $("#wisht").value = ""; state.wishes = r.wishes; toast(wishEdit ? "💡 Ønsket er rettet" : "💡 Sendt – kommer med i næste milepæl");
-      wishEdit = null; $("#wishs").textContent = "Send ønsket"; wishList(state); }
+      $("#wisht").value = ""; $("#wisht").style.height = ""; state.wishes = r.wishes; toast(wishEdit ? "💡 Ønsket er rettet" : "💡 Sendt – kommer med i næste milepæl");
+      wishEdit = null; $("#wishs").textContent = "Send ønsket"; wishList(state);
+      if (state.wish_draft) wishDrop(); }
     catch (e) { toast("Fejl: " + e.message); }
     $("#wishs").disabled = false;
   };
 };
+async function wishDrop(){   // the proposal is used or not wanted
+  try { await post("/api/wish_draft", {drop: true}); if (state) { state.wish_draft = null; wishWas = ""; wishDraft(state); } }
+  catch (e) { toast("Fejl: " + e.message); }
+}
+// The planner's precise version of the wish (WISHES_DRAFT.json). Drawn only when it changes, so text can be selected.
+function wishDraft(s){
+  const e = $("#wishd"); if (!e) return;
+  const d = s.wish_draft, sig = d ? d.id + d.status : "";
+  const a = $("#wisha"), busy = !!d && d.status === "working"; a.disabled = busy;
+  if (e.dataset.sig === sig) return;
+  e.dataset.sig = sig;
+  if (!d) { e.innerHTML = ""; return; }
+  const who = {claude: "Claude", deepseek: "DeepSeek", local: "Den lokale planlægger", nvidia: "NVIDIA"}[d.planner] || "Planlæggeren";
+  if (busy) { e.innerHTML = `<div class="gnote">⏳ ${esc(who)} gør ønsket mere præcist … Du kan lukke vinduet imens.</div>`; return; }
+  if (d.status === "error") { e.innerHTML = `<div class="gnote">⚠ ${esc(who)} kunne ikke hjælpe: ${esc(d.error || "")}. Dit ønske er ikke sendt.</div>`; return; }
+  const list = (h, l, c) => (l || []).length ? `<h6${c}>${h}</h6><ul>${l.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+  e.innerHTML = `<div class="wd"><h5>✨ Forslag fra ${esc(who)}</h5><p>${esc(d.wish || "")}</p>` + list("Det har den selv valgt", d.assumptions, "") +
+    list("Det bør du tage stilling til", d.questions, ' class="q"') +
+    `<div class="wdb"><button class="pri" id="wdu">Brug forslaget</button><button id="wdx">Kassér</button></div></div>`;
+  $("#wdu").onclick = () => {   // into the text field, so it can be changed before it is sent
+    const old = (state.wishes || []).find(w => w.id === d.wish_id && (w.status === "waiting" || w.status === "deferred"));
+    wishEdit = old ? old.id : null; $("#wishs").textContent = old ? "Gem rettelsen" : "Send ønsket";
+    $("#wisht").value = d.wish; $("#wisht").style.height = "auto"; $("#wisht").style.height = Math.min(340, $("#wisht").scrollHeight + 4) + "px";
+    $("#wisht").focus(); $("#wisht").scrollIntoView({block: "center"});
+    toast((d.questions || []).length ? "Skriv dine svar ind i teksten, og send den" : "Ret teksten, hvis du vil, og send den");
+  };
+  $("#wdx").onclick = wishDrop;
+}
 function wishList(s){
   const e = $("#wishl"); if (!e) return;
   if (document.activeElement && e.contains(document.activeElement)) return;

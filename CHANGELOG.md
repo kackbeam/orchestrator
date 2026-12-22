@@ -1,5 +1,10 @@
 # Changelog
 
+## Since 1.5 (not released yet)
+
+- **Make a wish precise (💡 Ønske):** the button **✨ Gør ønsket mere præcist** sends your wish to the planner, which knows the project and writes it as a precise order. It also lists what it chose itself and what you should decide. You can change the text before you send it; nothing is sent until you do.
+- **Dark scroll bars** on the whole page.
+
 ## What's new in 1.5
 
 **New on the web page**
