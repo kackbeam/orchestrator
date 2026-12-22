@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Roll back more than one milestone:** every milestone in the Plan tab has **⏪ Rul tilbage hertil**. The files go back to
+  before that milestone, the ones after it leave the plan, and the chosen one runs again or is planned anew. Wishes built in
+  the removed milestones wait for the planner again. Git history is kept, and so is a copy of the old plan.
+- **Delete a project:** **🗑 Slet** in the project list removes a stopped project from the list, or also moves its folder to
+  the Recycle Bin. The dialog shows the size and warns about work that is not committed or pushed.
+- **Delete a task:** **🗑 Slet opgave** on a task that has not begun, also while the project runs.
 - **The planner reads the newest part of the documents:** `HANDOVER.md` and `analyse.md` grow with every milestone, and only
   the start was sent along, so in a long project the planner saw old milestones and not the current state. It now gets the
   introduction, status, next steps and the five newest milestones, plus a list of what was left out.

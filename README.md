@@ -139,6 +139,7 @@ left off.
 | 👆 **Answer from the push** | The question's choices (e.g. Yes / Commit) are buttons in the push, with one-time codes. |
 | 🧪 **Model test** | Give planner and worker models the same test tasks, score them and compare them on a leaderboard. A table compares every tested model, and **Brug de bedste** (use the best) sets the best as planner and worker. While a test runs, the model's output and reasoning are shown in a big, auto-scrolling window. During a test it warns (log, push and a short explanation) if a worker model is quiet for 3 minutes or the log shows errors. |
 | 📟 **Model status** | At the top of the page: what the worker is doing in plain words, and a bar with a clock while it waits on a job. On the right of the card, five rings: the worker's context, the graphics card's load, temperature and memory (VRAM and RAM). |
+| 🗑 **Delete a project** | **🗑 Slet** in the project picker removes a stopped project from the list, or also moves its folder to the Recycle Bin. |
 | 🔬 **Reverse engineering** | Pick a program (exe, dll, msi, apk, jar, zip …) in the project picker or at the top of the Orchestrator tab and write what you want to know. The file type picks the tool: 7-Zip unpacks, ILSpy or jadx decompiles, Ghidra analyses machine code. You choose the working folder, and each analysis gets its own subfolder in it. You also choose the planner that starts the analysis and the worker that does the tasks: DeepSeek, Claude, NVIDIA or a local model (you pick which local model). You can add your own rules for the worker. Browse works from the phone too. The program is only read, never started or installed, and missing tools are fetched with a click. Details in [Reverse Engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering). |
 | 🎤 **Speak instead of typing** | Every free text field on the page has a microphone: press it, speak Danish, and press again to stop. It uses the browser's own speech recognition (Chrome, Edge or Safari, over https or localhost), which may send the sound to the browser's maker. |
 
@@ -286,7 +287,11 @@ running and shows all projects. The interface is in Danish.
   While the planner is planning, its output is shown live at the top of the info window.
   On the current milestone, **↺ Start forfra**
   (start over) runs all its tasks again, either with the files rolled back to how they were before
-  the milestone (a new git commit; uncommitted changes are stashed) or kept as they are. See
+  the milestone (a new git commit; uncommitted changes are stashed) or kept as they are.
+  On an older milestone, **⏪ Rul tilbage hertil** (roll back to here) takes the project back to before
+  it. The milestones after it leave the plan, and the chosen one runs again or is planned anew. The old
+  work stays in git, and a copy of the plan is kept in `.orch/logs/`. A task that has not begun can be
+  removed with **🗑 Slet opgave** (delete task). See
   [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#plan).
 - **Orchestrator:** the worker's fixed rules as they are written, your own extra rules (saved with the settings and added to every worker prompt from the next attempt), the worker timeout, daily DeepSeek budget, milestone and test review on/off, max ☁ tasks per milestone, the cloud worker (on / off / cloud only), the cloud thinking level, when Claude takes over as worker after failed attempts, a cloud model pool the orchestrator picks from per cloud task, and the prompt each worker attempt got.
 - **Dokumentation:** a file tree of the project's and the orchestrator's Markdown documentation and wiki copies, with a reader for each file (see [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#dokumentation)).
@@ -528,7 +533,8 @@ NIM as the cloud worker no cost is shown (it is unknown).
 |---|---|
 | `orchestrator.py` | The orchestrator itself: commands, planning, worker, test, guard, review and commit. |
 | `webview.py` | The web view (one Python module with HTML, CSS and JS built in). |
-| `milestone_restart.py` | Starts the newest milestone over from the Plan tab, with or without rolling the project's files back. |
+| `milestone_restart.py` | Starts a milestone over from the Plan tab, and rolls the project back one or more milestones. |
+| `project_delete.py` | Removes a project from the list, and moves its folder to the Recycle Bin if you ask for it. |
 | `docfiles.py` | Lists and reads the documentation files behind the Dokumentation tab. |
 | `liveproxy.py` | Proxy between worker and Ollama, so the live view can watch the model write. |
 | `kontekst.mjs` | Shows how much context the worker has used. |

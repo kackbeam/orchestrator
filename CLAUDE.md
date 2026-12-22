@@ -23,7 +23,8 @@ runs the task's test, reviews the result and commits it. A web page shows it all
 |---|---|
 | `orchestrator.py` (~4.2k lines) | The run loop: planner classes, `run_worker`, test bridge, reviews, questions, cloud fallback, Claude worker. `python orchestrator.py run <project>`; subcommands `web`, `pause`, `svar`, `status`, `live`, `notify`. |
 | `webview.py` (~7.2k lines) | The web page (one HTML/CSS/JS string + HTTP API). Tabs Log, Live, Overvejelser (phone), Plan, Orchestrator, Dokumentation, ⚙. `read_plan()` is cached and shared: do not change what it returns. |
-| `milestone_restart.py` | "↺ Start forfra": runs the newest milestone again, with or without rolling the files back. |
+| `milestone_restart.py` | "↺ Start forfra" and "⏪ Rul tilbage hertil": runs a milestone again or has it planned anew, with the files rolled back; later milestones leave the plan. |
+| `project_delete.py` | "🗑 Slet" in the project list: off the list, or the folder to the Recycle Bin. `why_not()` lists folders that are never deleted. |
 | `docfiles.py` | Files behind the Dokumentation tab. Only documentation can be opened. |
 | `reverse.py` | "🔬 Reverse engineering": unpacks a program, picks ILSpy/jadx/Ghidra and sets up the project. |
 | `worker_score.py` | Karakter (1-10) og kort review af worker-modellen efter hver milepæl; gemmes i milepælens `worker_score`. |

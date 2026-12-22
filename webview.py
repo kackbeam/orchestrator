@@ -481,6 +481,7 @@ def project_state(orch):
                               "restarts": len(cur.get("restarts") or [])},
         "milestones_done": sum(1 for m in ms if m.get("status") == "done"),
         "repair_streak": repair_streak(ms),
+        "deleting": [x for x in read_json(orch / "DELETE_TASKS.json") or [] if isinstance(x, str)],
         "milestones": [{"number": i + 1 + int(plan.get("offset") or 0), "title": m.get("title"),
                         "status": m.get("status"), "tasks": len(m.get("tasks") or []),
                         **_ms_stats(m),
@@ -2511,14 +2512,16 @@ def kill_run(orch, reason, wait=False):
 
 
 def restart_milestone(orch, body):
-    """Stop the run if needed, start the newest milestone over, and run it. Returns (code, answer)."""
+    """Stop the run if needed, start a milestone over, and run it. Returns (code, answer)."""
     import milestone_restart as mr
     proj = orch.parent
     with _PROJ_LOCK:   # the project queue must not start another project in between
         try:
-            i = mr.info(proj)
-            if body.get("number") != i["number"]:
-                raise mr.RestartError("Milepælen er skiftet; genindlæs siden")
+            i = mr.info(proj, body.get("number"))
+            if body.get("newest", i["number"]) != i["newest"]:
+                raise mr.RestartError("Planen er ændret; genindlæs siden")
+            if (i["removed"] or body.get("replan")) and not body.get("rollback"):
+                raise mr.RestartError("En ældre milepæl kan kun startes forfra, når filerne rulles tilbage")
             if body.get("rollback") and not i["can_rollback"]:
                 raise mr.RestartError("Milepælens startpunkt findes ikke i git, så filerne kan ikke rulles tilbage")
             was_running = project_running(proj)
@@ -2527,7 +2530,8 @@ def restart_milestone(orch, body):
                     raise mr.RestartError("Kørslen viser selv denne side. Stop den først, og prøv igen")
                 if not kill_run(orch, "Stoppet, fordi milepælen startes forfra", wait=True):
                     raise mr.RestartError("Kørslen kunne ikke stoppes, så intet er ændret")
-            r = mr.restart(proj, bool(body.get("rollback")), i["number"])
+            r = mr.restart(proj, bool(body.get("rollback")), i["number"], i["newest"], bool(body.get("replan")))
+            (orch / "DELETE_TASKS.json").unlink(missing_ok=True)
         except (mr.RestartError, subprocess.TimeoutExpired, OSError) as e:
             return 409, {"error": str(e)}
         # it ran next to the other project already, so it may go on doing that
@@ -2538,6 +2542,78 @@ def restart_milestone(orch, body):
             except OSError as e:
                 return 500, {"error": f"Milepælen er nulstillet, men kørslen kunne ikke startes: {e}"}
     return 200, {"ok": True, **r, "started": not busy, "busy": busy}
+
+
+def delete_task(orch, body):
+    """Take a task that has not begun out of the newest milestone. Returns (code, answer)."""
+    tid = str(body.get("id") or "")
+    f = orch / "DELETE_TASKS.json"
+    with _PROJ_LOCK:
+        plan = read_json(orch / "plan.json") or {}     # a copy of its own: read_plan() is shared
+        tasks = ((plan.get("milestones") or [{}])[-1].get("tasks")) or []
+        t = next((t for t in tasks if t.get("id") == tid), None)
+        if t is None:
+            return 404, {"error": "Opgaven findes ikke i den nyeste milepæl"}
+        if t.get("status") != "pending":
+            return 409, {"error": "Kun en opgave, der ikke er færdig, kan slettes"}
+        queued = [x for x in read_json(f) or [] if isinstance(x, str)] if f.exists() else []
+        if len([x for x in tasks if x.get("id") not in queued]) < 2:
+            return 409, {"error": "Det er milepælens eneste opgave. Brug ⏪ på milepælen, og få den planlagt på ny"}
+        if project_running(orch.parent):      # the run has the plan in memory; it does it before the next task
+            if t.get("in_progress"):
+                return 409, {"error": "Workeren arbejder på opgaven nu"}
+            _exclude(orch.parent, ".orch/DELETE*")
+            _write_json(f, sorted({*queued, tid}))
+            return 200, {"ok": True, "later": True}
+        tasks.remove(t)
+        _write_json(orch / "plan.json", plan)
+    return 200, {"ok": True, "later": False}
+
+
+def _write_json(f, data):
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, f)
+
+
+def remove_project(handler, pid, files):
+    """Take a stopped project off the list; with `files` its folder goes to the Recycle Bin first."""
+    import project_delete as pd
+    with _PROJ_LOCK:      # nothing may start it meanwhile
+        lst = dict(projects(handler.orch))
+        target = lst.get(pid)
+        if target is None:
+            return 404, {"error": "ukendt projekt"}
+        if project_running(target):
+            return 409, {"error": f"{target.name} kører. Stop det først"}
+        if files:
+            no = pd.why_not(target, [d for i, d in lst.items() if i != pid])
+            if no:
+                return 409, {"error": f"{no}, så den slettes ikke herfra"}
+            try:
+                pd.recycle(target)
+            except (pd.DeleteError, OSError) as e:
+                return 409, {"error": str(e)}
+        d = read_json(PROJECTS_FILE) or {}
+        d["projects"] = [x for x in d.get("projects") or [] if not isinstance(x, dict) or not x.get("path")
+                         or project_id(x["path"]) != pid]
+        _write_json(PROJECTS_FILE, d)
+        if (read_json(QUEUE_FILE) or {}).get("id") == pid:
+            cancel_queue()
+        cls = type(handler)      # a page started for this project alone no longer has one of its own
+        for k in ("orch", "orch_default"):
+            if getattr(cls, k, None) and Path(getattr(cls, k)).parent.resolve() == target:
+                setattr(cls, k, None)
+    line_edit(pid, "remove")
+    return 200, {"ok": True, "name": target.name, "files": bool(files)}
+
+
+def cancel_queue():
+    q = read_json(QUEUE_FILE) or {}
+    QUEUE_FILE.unlink(missing_ok=True)
+    if q.get("paused_by_queue") and q.get("after"):   # undo the pause we added for it
+        for p in (Path(q["after"]) / ".orch").glob("PAUSE*"):
+            p.unlink(missing_ok=True)
 
 
 def run_queue(finished=None):
@@ -2736,6 +2812,12 @@ def _route_get(self):
             return self._send(200, reverse_info(self))
         if u.path == "/api/projects":
             return self._send(200, projects_info(self.orch))
+        if u.path == "/api/project-remove":     # what is in the folder, for the dialog
+            import project_delete
+            lst, pid = dict(projects(self.orch)), (q.get("id") or [""])[0]
+            if pid not in lst:
+                return self._send(404, {"error": "ukendt projekt"})
+            return self._send(200, project_delete.info(lst[pid], [d for i, d in lst.items() if i != pid]))
         if self.orch is None:
             if u.path == "/" and how != "url":
                 return self._send(200, NO_PROJECT, "text/html; charset=utf-8")
@@ -2793,7 +2875,7 @@ def _route_get(self):
         if u.path == "/api/milestone-restart":
             import milestone_restart as mr
             try:
-                return self._send(200, mr.info(self.orch.parent))
+                return self._send(200, mr.info(self.orch.parent, (q.get("n") or [None])[0]))
             except (mr.RestartError, subprocess.TimeoutExpired, OSError) as e:
                 return self._send(409, {"error": str(e)})
         if u.path == "/api/todo":
@@ -2917,7 +2999,7 @@ def _route_post(self):
         if u.path.startswith("/api/reverse/"):
             code, out = reverse_post(self, u.path, body if isinstance(body, dict) else {})
             return self._send(code, out)
-        if u.path in ("/api/select", "/api/start", "/api/start-cancel", "/api/project-pause", "/api/line"):
+        if u.path in ("/api/select", "/api/start", "/api/start-cancel", "/api/project-pause", "/api/line", "/api/project-remove"):
             return _route_projects(self, u.path, body if isinstance(body, dict) else {})
         orch = self.orch
         if orch is None:
@@ -2940,6 +3022,9 @@ def _route_post(self):
                 return self._send(400, {"error": "tom besked"})
             tip_add(orch, text, remove=rm or None)
             return self._send(200, {"ok": True, "tips": tips_state(orch)})
+        if u.path == "/api/task-delete":
+            code, out = delete_task(orch, body if isinstance(body, dict) else {})
+            return self._send(code, out)
         if u.path == "/api/planner_tip":
             cur = planner_tip_state(orch)
             if cur and cur.get("status") == "working":
@@ -3045,15 +3130,14 @@ def _route_projects(self, path, body):
     lst = dict(projects(self.orch))
     pid = str(body.get("id") or "")
     if path == "/api/start-cancel":
-        q = read_json(QUEUE_FILE) or {}
-        QUEUE_FILE.unlink(missing_ok=True)
-        if q.get("paused_by_queue") and q.get("after"):   # undo the pause we added for it
-            for p in (Path(q["after"]) / ".orch").glob("PAUSE*"):
-                p.unlink(missing_ok=True)
+        cancel_queue()
         return self._send(200, {"ok": True})
     if pid not in lst:
         return self._send(404, {"error": "ukendt projekt"})
     target = lst[pid]
+    if path == "/api/project-remove":
+        code, out = remove_project(self, pid, body.get("files") is True)
+        return self._send(code, out)
     if path == "/api/line":
         act = str(body.get("action") or "")
         if act not in ("add", "remove", "up"):
@@ -3322,6 +3406,7 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 .pjr .b button{font-size:14px;padding:7px 12px;border-radius:10px;border:1px solid var(--line);
   background:#262a31;color:var(--text);cursor:pointer}
 .pjr .b button.go{background:#1f3a29;border-color:#2f6b45;color:var(--green)}
+.pjr .b button.rm{margin-left:auto;color:var(--dim)}
 .pjr .b button.pz{background:#3d3418;border-color:#6b5720;color:var(--amber)}
 #revbtn{display:block;width:100%;margin:0 0 10px;padding:11px;border-radius:12px;font-size:14px}
 .rev label{display:block;font-size:12.5px;color:var(--dim);margin:12px 2px 5px}
@@ -4956,6 +5041,7 @@ async function pjLoad(){
     if (p.queued) btns.push(`<button data-a="uncue">✕ Fortryd kø</button>`);
     if (p.status !== "stop") btns.push(p.pause ? `<button data-a="unpause">▶ Fortryd pause</button>`
                                                : `<button class="pz" data-a="pause">⏸ Pause</button>`);
+    if (p.status === "stop" && !p.queued && !p.line) btns.push(`<button class="rm" data-a="remove" title="Fjern projektet fra listen, eller slet det">🗑 Slet</button>`);
     return `<div class="pjr${p.current ? " cur" : ""}" data-id="${p.id}" data-name="${esc(p.name)}">
       <div class="t"><span class="n">${esc(p.name)}</span><span class="pill ${cls}">${ic} ${st}</span></div>
       <div class="m">${esc(p.ms)}${p.all_done && p.status === "stop" ? " · ✅ milepæl færdig" : ""}${p.queued ? " · ⏳ i kø" : ""}${p.line ? ` · ⏳ nr. ${p.line} i køen` : ""}</div>
@@ -4993,6 +5079,7 @@ $("#pjl").addEventListener("click", async ev => {
     if (a === "lineadd") { await post("/api/line", {id, action: "add"}); toast(`⏳ ${name} starter af sig selv, når det kørende projekt stopper`); }
     if (a === "linerm") { await post("/api/line", {id, action: "remove"}); toast(`${name} er taget ud af køen`); }
     if (a === "lineup") { await post("/api/line", {id, action: "up"}); }
+    if (a === "remove") { await removeProject(id, name); }
     if (a === "start") {
       const r = await startProject(id, name);
       if (!r) { b.disabled = false; return; }
@@ -5004,6 +5091,40 @@ $("#pjl").addEventListener("click", async ev => {
 });
 setInterval(() => { if (!document.hidden) pjLoad(); }, 5000);
 pjLoad();
+// Choices where the first press only arms a button and the second one does it
+function armGopts(ask, run){
+  let armed = null, at = 0;
+  $("#gbody").querySelectorAll(".gopt").forEach(b => { const label = b.querySelector("b"), txt = label.textContent; b.onclick = async () => {
+    if (armed !== b) {
+      $("#gbody").querySelectorAll(".gopt.armed").forEach(x => { x.classList.remove("armed"); x.querySelector("b").textContent = x.dataset.txt; });
+      armed = b; at = Date.now(); b.dataset.txt = txt; b.classList.add("armed"); label.textContent = ask(b); return;
+    }
+    if (Date.now() - at < 600) return;
+    $("#gbody").querySelectorAll(".gopt").forEach(x => x.disabled = true);
+    await run(b, label);
+  }; });
+}
+const gOpt = (k, ic, b, sub, off) => `<button class="gopt" data-r="${k}"${off ? " disabled" : ""}><span class="gi">${ic}</span><span style="flex:1;min-width:0"><b>${b}</b><small>${sub}</small></span></button>`;
+async function removeProject(id, name){
+  const r = await fetch("/api/project-remove?id=" + encodeURIComponent(id), {cache: "no-store"}), d = await r.json();
+  if (!r.ok) throw new Error(d.error || r.status);
+  const mb = d.size / 1048576, size = mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : mb >= 1 ? Math.round(mb) + " MB" : "under 1 MB";
+  const warn = [d.uncommitted ? `${cnt(d.uncommitted, "ændring", "ændringer")}, der ikke er committet` : "", d.unpushed ? `${cnt(d.unpushed, "commit", "commits")}, der ikke er pushet` : "",
+    d.remote ? "" : "ingen kopi på GitHub eller et andet sted, som git kender"].filter(Boolean);
+  pjOpen(false);
+  openG("rmproj", `🗑 Slet ${name}`, `<div class="gnote">${esc(d.path)}<br>${d.more ? "Mindst " : ""}${cnt(d.files, "fil", "filer")}, ${size}</div>` +
+    gOpt("0", "📋", "Fjern kun fra listen", "Alle filer bliver liggende. Projektet kommer på listen igen, næste gang det køres") +
+    gOpt("1", "🗑", "Slet også mappen", d.why_not ? esc(d.why_not) + ", så den kan ikke slettes herfra" : "Hele mappen lægges i Papirkurven på pc'en, og derfra kan den gendannes", !!d.why_not) +
+    (warn.length && !d.why_not ? `<div class="gnote">⚠ Mappen har ${warn.join(" og ")}.</div>` : ""));
+  armGopts(b => b.dataset.r === "1" ? "⚠ Tryk igen for at slette mappen" : "Tryk igen for at fjerne fra listen", async (b, label) => {
+    label.textContent = b.dataset.r === "1" ? "Flytter til Papirkurven …" : "Fjerner …";
+    try {
+      await post("/api/project-remove", {id, files: b.dataset.r === "1"});
+      toast(b.dataset.r === "1" ? `🗑 ${name} ligger i Papirkurven` : `${name} er fjernet fra listen`);
+      closeG(); if (id === PAGE_PID) setTimeout(() => location.reload(), 1200); else pjOpen(true);
+    } catch (e) { closeG(); toast("Fejl: " + e.message); }
+  });
+}
 // ---------------------------------------------------------------- 🔬 reverse engineering
 let revT = null, revSeen = "";
 const revKeep = {file: "", question: "", name: "", local: false, root: null, planner: null, plannerLocal: "", worker: null, workerLocal: "", rules: null};   // survives a redraw of the sheet
@@ -5968,6 +6089,7 @@ function planMilestone(d, s){
   const rows = ts.map(t => {
     const now = cur && cur.id === t.id, w = tWork(t, now ? s.now : 0), c = [];
     if (now) c.push(`<span class="chip live">i gang${w ? " · " + dur(w) : ""}</span>`); else if (t === nxt && isCur) c.push(`<span class="chip next">næste</span>`); else if (w && t.status !== "pending") c.push(`<span class="chip">⏱ ${dur(w)}</span>`);
+    if ((s.deleting || []).includes(t.id)) c.push(`<span class="chip warn">🗑 slettes</span>`);
     if (+t.attempts > 1) c.push(`<span class="chip warn">🔁 ${t.attempts} forsøg</span>`);
     if (t.notes.length) c.push(`<span class="chip warn">🔎 ${t.notes.length} fund</span>`);
     if (t.claude) c.push(`<span class="chip">🟠 ${esc(niceModel(t.claude))}</span>`);
@@ -5978,7 +6100,8 @@ function planMilestone(d, s){
       (now ? `<div class="now" id="pnow"></div>` : "");
   }).join("");
   return `<div class="mtop"><span class="mnum">M${d.number}</span><span class="mstat s-${esc(d.status || "")}">${esc(isCur && d.status === "approved" && !s.running ? "sat på pause" : MSTAT[d.status] || d.status || "")}</span>` +
-    (isCur && d.status !== "proposed" || d.number === pCurrent(s) && d.status === "done" ? `<button class="mredo" title="Start milepælen forfra">↺ Start forfra</button>` : "") + `</div>` +
+    (d.status === "proposed" ? "" : d.number === pCurrent(s) ? `<button class="mredo" data-redo="${d.number}" title="Start milepælen forfra">↺ Start forfra</button>`
+      : `<button class="mredo" data-redo="${d.number}" title="Bring projektet tilbage til før denne milepæl">⏪ Rul tilbage hertil</button>`) + `</div>` +
     `<h2>${esc(shortTitle(d.title, d.number))}</h2><p class="plead">${esc(lead)}</p>` +
     (d.status === "proposed" ? "" : `<div class="tiles">` + pTile(`${ok.length}/${n}`, "✅ opgaver færdige") + pTile(work ? dur(work) : "–", "⏱ arbejdstid") + (eta ? pTile("≈ " + dur(eta), "⏳ tilbage", "eta") : "") +
       pTile(tries, `🔁 forsøg i alt`, tries - ok.length > 1 ? "warn" : "") + pTile(usdTxt(usd), "💰 betalt til skyen", "usd") + `</div>`) +
@@ -6000,11 +6123,13 @@ function planTask(d, s, sel){
   const cur = s.running ? curTask(s) : null, now = cur && cur.id === d.id, w = tWork(d, now ? s.now : 0), res = tResult(d.result), tr = +d.attempts || 0;
   const ST = {done: ["bestået", "s-approved"], failed: ["fejlet", "s-failed"], skipped: ["sprunget over", "s-failed"], split: ["delt op", ""], pending: ["venter", ""]};
   const st = now ? ["i gang", "s-done"] : ST[d.status] || [d.status, ""], lost = +d.fails ? ` ${cnt(+d.fails, "test", "tests")} fejlede undervejs.` : "";
-  const lead = now ? `Workeren arbejder på opgaven nu${w ? ` og har brugt ${dur(w)}` : ""}.${tr > 1 ? ` Det er forsøg nr. ${tr}.` : ""}${lost}`
+  const del = (s.deleting || []).includes(d.id);
+  const lead = del ? "Opgaven slettes, før workeren går i gang med næste opgave." : now ? `Workeren arbejder på opgaven nu${w ? ` og har brugt ${dur(w)}` : ""}.${tr > 1 ? ` Det er forsøg nr. ${tr}.` : ""}${lost}`
     : d.status === "done" ? `Opgaven er løst, og testen bestod${tr === 1 ? " i første forsøg" : tr > 1 ? ` i forsøg nr. ${tr}` : ""}.${w ? ` Det tog ${dur(w)}.` : ""}`
     : d.status === "failed" ? `Opgaven lykkedes ikke${tr ? ` efter ${tr} forsøg` : ""}.${lost}` : d.status === "skipped" ? "Opgaven blev sprunget over."
     : d.status === "split" ? "Opgaven var for stor og blev delt op i mindre opgaver." : tr ? `Opgaven er prøvet ${tr} ${tr === 1 ? "gang" : "gange"} og fortsætter, når kørslen gør.${lost}` : "Opgaven er ikke begyndt endnu.";
-  return `<div class="mtop"><button class="pcrumb" data-m="${sel.n}">M${esc(String(d.milestone))} · ${esc(shortTitle(d.milestone_title, d.milestone))}</button><span class="mstat ${st[1]}">${esc(st[0])}</span></div>` +
+  return `<div class="mtop"><button class="pcrumb" data-m="${sel.n}">M${esc(String(d.milestone))} · ${esc(shortTitle(d.milestone_title, d.milestone))}</button><span class="mstat ${st[1]}">${esc(del ? "slettes" : st[0])}</span>` +
+    (d.status === "pending" && !now && !del && sel.n === pCurrent(s) ? `<button class="mredo" data-del="${esc(d.id)}" data-title="${esc(d.title)}">🗑 Slet opgave</button>` : "") + `</div>` +
     `<h2>${esc(d.title)}</h2><p class="plead">${esc(lead)}</p>` + (now ? `<div class="now" id="pnow"></div>` : "") +
     (tr ? `<div class="tiles">` + pTile(w ? dur(w) : "–", "⏱ arbejdstid") + pTile(tr, "🔁 forsøg", tr > 1 ? "warn" : "") + pTile(d.claude ? "🟠 " + esc(niceModel(d.claude)) : d.cloud ? "☁ Sky" : "🖥 Lokal", "model kørte her") + (+d.usd ? pTile(usdTxt(+d.usd), "💰 pris", "usd") : "") + `</div>` : "") +
     pCard("🎯", "Hvad skal opgaven opnå?", d.done_when ? `<div class="ptx">${esc(d.done_when)}</div>` : "") +
@@ -7800,36 +7925,47 @@ function stopMenu(s, refresh){
   const ti = $("#stat"); if (ti) ti.onchange = () => { if (/^\d\d:\d\d$/.test(ti.value)) ti.closest(".gopt").click(); };
 }
 // ---------------------------------------------------------------- ↺ start the milestone over
-$("#plan").addEventListener("click", e => { if (e.target.closest(".mredo")) redoMenu(); });
-async function redoMenu(){
+$("#plan").addEventListener("click", e => { const b = e.target.closest("[data-redo]"); if (b) redoMenu(+b.dataset.redo); });
+async function redoMenu(num){
   let d;
-  try { const r = await fetch("/api/milestone-restart", {cache: "no-store"}); d = await r.json(); if (!r.ok) throw new Error(d.error || r.status); }
+  try { const r = await fetch("/api/milestone-restart?n=" + num, {cache: "no-store"}); d = await r.json(); if (!r.ok) throw new Error(d.error || r.status); }
   catch (e) { return toast("Fejl: " + e.message); }
-  const run = state && state.running, n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
-  const o = (k, ic, b, sub, off) => `<button class="gopt" data-r="${k}"${off ? " disabled" : ""}><span class="gi">${ic}</span><span style="flex:1;min-width:0"><b>${b}</b><small>${sub}</small></span></button>`;
-  openG("redo", `↺ Start M${d.number} forfra`,
-    `<div class="gnote">Alle ${n(d.tasks, "opgave", "opgaver")} køres igen fra den første${d.done ? `, også ${d.done === 1 ? "den" : "de " + d.done}, der er færdig${d.done === 1 ? "" : "e"}` : ""}. Planen er den samme.` +
-    `${run ? " <b>Kørslen stoppes med det samme</b> og startes igen." : " Kørslen startes bagefter."}</div>` +
-    o("1", "⏪", "Rul filerne tilbage", d.can_rollback ? `Projektet bliver, som det var før milepælen (${n(d.files, "fil", "filer")}). Det gamle arbejde ligger stadig i git` : "Kan ikke bruges: milepælens startpunkt findes ikke i git", !d.can_rollback) +
-    o("0", "📁", "Behold filerne", "Opgaverne køres igen oven på det, der allerede er lavet") +
-    (d.foreign_count ? `<div class="gnote">⚠ Ruller du tilbage, fjernes også ${n(d.foreign_count, "commit", "commits")}, som orchestratoren ikke har lavet:<br>${d.foreign.map(esc).join("<br>")}</div>` : "") +
+  const run = state && state.running, old = d.removed.length > 0, back = n => `Projektet bliver, som det var før M${d.number} (${cnt(d.files, "fil", "filer")})${n}`;
+  const no = "Kan ikke bruges: milepælens startpunkt findes ikke i git";
+  openG("redo", old ? `⏪ Rul tilbage til M${d.number}` : `↺ Start M${d.number} forfra`,
+    (old ? `<div class="gnote">Filerne kommer tilbage til før M${d.number}, og ${d.removed.length === 1 ? "milepælen efter den" : `de ${d.removed.length} milepæle efter den`} går ud af planen, fordi ${d.removed.length === 1 ? "den bygger" : "de bygger"} på den:<br>${d.removed.map(x => `<b>M${x.number}</b> ${esc(shortTitle(x.title, x.number))}`).join("<br>")}</div>`
+      : `<div class="gnote">Alle ${cnt(d.tasks, "opgave", "opgaver")} køres igen fra den første${d.done ? `, også ${d.done === 1 ? "den" : "de " + d.done}, der er færdig${d.done === 1 ? "" : "e"}` : ""}.</div>`) +
+    `<div class="gnote">Det gamle arbejde ligger stadig i git.${run ? " <b>Kørslen stoppes med det samme</b> og startes igen." : " Kørslen startes bagefter."}</div>` +
+    gOpt("again", "⏪", old ? `Rul tilbage, og kør M${d.number} igen` : "Rul filerne tilbage", d.can_rollback ? back(". Opgaverne i milepælen er de samme") : no, !d.can_rollback) +
+    gOpt("replan", "🧠", `Rul tilbage, og planlæg M${d.number} på ny`, d.can_rollback ? back(". Planlæggeren foreslår en ny milepæl, som du godkender. Skriv gerne et 💡 ønske først") : no, !d.can_rollback) +
+    (old ? "" : gOpt("keep", "📁", "Behold filerne", "Opgaverne køres igen oven på det, der allerede er lavet")) +
+    (d.foreign_count ? `<div class="gnote">⚠ Ruller du tilbage, fjernes også ${cnt(d.foreign_count, "commit", "commits")}, som orchestratoren ikke har lavet:<br>${d.foreign.map(esc).join("<br>")}${d.foreign_count > d.foreign.length ? "<br>…" : ""}</div>` : "") +
     (d.dirty ? `<div class="gnote">Der er ændringer, som ikke er committet. Ved tilbagerulning gemmes de med git stash.</div>` : ""));
-  let armed = null, at = 0;
-  $("#gbody").querySelectorAll(".gopt").forEach(b => { const label = b.querySelector("b"), txt = label.textContent; b.onclick = async () => {
-    if (armed !== b) {   // first press only arms it
-      $("#gbody").querySelectorAll(".gopt.armed").forEach(x => { x.classList.remove("armed"); x.querySelector("b").textContent = x.dataset.txt; });
-      armed = b; at = Date.now(); b.dataset.txt = txt; b.classList.add("armed"); label.textContent = "⚠ Tryk igen for at starte forfra"; return;
-    }
-    if (Date.now() - at < 600) return;
-    $("#gbody").querySelectorAll(".gopt").forEach(x => x.disabled = true); label.textContent = "Starter forfra …";
+  armGopts(b => b.dataset.r === "keep" ? "⚠ Tryk igen for at starte forfra" : "⚠ Tryk igen for at rulle tilbage", async (b, label) => {
+    const k = b.dataset.r;
+    label.textContent = k === "keep" ? "Starter forfra …" : "Ruller tilbage …";
     try {
-      const r = await post("/api/milestone-restart", {number: d.number, rollback: b.dataset.r === "1"});
+      const r = await post("/api/milestone-restart", {number: d.number, newest: d.newest, rollback: k !== "keep", replan: k === "replan"});
       closeG(); if (r.started) startClicked = Date.now();
-      toast(r.started ? `↺ M${r.number} starter forfra i et nyt vindue på pc'en` : `↺ M${r.number} er nulstillet. ${r.busy} kører, så tryk ▶ Start, når den er færdig`);
+      pSel = null;
+      toast((k === "replan" ? `⏪ Rullet tilbage til før M${r.number}` : `↺ M${r.number} er nulstillet`) + (r.started ? ". Kørslen starter i et nyt vindue på pc'en" : `. ${r.busy} kører, så tryk ▶ Start, når den er færdig`));
     } catch (e) { closeG(); toast("Fejl: " + e.message); }
     setTimeout(poll, 800);
-  }; });
+  });
 }
+// ---------------------------------------------------------------- 🗑 take a task out of the plan
+$("#plan").addEventListener("click", e => {
+  const b = e.target.closest("[data-del]"); if (!b) return;
+  const id = b.dataset.del;
+  openG("deltask", `🗑 Slet opgaven`, `<div class="gnote"><b>${esc(b.dataset.title)}</b></div>` +
+    gOpt("1", "🗑", "Slet opgaven fra planen", state && state.running ? "Den fjernes, før workeren går i gang med næste opgave" : "Den bliver ikke lavet") +
+    `<div class="gnote">Bygger en senere opgave eller milepælens samlede test på den, kan den fejle bagefter.</div>`);
+  armGopts(() => "⚠ Tryk igen for at slette", async () => {
+    try { const r = await post("/api/task-delete", {id}); toast(r.later ? "🗑 Opgaven slettes, før næste opgave går i gang" : "🗑 Opgaven er slettet"); pSel = null; }
+    catch (err) { toast("Fejl: " + err.message); }
+    closeG(); setTimeout(poll, 300);
+  });
+});
 // ---------------------------------------------------------------- 📝 tips to the worker
 $("#tipb").onclick = () => { if (!state) return;
   openG("tip", "📝 Tip og besked til workeren", `<div class="ptipbox"><input id="ptipq" maxlength="1000" placeholder="Valgfrit spørgsmål til planlæggeren (ellers får du det vigtigste tip)"><button class="gbtn" id="ptipask">💡 Bed planlæggeren om et tip</button><div id="ptip"></div></div><textarea id="tipt" maxlength="1500" placeholder="Fx: Brug den eksisterende Gem-Log i stedet for at skrive en ny"></textarea>` +

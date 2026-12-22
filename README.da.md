@@ -138,6 +138,7 @@ hvor du slap.
 | 👆 **Svar fra push** | Spørgsmålets valg (fx Ja / Commit) er knapper i push-beskeden, med engangskoder. |
 | 🧪 **Modeltest** | Giv planlægger- og worker-modeller de samme testopgaver, få point og sammenlign dem på en resultattavle. En tabel sammenligner alle testede modeller, og **Brug de bedste** sætter de bedste som planlægger og worker. Mens en test kører, vises modellens output og reasoning i et stort, automatisk rullende vindue. Undervejs advarer den (log, push og en kort forklaring), hvis en worker-model er stille i 3 min., eller loggen viser fejl. |
 | 📟 **Modelstatus** | Øverst på siden: hvad workeren laver i almindeligt sprog, og en bjælke med ur, når den venter på et job. Til højre i kortet fem ringe: workerens kontekst, grafikkortets belastning, temperatur og hukommelse (VRAM og RAM). |
+| 🗑 **Slet et projekt** | **🗑 Slet** i projektvælgeren fjerner et stoppet projekt fra listen eller lægger også dets mappe i Papirkurven. |
 | 🔬 **Reverse engineering** | Vælg et program (exe, dll, msi, apk, jar, zip …) i projektvælgeren eller øverst på Orchestrator-fanen, og skriv, hvad du vil vide. Filtypen vælger værktøjet: 7-Zip pakker ud, ILSpy eller jadx oversætter til kildekode, Ghidra analyserer maskinkode. Du vælger selv arbejdsmappen, og hver analyse får sin egen undermappe i den. Du vælger også, hvilken planlægger der starter analysen, og hvilken worker der løser opgaverne: DeepSeek, Claude, NVIDIA eller en lokal model (du vælger selv hvilken lokal model). Du kan skrive dine egne regler til workeren. Browse virker også fra telefonen. Programmet bliver kun læst, aldrig startet eller installeret, og manglende værktøjer hentes med et klik. Mere i [Reverse engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering-da). |
 | 🎤 **Tal i stedet for at skrive** | Alle felter til fri tekst på siden har en mikrofon: tryk på den, tal dansk, og tryk igen for at stoppe. Den bruger browserens egen talegenkendelse (Chrome, Edge eller Safari, via https eller localhost), som kan sende lyden til browserens producent. |
 
@@ -281,7 +282,11 @@ viser alle projekter.
   detaljer. Mens planlæggeren planlægger, vises dens output live øverst i infovinduet.
   På den aktuelle milepæl kører **↺ Start forfra**
   alle dens opgaver igen, enten med filerne rullet tilbage til før milepælen (et nyt
-  git-commit; ændringer uden commit gemmes med git stash) eller som de er. Se
+  git-commit; ændringer uden commit gemmes med git stash) eller som de er.
+  På en ældre milepæl bringer **⏪ Rul tilbage hertil** projektet tilbage til før den.
+  Milepælene efter den går ud af planen, og den valgte køres igen eller planlægges på ny. Det gamle
+  arbejde bliver i git, og en kopi af planen gemmes i `.orch/logs/`. En opgave, der ikke er begyndt,
+  kan fjernes med **🗑 Slet opgave**. Se
   [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#plan).
 - **Orchestrator:** workerens faste regler som de står, dine egne ekstra regler (gemmes med indstillingerne og føjes til hver worker-prompt fra næste forsøg), worker-timeout, dagsbudget for DeepSeek, milepæls- og test-review til/fra, højst antal ☁-opgaver pr. milepæl, cloud-worker (Til / Fra / Kun sky), cloud-tænkning, hvornår Claude tager over som worker efter fejlede forsøg, en cloud-modelpulje, som orchestratoren vælger model fra pr. cloud-opgave, og prompten, som hvert worker-forsøg fik.
 - **Dokumentation:** et filtræ over projektets og orchestratorens Markdown-dokumentation og wiki-kopier med en læsevisning til hver fil (se [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#dokumentation)).
@@ -519,7 +524,8 @@ cloud-worker vises ingen pris (den er ukendt).
 |---|---|
 | `orchestrator.py` | Selve orchestratoren: kommandoer, planlægning, worker, test, vagt, review og commit. |
 | `webview.py` | Websiden (ét Python-modul med HTML, CSS og JS indbygget). |
-| `milestone_restart.py` | Starter den nyeste milepæl forfra fra Plan-fanen, med eller uden at rulle projektets filer tilbage. |
+| `milestone_restart.py` | Starter en milepæl forfra fra Plan-fanen og ruller projektet en eller flere milepæle tilbage. |
+| `project_delete.py` | Fjerner et projekt fra listen og lægger dets mappe i Papirkurven, hvis du beder om det. |
 | `docfiles.py` | Viser og læser dokumentationsfilerne bag Dokumentation-fanen. |
 | `liveproxy.py` | Proxy mellem worker og Ollama, så live-visningen kan se modellen skrive. |
 | `kontekst.mjs` | Viser, hvor meget kontekst workeren har brugt. |

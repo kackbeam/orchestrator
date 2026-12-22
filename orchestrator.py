@@ -1696,10 +1696,27 @@ def exclude_pause_file(st):
     have = read(ex)
     add = [p for p in (".orch/PAUSE*", ".orch/SVAR*", ".orch/QUESTION*", ".orch/RUN.*", ".orch/settings*",
                        ".orch/TIPS*", ".orch/STOP*", ".orch/WISHES*", ".orch/*.tmp",
-                       ".orch/USER_NOTE*") if p not in have]
+                       ".orch/USER_NOTE*", ".orch/DELETE*") if p not in have]
     if add:
         with open(ex, "a", encoding="utf-8") as f:
             f.write("\n" + "\n".join(add) + "\n")
+
+
+def delete_tasks(st, m):
+    """Tasks the user deleted on the web page while the project ran (.orch/DELETE_TASKS.json: [task ids]).
+    Applied between tasks; one that has already ended stays."""
+    f = st.dir / "DELETE_TASKS.json"
+    try:
+        ids = {str(x) for x in json.loads(f.read_text(encoding="utf-8"))}
+    except (OSError, ValueError, TypeError):
+        return
+    gone = [t for t in m["tasks"] if t.get("id") in ids and t["status"] == "pending"]
+    if gone and len(gone) < len(m["tasks"]):
+        m["tasks"][:] = [t for t in m["tasks"] if t not in gone]
+        st.save()
+        for t in gone:
+            say(f"🗑 {t['id']} er slettet af brugeren: {t.get('title', '')}")
+    f.unlink(missing_ok=True)
 
 
 def stop_request(st):
@@ -4744,7 +4761,13 @@ def cmd_run(st, planner):
         if not m.get("base") and all(t["status"] == "pending" for t in m["tasks"]):
             m["base"] = git(st.proj, "rev-parse", "HEAD", check=False)
             st.save()
-        for t in m["tasks"]:
+        tried = []
+        while True:   # the list may change between two tasks: a split adds some, the user deletes some
+            delete_tasks(st, m)
+            t = next((t for t in m["tasks"] if t["status"] == "pending" and not any(t is x for x in tried)), None)
+            if t is None:
+                break
+            tried.append(t)
             if t["status"] == "pending":
                 if check_pause(st):
                     return
