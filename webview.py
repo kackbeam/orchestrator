@@ -1277,7 +1277,7 @@ def speed_info():
                     "tps": round(sum(r["tps"] for r in ok) / len(ok), 1) if ok else None,
                     "t_first": round(sum(r.get("t_first") or 0 for r in ok) / len(ok), 1) if ok else None, **latest})
     res.sort(key=lambda x: -(x["tps"] or 0))
-    return {"running": running, "runs": st.get("runs"), "started": st.get("started"), "models": st.get("models"), "log": log, "results": res}
+    return {"auto": speed_auto(), "running": running, "runs": st.get("runs"), "started": st.get("started"), "models": st.get("models"), "log": log, "results": res}
 
 
 def speed_start(body):
@@ -1306,6 +1306,59 @@ def speed_start(body):
                                                               "models": models + ([local] if local else []),
                                                               "runs": runs}), encoding="utf-8")
     return 200, "Hastighedstesten er startet"
+
+
+SPEED_AUTO_HOURS = 8
+
+
+def speed_auto():
+    """The rule "test the free NVIDIA models every 8 hours": on/off, the last full test and the next one."""
+    a = read_json(BENCH_DIR / "speed_auto.json") or {}
+    st = read_json(BENCH_DIR / "speed_status.json") or {}
+    last = float(a.get("last") or 0)
+    if set(CLOUD_MODELS["nvidia"]) <= set(st.get("models") or []):   # a full test started by hand counts too
+        last = max(last, float(st.get("started") or 0))
+    return {"on": bool(a.get("on")), "hours": SPEED_AUTO_HOURS, "last": last, "next": last + SPEED_AUTO_HOURS * 3600}
+
+
+def speed_auto_write(on, last):
+    BENCH_DIR.mkdir(exist_ok=True)
+    tmp = BENCH_DIR / "speed_auto.tmp"
+    tmp.write_text(json.dumps({"on": bool(on), "last": last}), encoding="utf-8")
+    os.replace(tmp, BENCH_DIR / "speed_auto.json")
+
+
+def speed_auto_set(body):
+    on = bool(body.get("on"))
+    speed_auto_write(on, speed_auto()["last"])
+    return 200, "Automatisk hastighedstest er slået " + ("til" if on else "fra")
+
+
+def speed_auto_check(now=None):
+    """Start the test when it is due. Waits while a model test or another speed test runs."""
+    now = now or time.time()
+    a = speed_auto()
+    if not a["on"] or now < a["next"]:
+        return False
+    st = read_json(BENCH_DIR / "status.json") or {}
+    if (st.get("running") and pid_alive(st.get("pid"))) or queue_read()["items"]:
+        return False
+    if speed_start({"models": list(CLOUD_MODELS["nvidia"]), "runs": 3})[0] != 200:
+        return False
+    speed_auto_write(True, now)
+    return True
+
+
+def speed_auto_loop():
+    while True:
+        t = time.time()
+        time.sleep(60)
+        if time.time() - t > 180:   # the PC has slept: give the network a minute first
+            continue
+        try:
+            speed_auto_check()
+        except Exception:
+            pass
 
 
 def speed_stop():
@@ -2817,9 +2870,9 @@ def _route_post(self):
                          queue_add(b) if u.path == "/api/bench-queue-add" else
                          queue_clear() if u.path == "/api/bench-queue-clear" else bench_stop())
             return self._send(code, {"ok": code == 200, "message": msg, "error": None if code == 200 else msg})
-        if u.path in ("/api/speed-start", "/api/speed-stop"):
+        if u.path in ("/api/speed-start", "/api/speed-stop", "/api/speed-auto"):
             b = body if isinstance(body, dict) else {}
-            code, msg = speed_start(b) if u.path == "/api/speed-start" else speed_stop()
+            code, msg = speed_start(b) if u.path == "/api/speed-start" else speed_auto_set(b) if u.path == "/api/speed-auto" else speed_stop()
             return self._send(code, {"ok": code == 200, "message": msg, "error": None if code == 200 else msg})
         if u.path.startswith("/api/reverse/"):
             code, out = reverse_post(self, u.path, body if isinstance(body, dict) else {})
@@ -3092,6 +3145,7 @@ def serve(orch, port=DEFAULT_PORT, host=DEFAULT_HOST):
     srv = cls((host, port), h)
     srv.daemon_threads = True
     threading.Thread(target=bench_queue_loop, daemon=True, name="benchqueue").start()   # every web start, incl. "web --wait"
+    threading.Thread(target=speed_auto_loop, daemon=True, name="speedauto").start()
     return srv
 
 
@@ -3633,6 +3687,7 @@ b.mdl{font-weight:600}
 #pinfo h2{font-size:24px;line-height:1.28;margin:4px 0 8px;overflow-wrap:anywhere} #pinfo .plead{font-size:16px;line-height:1.55;color:#ccd4de;margin:0 0 4px;overflow-wrap:anywhere}
 #pinfo .tile{padding:11px 13px;border-radius:13px} #pinfo .tile b{font-size:20px} #pinfo .tile small{font-size:12.5px;margin-top:2px}
 .pc{margin-top:14px;padding:14px 16px 15px;border-radius:14px;background:#171b21;border:1px solid var(--line);box-shadow:0 2px 8px #0003}
+.s1a{display:flex;gap:10px;align-items:flex-start;margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:13.5px;cursor:pointer} .s1a input{margin-top:3px;flex:none} .s1a small{display:block;color:var(--dim);font-size:12px;margin-top:2px}
 .plv pre{margin:0;height:min(52vh,520px);overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12.5px;line-height:1.5;color:#c9d2dc;background:#101318;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .plv.busy{border-color:#3d5a78} .plv.busy h3 i{animation:pulse 1.6s ease-in-out infinite}
 .pc h3{display:flex;align-items:baseline;gap:8px;margin:0 0 9px;font-size:16px} .pc h3 i{font-style:normal} .pc h3 small{margin-left:auto;font-size:12px;font-weight:400;color:var(--dim)}
@@ -6871,9 +6926,19 @@ function renderSpeed1(){
       }
     }
   }
+  const au = speedData.auto;
+  if (au) {
+    const d = new Date(au.next * 1000), day = d.toDateString() === new Date().toDateString() ? "" : ` ${d.getDate()}/${d.getMonth() + 1}`;
+    h += `<label class="s1a"><input type="checkbox" id="s1auto"${au.on ? " checked" : ""}><span>Test alle gratis NVIDIA-modeller hver ${au.hours}. time` +
+      `<small>${!au.on ? "Slået fra." : d <= new Date() ? "Starter om lidt." : `Næste test${day} kl. ${d.toLocaleTimeString("da-DK", {hour: "2-digit", minute: "2-digit"})}.`} Tager 5-20 minutter. Kræver, at pc'en er tændt.</small></span></label>`;
+  }
   if (h === e._last) return;
   const sp = scrollParent(e), keep = sp.scrollTop;
   e._last = h; e.innerHTML = h; sp.scrollTop = keep; speed1Tick();
+  if ($("#s1auto")) $("#s1auto").onchange = async ev => {
+    try { const r = await post("/api/speed-auto", {on: ev.target.checked}); toast("✔ " + r.message); } catch (x) { toast("Fejl: " + x.message); }
+    e._last = ""; loadSpeed();
+  };
   if ($("#s1see")) $("#s1see").onclick = () => { try { localStorage.orchSpeed1 = speedData.models[0]; } catch (x) {} renderSpeed1(); };
   $("#s1m").onchange = ev => { try { localStorage.orchSpeed1 = ev.target.value; } catch (x) {} ev.target.blur(); renderSpeed1(); };
   if ($("#s1go")) $("#s1go").onclick = async ev => {
