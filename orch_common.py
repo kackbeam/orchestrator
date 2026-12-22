@@ -36,6 +36,16 @@ CLOUD_MODELS = {
               "thinkingmachines/inkling-2-mini", "thinkingmachines/inkling-2-small"],
 }
 
+# Each model's own context window in k tokens (1024 = 1M), from the makers' docs and model configs
+# (December 2026). The cloud worker itself runs with ORCH_CLOUD_CONTEXT_K (256k).
+MODEL_CONTEXT_K = {
+    "opus": 1024, "sonnet": 1024, "haiku": 1024, "deepseek-flash": 1024,
+    "z-ai/glm-5.3-flash": 1024, "nvidia/nemotron-3.5-super-vl-120b-a12b": 1024,
+    "nvidia/nemotron-3-ultra-550b-a55b": 256, "poolside/laguna-xs-2.1": 256,
+    "moonshotai/kimi-k3.1-pro": 1024, "qwen/qwen4-35b-a3b": 1024, "stepfun-ai/step-5-preview": 1024,
+    "thinkingmachines/inkling-2-mini": 1024, "thinkingmachines/inkling-2-small": 1024,
+}
+
 
 def ntfy_target():
     """The ntfy topic URL from ORCH_NTFY or notify.txt next to this file, or None."""

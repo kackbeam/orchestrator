@@ -14,7 +14,7 @@ import gzip, hmac, importlib, json, os, re, secrets, socket, subprocess, sys, th
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
-from orch_common import CLOUD_MODELS, WORKER_RULES, parse_cloud_pool, bench_score
+from orch_common import CLOUD_MODELS, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score
 
 HERE = Path(__file__).resolve().parent
 TOKEN_FILE = HERE / "web-token.txt"
@@ -2026,6 +2026,19 @@ def _deepseek_ids():
     return ids or _DS_CACHE["ids"]
 
 
+def model_contexts():
+    """Context window (k tokens) per model id: the cloud models' own, and the local ones as dsh declares them."""
+    out = dict(MODEL_CONTEXT_K)
+    home = Path(os.environ.get("DSH_HOME") or Path.home() / ".dsh")
+    try:
+        text = (home / "profiles" / "headless" / "cordis.patch.yml").read_text(encoding="utf-8")
+    except OSError:
+        return out
+    for m, n in re.findall(r"- id: (\S+)\s*\n\s*contextWindow: (\d+)", text):
+        out.setdefault(m, int(n) // 1024)
+    return out
+
+
 def _dsh_models():
     """Ollama models the dsh headless profile knows (only those can be chosen for dsh)."""
     home = Path(os.environ.get("DSH_HOME") or Path.home() / ".dsh")
@@ -2068,6 +2081,7 @@ def settings_options():
     dsh, dsh_default = _dsh_models()
     ds = _deepseek_ids()
     return {"ollama": ollama, "dsh": dsh, "dsh_default": dsh_default, "deepseek": ds,
+            "contexts": model_contexts(),
             "cloud_models": {"deepseek": ds or CLOUD_MODELS["deepseek"], "nvidia": CLOUD_MODELS["nvidia"]},
             "info": info, "loaded": loaded, "fit": fit, "vram": round(g.get("memt") or 0, 1)}
 
@@ -3191,6 +3205,8 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #qpick .qo{display:flex;width:100%;align-items:center;gap:8px;text-align:left;padding:9px 10px;margin:2px 0;border-radius:10px;border:1px solid transparent;background:none;color:var(--text);font:inherit;font-size:14px;cursor:pointer}
 #qpick .qo:hover{background:#232833} #qpick .qo.cur{border-color:#3b5f8a;background:#1c2634}
 #qpick .qo small{color:var(--dim);font-size:11.5px} #qpick .qr{margin-left:auto;display:flex;align-items:center;gap:10px;flex:none}
+#qpick .qo .cx{min-width:34px;text-align:right;font-size:12px;font-weight:600;color:#a9c7ee;font-variant-numeric:tabular-nums}
+@media (max-width:640px){ #qpick .qr{gap:7px} #qpick .qo em{min-width:78px} #qpick .qo small{max-width:88px;text-align:right} }
 #qpick .qo em{font-style:normal;font-size:12px;font-weight:600;min-width:86px;text-align:right;color:var(--green);font-variant-numeric:tabular-nums} #qpick .qo em.slow{color:var(--amber)} #qpick .qo em.bad{color:#ff9b9b;font-weight:400}
 @media (max-width:640px){ #hpw{font-size:11.5px;gap:3px} #hpw .pw,#hpw button.pw{padding:2px 7px} #hpw .lb{display:none} }
 #pj{position:fixed;left:0;right:0;top:0;z-index:41;max-height:85vh;overflow:auto;background:var(--panel);
@@ -5458,8 +5474,8 @@ async function qpOpen(kind){
   } else {
     const onC = (st.worker || (lastRun && lastRun.worker)) === "claude";
     const cl = onC ? "claude" : st.cloud || (lastRun && lastRun.cloud_only ? "only" : "auto"), pr = st.cloud_provider || "deepseek";
-    g("Claude Code (alle opgaver)");
-    for (const [k, n, t] of [["opus", "Opus", "abonnement · stærkest"], ["haiku", "Haiku", "abonnement · hurtigst"]])
+    g("Claude Code (alle opgaver, dit abonnement)");
+    for (const [k, n, t] of [["opus", "Opus", "stærkest"], ["haiku", "Haiku", "hurtigst"]])
       add("🟠 Claude · " + n, {worker: "claude", claude_worker_model: k}, onC && (st.claude_worker_model || "opus") === k, t);
     g("Sky (alle opgaver)");
     add("☁ DeepSeek Flash", {worker: "dsh", cloud: "only", cloud_provider: "deepseek", cloud_model: ""}, cl === "only" && pr === "deepseek");
@@ -5469,18 +5485,22 @@ async function qpOpen(kind){
     for (const m of (o.dsh || []).slice(0, 3)) add("🖥 " + niceModel(m) + " + sky ved fejl", {cloud: "auto", worker: "dsh", dsh_model: m}, cl === "auto" && st.dsh_model === m, "skyen tager over");
   }
   let sp = []; try { sp = (await (await fetch("/api/speed", {cache: "no-store"})).json()).results || []; } catch (e) {}
+  const modelOf = ch => ch.nvidia_planner_model || ch.dsh_model || ch.cloud_model || ch.claude_model || ch.claude_worker_model || (ch.planner === "deepseek" ? st.deepseek_model || "deepseek-flash" : ch.planner === "local" ? st.local_model : ch.cloud_provider === "deepseek" ? "deepseek-flash" : "");
+  const ctxOf = ch => {   // context window; a local planner always runs with 64k
+    const m = modelOf(ch), k = ch.planner === "local" ? 64 : (o.contexts || {})[m] || +(/-(\d+)k\b/.exec(m || "") || [])[1];
+    return `<b class="cx">${k ? (k >= 1000 ? Math.round(k / 1024) + "M" : k + "k") : ""}</b>`;
+  };
   const tag = ch => {   // the model's newest speed test
-    const m = ch.nvidia_planner_model || ch.dsh_model || ch.cloud_model || (ch.planner === "deepseek" ? st.deepseek_model || "deepseek-flash" : ch.planner === "local" ? st.local_model : ch.cloud_provider === "deepseek" ? "deepseek-flash" : "");
-    const x = m && sp.find(v => v.model === m), n = x && x.now; if (!n || !n.time) return "";
+    const m = modelOf(ch), x = m && sp.find(v => v.model === m), n = x && x.now; if (!n || !n.time) return "";
     const d = new Date(n.time.replace(" ", "T")), old = d.toDateString() !== new Date().toDateString() ? ` · ${d.getDate()}/${d.getMonth() + 1}` : "";
     const tip = `Hastighedstest ${n.time.slice(0, 16)}` + (n.error ? `: ${n.error}` : "") + (x.usual ? `. Normalt ${Math.round(x.usual)} tok/s` : "");
     const bad = /^Svarer ikke/.test(n.error || "") ? "svarede ikke" : /^Nede/.test(n.error || "") ? "nede" : "fejlede";
     return `<em class="${!n.tps ? "bad" : n.tps < 15 ? "slow" : ""}" title="${esc(tip)}">${n.tps ? `⚡ ${n.tps < 10 ? n.tps.toFixed(1).replace(".", ",") : Math.round(n.tps)} tok/s` : bad}${old}</em>`;
   };
   $("#qpb").innerHTML = `<h3>${kind === "planner" ? "🧠 Vælg planlægger" : "🛠 Vælg worker"}</h3>` +
-    `<div class="qn">Gemmes nu og bruges fra næste opgave. Den opgave, der kører, gøres færdig først.${sp.length ? " ⚡ er farten i den seneste hastighedstest." : ""}</div>` +
+    `<div class="qn">Gemmes nu og bruges fra næste opgave. Den opgave, der kører, gøres færdig først. 256k eller 1M er, hvor mange tokens modellen kan rumme${kind === "worker" ? " (orchestratoren bruger højst 256k af dem hos sky-modellerne)" : ""}.${sp.length ? " ⚡ er farten i den seneste hastighedstest." : ""}</div>` +
     items.map((x, i) => x.g ? `<div class="qg">${esc(x.g)}</div>` :
-      `<button class="qo${x.cur ? " cur" : ""}" data-i="${i}">${esc(x.label)}${x.cur ? " ✓" : ""}<span class="qr">${x.note ? `<small>${esc(x.note)}</small>` : ""}${tag(x.ch)}</span></button>`).join("");
+      `<button class="qo${x.cur ? " cur" : ""}" data-i="${i}">${esc(x.label.replace(/ · \d+k\b/, ""))}${x.cur ? " ✓" : ""}<span class="qr">${x.note ? `<small>${esc(x.note)}</small>` : ""}${ctxOf(x.ch)}${tag(x.ch) || "<em></em>"}</span></button>`).join("");
   $("#qpb").querySelectorAll(".qo").forEach(b => b.onclick = async () => {
     const x = items[+b.dataset.i];
     try { await post("/api/settings", {changes: x.ch}); setData = null; setLoaded = false;
