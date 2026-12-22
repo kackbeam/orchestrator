@@ -75,7 +75,10 @@ flowchart TD
     R --> W
     T -->|passes| V[Test review + cheat guard]
     V -->|ok| C[git commit]
-    V -->|suspicious| A2{You decide}
+    V -->|suspicious| J{Judge}
+    J -->|clear| C
+    J -->|send back| W
+    J -->|in doubt| A2{You decide}
     A2 --> C
     C -->|next task| W
     C -->|milestone done| M[Milestone review,<br/>analyse.md + HANDOVER.md]
@@ -117,7 +120,7 @@ left off.
 | 🔁 **Retries and escalation** | After 2 local failures, the cloud worker can take over and build on the changes. If Claude Code is installed, Claude can also take over (default after 3 failures, chosen under ⚙). |
 | ☁️ **Local, cloud or mixed** | Ollama model locally, DeepSeek in the cloud, NVIDIA NIM as cloud worker or planner, or cloud only (`--cloud-only`). If NVIDIA is down, the cloud worker switches to DeepSeek for the rest of the run. |
 | 🟠 **Claude Code as worker** | Choose Claude (Opus or Haiku) as the worker for every task: it runs on your Claude subscription, with no API cost. DeepSeek is then only used for reviews. If the subscription limit is reached, the run waits; if Claude isn't signed in, it asks you. |
-| 🕵️ **Cheat guard** | Stops if test files are changed without permission, a test is turned off or checks nothing, or diagnostic/mock code shows up. |
+| 🕵️ **Cheat guard** | Stops if test files are changed without permission, a test is turned off or checks nothing, or diagnostic/mock code shows up. A judge (the planner, or Claude when the planner is local) settles the clear cases itself: it commits or sends the change back without waiting for you, and asks you in doubt. |
 | 🔍 **Review** | New tests are reviewed as soon as they pass, while the worker still has the task in mind, by DeepSeek, NVIDIA or a local model. A cloud model also reviews every finished milestone and a worker that goes in circles. |
 | 🔧 **New work or repairs** | The Plan tab shows how much of the time went to new work and how much to repairing earlier work. After two repair milestones in a row the planner is told to move the goal forward, and you are warned if it doesn't. |
 | ⭐ **Worker score** | After each milestone the worker model gets a short review and a 1–10 score, shown in the Plan tab with the counted facts behind it, in the question when the milestone is done, and under ⚙ (models in practice) with each milestone's score and review in a foldable list. Claude grades it by default (`ORCH_WORKER_SCORE`, or under ⚙); a project that keeps everything local gets a score calculated from the numbers. The judge sees the worker's whole summary and is told when nobody reviewed the work; scores from unreviewed milestones are kept apart from reviewed ones in the average, and a calculated score only counts for a model no judge has graded. The model's average across all projects is shown next to it in the worker lists. |
@@ -133,7 +136,7 @@ left off.
 | 🧭 **Ask the planner what to answer** | When the run waits for you, a button sends the question to the planner. It explains what happened, recommends an answer and marks that button. You still answer yourself. |
 | 💡 **Feature wish** | Ask for a new feature from the web view or with `ønske`. The planner takes it into the next milestone with code, test and documentation; a planned wish is written into the goal. **✨ Gør ønsket mere præcist** lets the planner turn a short wish into a precise order first, which you can change before you send it. |
 | 🌅 **Morning report** | Push and a foldable card on the web view with the night's result: passed, failed, cost and whether anything is waiting. |
-| 🧾 **Task details and timeline** | Commit diff, test output and review per task, a timeline of the attempts and one of the milestones in Plan. |
+| 🧾 **Task details and timeline** | Commit diff, test output, review and guard decisions per task, a timeline of the attempts and one of the milestones in Plan. |
 | 📜 **Orchestrator tab** | Shows the worker's fixed rules, the latest worker prompts with the worker and model each attempt got (and whether the model changed) and the worker model's learned rules (approve, edit or reject a suggested rule), lets you add your own rules to every worker attempt from the next one, and set the worker timeout, daily DeepSeek budget, milestone and test review, the worker score, learned rules, max ☁ tasks per milestone, cloud worker, cloud thinking, a cloud model pool to pick from per cloud task and when Claude takes over as worker after failures. |
 | 📄 **Documentation** | The **Dokumentation** tab shows a file tree of the project's and the orchestrator's doc files and wiki copies and reads each one: Markdown rendered, links between docs and pictures working, and a filter to find files. Only doc files can be read. |
 | ⏭️ **Project queue** | Several projects in a queue that start by themselves when the running one stops. |
@@ -422,19 +425,24 @@ a short reason, never code.
 ## Safety and control
 
 - **The test runs outside the model.** The worker cannot declare a task passed by itself.
-- **Cheat guard before commit.** The orchestrator stops and asks you if:
+- **Cheat guard before commit.** The orchestrator stops if:
   - a test file was changed without being listed in the task's files (also `*.test.*`,
     `*.spec.*`, `__tests__/`, `*_test.go`, `*Test.cs` and the like)
   - a test is turned off or checks nothing, e.g. `pytest.skip`, `xit`, `@Disabled`, `t.Skip()`
     or `assert True` (a conditional skip such as `skipif` is ordinary)
   - new lines look like temporary diagnostics, mocks or fakes
 
-  You can commit anyway, send the change back, stop, or have the chosen planner analyse it
-  (Claude is the fallback). The
-  guard only looks at what is committed now (staged vs HEAD), so commits made outside
-  the orchestrator while the task ran are named in the log and not stopped. Commits the
-  worker makes itself, although it is told not to, are recognised from its log and checked
-  like its other work.
+  A judge reads every flagged change: the planner, or Claude when the planner is local. If it
+  is sure, the change is committed or sent back to the worker without waiting for you. You
+  are asked in doubt, on a stop verdict, when a send-back has no message to the worker, when
+  the judge would commit a change where a test is deleted or turned off or a change too large
+  for it to see all of it, and when it would send the task back after the guard itself has done
+  so twice. A local planner can only recommend. You can commit anyway, send the change back,
+  stop, or have the judge analyse it. The decision is in the log and in the task's details.
+  Turn it off under ⚙ → Kontrol (`ORCH_GUARD_AUTO=0`). The guard only looks at what is
+  committed now (staged vs HEAD), so commits made outside the orchestrator while the task ran
+  are named in the log and not stopped. Commits the worker makes itself, although it is told
+  not to, are recognised from its log and checked like its other work.
 - **Test review** as soon as the worker's test passes. Important findings about the program go to
   the worker once, in the same session; findings about how documentation is tested are only noted.
   DeepSeek does it by default; NVIDIA or a local model can be chosen under ⚙ → Kontrol. Claude as
@@ -450,7 +458,10 @@ a short reason, never code.
   under `.orch/logs/`.
 - **Cloud means sharing.** In cloud tasks, the project's code is sent to the cloud worker
   (DeepSeek or NVIDIA NIM); the planner uses DeepSeek or NVIDIA NIM, and reviews use
-  DeepSeek (the test review can use NVIDIA or a local model instead). Use `--no-cloud` if the code must not leave the machine. A
+  DeepSeek (the test review can use NVIDIA or a local model instead). A change the cheat
+  guard flags is read by its judge too: the planner, or Claude when the planner is local. Use
+  `--no-cloud` if the code must not leave the machine, and turn the guard's auto-judgement
+  off under ⚙ → Kontrol (`ORCH_GUARD_AUTO=0`) when the planner is local. A
   [reverse engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering)
   project sends the decompiled code to the cloud too unless **Brug kun den lokale model** is
   ticked when it is made.
@@ -507,6 +518,7 @@ important:
 | `ORCH_DOC_GATE` | 1 | `0` turns off re-running the milestone's gate after the documentation step |
 | `ORCH_WORKER_SCORE` | `claude` | Who grades the worker model after each milestone: `claude`, `deepseek` or `0` (off) |
 | `ORCH_WORKER_LESSONS` | | `0` turns learned rules off: no suggestions, and approved rules are not added in this project |
+| `ORCH_GUARD_AUTO` | on | `0` turns off the cheat guard settling clear cases itself; it then asks you every time |
 | `ORCH_WEB_PORT` | 8765 | The web view's port |
 | `ORCH_WEB_HOST` | `0.0.0.0` | `127.0.0.1` hides the page from the home network |
 | `ORCH_NTFY` | | ntfy topic or address instead of `notify.txt` |

@@ -74,7 +74,10 @@ flowchart TD
     R --> W
     T -->|består| V[Test-review + snyd-vagt]
     V -->|ok| C[git commit]
-    V -->|mistænkeligt| A2{Du afgør}
+    V -->|mistænkeligt| J{Dommer}
+    J -->|klar| C
+    J -->|send tilbage| W
+    J -->|ved tvivl| A2{Du afgør}
     A2 --> C
     C -->|næste opgave| W
     C -->|milepæl færdig| M[Milepæls-review,<br/>analyse.md + HANDOVER.md]
@@ -116,7 +119,7 @@ hvor du slap.
 | 🔁 **Nye forsøg og eskalering** | Efter 2 lokale fejl kan cloud-workeren tage over og bygge videre på ændringerne. Er Claude Code installeret, kan Claude også tage over (standard efter 3 fejl, vælges under ⚙). |
 | ☁️ **Lokal, sky eller blandet** | Ollama-model lokalt, DeepSeek i skyen, NVIDIA NIM som cloud-worker eller planlægger, eller kun sky (`--cloud-only`). Er NVIDIA nede, skifter cloud-workeren selv til DeepSeek resten af kørslen. |
 | 🟠 **Claude Code som worker** | Vælg Claude (Opus eller Haiku) som worker til alle opgaver: den kører på dit Claude-abonnement uden API-pris. DeepSeek bruges så kun til reviews. Er abonnementets grænse nået, venter kørslen; mangler login, spørger den. |
-| 🕵️ **Snyd-vagt** | Stopper, hvis testfiler ændres uden lov, en test slås fra eller tjekker intet, eller der dukker diagnose- og mock-kode op. |
+| 🕵️ **Snyd-vagt** | Stopper, hvis testfiler ændres uden lov, en test slås fra eller tjekker intet, eller der dukker diagnose- og mock-kode op. En dommer (planlæggeren, eller Claude når planlæggeren er lokal) afgør selv de klare sager: den committer eller sender ændringen tilbage uden at vente på dig og spørger dig ved tvivl. |
 | 🔍 **Review** | Nye tests gennemgås, så snart de består, mens workeren stadig har opgaven i hovedet, af DeepSeek, NVIDIA eller en lokal model. En cloud-model gennemgår også hver færdig milepæl og en worker, der går i ring. |
 | 🔧 **Nyt arbejde eller reparation** | Plan-fanen viser, hvor meget af tiden der gik til nyt arbejde, og hvor meget til at reparere tidligere arbejde. Efter to reparationsmilepæle i træk får planlæggeren besked på at flytte målet fremad, og du bliver advaret, hvis den ikke gør det. |
 | ⭐ **Worker-karakter** | Efter hver milepæl får worker-modellen et kort review og en karakter fra 1 til 10, vist på Plan-fanen med tallene bag, i spørgsmålet når milepælen er færdig, og under ⚙ (modeller i praksis) med hver milepæls karakter og review i en liste, der kan foldes ud. Claude bedømmer som standard (`ORCH_WORKER_SCORE`, eller under ⚙); et projekt, der kun kører lokalt, får en karakter regnet ud fra tallene. Dommeren ser hele workerens resumé og får at vide, når ingen har reviewet arbejdet; karakterer uden review holdes adskilt fra dem med i gennemsnittet, og en beregnet karakter tæller kun for en model, ingen dommer har bedømt. Modellens gennemsnit på tværs af alle projekter vises ved den i worker-listerne. |
@@ -132,7 +135,7 @@ hvor du slap.
 | 🧭 **Spørg planlæggeren, hvad du skal svare** | Når kørslen venter på dig, sender en knap spørgsmålet til planlæggeren. Den forklarer, hvad der er sket, anbefaler et svar og markerer den knap. Du svarer stadig selv. |
 | 💡 **Ønske** | Bed om en ny funktion fra websiden eller med `ønske`. Planlæggeren tager den med i næste milepæl med kode, test og dokumentation; et planlagt ønske skrives ind i målet. **✨ Gør ønsket mere præcist** lader først planlæggeren skrive et kort ønske om til en præcis bestilling, som du kan rette, før du sender den. |
 | 🌅 **Morgenrapport** | Push og et sammenklappeligt kort på websiden med nattens resultat: bestået, fejlet, pris og om noget venter. |
-| 🧾 **Opgavedetaljer og tidslinje** | Commit-diff, testoutput og review pr. opgave, en tidslinje over forsøgene og en over milepælene i Plan. |
+| 🧾 **Opgavedetaljer og tidslinje** | Commit-diff, testoutput, review og vagtens afgørelser pr. opgave, en tidslinje over forsøgene og en over milepælene i Plan. |
 | 📜 **Orchestrator-fane** | Viser workerens faste regler, de seneste worker-prompts med worker og model pr. forsøg (og om modellen er skiftet) og worker-modellens lærte regler (godkend, ret eller afvis et forslag), lader dig tilføje egne regler til hvert worker-forsøg fra det næste, og sætte worker-timeout, dagsbudget for DeepSeek, milepæls- og test-review, karakter til workeren, lærte regler, højst antal ☁-opgaver pr. milepæl, cloud-worker, cloud-tænkning, en cloud-modelpulje at vælge fra pr. cloud-opgave og hvornår Claude tager over som worker efter fejl. |
 | 📄 **Dokumentation** | Fanen **Dokumentation** viser et filtræ over projektets og orchestratorens dokumentfiler og wiki-kopier og læser hver enkelt: Markdown vist, links mellem dokumenter og billeder virker, og et filter finder filer. Kun dokumentfiler kan læses. |
 | ⏭️ **Projektkø** | Flere projekter i kø, der starter af sig selv, når det kørende stopper. |
@@ -417,15 +420,22 @@ kort grund, aldrig kode.
 ## Sikkerhed og kontrol
 
 - **Testen kører uden for modellen.** Workeren kan ikke selv erklære en opgave bestået.
-- **Snyd-vagt før commit.** Orchestratoren stopper og spørger dig, hvis:
+- **Snyd-vagt før commit.** Orchestratoren stopper, hvis:
   - en testfil er ændret uden at stå i opgavens filer (også `*.test.*`, `*.spec.*`,
     `__tests__/`, `*_test.go`, `*Test.cs` og lignende)
   - en test er slået fra eller intet tjekker, fx `pytest.skip`, `xit`, `@Disabled`, `t.Skip()`
     eller `assert True` (et betinget skip som `skipif` er almindeligt)
   - nye linjer ligner midlertidig diagnose, mock eller fake
 
-  Du kan committe alligevel, sende ændringen tilbage, stoppe, eller få den valgte planlægger
-  til at analysere den (Claude som reserve). Vagten ser kun på det, der committes nu (staged mod HEAD), så commits
+  En dommer læser hver markeret ændring: planlæggeren, eller Claude når planlæggeren er lokal.
+  Er den sikker, bliver ændringen committet eller sendt tilbage til workeren uden at vente på
+  dig. Du bliver spurgt ved tvivl, ved et stop, når en tilbagesendelse ikke har nogen besked
+  til workeren, når dommeren vil committe en ændring, hvor en test er slettet eller slået fra,
+  eller en ændring for stor til, at den så det hele, og når den vil sende opgaven tilbage,
+  efter at vagten selv har gjort det to gange. En lokal planlægger kan kun anbefale. Du kan
+  committe alligevel, sende ændringen tilbage, stoppe, eller få dommeren til at analysere den.
+  Afgørelsen står i loggen og i opgavens detaljer. Slås fra under ⚙ → Kontrol
+  (`ORCH_GUARD_AUTO=0`). Vagten ser kun på det, der committes nu (staged mod HEAD), så commits
   lavet uden om orchestratoren, mens opgaven kørte, nævnes i loggen og stoppes ikke. Commits,
   workeren selv laver, selvom den ikke må, findes ud fra dens log og tjekkes som dens andet arbejde.
 - **Test-review**, så snart workerens test består. Vigtige fund om programmet går til workeren én
@@ -443,7 +453,11 @@ kort grund, aldrig kode.
   under `.orch/logs/`.
 - **Cloud betyder deling.** I cloud-opgaver bliver projektets kode sendt til cloud-workeren
   (DeepSeek eller NVIDIA NIM); planlæggeren bruger DeepSeek eller NVIDIA NIM, og reviews bruger
-  DeepSeek (test-reviewet kan i stedet bruge NVIDIA eller en lokal model). Brug `--no-cloud`, hvis koden ikke må forlade maskinen. Et
+  DeepSeek (test-reviewet kan i stedet bruge NVIDIA eller en lokal model). En ændring,
+  snyd-vagten markerer, bliver også læst af dens dommer: planlæggeren, eller Claude når
+  planlæggeren er lokal. Brug `--no-cloud`, hvis koden ikke må forlade maskinen, og slå
+  vagtens automatiske afgørelse fra under ⚙ → Kontrol (`ORCH_GUARD_AUTO=0`), når planlæggeren
+  er lokal. Et
   [reverse engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering-da)-projekt
   sender også den oversatte kildekode til skyen, medmindre **Brug kun den lokale model** er
   sat, da det bliver lavet.
@@ -499,6 +513,7 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_DOC_GATE` | 1 | `0` slår genkørslen af milepælens gate efter dokumentationstrinnet fra |
 | `ORCH_WORKER_SCORE` | `claude` | Hvem der giver worker-modellen karakter efter hver milepæl: `claude`, `deepseek` eller `0` (fra) |
 | `ORCH_WORKER_LESSONS` | | `0` slår lærte regler fra: ingen forslag, og godkendte regler bruges ikke i dette projekt |
+| `ORCH_GUARD_AUTO` | til | `0` slår fra, at snyd-vagten selv afgør klare sager; den spørger så dig hver gang |
 | `ORCH_WEB_PORT` | 8765 | Websidens port |
 | `ORCH_WEB_HOST` | `0.0.0.0` | `127.0.0.1` gør siden usynlig på hjemmenettet |
 | `ORCH_NTFY` | | ntfy-emne eller -adresse i stedet for `notify.txt` |
