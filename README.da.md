@@ -128,6 +128,7 @@ hvor du slap.
 | 🌅 **Morgenrapport** | Push og et sammenklappeligt kort på websiden med nattens resultat: bestået, fejlet, pris og om noget venter. |
 | 🧾 **Opgavedetaljer og tidslinje** | Commit-diff, testoutput og review pr. opgave, en tidslinje over forsøgene og en over milepælene i Plan. |
 | 📜 **Orchestrator-fane** | Viser workerens faste regler og de seneste worker-prompts med worker og model pr. forsøg (og om modellen er skiftet), lader dig tilføje egne regler til hvert worker-forsøg fra det næste, og sætte worker-timeout, dagsbudget for DeepSeek, milepæls- og test-review, højst antal ☁-opgaver pr. milepæl, cloud-worker, cloud-tænkning, en cloud-modelpulje at vælge fra pr. cloud-opgave og hvornår Claude tager over som worker efter fejl. |
+| 📄 **Dokumentation** | Fanen **Dokumentation** viser et filtræ over projektets og orchestratorens dokumentfiler og wiki-kopier og læser hver enkelt: Markdown vist, links mellem dokumenter og billeder virker, og et filter finder filer. Kun dokumentfiler kan læses. |
 | ⏭️ **Projektkø** | Flere projekter i kø, der starter af sig selv, når det kørende stopper. |
 | 👆 **Svar fra push** | Spørgsmålets valg (fx Ja / Commit) er knapper i push-beskeden, med engangskoder. |
 | 🧪 **Modeltest** | Giv planlægger- og worker-modeller de samme testopgaver, få point og sammenlign dem på en resultattavle. En tabel sammenligner alle testede modeller, og **Brug de bedste** sætter de bedste som planlægger og worker. Mens en test kører, vises modellens output og reasoning i et stort, automatisk rullende vindue. Undervejs advarer den (log, push og en kort forklaring), hvis en worker-model er stille i 3 min., eller loggen viser fejl. |
@@ -265,6 +266,7 @@ viser alle projekter.
   den første tanke.
 - **Plan:** milepælens opgaver med status.
 - **Orchestrator:** workerens faste regler som de står, dine egne ekstra regler (gemmes med indstillingerne og føjes til hver worker-prompt fra næste forsøg), worker-timeout, dagsbudget for DeepSeek, milepæls- og test-review til/fra, højst antal ☁-opgaver pr. milepæl, cloud-worker (Til / Fra / Kun sky), cloud-tænkning, hvornår Claude tager over som worker efter fejlede forsøg, en cloud-modelpulje, som orchestratoren vælger model fra pr. cloud-opgave, og prompten, som hvert worker-forsøg fik.
+- **Dokumentation:** et filtræ over projektets og orchestratorens Markdown-dokumentation og wiki-kopier med en læsevisning til hver fil (se [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#dokumentation)).
 - **⚙ Indstillinger:** cloud-worker, modeller, reviews, timeouts og dagsbudget. Planlæggeren og
   workeren vælges med de to knapper øverst. Fanerne øverst deler dem i ⚙ Kørsel, 🧪 Modeller og test og 🖥 System (eller Alle). Ændringer
   slår igennem fra næste opgave. Her ligger også **🧪 Modeltest** (se nedenfor) og **⚡ Hastighedstest**.
@@ -481,6 +483,7 @@ cloud-worker vises ingen pris (den er ukendt).
 |---|---|
 | `orchestrator.py` | Selve orchestratoren: kommandoer, planlægning, worker, test, vagt, review og commit. |
 | `webview.py` | Websiden (ét Python-modul med HTML, CSS og JS indbygget). |
+| `docfiles.py` | Viser og læser dokumentationsfilerne bag Dokumentation-fanen. |
 | `liveproxy.py` | Proxy mellem worker og Ollama, så live-visningen kan se modellen skrive. |
 | `kontekst.mjs` | Viser, hvor meget kontekst workeren har brugt. |
 | `bench.py` / `bench_cases.py` | Modeltesten og dens faste testopgaver. |
