@@ -3851,6 +3851,15 @@ b.mdl{font-weight:600}
   #log .lr{grid-template-columns:2.9em 1.6em minmax(0,1fr)} #log .lgrp .lr{grid-template-columns:0 1.6em minmax(0,1fr)}
   #log .lr .tm i{display:none} #log .tsm{margin-left:0} #log .sb .lgrp{margin-left:0}
   #logbar .seg button{padding:4px 11px} #log .tsm span.wm{margin-left:4px}
+  /* the open task's header stays on screen while the log scrolls: one low line with id, title and 🧾. A folded task keeps its chips. */
+  #log .tsec[open]>summary{display:flex;align-items:center;gap:4px;padding:0 30px 0 9px;min-height:34px;top:calc(var(--logbar,41px) - 1px)}
+  #log .tsec[open]>summary::after{top:7px}
+  #log .tsec[open]>summary .lr{display:block;flex:1;min-width:0}
+  #log .tsec[open]>summary .tm,#log .tsec[open]>summary .ic,#log .tsec[open] .tsm span:not(.tdl){display:none}
+  #log .tsec[open]>summary .tx{display:block;font-size:13px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #log .tsec[open]>summary .tid{font-size:11.5px;padding-top:0;padding-bottom:0}
+  #log .tsec[open] .tsm{margin:0;flex:none}
+  #log .tsec[open] .tsm .tdl{background:none;border:0;font-size:0;padding:6px 9px} #log .tsec[open] .tsm .tdl::before{content:"🧾";font-size:14px}
 }
 .lr.k-start{margin-top:12px;padding:6px 0;border-top:2px solid var(--line)} .k-start .tx{color:var(--violet);font-weight:600}
 .l-tool{color:var(--blue)} .l-err{color:var(--red)} .l-ok{color:var(--green)}
@@ -4181,6 +4190,7 @@ footer #pause{white-space:nowrap;flex:none}
   #lsplit{cursor:default;touch-action:auto;padding:7px 10px;border-top:0;border-bottom:1px solid var(--line)}
   #lsplit .grip{display:none}
   html,body{overscroll-behavior-x:none}
+  nav button[data-p="docs"]{display:none}   /* too much to read on a small screen */
   #lb-think{display:none}
   #lb-act{flex:1}
   #p-todo #lb-todo{width:auto!important;flex:none;height:auto;overflow:visible;background:var(--bg)}
@@ -6982,6 +6992,9 @@ function placeBoxes(){
   if (todo.parentElement !== home) home.appendChild(todo);
 }
 PHONE_MQ.addEventListener("change", placeBoxes); placeBoxes();
+// The bar over the log is higher with the phone's own font; the open task's header sticks right below it.
+function logbarH(){ const h = $("#logbar").offsetHeight; if (h) $("#log").style.setProperty("--logbar", h + "px"); }
+logbarH(); if (window.ResizeObserver) new ResizeObserver(logbarH).observe($("#logbar"), {box: "border-box"});
 // Phone: swipe sideways to the next or previous tab. Left alone: anything that scrolls sideways itself (code, tables),
 // text fields, selected text, and the screen's edges, where the phone has its own back gesture.
 let swipe = null;
@@ -8077,7 +8090,7 @@ $("#setundo").onclick = () => buildSettings();
 $("#setreset").onclick = () => { if (confirm("Sæt alle indstillinger tilbage til standard?")) saveSettings({reset: true}); };
 try {
   const sp = sessionStorage.getItem("orchPane"); sessionStorage.removeItem("orchPane");
-  const nb = sp && document.querySelector(`nav button[data-p="${sp}"]`); if (nb && sp !== pane) nb.click();
+  const nb = sp && document.querySelector(`nav button[data-p="${sp}"]`); if (nb && nb.offsetWidth && sp !== pane) nb.click();   // not a tab that is hidden on this screen
   if (sessionStorage.getItem("orchVer")) { sessionStorage.removeItem("orchVer"); setTimeout(() => toast("✨ Siden er opdateret"), 400); }
 } catch (e) {}
 // ---------------------------------------------------------------- generic sheet

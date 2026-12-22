@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **No Dokumentation tab on the phone:** the files are too hard to read on a small screen. The computer still has it.
+- **Low task header in the phone's Log:** the header of the open task, which stays on screen while you scroll, is now one line
+  with id, title and 🧾 (details). A folded task still shows status, tool calls and model.
 - **Planner context gauge on the phone:** the two gauges at the top are now WORKER and PLANNER context. PLANNER shows how much
   of its context window the planner used in its newest call. The GPU gauge is only on the computer now.
 - **Swipe between the tabs on the phone:** left for the next tab, right for the previous one. Code blocks and tables that
