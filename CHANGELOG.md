@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **To-do tab shows the current item first.** The task being worked on is now at the top instead of the bottom: the worker
+  list and the plan put the active item first, then what is pending, then the finished ones, and the step log is reversed
+  so the newest step is on top. A plain numbered plan keeps its order.
 - **Report review in reverse engineering projects.** The report test proves that quoted code exists, not that the conclusion is
   right. When it passes, the review model now compares the report with the methods it names. Important findings go to the worker
   once, while it is still at it, and can become learned rules; minor ones are kept in the task's details. About 1-3 cents per

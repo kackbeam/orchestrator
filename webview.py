@@ -7059,6 +7059,12 @@ function tdSec(key, icon, title, src, done, total, body, open){
   return `<details class="tdsec" data-k="${key}"${open ? " open" : ""}><summary><span>${icon}</span><b>${title}</b>` +
     `${src ? `<span class="src">${src}</span>` : ""}${pc}</summary>${bar}<div class="tdl">${body}</div></details>`;
 }
+// Newest/current first: the task being worked on sits at the top, not the bottom. Task lists (worker list, plan)
+// put "now" first, then what is pending, then the finished ones; the step log is simply reversed.
+const TDRANK = {now: 0, open: 1, done: 2, skip: 3};
+function tdFlip(items, stOf){
+  return items.map((x, i) => [x, i]).sort((a, b) => (TDRANK[stOf(a[0])] ?? 9) - (TDRANK[stOf(b[0])] ?? 9));
+}
 function renderTodo(d){
   const run = !!(state && state.running), box = $("#todo");
   $("#lb-todo").classList.toggle("stop", !run);
@@ -7067,25 +7073,25 @@ function renderTodo(d){
   if (d.todos && d.todos.length) {
     const done = d.todos.filter(t => t.s === "completed").length;
     h += tdSec("todos", "✅", "Workerens liste", d.todos_call ? "🤖 #" + d.todos_call : "", done, d.todos.length,
-      d.todos.map(t => tdItem(TS[t.s] || "open", mdl(t.t))).join(""), true);
+      tdFlip(d.todos, t => TS[t.s] || "open").map(([t]) => tdItem(TS[t.s] || "open", mdl(t.t))).join(""), true);
     badge = done + "/" + d.todos.length;
   }
   if (d.plan && d.plan.items.length) {
     const it = d.plan.items, done = it.filter(x => x.s === "done").length, ev = it.some(x => x.s !== "open");
     // no edit backs any point: a plain numbered list (empty boxes would claim nothing was done)
     h += tdSec("plan", "🎯", "Plan fra overvejelserne", "🤖 #" + d.plan.c, done, ev ? it.length : 0,
-      it.map((x, i) => tdItem(ev ? x.s : "plain", mdl(x.t), x.n, x.subs, "p" + d.plan.c + "-" + i)).join(""), !(d.todos && d.todos.length));
+      tdFlip(it, x => ev ? x.s : "plain").map(([x, i]) => tdItem(ev ? x.s : "plain", mdl(x.t), x.n, x.subs, "p" + d.plan.c + "-" + i)).join(""), !(d.todos && d.todos.length));
     if (!badge) badge = ev ? done + "/" + it.length : it.length + " punkter";
   }
   if (d.steps && d.steps.length) {
-    const S = d.steps, N = 8, hid = todoMoreSteps ? 0 : Math.max(0, S.length - N);
-    const rows = (hid ? `<button class="tdmore" data-more="1">⋯ ${hid} tidligere skridt</button>` : "") +
-      S.slice(hid).map(x => tdItem(x.s, mdl(x.t), null, null, "", "#" + x.c)).join("");
+    const S = d.steps.slice().reverse(), N = 8, hid = todoMoreSteps ? 0 : Math.max(0, S.length - N);
+    const rows = S.slice(0, S.length - hid).map(x => tdItem(x.s, mdl(x.t), null, null, "", "#" + x.c)).join("") +
+      (hid ? `<button class="tdmore" data-more="1">⋯ ${hid} tidligere skridt</button>` : "");
     h += tdSec("steps", "👣", "Skridt", "", 0, 0, rows, true);
     if (!badge) badge = S.length + " skridt";
   }
-  if (h && d.plan) h += `<div class="tdnote">🎯 Planen og skridtene er udtrukket af overvejelserne og står på modellens sprog. Et punkt får flueben, når modellen har rettet i en fil, som punktet nævner.</div>`;
-  else if (h && d.steps && d.steps.length) h += `<div class="tdnote">👣 udtrukket af modellens overvejelser ("Let me …") og står på dens sprog.</div>`;
+  if (h && d.plan) h += `<div class="tdnote">🎯 Nyeste øverst. Planen og skridtene er udtrukket af overvejelserne og står på modellens sprog. Et punkt får flueben, når modellen har rettet i en fil, som punktet nævner.</div>`;
+  else if (h && d.steps && d.steps.length) h += `<div class="tdnote">👣 Nyeste øverst, udtrukket af modellens overvejelser ("Let me …") og står på dens sprog.</div>`;
   box.innerHTML = h || `<div class="tdempty"><b>📋</b>Ingen to-do endnu.<br>Listen fyldes, når workeren laver sin egen to-do, skriver en plan i overvejelserne (“1. … 2. …”) eller siger, hvad den gør nu (“Let me …”).</div>`;
   $("#tdn").textContent = badge; $("#tdvb").textContent = "📋 to-do" + (badge ? " · " + badge : "");
 }
