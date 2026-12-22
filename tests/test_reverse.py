@@ -147,6 +147,18 @@ class RootTest(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["mine", "notes.txt"])
 
 
+class PlannerTest(unittest.TestCase):
+    def test_choices(self):
+        ps, m = reverse.planner_settings, reverse.CLOUD_MODELS["nvidia"][0]
+        self.assertEqual(ps(""), {})
+        self.assertEqual(ps(None), {})
+        self.assertEqual(ps("local"), {"planner": "local"})
+        self.assertEqual(ps("claude:haiku"), {"planner": "claude", "claude_model": "haiku"})
+        self.assertEqual(ps(f"nvidia:{m}"), {"planner": "nvidia", "nvidia_planner_model": m})
+        for bad in ("x", ":opus", "claude:gpt", "nvidia:none", "deepseek:x", "--local"):
+            self.assertRaises(reverse.Problem, ps, bad)
+
+
 class BrowseTest(unittest.TestCase):
     def test_lists_folders_and_programs_only(self):
         with tempfile.TemporaryDirectory() as t:
@@ -242,6 +254,9 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(post("create", file=str(f), question="x", root="relative"), 400)
             self.assertEqual(post("create", file=str(f), question="x", root=str(Path(d) / "-- ny")), 200)
             self.assertEqual(spawn.call_args[0][0], ["create", f"--root={(Path(d) / '-- ny').resolve()}", "--", str(f), "x"])
+            self.assertEqual(post("create", file=str(f), question="x", planner="claude:evil"), 400)
+            self.assertEqual(post("create", file=str(f), question="x", planner="claude:opus"), 200)
+            self.assertEqual(spawn.call_args[0][0], ["create", "--planner=claude:opus", "--", str(f), "x"])
             reverse.write_job({"state": "working", "at": webview.time.time()})
             self.assertEqual(post("install", tool="jadx"), 409)
             reverse.write_job({"state": "working", "at": 1})     # never got going

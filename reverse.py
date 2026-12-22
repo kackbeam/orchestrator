@@ -1,6 +1,6 @@
 """Reverse engineering projects: turn a chosen file into a project the orchestrator can analyse.
 
-  python reverse.py create FILE "QUESTION" [--name NAME] [--root FOLDER] [--local]
+  python reverse.py create FILE "QUESTION" [--name NAME] [--root FOLDER] [--planner KIND[:MODEL]] [--local]
   python reverse.py install TOOL
   python reverse.py tools
 
@@ -13,6 +13,7 @@ The web page starts these commands in the background and reads JOB_FILE for prog
 """
 import argparse, hashlib, json, os, re, shutil, struct, subprocess, sys, threading, time, urllib.request, zipfile
 from pathlib import Path
+from orch_common import CLOUD_MODELS
 
 HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE / "reverse_template"
@@ -386,12 +387,27 @@ def check_root(root):
     return path
 
 
-def create(file, question, name=None, local=False, dest_root=None, step=print):
+def planner_settings(choice):
+    """The project settings for a planner written as KIND or KIND:MODEL, e.g. claude:opus."""
+    kind, _, model = str(choice or "").strip().partition(":")
+    if not kind and not model:
+        return {}
+    if kind in ("deepseek", "local") and not model:
+        return {"planner": kind}
+    if kind == "claude" and model in ("", "opus", "sonnet", "haiku"):
+        return {"planner": kind, **({"claude_model": model} if model else {})}
+    if kind == "nvidia" and (not model or model in CLOUD_MODELS["nvidia"]):
+        return {"planner": kind, **({"nvidia_planner_model": model} if model else {})}
+    raise Problem(f"Ukendt planlægger: {str(choice)[:80]}")
+
+
+def create(file, question, name=None, local=False, dest_root=None, step=print, planner=None):
     file = Path(file)
     if not file.is_file():
         raise Problem(f"Filen findes ikke: {file}")
     if not question.strip():
         raise Problem("Skriv, hvad du gerne vil vide om programmet.")
+    chosen = planner_settings(planner)
     root = check_root(dest_root)
     dest = root / slug(name or "re-" + file.stem)
     if dest.exists():
@@ -402,7 +418,7 @@ def create(file, question, name=None, local=False, dest_root=None, step=print):
     except OSError as e:
         raise Problem(f"Kan ikke oprette mappen {dest}: {e.strerror or e}")
     try:
-        _build(file, question.strip(), dest, local, step)
+        _build(file, question.strip(), dest, local, step, chosen)
     except BaseException:
         shutil.rmtree(dest, ignore_errors=True)   # made by this call; a leftover would block the next try
         for p in made:
@@ -414,7 +430,7 @@ def create(file, question, name=None, local=False, dest_root=None, step=print):
     return dest
 
 
-def _build(file, question, dest, local, step):
+def _build(file, question, dest, local, step, planner):
     step("Undersøger filen")
     work, program, kind = dest / "work", file, kind_of(file)
     for depth in range(3):      # an archive may hold an installer that holds the program
@@ -479,7 +495,8 @@ def _build(file, question, dest, local, step):
     goal = goal.replace("@@NAME@@", label).replace("@@TOOLS@@", tools).replace("@@OVERVIEW@@", overview).replace("@@QUESTION@@", question)
     (dest / "goal.md").write_text(goal, encoding="utf-8")
     settings = json.loads((dest / "settings.json").read_text(encoding="utf-8"))
-    if local:
+    settings.update(planner)
+    if local:       # wins over a chosen planner: nothing may leave the PC
         settings = {"planner": "local", "worker": "dsh", "cloud": "off", "claude_escalate": "0",
                     "review_milestone": "0", "review_tests": "0"}
     git(dest, "init", "-q", "-b", "main")
@@ -604,6 +621,7 @@ def main():
     c.add_argument("question")
     c.add_argument("--name")
     c.add_argument("--root", help="arbejdsmappe; projektet får sin egen undermappe i den")
+    c.add_argument("--planner", help="deepseek, claude[:opus|sonnet|haiku], nvidia[:model] eller local")
     c.add_argument("--local", action="store_true", help="brug kun den lokale model")
     i = sub.add_parser("install")
     i.add_argument("tool", choices=list(TOOLS))
@@ -629,7 +647,7 @@ def main():
             install(a.tool, step)
             job.update(state="done", message=f"{TOOLS[a.tool]['label']} er klar")
         else:
-            dest = create(a.file, a.question, a.name, a.local, a.root, step=step)
+            dest = create(a.file, a.question, a.name, a.local, a.root, step=step, planner=a.planner)
             job.update(state="done", project=str(dest), name=dest.name, message=f"{dest.name} er klar")
     except Problem as e:
         job.update(state="error", message=str(e))

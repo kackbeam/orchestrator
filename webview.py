@@ -2303,7 +2303,7 @@ def reverse_info(handler):
     base = str(reverse.HERE.parent)
     roots = [str(d.parent) for _, d in projects() if d.parent.is_dir() and "\\Temp\\" not in str(d)]
     return {"tools": reverse.tools_info(), "job": reverse_job(), "here": on_this_pc(handler),
-            "root": base, "roots": list(dict.fromkeys([base, *roots]))}
+            "nvidia": list(CLOUD_MODELS["nvidia"]), "root": base, "roots": list(dict.fromkeys([base, *roots]))}
 
 
 def reverse_post(handler, path, body):
@@ -2333,9 +2333,12 @@ def reverse_post(handler, path, body):
             return 400, {"error": "Skriv, hvad du gerne vil vide"}
         try:
             root = reverse.check_root(body.get("root")) if body.get("root") else None
+            planner = str(body.get("planner") or "")
+            reverse.planner_settings(planner)
         except (reverse.Problem, OSError) as e:
             return 400, {"error": str(e)}
         args = ["create"] + (["--local"] if body.get("local") else []) + ([f"--root={root}"] if root else [])
+        args += [f"--planner={planner}"] if planner else []
         name = str(body.get("name") or "").strip()[:60]
         args += ([f"--name={name}"] if name else []) + ["--", file, question]
     elif path == "/api/reverse/install":
@@ -3201,6 +3204,7 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #revbtn{display:block;width:100%;margin:0 0 10px;padding:11px;border-radius:12px;font-size:14px}
 .rev label{display:block;font-size:12.5px;color:var(--dim);margin:12px 2px 5px}
 .rev input[type=text],.rev textarea{width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:#14161a;color:var(--text)}
+.rev select{width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:#14161a;color:var(--text)} .rev select:disabled{opacity:.6}
 .rev textarea{min-height:92px;resize:vertical}
 .rev .rf{display:flex;gap:8px} .rev .rf input{flex:1;min-width:0}
 .fb:not(:empty){margin-top:8px;padding:10px;border-radius:11px;border:1px solid #2e5478;background:#14161a}
@@ -4857,7 +4861,7 @@ setInterval(() => { if (!document.hidden) pjLoad(); }, 5000);
 pjLoad();
 // ---------------------------------------------------------------- 🔬 reverse engineering
 let revT = null, revSeen = "";
-const revKeep = {file: "", question: "", name: "", local: false, root: null};   // survives a redraw of the sheet
+const revKeep = {file: "", question: "", name: "", local: false, root: null, planner: null};   // survives a redraw of the sheet
 // Start a project. Does another one run, the user picks: side by side, or pause the other first. null = regretted.
 let startPick = null;
 async function startProject(id, name){
@@ -4953,6 +4957,8 @@ function revDraw(d){
     <label for="rvroot">Arbejdsmappe</label>
     <div class="rf"><input type="text" id="rvroot" list="rvroots" placeholder="${esc(d.root)}" spellcheck="false"><datalist id="rvroots">${d.roots.map(r => `<option value="${esc(r)}">`).join("")}</datalist><button id="rvfolder">📂 Browse</button></div><div class="fb" id="rvfb2"></div>
     <div class="gnote" id="rvdest"></div>
+    <label for="rvplan">Planlægger</label><select id="rvplan"></select>
+    <div class="gnote" id="rvplnote"></div>
     <label class="revl"><input type="checkbox" id="rvlocal"> Brug kun den lokale model, så intet af koden sendes til skyen</label>
     <button class="pri rgo" id="rvgo">🔬 Gør klar til analyse</button>
     <label>Værktøjer (vælges automatisk efter filtypen)</label>
@@ -4973,7 +4979,17 @@ function revDraw(d){
     catch (x) { toast("Fejl: " + x.message); }
     e.target.disabled = false;
   };
-  const lc = $("#rvlocal"); lc.checked = revKeep.local; lc.onchange = () => { revKeep.local = lc.checked; };
+  const lc = $("#rvlocal"), ps = $("#rvplan"), op = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
+  if (revKeep.planner == null) { try { revKeep.planner = localStorage.orchRevPlanner || "deepseek"; } catch (e) { revKeep.planner = "deepseek"; } }
+  ps.innerHTML = op("deepseek", "☁ DeepSeek") + `<optgroup label="Claude (dit abonnement)">${[["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]].map(([k, n]) => op("claude:" + k, "🟠 Claude · " + n)).join("")}</optgroup>` +
+    `<optgroup label="NVIDIA (gratis)">${d.nvidia.map(m => op("nvidia:" + m, "☁ " + niceModel(m))).join("")}</optgroup>` + op("local", "🖥 Lokal model");
+  if (![...ps.options].some(o => o.value === revKeep.planner)) revKeep.planner = "deepseek";   // a remembered model that is gone
+  const plan = () => { ps.disabled = lc.checked; ps.value = lc.checked ? "local" : revKeep.planner;
+    $("#rvplnote").textContent = lc.checked ? "Låst til den lokale model, fordi intet må sendes til skyen."
+      : "Læser programmets overblik og dit spørgsmål og laver planen. Du kan skifte senere under ⚙ → Kørsel."; };
+  ps.onchange = () => { revKeep.planner = ps.value; };
+  lc.checked = revKeep.local; lc.onchange = () => { revKeep.local = lc.checked; plan(); };
+  plan();
   $("#rvbrowse").onclick = async e => {
     if (!d.here) return fbOpen("#rvfb1", revKeep.file, true, setFile);
     e.target.disabled = true;
@@ -4985,8 +5001,8 @@ function revDraw(d){
     b.disabled = true;
     try { await post(path, body); revKeep.again = false; revSeen = ""; revPoll(); } catch (x) { toast("Fejl: " + x.message); b.disabled = false; }
   };
-  $("#rvgo").onclick = e => { try { localStorage.orchRevRoot = revKeep.root.trim(); } catch (x) {}
-    go("/api/reverse/create", {file: revKeep.file, question: revKeep.question, name: revKeep.name, local: revKeep.local, root: revKeep.root.trim()}, e.target); };
+  $("#rvgo").onclick = e => { try { localStorage.orchRevRoot = revKeep.root.trim(); localStorage.orchRevPlanner = revKeep.planner; } catch (x) {}
+    go("/api/reverse/create", {file: revKeep.file, question: revKeep.question, name: revKeep.name, local: revKeep.local, root: revKeep.root.trim(), planner: revKeep.local ? "local" : revKeep.planner}, e.target); };
   box.querySelectorAll("button[data-t]").forEach(b => b.onclick = () => go("/api/reverse/install", {tool: b.dataset.t}, b));
 }
 $("#revbtn").addEventListener("click", revOpen);
