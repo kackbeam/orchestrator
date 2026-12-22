@@ -141,7 +141,7 @@ hvor du slap.
 | ⏭️ **Projektkø** | Flere projekter i kø, der starter af sig selv, når det kørende stopper. |
 | 👆 **Svar fra push** | Spørgsmålets valg (fx Ja / Commit) er knapper i push-beskeden, med engangskoder. |
 | 🧪 **Modeltest** | Giv planlægger- og worker-modeller de samme testopgaver, få point og sammenlign dem på en resultattavle. En tabel sammenligner alle testede modeller, og **Brug de bedste** sætter de bedste som planlægger og worker. Mens en test kører, vises modellens output og reasoning i et stort, automatisk rullende vindue. Undervejs advarer den (log, push og en kort forklaring), hvis en worker-model er stille i 3 min., eller loggen viser fejl. |
-| 📟 **Modelstatus** | Øverst på siden: hvad workeren laver i almindeligt sprog, og en bjælke med ur, når den venter på et job. Til højre i kortet fem ringe: workerens kontekst, grafikkortets belastning, temperatur og hukommelse (VRAM og RAM). På telefonen to ringe: workerens kontekst og planlæggerens kontekst i dens seneste kald. |
+| 📟 **Modelstatus** | Øverst på siden: workerens seneste værktøjskald – filen og ± linjer, eller kommandoen – med samme mærker som i Live, eller hvad den laver i almindeligt sprog, og en bjælke med ur, når den venter på et job. Til højre i kortet fem ringe: workerens kontekst, grafikkortets belastning, temperatur og hukommelse (VRAM og RAM). På telefonen to ringe: workerens kontekst og planlæggerens kontekst i dens seneste kald. |
 | 🗑 **Slet et projekt** | **🗑 Slet** i projektvælgeren fjerner et stoppet projekt fra listen eller lægger også dets mappe i Papirkurven. |
 | 🔬 **Reverse engineering** | Vælg et program (exe, dll, msi, apk, jar, zip …) i projektvælgeren eller øverst på Orchestrator-fanen, og skriv, hvad du vil vide. Filtypen vælger værktøjet: 7-Zip pakker ud, ILSpy eller jadx oversætter til kildekode, Ghidra analyserer maskinkode. Du vælger selv arbejdsmappen, og hver analyse får sin egen undermappe i den. Du vælger også, hvilken planlægger der starter analysen, og hvilken worker der løser opgaverne: DeepSeek, Claude, NVIDIA eller en lokal model (du vælger selv hvilken lokal model). Du kan skrive dine egne regler til workeren. Browse virker også fra telefonen, og du kan sende en fil fra telefonens eget lager i stykker på 4 MB med statuslinje og Annuller. Programmet bliver kun læst, aldrig startet eller installeret, og manglende værktøjer hentes med et klik. Mere i [Reverse engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering-da). |
 | 🎤 **Tal i stedet for at skrive** | Alle felter til fri tekst på siden har en mikrofon: tryk på den, tal dansk, og tryk igen for at stoppe. Den bruger browserens egen talegenkendelse (Chrome, Edge eller Safari, via https eller localhost), som kan sende lyden til browserens producent. |
@@ -251,8 +251,10 @@ python bench.py worker  --kind cloud|nvidia|local [--model M] [--cases quick|ful
 `run` starter selv en webside på port 8765. Der er også en fælles side, der kører altid og
 viser alle projekter.
 
-- **Modelstatus (top-kortet):** hvad workeren laver lige nu i almindeligt sprog ("Retter kode",
-  "Kører tests", "Venter på et baggrundsjob" …) med et lille sjovt ord ved siden af, tid,
+- **Modelstatus (top-kortet):** workerens seneste værktøjskald – filen og ± linjer, eller
+  kommandoen – med samme mærke og farver som i Live, på tværs af faser, når der er et
+  værktøjskald i den aktuelle tur; ellers hvad den laver i almindeligt sprog ("Retter kode",
+  "Kører tests", "Venter på et baggrundsjob" …). Med et lille sjovt ord ved siden af, tid,
   kontekstforbrug og milepælens fremskridt. Venter workeren på et værktøj med en tidsgrænse,
   fyldes en bjælke op med et ur, fx ⏳ 3:12 / 10:00. Kører en test uden for sandkassen, står
   det øverst i statusrubrikken med testens navn og et ur, fx 🧪 … · ⏱ 3:12. Når testen er
