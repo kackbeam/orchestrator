@@ -285,7 +285,7 @@ viser alle projekter.
   workeren kan også vælges med de to knapper øverst, mens et projekt kører. Forvalgene (Kun lokalt, Standard, Maks kvalitet) sætter også planlæggeren. Fanerne øverst deler dem i ⚙ Kørsel, 🧪 Modeller og test og 🖥 System (eller Alle). Ændringer
   slår igennem fra næste opgave. Her ligger også **🧪 Modeltest** (se nedenfor) og **⚡ Hastighedstest**.
   Under **⚡ Hvor hurtig er modellen nu?** måler **⚡ Test nu** én valgt model lige nu (3 kørsler, tokens pr. sekund), siger om den er hurtigere eller langsommere end normalt og viser resultatet pr. dag.
-  Et flueben samme sted tester alle de gratis NVIDIA-modeller hver 8. time, mens websiden kører.
+  Et flueben samme sted (slået fra fra start) tester alle de gratis NVIDIA-modeller hver 8. time, mens websiden kører.
   Under ⚙ Kørsel ligger **🧭 Stående instrukser**: faste regler til planlæggeren (fx "commit efter
   hver milepæl"), som også milepæls-reviewet skal respektere.
 - **Spørgsmål:** knapper til godkendelse, et felt til rettelser og **🧭 Spørg planlæggeren, hvad du skal svare**, som forklarer spørgsmålet og markerer det svar, den anbefaler. Du svarer stadig selv.
