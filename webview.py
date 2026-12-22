@@ -2453,7 +2453,8 @@ def reverse_info(handler):
     roots = [str(d.parent) for _, d in projects() if d.parent.is_dir() and "\\Temp\\" not in str(d)]
     return {"tools": reverse.tools_info(), "job": reverse_job(), "here": on_this_pc(handler),
             "nvidia": list(CLOUD_MODELS["nvidia"]), "dsh": _dsh_models()[0], "contexts": model_contexts(), "scores": worker_scores(handler.orch_default),
-            "speed": {r["model"]: r["now"] for r in speed_info()["results"]}, "rules": WORKER_RULES, "root": base, "roots": list(dict.fromkeys([base, *roots]))}
+            "speed": {r["model"]: r["now"] for r in speed_info()["results"]}, "rules": WORKER_RULES, "root": base, "roots": list(dict.fromkeys([base, *roots])),
+            "types": reverse.PROGRAMS, "head": reverse.HEAD, "folder_max": reverse.FOLDER_PROGRAMS}
 
 
 def reverse_upload(query, data):
@@ -2468,6 +2469,19 @@ def reverse_upload(query, data):
         return 400, {"error": str(e)}
 
 
+def reverse_folder_pick(data):
+    """Which files to send from a folder on another device: [[path, size, start of the file as base64], ...]."""
+    import base64, reverse
+    try:
+        entries = [(str(p), int(size), base64.b64decode(head)) for p, size, head in json.loads(data)]
+    except (ValueError, TypeError):
+        return 400, {"error": "ugyldig mappe"}
+    paths, found = reverse.choose_programs(entries)
+    if not paths:
+        return 400, {"error": "Der er ikke noget program i mappen, som kan analyseres"}
+    return 200, {"paths": paths, "found": found}
+
+
 def reverse_post(handler, path, body):
     """Choose a file, create an analysis project or install a missing tool. Returns (code, answer)."""
     import reverse
@@ -2478,6 +2492,15 @@ def reverse_post(handler, path, body):
             return 200, reverse.browse(body.get("path"), bool(body.get("files")))
         except (reverse.Problem, OSError, ValueError) as e:
             return 400, {"error": str(e)}
+    if path == "/api/reverse/folder":
+        folder = str(body.get("path") or "")
+        if not re.match(r"[A-Za-z]:[\\/]", folder) or not Path(folder).is_dir():
+            return 400, {"error": "Mappen findes ikke på pc'en"}
+        try:
+            paths, found = reverse.folder_programs(folder)
+        except (reverse.Problem, OSError) as e:
+            return 400, {"error": str(e)}
+        return 200, {"paths": paths, "found": found}
     if path == "/api/reverse/upload-cancel":
         try:
             reverse.drop_upload(reverse.upload_folder(body.get("id")) / "x")
@@ -2488,6 +2511,8 @@ def reverse_post(handler, path, body):
         if not on_this_pc(handler):
             return 409, {"error": "Browse åbner et vindue på pc'en. Skriv filens sti i stedet."}
         try:
+            if body.get("folder") == "programs":
+                return 200, {"ok": True, "path": reverse.pick_folder(str(body.get("start") or ""), "Vælg mappen med det, der skal analyseres")}
             if body.get("folder"):
                 return 200, {"ok": True, "path": reverse.pick_folder(str(body.get("start") or ""))}
             return 200, {"ok": True, "paths": reverse.pick_files()}
@@ -2502,7 +2527,7 @@ def reverse_post(handler, path, body):
         if len(files) > reverse.FILES_MAX:
             return 400, {"error": f"Vælg højst {reverse.FILES_MAX} filer"}
         for f in files:
-            if not re.match(r"[A-Za-z]:[\\/]", f) or not Path(f).is_file():
+            if not re.match(r"[A-Za-z]:[\\/]", f) or not Path(f).exists():
                 return 400, {"error": f"Filen findes ikke på pc'en: {f[:200]}"}
         if not question:
             return 400, {"error": "Skriv, hvad du gerne vil vide"}
@@ -3050,7 +3075,7 @@ def _route_post(self):
             return self._send(403, {"error": "ingen adgang"})
         if self.headers.get("X-Orch") != "1":   # blocks cross-site form posts
             return self._send(400, {"error": "mangler header"})
-        if u.path == "/api/reverse/upload":     # a piece of a file, not JSON
+        if u.path in ("/api/reverse/upload", "/api/reverse/upload-pick"):     # a piece of a file, or a long list
             import reverse
             size = self.headers.get("Content-Length") or ""
             if not size.isdecimal() or int(size) > reverse.CHUNK_MAX:
@@ -3058,7 +3083,7 @@ def _route_post(self):
             data = self.rfile.read(int(size))
             if len(data) < int(size):       # the connection broke; the page sends it again
                 return None
-            return self._send(*reverse_upload(parse_qs(u.query), data))
+            return self._send(*(reverse_folder_pick(data) if u.path.endswith("-pick") else reverse_upload(parse_qs(u.query), data)))
         try:
             n = min(int(self.headers.get("Content-Length") or 0), 20000)
             body = json.loads(self.rfile.read(n) or b"{}")
@@ -5254,7 +5279,7 @@ async function removeProject(id, name){
 }
 // ---------------------------------------------------------------- 🔬 reverse engineering
 let revT = null, revSeen = "";
-const revKeep = {file: "", question: "", name: "", local: false, root: null, planner: null, plannerLocal: "", worker: null, workerLocal: "", rules: null};   // survives a redraw of the sheet
+const revKeep = {file: "", note: "", question: "", name: "", local: false, root: null, planner: null, plannerLocal: "", worker: null, workerLocal: "", rules: null};   // survives a redraw of the sheet
 // Start a project. Does another one run, the user picks: side by side, or pause the other first. null = regretted.
 let startPick = null;
 async function startProject(id, name){
@@ -5273,7 +5298,7 @@ async function startProject(id, name){
   return how ? post("/api/start", {id, [how]: true}) : null;
 }
 // 📂 The page's own file browser, for when the page is not open on the PC itself (phone, Tailscale).
-// A second press on Browse closes it. done(path) gets the chosen folder, or a list of files: a press takes one,
+// A second press on Browse closes it. done(path) gets the chosen folder, or a list of files, or {folder} for a whole folder: a press takes one,
 // Ctrl+click (or a press on the icon, for a phone) marks several, also across folders.
 async function fbOpen(sel, start, files, done){
   const box = $(sel), was = box.innerHTML;
@@ -5288,7 +5313,7 @@ async function fbOpen(sel, start, files, done){
       `<div class="fbh">${esc(l.path)}</div><div class="fbl">` + (l.up ? row("dir", l.up, "⬆️", "Op til mappen over") : "") +
       l.dirs.map(n => row("dir", join(l.path, n), "📁", n)).join("") + l.files.map(f => row("file", join(l.path, f.name), "📄", f.name, mb(f.size))).join("") +
       (!l.dirs.length && !l.files.length ? `<div class="gnote">${files ? "Ingen mapper eller programmer her." : "Ingen undermapper her."}</div>` : "") + `</div>` +
-      (files ? `<div class="gnote">Tryk på et program for at vælge det. ${matchMedia("(pointer:coarse)").matches ? "Tryk på 📄 for at vælge flere." : "Ctrl+klik for at vælge flere."}</div><div class="fbf" data-many hidden><button type="button" class="pri" data-k="many"></button><button type="button" data-k="none">Fravælg alle</button></div>` : `<div class="fbf"><button type="button" class="pri" data-k="pick">✔ Vælg denne mappe</button></div>`);
+      (files ? `<div class="gnote">Tryk på et program for at vælge det. ${matchMedia("(pointer:coarse)").matches ? "Tryk på 📄 for at vælge flere." : "Ctrl+klik for at vælge flere."}</div><div class="fbf" data-many hidden><button type="button" class="pri" data-k="many"></button><button type="button" data-k="none">Fravælg alle</button></div><div class="fbf"><button type="button" data-k="whole">📁 Vælg hele mappen</button></div>` : `<div class="fbf"><button type="button" class="pri" data-k="pick">✔ Vælg denne mappe</button></div>`);
     const nw = box.querySelector("[data-new]"), inp = nw.querySelector("input"), mk = nw.querySelector("button");
     inp.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); mk.click(); } };
     const mark = () => {
@@ -5299,6 +5324,7 @@ async function fbOpen(sel, start, files, done){
     box.querySelectorAll("button").forEach(b => b.onclick = e => {
       if (b.dataset.k === "file" && (e.ctrlKey || e.metaKey || marked.size || e.target.tagName === "I")) { if (!marked.delete(b.dataset.p)) marked.add(b.dataset.p); return mark(); }
       if (b.dataset.k === "none") { marked.clear(); return mark(); }
+      if (b.dataset.k === "whole") { box.innerHTML = ""; return done({folder: l.path}); }
       if (b.dataset.k === "many") { box.innerHTML = ""; return done([...marked]); }
       if (b.dataset.k === "dir") return show(b.dataset.p);
       if (b.dataset.k === "new") { nw.hidden = !nw.hidden; if (!nw.hidden) inp.focus(); return; }
@@ -5319,7 +5345,7 @@ let revUp = null;   // the transfer: {name, size, sent, id, stop, wait, done, er
 const revSending = () => !!revUp && !revUp.done && !revUp.error;
 function revUpDraw(){
   const box = $("#rvups"), u = revUp; if (!box) return;
-  $("#rvup").disabled = revSending();
+  $("#rvup").disabled = revSending(); if ($("#rvupd")) $("#rvupd").disabled = revSending();
   if (!u) { box.innerHTML = ""; return; }
   const mb = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0).replace(".", ","), pct = Math.floor(100 * u.sent / u.size);
   box.innerHTML = u.error ? `<div class="upt"><span>✘ ${esc(u.name)}: ${esc(u.error)}</span></div>`
@@ -5328,7 +5354,7 @@ function revUpDraw(){
       <div class="gnote">${u.wait ? "Ingen forbindelse. Prøver igen …" : `${pct} % · ${mb(u.sent)} af ${mb(u.size)} MB. Hold siden åben imens.`}</div>`;
   const b = box.querySelector("button"); if (b) b.onclick = () => { u.stop.abort(); revUp = null; revUpDraw(); };
 }
-async function revSendAll(files){   // all or nothing: a stop or an error also removes the files already sent
+async function revSendAll(files, note = ""){   // all or nothing: a stop or an error also removes the files already sent
   const stop = new AbortController(), paths = [], ids = [], total = files.reduce((n, f) => n + f.size, 0);
   for (let i = 0; i < files.length; i++) {
     const u = {name: files[i].name, size: files[i].size, total, sent: 0, id: "", stop, nr: i + 1, of: files.length}, path = await revSend(files[i], u);
@@ -5336,8 +5362,21 @@ async function revSendAll(files){   // all or nothing: a stop or an error also r
     paths.push(path); ids.push(u.id);
   }
   revUp.done = true; revKeep.file = revKeep.sent = paths.join("\n");
-  const e = $("#rvfile"); if (e) { e.value = revKeep.file; e.oninput(); }
+  const e = $("#rvfile"); if (e) { e.value = revKeep.file; e.oninput(); $("#rvnote").textContent = note; }
+  revKeep.note = note;
   revUpDraw(); toast("📱 " + (files.length > 1 ? files.length + " filer" : files[0].name) + " er sendt til pc'en");
+}
+const revFound = (n, found) => n < found ? `📁 ${found} programmer i mappen. De ${n} vigtigste er valgt.` : `📁 ${cnt(n, "program", "programmer")} fundet i mappen.`;
+// A folder on this device: the PC picks the programs from the file names and the start of each file, and only those are sent.
+async function revSendFolder(list, d){
+  const path = f => f.webkitRelativePath || f.name, start = async (f, n) => { let s = ""; for (const b of new Uint8Array(await f.slice(0, n).arrayBuffer())) s += String.fromCharCode(b); return s; };
+  let l = list.filter(f => f.size && !path(f).split("/").some(p => /^[.$]/.test(p))), known = l.filter(f => d.types.some(t => f.name.toLowerCase().endsWith(t)));
+  if (!known.length) for (const f of l.slice(0, 5000)) if (await start(f, 4) === "\0\0\x03\xf3") known.push(f);   // Amiga programs have no file extension
+  if (known.length > d.folder_max) throw new Error(`Der er over ${d.folder_max} programfiler i mappen. Vælg en mindre mappe.`);
+  const rows = []; for (const f of known) rows.push([path(f), f.size, btoa(await start(f, d.head))]);
+  const r = await fetch("/api/reverse/upload-pick", {method: "POST", headers: {"Content-Type": "application/octet-stream", "X-Orch": "1"}, body: JSON.stringify(rows)}), j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "Fejl " + r.status);
+  await revSendAll(j.paths.map(p => known.find(f => path(f) === p)), revFound(j.paths.length, j.found));
 }
 async function revSend(file, u){   // the path on the PC, or "" when it was stopped or failed
   const off = u.stop.signal; revUp = u;
@@ -5408,8 +5447,10 @@ function revDraw(d){
     <div class="rsec">📦 Programmet</div>
     <label for="rvfile">Program (flere: én sti pr. linje)</label>
     <div class="rf"><textarea id="rvfile" rows="1" wrap="off" placeholder="C:\\sti\\til\\program.exe" spellcheck="false"></textarea><button id="rvbrowse">📂 ${d.here ? "Browse" : "På pc'en"}</button></div><div class="fb" id="rvfb1"></div>
-    ${d.here ? "" : `<button type="button" class="rup" id="rvup">${matchMedia("(pointer:coarse)").matches ? "📱 Vælg fra telefonen" : "💻 Vælg fra denne computer"}</button><input type="file" id="rvupf" multiple hidden><div class="upl" id="rvups"></div>`}
-    <div class="gnote">exe, dll, msi, apk, jar, zip, adf (Amiga) … Programmet bliver kun læst, aldrig startet eller installeret. Vælg flere filer med Ctrl+klik; de bliver til ét projekt og skal være af samme slags.</div>
+    ${d.here ? `<button type="button" class="rup" id="rvdir">📁 Vælg en mappe</button>` : ""}
+    <div class="gnote" id="rvnote"></div>
+    ${d.here ? "" : `<button type="button" class="rup" id="rvup">${matchMedia("(pointer:coarse)").matches ? "📱 Vælg fra telefonen" : "💻 Vælg fra denne computer"}</button><input type="file" id="rvupf" multiple hidden>${matchMedia("(pointer:coarse)").matches ? "" : `<button type="button" class="rup" id="rvupd">📁 Vælg en mappe fra denne computer</button><input type="file" id="rvupdf" webkitdirectory hidden>`}<div class="upl" id="rvups"></div>`}
+    <div class="gnote">exe, dll, msi, apk, jar, zip, adf (Amiga) … Programmet bliver kun læst, aldrig startet eller installeret. Vælg flere filer med Ctrl+klik; de bliver til ét projekt og skal være af samme slags. I en mappe findes programmerne automatisk, og du kan rette listen bagefter.</div>
     <div class="rsec">❓ Dit spørgsmål</div>
     <label for="rvq">Hvad vil du gerne vide?</label>
     <textarea id="rvq" placeholder="Fx: Hvordan beregner programmet …?"></textarea>
@@ -5440,9 +5481,13 @@ function revDraw(d){
     $("#rvdest").textContent = `Projektet får sin egen mappe: ${root}\\${revKeep.name.trim() ? slug(revKeep.name) : stem ? slug("re-" + stem) : "re-<program>"}. Findes arbejdsmappen ikke, bliver den oprettet.`; };
   if (revKeep.rules == null) { try { revKeep.rules = localStorage.orchRevRules || ""; } catch (e) { revKeep.rules = ""; } }
   const f = {rvrules: "rules", rvfile: "file", rvq: "question", rvname: "name", rvroot: "root"};
-  for (const id in f) { const e = $("#" + id); e.value = revKeep[f[id]]; e.oninput = () => { revKeep[f[id]] = e.value; dest(); }; }
+  for (const id in f) { const e = $("#" + id); e.value = revKeep[f[id]]; e.oninput = () => { revKeep[f[id]] = e.value; if (id === "rvfile") $("#rvnote").textContent = revKeep.note = ""; dest(); }; }
   dest();
-  const setFiles = l => { revKeep.file = l.join("\n"); if ($("#rvfile")) { $("#rvfile").value = revKeep.file; dest(); } };
+  const setFiles = (l, note = "") => { if (l.folder) return setFolder(l.folder); revKeep.file = l.join("\n"); revKeep.note = note; if ($("#rvfile")) { $("#rvfile").value = revKeep.file; $("#rvnote").textContent = note; dest(); } };
+  const setFolder = async path => { $("#rvnote").textContent = "Finder programmerne i mappen …";
+    try { const r = await post("/api/reverse/folder", {path}); setFiles(r.paths, revFound(r.paths.length, r.found)); }
+    catch (x) { if ($("#rvnote")) $("#rvnote").textContent = "✘ " + x.message; } };
+  $("#rvnote").textContent = revKeep.note;
   const setRoot = p => { revKeep.root = p; if ($("#rvroot")) { $("#rvroot").value = p; dest(); } };
   $("#rvfolder").onclick = async e => {
     if (!d.here) return fbOpen("#rvfb2", revKeep.root, false, setRoot);   // Windows' own dialog only opens on the PC
@@ -5494,6 +5539,20 @@ function revDraw(d){
     catch (x) { toast("Fejl: " + x.message); }
     e.target.disabled = false;
   };
+  if (d.here) $("#rvdir").onclick = async e => {
+    e.target.disabled = true;
+    try { const r = await post("/api/reverse/browse", {folder: "programs", start: (files()[0] || "").replace(/[\\/][^\\/]*$/, "")}); if (r.path) await setFolder(r.path); }
+    catch (x) { toast("Fejl: " + x.message); }
+    e.target.disabled = false;
+  };
+  if (!d.here && $("#rvupd")) {
+    const dir = $("#rvupdf");
+    $("#rvupd").onclick = () => dir.click();
+    dir.onchange = async () => { const l = [...dir.files]; dir.value = ""; if (!l.length) return;
+      $("#rvupd").disabled = true; $("#rvnote").textContent = "Finder programmerne i mappen …";
+      try { await revSendFolder(l, d); if ($("#rvnote") && $("#rvnote").textContent.startsWith("Finder")) $("#rvnote").textContent = ""; } catch (x) { if ($("#rvnote")) $("#rvnote").textContent = "✘ " + x.message; }
+      if ($("#rvupd")) $("#rvupd").disabled = revSending(); };
+  }
   if (!d.here) {
     const pick = $("#rvupf");
     $("#rvup").onclick = () => pick.click();

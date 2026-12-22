@@ -1,5 +1,5 @@
 """Reverse engineering: file types, tool downloads, the report check and the page's API."""
-import importlib.util, io, json, struct, subprocess, sys, tempfile, unittest, zipfile
+import base64, importlib.util, io, json, struct, subprocess, sys, tempfile, unittest, zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -216,6 +216,13 @@ class SeveralTest(unittest.TestCase):
             dest = self.create([self.file("game.zip", b"7z\xbc\xaf\x27\x1c")])
         self.assertEqual(sorted(p.name for p in (dest / "target").iterdir()), ["gameA.elf", "gameB.elf"])
 
+    def test_a_folder(self):
+        self.file("my game/a.exe", pe())
+        self.file("my game/b.dll", pe(extra=b"2"))
+        self.file("my game/c.txt", b"text")
+        dest = self.create([self.dir / "my game", self.dir / "my game/a.exe"])
+        self.assertEqual((dest.name, sorted(p.name for p in (dest / "target").iterdir())), ("re-my-game", ["a.exe", "b.dll"]))
+
     def test_two_kinds_are_refused(self):
         with self.assertRaisesRegex(reverse.Problem, "a.exe.*b.dll"):
             self.create([self.file("a.exe", pe()), self.file("b.dll", pe(clr=1))])
@@ -287,6 +294,54 @@ class WorkerTest(unittest.TestCase):
             for k, v in reverse.worker_settings(c).items():
                 kind, allowed = webview.SETTINGS_SPEC[k]
                 self.assertTrue(v in allowed if kind == "choice" else webview.MODEL_RE.match(v), (c, k, v))
+
+
+class FolderTest(unittest.TestCase):
+    NATIVE, NET = pe(), pe(clr=1)
+
+    def pick(self, *files):
+        return reverse.choose_programs([(name, size, head) for name, size, head in files])
+
+    def test_the_main_program_comes_first(self):
+        N, S = self.NATIVE, self.NET
+        for files, want in (
+                ([("unins000.exe", 99, N), ("a.dll", 50, N), ("b.exe", 10, N), ("vcruntime140.dll", 80, N)], ["b.exe", "a.dll"]),
+                ([("setup.exe", 9, N), ("data.cab", 99, b"MSCF")], ["setup.exe"]),
+                ([("App.exe", 9, N), ("App.dll", 5, S), ("Mine.dll", 7, S), ("native.dll", 70, N), ("System.Core.dll", 90, S)], ["App.dll", "Mine.dll"]),
+                ([("G.exe", 9, N), ("G_Data/Managed/Assembly-CSharp.dll", 5, S), ("G_Data/Managed/Other.dll", 7, S)], ["G_Data/Managed/Assembly-CSharp.dll"]),
+                ([("lib.so", 9, b"\x7fELF"), ("a.apk", 5, b"PK")], ["a.apk"]),
+                ([("x/B.adf", 9, b"DOS"), ("x/A.adf", 9, b"DOS"), ("x/mog", 99, b"\0\0\3\xf3")], ["x/A.adf", "x/B.adf"]),
+                ([("b.zip", 9, b"PK"), ("fake.dll", 5, b"text")], ["b.zip"]), ([("System.Web.dll", 5, S)], ["System.Web.dll"]), ([("a.txt", 5, b"")], [])):
+            self.assertEqual(self.pick(*files), (want, len(want)))
+        many = self.pick(*((f"{i:02}.exe", 100 - i, N) for i in range(30)))
+        self.assertEqual((many[0][0], len(many[0]), many[1]), ("00.exe", reverse.FOLDER_MAX, 30))
+
+    def test_folders_on_disk(self):
+        from test_amiga import program
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t).resolve()
+            for name, data in (("sub/mog", program()), ("snd", program(start=b"FORM")), ("read me.txt", b"x"), (".git/a.exe", self.NATIVE)):
+                (d / name).parent.mkdir(exist_ok=True)
+                (d / name).write_bytes(data)
+            self.assertEqual(reverse.folder_programs(d), ([str(d / "sub/mog")], 1))
+            (d / "a.exe").write_bytes(self.NATIVE)
+            self.assertEqual(reverse.folder_programs(d), ([str(d / "a.exe")], 1))
+            (d / "none").mkdir()
+            self.assertRaises(reverse.Problem, reverse.folder_programs, d / "none")
+            with mock.patch.object(reverse, "FOLDER_FILES", 2):
+                self.assertRaisesRegex(reverse.Problem, "mindre mappe", reverse.folder_programs, d)
+            h, post = SimpleNamespace(headers={}, client_address=("1.2.3.4", 1)), "/api/reverse/folder"
+            self.assertEqual(webview.reverse_post(h, post, {"path": str(d)}), (200, {"paths": [str(d / "a.exe")], "found": 1}))
+            for bad in ("", "x", r"\\server\share", str(d / "missing"), str(d / "a.exe"), str(d / "none")):
+                self.assertEqual(webview.reverse_post(h, post, {"path": bad})[0], 400, bad)
+
+    def test_folder_from_another_device(self):
+        row = lambda name, data: [name, len(data), base64.b64encode(data).decode()]
+        ask = lambda rows: webview.reverse_folder_pick(json.dumps(rows).encode())
+        self.assertEqual(ask([row("g/a.exe", self.NATIVE), row("g/b.zip", b"PK")]), (200, {"paths": ["g/a.exe"], "found": 1}))
+        for bad in ([], [row("a.txt", b"x")], [["a.exe"]], [["a.exe", 1, "%"]], 5, [["a.exe", "x", ""]]):
+            self.assertEqual(ask(bad)[0], 400, bad)
+        self.assertEqual(webview.reverse_folder_pick(b"{")[0], 400)
 
 
 class BrowseTest(unittest.TestCase):

@@ -1,6 +1,6 @@
 """Reverse engineering projects: turn a chosen file into a project the orchestrator can analyse.
 
-  python reverse.py create FILE [FILE ...] "QUESTION" [--name NAME] [--root FOLDER] [--planner KIND[:MODEL]]
+  python reverse.py create FILE_OR_FOLDER [...] "QUESTION" [--name NAME] [--root FOLDER] [--planner KIND[:MODEL]]
                     [--worker KIND[:MODEL]] [--rules TEXT] [--local]
   python reverse.py install TOOL
   python reverse.py tools
@@ -8,7 +8,8 @@
 The file type decides what happens. Installers and archives are unpacked first, C# (also Unity) is
 decompiled with ILSpy, Java/Android with jadx, and native code is analysed with Ghidra. Amiga disks (.adf)
 and programs are read by amiga.py and analysed with Ghidra too. The program
-is only read, never started or installed. Several files become one project with one question. All of this runs outside the worker's sandbox, so the
+is only read, never started or installed. Several files become one project with one question, and in a folder the programs are
+found by choose_programs(). All of this runs outside the worker's sandbox, so the
 worker gets finished material plus tools that do work inside it.
 
 The web page starts these commands in the background and reads JOB_FILE for progress.
@@ -432,11 +433,75 @@ def worker_settings(choice):
 
 
 FILES_MAX = 20      # in one project
+FOLDER_MAX = 8      # taken from a folder; the user can add more by hand
+FOLDER_FILES, FOLDER_PROGRAMS = 20000, 1000       # more than this is not one program's folder
+HEAD = 4096         # enough of a file to see what it is
+# Common libraries that say nothing about the program they come with.
+LIBRARY = re.compile(r"(system|microsoft|windows|api-ms-|mscor|clr|coreclr|hostfxr|hostpolicy|netstandard|presentation|ucrtbase|vcruntime|msvc|concrt|"
+                     r"d3d|dxcompiler|dxil|opengl32|libegl|libglesv2|libcrypto|libssl|icu|qt[56]|av(codec|format|util)|sw(scale|resample)|ffmpeg|"
+                     r"newtonsoft|steam_api|unityplayer|mono|sdl\d?)[\w.-]*\.(dll|so)$|.*\.resources\.dll$", re.I)
+
+
+def choose_programs(entries):
+    """What to analyse in a folder. entries: [(path with /, size, the first HEAD bytes)]. Returns (the chosen paths with the
+    main program first, how many there were). Only one kind: machine code and source cannot be in the same project."""
+    name, ext = lambda e: e[0].rsplit("/", 1)[-1], lambda e: os.path.splitext(e[0])[1].lower()
+    entries = sorted(entries, key=lambda e: -e[1])
+    unity = [e for e in entries if e[0].endswith("Managed/Assembly-CSharp.dll")]
+    kinds = {e[0]: "source" if is_dotnet(e[2]) else "native" for e in entries
+             if ext(e) in (".exe", ".dll", ".so") and (e[2][:2] == b"MZ" or e[2][:4] == b"\x7fELF")}
+    code = [e for e in entries if e[0] in kinds]
+    exes = [e for e in code if ext(e) == ".exe"]
+    exes = [e for e in exes if not HELPERS.search(name(e))] or exes
+    libs = [e for e in code if ext(e) != ".exe"]
+    libs = [e for e in libs if not LIBRARY.match(name(e))] or ([] if exes else libs)
+    # A newer .NET program is a small App.exe that starts App.dll, where the code is.
+    apps = {e[0].lower(): e for e in libs if kinds[e[0]] == "source"}
+    exes = [apps.get(e[0][:-4].lower() + ".dll", e) if kinds[e[0]] == "native" else e for e in exes]
+    found = [*exes, *(e for e in libs if e not in exes)]
+    if found:
+        found = [e for e in found if kinds[e[0]] == kinds[found[0][0]]]
+    java = [e for e in entries if ext(e) in (".apk", ".jar")]
+    disks = [e for e in entries if ext(e) == ".adf"]
+    packages = [e for e in entries if ext(e) in (".msi", ".zip", ".7z", ".rar", ".cab")]
+    old = [e for e in entries if amiga.starts_with_code(e[2])]
+    best = unity or (found if exes else []) or java or found or sorted(disks) or packages or old
+    return [e[0] for e in best[:FOLDER_MAX]], len(best)
+
+
+def folder_programs(folder):
+    """The programs to analyse in a folder on this PC: (paths, how many there were)."""
+    folder, files = Path(folder), []
+    for here, dirs, names in os.walk(folder):
+        dirs[:] = [d for d in dirs if not d.startswith((".", "$"))]
+        files += [os.path.join(here, n) for n in names]
+        if len(files) > FOLDER_FILES:
+            raise Problem(f"Der er over {FOLDER_FILES} filer i {folder}. Vælg en mindre mappe.")
+    programs = [p for p in files if p.lower().endswith(PROGRAMS)]
+    if len(programs) > FOLDER_PROGRAMS:
+        raise Problem(f"Der er over {FOLDER_PROGRAMS} programfiler i {folder}. Vælg en mindre mappe.")
+
+    def read(paths):
+        for p in paths:
+            try:
+                with open(p, "rb") as f:
+                    yield os.path.relpath(p, folder).replace(os.sep, "/"), os.path.getsize(p), f.read(HEAD)
+            except OSError:         # locked, or gone meanwhile
+                continue
+
+    # Amiga programs have no file extension, so the other files only count when there are no programs of the usual kinds.
+    chosen, found = choose_programs(read(programs))
+    if not chosen:
+        chosen, found = choose_programs(read(files))
+    if not chosen:
+        raise Problem(f"Der er ikke noget program i {folder}, som kan analyseres.")
+    return [str(folder / c) for c in chosen], found
 
 
 def create(files, question, name=None, local=False, dest_root=None, step=print, planner=None, worker=None, rules=None):
-    """Make one project from one file or a list of files."""
-    files = [Path(f) for f in (files if isinstance(files, (list, tuple)) else [files])]
+    """Make one project from one file or folder, or a list of them."""
+    given = [Path(f) for f in (files if isinstance(files, (list, tuple)) else [files])]
+    files = list(dict.fromkeys(Path(p) for f in given for p in (folder_programs(f)[0] if f.is_dir() else [f])))
     if not 0 < len(files) <= FILES_MAX:
         raise Problem(f"Vælg mellem 1 og {FILES_MAX} filer.")
     for file in files:
@@ -448,7 +513,7 @@ def create(files, question, name=None, local=False, dest_root=None, step=print, 
     if (rules or "").strip():
         chosen["worker_extra_rules"] = rules.strip()[:4000]     # as "Ekstra regler til workeren" on the page
     root = check_root(dest_root)
-    dest = root / slug(name or "re-" + files[0].stem)
+    dest = root / slug(name or "re-" + (given[0].name if given[0].is_dir() else given[0].stem))
     if dest.exists():
         raise Problem(f"Der findes allerede et projekt i {dest}. Vælg et andet navn.")
     made = [p for p in (root, *root.parents) if not p.exists()]     # innermost first
@@ -792,12 +857,12 @@ def drop_upload(file):
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def pick_folder(start=""):
+def pick_folder(start="", title="Vælg arbejdsmappe til analysen"):
     """Windows' own folder dialog on this PC. Returns the path, or '' if it was cancelled."""
     code = ("import tkinter, tkinter.filedialog as d, sys; r = tkinter.Tk(); r.withdraw(); r.attributes('-topmost', True); "
-            "sys.stdout.reconfigure(encoding='utf-8'); print(d.askdirectory(parent=r, title='Vælg arbejdsmappe til analysen', "
+            "sys.stdout.reconfigure(encoding='utf-8'); print(d.askdirectory(parent=r, title=sys.argv[2], "
             "initialdir=sys.argv[1] or None))")
-    r = run([python_console(), "-c", code, start if start and Path(start).is_dir() else str(HERE.parent)], timeout=600)
+    r = run([python_console(), "-c", code, start if start and Path(start).is_dir() else str(HERE.parent), title], timeout=600)
     path = r.stdout.strip()
     return str(Path(path)) if path else ""
 

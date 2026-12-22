@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Pick a whole folder in reverse engineering.** On the PC, in the page's file list or from another computer. The programs in the
+  folder are found automatically, with the main program first and common libraries and uninstallers left out. Up to 8 are put in the
+  field, where you can edit the list. From another computer only the chosen programs are sent, not the whole folder.
 - **Amiga disks and programs in reverse engineering.** Pick one or more `.adf` files, a zip with them, or an Amiga program itself.
   The programs are found on the disks (up to 8 from each) and analysed with Ghidra as 68000 code, also functions that are only
   called through a pointer, and the hardware registers have their usual names. Disks with a game's own file system cannot be read.

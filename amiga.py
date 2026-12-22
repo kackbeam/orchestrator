@@ -165,14 +165,30 @@ def read_program(data):
     return hunks
 
 
-def is_program(data):
-    """A program with code. Games also store sound and graphics as hunk files, to get them loaded by the system."""
+def starts_with_code(head):
+    """Does this start of a file look like a program? Games also store sound and graphics as hunk files, to get them
+    loaded by the system. The first few kB are enough, except for a program with a huge list of hunks."""
+    if head[:4] != HUNK_MAGIC:
+        return False
     try:
-        hunks = read_program(data) if data[:4] == HUNK_MAGIC else []
+        pos, long = 4, lambda at: struct.unpack_from(">I", head, at)[0]
+        while long(pos):                                    # names of resident libraries
+            pos += 4 + 4 * long(pos)
+        count, pos = long(pos + 12) - long(pos + 8) + 1, pos + 16
+        for _ in range(count):
+            pos += 8 if long(pos) >> 30 == 3 else 4
+        start = head[pos + 8:pos + 12]
+        return long(pos) & 0x3FFFFFFF == CODE and len(start) == 4 and start != b"FORM" and start[:2] != b"\0\0"
+    except struct.error:
+        return False
+
+
+def is_program(data):
+    """A whole program that can be read."""
+    try:
+        return starts_with_code(data) and bool(read_program(data))
     except BadFile:
         return False
-    start = bytes(hunks[0]["data"][:4]) if hunks and hunks[0]["kind"] == CODE else b""
-    return len(start) == 4 and start != b"FORM" and start[:2] != b"\0\0"
 
 
 def pointed_at(hunks):
