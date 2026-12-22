@@ -3086,7 +3086,14 @@ def _route_post(self):
             if not text and not rm:
                 return self._send(400, {"error": "tom besked"})
             tip_add(orch, text, remove=rm or None)
-            return self._send(200, {"ok": True, "tips": tips_state(orch)})
+            out = {"ok": True, "tips": tips_state(orch)}
+            if text and body.get("from_planner"):   # the planner's tip was sent: its card has done its job
+                try:
+                    (orch / "PLANNER_TIP.json").unlink()
+                except OSError:
+                    pass
+                out["planner_tip"] = planner_tip_state(orch)
+            return self._send(200, out)
         if u.path == "/api/task-delete":
             code, out = delete_task(orch, body if isinstance(body, dict) else {})
             return self._send(code, out)
@@ -4239,6 +4246,10 @@ footer #pause{white-space:nowrap;flex:none}
 #tipl h4,.gsec{margin:14px 2px 6px;font-size:13px;color:var(--dim);font-weight:600}
 .ptipbox{margin-bottom:12px}
 .ptipbox .gbtn{margin-top:8px}
+.ptipbtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.ptipbtns .gbtn{flex:1 1 200px;width:auto;margin-top:0}
+.ptipmsg{margin-top:8px;padding:8px 10px;border-radius:9px;background:#141b24;border:1px solid var(--line);font-size:13.5px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere}
+.ptipmsg .ptiplbl{display:block;color:var(--dim);font-size:12px;margin-bottom:3px}
 #ptip{margin-top:8px}
 .tipr{display:flex;gap:9px;align-items:flex-start;padding:9px 10px;margin:0 0 6px;border-radius:11px;background:#16181d;border:1px solid var(--line)}
 .tipr .tx3{flex:1;min-width:0;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -8245,9 +8256,20 @@ function ptipRender(s){
   const who = {claude: "Claude", deepseek: "DeepSeek", local: "Den lokale planlægger", nvidia: "NVIDIA"}[t.planner] || "Planlæggeren";
   if (t.status === "working") { e.innerHTML = `<div class="gnote">⏳ ${esc(who)} tænker på et tip …</div>`; return; }
   if (t.status === "error") { e.innerHTML = `<div class="gnote">⚠ ${esc(who)} kunne ikke give et tip: ${esc(t.error || "")}</div>`; return; }
+  const msg = (t.worker_message || t.tip || "").trim();
   e.innerHTML = `<div class="tipr"><span class="tx3"><b>${esc(t.tip || "")}</b><span class="ts">${esc(t.why || "")}</span></span></div>` +
-    `<button id="ptipuse">Brug som besked til workeren</button>`;
-  $("#ptipuse").onclick = () => { $("#tipt").value = t.worker_message || t.tip || ""; $("#tipt").focus(); };
+    (msg && msg !== (t.tip || "").trim() ? `<div class="ptipmsg"><span class="ptiplbl">📨 Sendes til workeren:</span>${esc(msg)}</div>` : "") +
+    `<div class="ptipbtns"><button class="pri gbtn" id="ptipsend">📨 Send planlæggerens tip til workeren</button>` +
+    `<button class="gbtn" id="ptipuse">✏️ Rediger først</button></div>`;
+  $("#ptipsend").onclick = async () => {
+    if (!msg) return;
+    $("#ptipsend").disabled = true;
+    try { const r = await post("/api/tip", {text: msg, from_planner: true});
+      if (state) { state.tips = r.tips; if ("planner_tip" in r) state.planner_tip = r.planner_tip; }
+      tipList(state); ptipRender(state); toast("📝 Tippet er sendt – workeren får det i næste modelkald"); }
+    catch (err) { toast("Fejl: " + err.message); const b = $("#ptipsend"); if (b) b.disabled = false; }
+  };
+  $("#ptipuse").onclick = () => { $("#tipt").value = msg; $("#tipt").focus(); toast("✏️ Lagt i beskedfeltet – tjek og tryk Send til workeren"); };
 }
 // ---------------------------------------------------------------- 💡 feature wishes for the planner
 let wishEdit = null;   // id of the wish being changed

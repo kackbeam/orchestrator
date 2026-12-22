@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Send the planner's tip to the worker in one tap.** The tip card now has a direct "Send planlæggerens tip til workeren" button and shows exactly what will be sent; "Rediger først" still drops it into the message box to edit.
 - **The big activity card shows the worker's exact action.** The latest tool call — file and ± lines, or command — instead of a vague phrase like "Retter kode".
 - **Skridt above Plan on the To-do tab.** The live step log comes first, the extracted plan below it.
 - **To-do tab shows the current item first.** The task being worked on is now at the top instead of the bottom: the worker
