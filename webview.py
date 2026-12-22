@@ -463,6 +463,7 @@ def project_state(orch):
         "stop_reason": None if running else stop_reason_of(orch),
         "run": {k: run.get(k) for k in ("started", "worker", "planner", "cloud_only", "no_cloud")} if running else None,
         "question": q and {"text": q.get("text", ""), "asked": q.get("asked"), "push": q.get("push") or ""},
+        "question_advice": question_advice_state(orch, q),
         "pause_pending": any(orch.glob("PAUSE*")),
         "stop": read_json(orch / "STOP.json") or None,
         "tips": tips_state(orch),
@@ -920,6 +921,39 @@ def wish_draft(orch, body):
         os.replace(tmp, f)
         try:
             ask_planner(orch, "--wish-draft")
+        except OSError as e:
+            f.unlink(missing_ok=True)
+            return f"planlæggeren kunne ikke startes: {e}"
+    return None
+
+
+def question_advice_state(orch, q):
+    """The planner's recommendation for the waiting question `q`; None if it belongs to an older one."""
+    a = planner_tip_state(orch, "QUESTION_ADVICE.json") if q else None
+    return a if a and a.get("asked") == q.get("asked") else None
+
+
+def question_advice(orch, body):
+    """Send the waiting question to the planner for a recommendation. Returns an error or None."""
+    with _WISH_LOCK:
+        q = project_state(orch)["question"]
+        if not q:
+            return "Orchestratoren venter ikke på et svar lige nu."
+        if body.get("asked") and body["asked"] != q.get("asked"):
+            return "Spørgsmålet er skiftet; se det nye."
+        cur = question_advice_state(orch, q)
+        if cur and cur.get("status") == "working":
+            return "Planlæggeren arbejder allerede på en anbefaling."
+        _exclude(orch.parent, ".orch/QUESTION*")
+        s = read_json(orch / "settings.json") or {}
+        f, tmp = orch / "QUESTION_ADVICE.json", orch / "QUESTION_ADVICE.tmp"
+        tmp.write_text(json.dumps({"id": secrets.token_hex(4), "status": "working", "started": time.time(),
+                                   "asked": q.get("asked"), "planner": s.get("planner") or "deepseek",
+                                   "note": " ".join(str(body.get("note") or "").split())[:1000]},
+                                  ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, f)
+        try:
+            ask_planner(orch, "--question-advice")
         except OSError as e:
             f.unlink(missing_ok=True)
             return f"planlæggeren kunne ikke startes: {e}"
@@ -2723,6 +2757,10 @@ def _route_post(self):
             except OSError as e:
                 return self._send(500, {"error": str(e)})
             return self._send(200, {"ok": True, "user_note": text})
+        if u.path == "/api/question_advice":
+            err = question_advice(orch, body if isinstance(body, dict) else {})
+            return self._send(409, {"error": err}) if err else self._send(
+                200, {"ok": True, "question_advice": planner_tip_state(orch, "QUESTION_ADVICE.json")})
         if u.path == "/api/wish_draft":
             err = wish_draft(orch, body if isinstance(body, dict) else {})
             return self._send(400, {"error": err}) if err else self._send(
@@ -3229,6 +3267,13 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #qctx summary{font-size:13px;color:var(--qa);margin:2px 0 6px}
 #qctx pre{max-height:30vh;overflow:auto;margin:0 0 8px;padding:8px 10px;border-radius:10px;background:#00000040;
   font-size:12px;color:#d8d2c0}
+#qadv{margin:0 0 10px} #qadv .ask{width:100%;padding:10px 12px;border-radius:12px;background:#2b2745;border:1px solid #57509a;color:#dcd7ff;font-weight:600}
+#qadv .box{padding:10px 12px;border-radius:12px;background:#231f3a;border:1px solid #57509a;color:#e6e2ff;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+#qadv .box.wait{display:flex;align-items:center;gap:10px} #qadv .box p{margin:6px 0 0} #qadv .box .pick{font-weight:700;font-size:15px}
+#qadv .box .ans{padding:7px 10px;border-radius:9px;background:#00000040} #qadv .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px}
+#qadv .row button{padding:7px 11px;font-size:13px;background:#ffffff14;color:#e6e2ff}
+#qbtns button.rec{outline:2px solid #a79bff;outline-offset:1px} #qbtns .rtag{align-self:flex-start;margin-top:3px;padding:1px 8px;border-radius:99px;background:#57509a;color:#fff;font-size:11.5px;font-weight:600}
+#q.sent #qadv{opacity:.35;pointer-events:none}
 #qbtns{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:10px 0}
 #qbtns button{display:flex;align-items:center;gap:8px;padding:12px;border-radius:12px;font-size:15px;font-weight:600;
   background:#3a3325;color:var(--text);border:1px solid #5b4f35;text-align:left}
@@ -4271,6 +4316,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
   <span class="qgrab"></span>
   <div class="qhead"><div class="qic" id="qic">❓</div><div style="min-width:0"><div class="qt" id="qtt">Orchestratoren venter på dig</div>
     <div id="qsub"></div></div><button id="qmin" title="Skjul (svar senere)">▾</button></div>
+  <div id="qadv"></div>
   <div id="qtask" style="display:none"></div>
   <div id="qpush"></div>
   <div id="qtext"></div>
@@ -5220,6 +5266,7 @@ function render(s){
       buildQuestion(s.question, s);
       if (navigator.vibrate) navigator.vibrate([120, 80, 120]);
     }
+    qadvRender(s);
     const wait = s.question.asked ? ago(s.now - s.question.asked) : "";
     $("#qsub").textContent = (curTask(s) && !$("#qtask").dataset.on ? curTask(s).id + " · " : "") + (wait ? "venter i " + wait : "");
     if (!document.title.startsWith("❓")) document.title = "❓ " + document.title;
@@ -5639,7 +5686,7 @@ function buildQuestion(q, s){
   $("#qtext").textContent = rest; $("#qtext").style.display = rest && rest !== push ? "" : "none";
   $("#qin").placeholder = hint || (opts.length ? "… eller skriv et svar" : "Skriv dit svar");
   $("#qin").value = ""; $("#qin").style.height = "auto";
-  const b = $("#qbtns"); b.innerHTML = "";
+  const b = $("#qbtns"); b.innerHTML = ""; qadvSig = "";
   const ex = QEXP[qt] || {};
   b.classList.toggle("ex", opts.some(([k]) => ex[k.toLowerCase()]));
   $("#qinx").textContent = ex._ ? "✍️ Skriver du noget: " + ex._.charAt(0).toLowerCase() + ex._.slice(1) : "";
@@ -5657,7 +5704,7 @@ function buildQuestion(q, s){
   } else { tk.style.display = "none"; tk.dataset.on = ""; }
   for (const [key, label] of opts) {
     const [ic, cls] = qKind(key, label);
-    const btn = document.createElement("button"); btn.className = cls;
+    const btn = document.createElement("button"); btn.className = cls; btn.dataset.key = key.toLowerCase();
     const sub = ex[key.toLowerCase()] || "";
     btn.innerHTML = `<span class="bi">${ic}</span><span class="bl"><b>${esc(label.charAt(0).toUpperCase() + label.slice(1))}</b>` +
       `${sub ? `<small>${esc(sub)}</small>` : ""}</span><span class="k">${esc(key)}</span>`;
@@ -5691,6 +5738,40 @@ function buildQuestion(q, s){
   d.style.display = ctx.length ? "" : "none";
   d.open = ctx.length > 0 && ctx.length <= 12 && qt !== "Godkend ny milepæl";
 }
+// 🧭 The planner's recommendation for this question (QUESTION_ADVICE.json). It marks a button; it never answers.
+let qadvSig = "";
+function qadvRender(s){
+  const e = $("#qadv"), a = s.question_advice, q = s.question;
+  const sig = JSON.stringify([q.asked, s.pid, a && a.id, a && a.status]);
+  if (sig === qadvSig) return;
+  qadvSig = sig;
+  $("#qbtns").querySelectorAll("button").forEach(b => { b.classList.remove("rec"); const t = b.querySelector(".rtag"); if (t) t.remove(); });
+  const who = {claude: "Claude", deepseek: "DeepSeek", local: "Den lokale planlægger", nvidia: "NVIDIA"}[a && a.planner] || "Planlæggeren";
+  const ask = async () => {
+    e.querySelectorAll("button").forEach(b => b.disabled = true);
+    try { const r = await post("/api/question_advice", {asked: q.asked, note: $("#qin").value.trim()});
+          if (state) { state.question_advice = r.question_advice; if (state.question) qadvRender(state); } }
+    catch (err) { toast("Fejl: " + err.message); e.querySelectorAll("button").forEach(b => b.disabled = false); }
+  };
+  if (!a) {
+    e.innerHTML = `<button class="ask" title="Planlæggeren læser spørgsmålet, opgaven og loggen. Står der noget i svarfeltet, får den det med">🧭 Spørg planlæggeren, hvad du skal svare</button>`;
+    e.querySelector(".ask").onclick = ask; return;
+  }
+  if (a.status === "working") { e.innerHTML = `<div class="box wait"><span class="spin"></span>${esc(who)} læser spørgsmålet, opgaven og loggen …</div>`; return; }
+  if (a.status === "error") {
+    e.innerHTML = `<div class="box">⚠ ${esc(who)} kunne ikke give en anbefaling: ${esc(a.error || "")}<div class="row"><button class="again">🔁 Prøv igen</button></div></div>`;
+    e.querySelector(".again").onclick = ask; return;
+  }
+  const btn = a.choice && [...$("#qbtns").querySelectorAll("button")].find(b => b.dataset.key === a.choice);
+  const name = btn ? btn.querySelector("b").textContent : "";
+  e.innerHTML = `<div class="box"><div class="pick">🧭 ${esc(who)} anbefaler${name ? ": " + esc(name) : ""}</div><p>${esc(a.recommendation || "")}</p>` +
+    (a.explanation ? `<p>${esc(a.explanation)}</p>` : "") + (a.answer_text ? `<p class="ans">${esc(a.answer_text)}</p>` : "") +
+    `<div class="row">${a.answer_text ? `<button class="use">✍️ Sæt teksten i svarfeltet</button>` : ""}<button class="again">🔁 Spørg igen</button></div></div>`;
+  e.querySelector(".again").onclick = ask;
+  if (a.answer_text) e.querySelector(".use").onclick = () => { const t = $("#qin"); t.value = a.answer_text; t.dispatchEvent(new Event("input")); t.focus(); };
+  $("#q").scrollTop = 0;   // the recommendation stands at the top of the sheet
+  if (btn) { btn.classList.add("rec"); btn.querySelector(".bl").insertAdjacentHTML("beforeend", `<span class="rtag">🧭 anbefalet</span>`); }
+}
 // what each answer does (from orchestrator.py), shown under the buttons; "_" = a typed answer
 const QEXP = {
   "Godkend ny milepæl": {j: "Opgaverne går i gang, begyndende med T1", q: "Stopper. Milepælen venter som forslag til næste start",
@@ -5701,7 +5782,8 @@ const QEXP = {
     a: "Claude læser ændringen og giver en anbefaling. Du vælger selv bagefter (kører via Claude Code på dit abonnement)",
     m: "Workeren får Claudes forklaring af, hvad der skal rettes, og prøver igen"},
   "Bestået uden ændringer": {r: "Workeren får opgaven igen med besked om at lave selve opgaven",
-    d: "Opgaven markeres som færdig uden ændringer", q: "Stopper. Opgaven prøves igen ved næste start"},
+    d: "Opgaven markeres som færdig uden ændringer", q: "Stopper. Opgaven prøves igen ved næste start",
+    _: "Workeren får din besked og prøver igen"},
   "Claude skal logges ind": {r: "Opgaven startes igen. Har du valgt en anden worker, bruges den",
     q: "Stopper. Opgaven prøves igen ved næste start"},
   "Ucommittede ændringer": {c: "Committes som »Manuelle ændringer før orchestrator-opgave«", q: "Stopper, så du selv kan rydde op"},

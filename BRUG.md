@@ -289,6 +289,18 @@ at Windows Firewall tillader port 8765. `serve`-adressen er nemmest og bruger ht
 - **Forkert side eller gammel udgave:** `tailscale serve status` skal pege på port 8765.
   Kør `netstat -ano | findstr :8765` for at se, hvilken proces der lytter.
 
+## Spørg planlæggeren, hvad du skal svare (🧭)
+
+Når orchestratoren venter på dig, står knappen **🧭 Spørg planlæggeren, hvad du skal svare** øverst i
+spørgsmålet. Planlæggeren læser spørgsmålet, opgaven, workerens rapport, loggen og de seneste ændringer.
+Den forklarer, hvad der er sket, og anbefaler et svar, og den anbefalede knap får mærket **🧭 anbefalet**.
+
+- **Du svarer stadig selv.** Anbefalingen sender ikke noget.
+- **Har du et bestemt spørgsmål,** så skriv det i svarfeltet, før du trykker; så får planlæggeren det med.
+- **Foreslår planlæggeren en besked,** kan du sætte den i svarfeltet og rette den, før du sender.
+- Det er projektets valgte planlægger, der svarer (⚙ → Planner). Svaret ligger i
+  `<projekt>\.orch\QUESTION_ADVICE.json` (ikke i git).
+
 ## Ønsk en ny funktion (💡 Ønske)
 
 Knappen **💡 Ønske** nederst på websiden sender et ønske til *planlæggeren* (📝 Tip går til

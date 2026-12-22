@@ -3634,6 +3634,110 @@ def cmd_wish_draft(st, planner_name):
             say(f"⚠ {planner_name} kunne ikke gøre ønsket mere præcist: {str(e)[:160]}")
 
 
+QUESTION_ADVICE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "explanation": {"type": "string"},
+        "choice": {"type": "string"},
+        "recommendation": {"type": "string"},
+        "answer_text": {"type": "string"},
+    },
+    "required": ["explanation", "choice", "recommendation", "answer_text"],
+    "additionalProperties": False,
+}
+
+
+def question_options(text):
+    """The answers a question offers: [("r", "prøv igen"), ...], from "[r] prøv igen" and "'s' = spring over"."""
+    found = OPT_RE.findall(text) + re.findall(r"'(\w)'\s*=\s*([^,:']+)", text)
+    return [(k.lower(), " ".join(label.split())) for k, label in found]
+
+
+def cmd_question_advice(st, planner_name):
+    """Ask the planner what the user should answer to the question the run waits on. The web page has
+    written QUESTION_ADVICE.json (status "working"); the answer goes into the same file. It only advises:
+    the user still answers. An answer to a question that has been replaced is thrown away."""
+    f = st.dir / "QUESTION_ADVICE.json"
+
+    def load(path):
+        try:
+            d = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return d if isinstance(d, dict) else {}
+
+    req, q = load(f), load(st.dir / "QUESTION.json")
+    if req.get("status") != "working":
+        say("Der er intet spørgsmål at give en anbefaling til.")
+        return
+
+    def write(**more):
+        if load(f).get("id") != req.get("id"):
+            return False
+        tmp = st.dir / "QUESTION_ADVICE.tmp"
+        tmp.write_text(json.dumps({**req, "planner": planner_name, "at": time.time(), **more},
+                                  ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, f)
+        return True
+
+    if q.get("asked") != req.get("asked"):
+        write(status="error", error="spørgsmålet er allerede besvaret")
+        return
+    text = str(q.get("text") or "")
+    opts = question_options(text)
+    # Only these questions use a typed answer; the others would take it as something else.
+    free = "skriv" in text.lower() and "auth login" not in text
+    system = ("Du er en erfaren udvikler, der hjælper en bruger, som ikke er programmør. En orchestrator, der lader en "
+              "worker-model løse opgaver, er stoppet med et spørgsmål, og brugeren skal vælge svaret. Vurder "
+              "oplysningerne, og anbefal ét svar. "
+              "explanation: hvad spørgsmålet handler om, og hvad der er sket, på almindeligt dansk (højst fire sætninger). "
+              "choice: bogstavet for den mulighed, du anbefaler, præcis som i listen SVARMULIGHEDER, eller tom, hvis "
+              "brugeren hellere skal skrive et svar. "
+              "recommendation: hvad du anbefaler, og hvorfor (højst tre sætninger). Sig det, hvis oplysningerne ikke "
+              "er nok til at være sikker, og hvad brugeren selv bør se efter. "
+              "answer_text: et færdigt svar, brugeren kan sende i stedet for et bogstav, ellers tom. "
+              "Ændringer kan være committet af brugeren, før opgaven startede; se på git-loggen, før du kalder en opgave "
+              "ulavet. Foreslå aldrig at svække, springe over eller mocke en test. Brug ikke firkantede parenteser.")
+    m = next((x for x in st.data["milestones"] if x.get("status") != "done"), None) or {}
+    task = next((t for t in m.get("tasks", []) if t.get("status") not in ("done", "skipped")), None)
+    log_path = st.logs / "orchestrator.log"
+    log_text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
+    parts = [project_context(st, 20000), f"# SPØRGSMÅLET\n{q.get('push') or ''}\n{text}",
+             "# SVARMULIGHEDER\n" + "\n".join(f"{k} = {label}" for k, label in opts)
+             + ("\n(brugeren kan også skrive et svar)" if free else "\n(brugeren kan ikke skrive et frit svar her)"),
+             f"# MILEPÆL\n{m.get('title', '')} ({m.get('status', '')})\n{m.get('rationale', '')}\n"
+             + "\n".join(f"- {t['id']} [{t.get('status')}] {t.get('title', '')}" for t in m.get("tasks", []))]
+    if task and m.get("status") == "approved":
+        out = st.logs / f"{task['id']}-{task.get('attempts', 0)}.out.txt"
+        parts.append(f"# OPGAVE {task['id']}: {task.get('title', '')}\n{str(task.get('prompt', ''))[:6000]}\n"
+                     f"FÆRDIG NÅR: {task.get('done_when', '')}\nTEST: {task.get('test', '')}")
+        parts.append(f"# WORKERENS SENESTE RAPPORT\n{tail(read(out, 6000), 40, 3000)}")
+    parts.append("# SENESTE COMMIT\n" + git(st.proj, "show", "--stat", "--format=%h %ad %s", "HEAD", check=False)[:2000])
+    parts.append("# UCOMMITTEDE ÆNDRINGER\n" + git(st.proj, "status", "--short", check=False)[:1500] + "\n"
+                 + git(st.proj, "diff", "HEAD", "--", ".", ":(exclude).orch", check=False)[:8000])
+    parts.append(f"# SENESTE LOG\n{tail(log_text, 60, 5000)}")
+    if req.get("note"):
+        parts.append(f"# BRUGEREN TILFØJER\n{req['note']}")
+    try:
+        planner = {"claude": ClaudePlanner, "deepseek": DeepSeekPlanner, "local": LocalPlanner,
+                   "nvidia": NvidiaPlanner}[planner_name]()
+        r = pcall(planner, "anbefaling til spørgsmål", system, "\n\n".join(parts), QUESTION_ADVICE_SCHEMA, effort="medium")
+        if not isinstance(r, dict) or not str(r.get("recommendation") or "").strip():
+            raise RuntimeError("planlæggeren gav intet brugbart svar")
+        choice = str(r.get("choice") or "").strip(" []'\"").lower()
+        if choice not in [k for k, _ in opts]:
+            choice = ""
+        answer = " ".join(str(r.get("answer_text") or "").split())[:2000] if free else ""
+        if answer.lower() in [k for k, _ in opts]:
+            answer = ""
+        if write(status="done", explanation=str(r.get("explanation") or "")[:2000], choice=choice,
+                 recommendation=str(r["recommendation"])[:2000], answer_text=answer):
+            say(f"🧭 Anbefaling fra {planner_name}: {str(r['recommendation'])[:200]}")
+    except Exception as e:
+        if write(status="error", error=str(e)[:300]):
+            say(f"⚠ {planner_name} kunne ikke give en anbefaling: {str(e)[:160]}")
+
+
 def planner_advice(st, planner, task, reason, test_out):
     """When the worker is stuck and the user must choose: the planner explains in detail what it
     sees and recommends one way forward. Returns the parsed answer, or None if the planner fails."""
@@ -3803,8 +3907,10 @@ def execute_task(st, planner, m, task):
         if ok and not has_changes(st, base):
             say("  ⚠ testen bestod, men workeren har ikke ændret nogen filer")
             a = ask(f"{task['id']}: ingen ændringer, men testen bestod. [r] prøv igen / "
-                    "[d] godkend som færdig / [q] stop: ",
-                    push=f"{task['id']}: testen bestod uden ændringer. Venter på dig.").lower()
+                    "[d] godkend som færdig / [q] stop / eller skriv en besked til workeren: ",
+                    push=f"{task['id']}: testen bestod uden ændringer. Venter på dig.")
+            typed = a if a.lower() not in ("", "r", "d", "q") else ""
+            a = a.lower()
             if a == "q":
                 st.save()
                 sys.exit(0)
@@ -3812,6 +3918,8 @@ def execute_task(st, planner, m, task):
                 note = ("Forrige forsøg ændrede ingen filer, og testen bestod alligevel, fordi den "
                         "ikke dækker opgaven. Lav selve opgaven (se OPGAVE og FÆRDIG NÅR), og "
                         "skriv i RESULTAT, hvilke filer du har ændret.")
+                if typed:
+                    note += f"\n\nBesked fra brugeren: {typed}"
                 continue
         if ok:
             git(st.proj, "add", "-A")
@@ -4256,6 +4364,7 @@ def main():
     tp.add_argument("project")
     tp.add_argument("--planner", choices=["claude", "deepseek", "local", "nvidia"], default=None)
     tp.add_argument("--wish-draft", action="store_true", help=argparse.SUPPRESS)   # used by the web page's 💡 sheet
+    tp.add_argument("--question-advice", action="store_true", help=argparse.SUPPRESS)   # used by the question sheet
     lv = sub.add_parser("live", help="følg modellens tekst, mens den skriver")
     lv.add_argument("project")
     wb = sub.add_parser("web", help="webside til telefonen (log, live, plan, svar, pause)")
@@ -4328,6 +4437,9 @@ def main():
                                 ("claude", "deepseek", "local", "nvidia") else "deepseek")
         if a.wish_draft:
             cmd_wish_draft(st, planner)
+            return
+        if a.question_advice:
+            cmd_question_advice(st, planner)
             return
         cmd_tip(st, planner, os.environ.get("ORCH_TIP_QUESTION", "").strip()[:1000])
         return
