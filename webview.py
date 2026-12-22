@@ -3244,8 +3244,7 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #hnow .hwt{display:flex;align-items:center;gap:10px;margin-top:8px}
 #setgrp{position:sticky;top:0;z-index:5;display:flex;gap:4px;padding:6px;margin:0 0 10px;border-radius:12px;
   background:var(--card,#1d2026);border:1px solid var(--line);overflow-x:auto}
-#setgrp button{flex:1;white-space:nowrap;padding:7px 10px;border-radius:9px;border:0;background:none;color:var(--dim);font-size:14px;cursor:pointer}
-#setgrp button.on{background:#2c3440;color:var(--text);font-weight:600}
+#setgrp button{flex:1;white-space:nowrap;padding:7px 10px;border-radius:9px;border:1px solid transparent;background:none;color:var(--dim);font-size:14px;cursor:pointer}
 #set[data-g="run"]>[data-g="test"],#set[data-g="run"]>[data-g="sys"],
 #set[data-g="test"]>[data-g="run"],#set[data-g="test"]>[data-g="sys"],
 #set[data-g="sys"]>[data-g="run"],#set[data-g="sys"]>[data-g="test"]{display:none!important}
@@ -3396,9 +3395,13 @@ button.warn{background:#4a3a14;color:var(--amber)}
 .qin textarea{flex:1;min-width:0;font:inherit;font-size:15px;padding:10px 12px;border-radius:12px;border:1px solid #5b4f35;
   background:#16140e;color:var(--text);resize:none;max-height:30vh;line-height:1.35}
 .qin button{width:48px;height:44px;flex:none;border-radius:12px;font-size:18px;padding:0}
-nav{display:flex;border-bottom:1px solid var(--line);margin-top:10px}
-nav button{flex:1;border-radius:0;background:none;color:var(--dim);padding:10px 0;border-bottom:2px solid transparent}
-nav button.on{color:var(--text);border-bottom-color:var(--blue)}
+nav{display:flex;gap:4px;padding:5px 6px 7px;border-bottom:1px solid var(--line);margin-top:8px}
+nav button{flex:1;border-radius:10px;background:none;color:var(--dim);padding:8px 0;border:1px solid transparent}
+nav button,#setgrp button{transition:background .15s,color .15s,box-shadow .15s}
+/* the active tab, the same on the main tabs and under ⚙: a raised, blue-tinted key */
+nav button.on,#setgrp button.on{color:#fff;font-weight:600;background:linear-gradient(180deg,#34506f,#263a52);border-color:#4f7ba6;
+  box-shadow:0 3px 10px rgba(0,0,0,.45),0 0 12px rgba(124,196,255,.16),inset 0 1px 0 rgba(255,255,255,.14)}
+@media (hover:hover){ nav button:not(.on):hover,#setgrp button:not(.on):hover{color:var(--text);background:#22272f} }
 main{flex:1;min-height:0;position:relative}
 .pane{position:absolute;inset:0;overflow:auto;display:none;-webkit-overflow-scrolling:touch}
 .pane.on{display:block}
@@ -6031,6 +6034,7 @@ $("#pause").onclick = async () => {
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   pane = b.dataset.p;
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+  { const n = b.parentElement; n.scrollLeft = b.offsetLeft - n.offsetLeft - (n.clientWidth - b.offsetWidth) / 2; }   // phone: keep the active tab in view
   document.querySelectorAll(".pane").forEach(x => x.classList.toggle("on", x.id === "p-"+pane));
   if (pane === "live") lscroll();
   if (pane === "orch") loadOrch();
