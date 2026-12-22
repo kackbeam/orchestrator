@@ -175,8 +175,8 @@ def call_planner(kind, model, system, user):
         n = u.get("completion_tokens") or 0
         return plan, {"secs": round(secs, 1), "tokens": n, "tps": round(n / secs, 1) if secs else None,
                       "usd": round(usd, 4), "model": p.model}
-    if kind == "nvidia":
-        p = o.NvidiaPlanner(model or None)   # the line it prints names the model under test
+    if kind in o.FREE_PROVIDERS:
+        p = (o.GeminiPlanner if kind == "gemini" else o.NvidiaPlanner)(model or None)   # the line it prints names the model under test
         plan = p.call(system, user, o.PLAN_SCHEMA)
         secs = time.time() - t0
         return plan, {"secs": round(secs, 1), "tokens": None, "tps": None, "usd": 0, "model": p.model}
@@ -396,7 +396,7 @@ def probe_down(provider, model):
 
 def run_worker_bench(args, cases, run_id):
     global CLOUD_RUN, WORKER_ON
-    CLOUD_RUN = args.kind in ("cloud", "nvidia")
+    CLOUD_RUN = args.kind in ("cloud", *o.FREE_PROVIDERS)
     run_dir = BENCH / "runs" / run_id
     for i, case in enumerate(cases, 1):
         label = f"{case['id']} {case['title']} ({case['level']})"
@@ -497,8 +497,8 @@ def run_worker_bench(args, cases, run_id):
             entry.update(error=str(e)[:500], score=0)
             traceback.print_exc()
         if CLOUD_RUN and not tok_total:   # no output at all: is the model down, or did it just fail?
-            prov = "nvidia" if args.kind == "nvidia" else "deepseek"
-            mdl = args.model if args.kind == "nvidia" else o.cloud_config("deepseek").get("cloud_model", "")
+            prov = args.kind if args.kind in o.FREE_PROVIDERS else "deepseek"
+            mdl = args.model if args.kind in o.FREE_PROVIDERS else o.cloud_config("deepseek").get("cloud_model", "")
             why = probe_down(prov, mdl)
             if why:
                 entry.update(down=True, down_reason=why)
@@ -529,16 +529,17 @@ def main():
     global o
     ap = argparse.ArgumentParser()
     ap.add_argument("type", choices=["planner", "worker"])
-    ap.add_argument("--kind", required=True, choices=["local", "deepseek", "claude", "cloud", "nvidia"])
+    ap.add_argument("--kind", required=True, choices=["local", "deepseek", "claude", "cloud", "nvidia", "gemini"])
     ap.add_argument("--model", default="")
     ap.add_argument("--cases", default="quick", choices=["quick", "full"])
     args = ap.parse_args()
-    if args.type == "worker" and args.kind not in ("local", "cloud", "nvidia"):
-        raise SystemExit("worker-test: --kind local, cloud eller nvidia")
-    if args.kind == "nvidia" and not args.model:
-        raise SystemExit("--kind nvidia kræver --model")
-    if args.type == "planner" and args.kind == "nvidia":
-        os.environ["ORCH_CLOUD_PROVIDER"] = "nvidia"
+    if args.type == "worker" and args.kind not in ("local", "cloud", "nvidia", "gemini"):
+        raise SystemExit("worker-test: --kind local, cloud, nvidia eller gemini")
+    free = args.kind in ("nvidia", "gemini")
+    if free and not args.model:
+        raise SystemExit(f"--kind {args.kind} kræver --model")
+    if args.type == "planner" and free:
+        os.environ["ORCH_CLOUD_PROVIDER"] = args.kind
     if args.type == "planner" and args.kind == "cloud":
         args.kind = "deepseek"
     try:
@@ -556,8 +557,8 @@ def main():
         os.environ["ORCH_CLOUD_PROVIDER"] = "deepseek"
         if not os.environ.get("ORCH_CLOUD_MODEL", "").lower().startswith("deepseek"):
             os.environ.pop("ORCH_CLOUD_MODEL", None)
-    if args.type == "worker" and args.kind == "nvidia":
-        os.environ["ORCH_CLOUD_PROVIDER"] = "nvidia"
+    if args.type == "worker" and free:
+        os.environ["ORCH_CLOUD_PROVIDER"] = args.kind
         os.environ["ORCH_CLOUD_MODEL"] = args.model
     os.environ.setdefault("ORCH_WEB", "0")
     # A web page started by a project run passes that project's settings on. The pool would swap the
@@ -611,7 +612,7 @@ def main():
     pool = bc.PLANNER_CASES if args.type == "planner" else bc.WORKER_CASES
     cases = pool[:1] if args.cases == "quick" else pool
     label = {"local": args.model, "deepseek": args.model or "DeepSeek", "claude": "Claude" + (f" {args.model}" if args.model else ""),
-             "cloud": "DeepSeek (sky)", "nvidia": args.model}[args.kind]
+             "cloud": "DeepSeek (sky)", "nvidia": args.model, "gemini": args.model}[args.kind]
     write_status(running=True, pending=None, type=args.type, kind=args.kind, model=label, cases=args.cases, run=run_id,
                  started=time.time(), i=0, n=len(cases), case="", phase="starter …")
     def _activity():   # time of the model's last output (cloud or local proxy), if any

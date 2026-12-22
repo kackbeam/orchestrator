@@ -267,8 +267,10 @@ class PlannerTest(unittest.TestCase):
         self.assertEqual(ps("local"), {"planner": "local"})
         self.assertEqual(ps("claude:haiku"), {"planner": "claude", "claude_model": "haiku"})
         self.assertEqual(ps(f"nvidia:{m}"), {"planner": "nvidia", "nvidia_planner_model": m})
+        g = reverse.CLOUD_MODELS["gemini"][0]
+        self.assertEqual(ps(f"gemini:{g}"), {"planner": "gemini", "gemini_planner_model": g})
         self.assertEqual(ps("local:q-64k:latest"), {"planner": "local", "local_model": "q-64k:latest"})
-        for bad in ("local:a b", "x", ":opus", "claude:gpt", "nvidia:none", "deepseek:x", "--local"):
+        for bad in ("local:a b", "x", ":opus", "claude:gpt", "nvidia:none", "gemini:none", f"nvidia:{g}", "deepseek:x", "--local"):
             self.assertRaises(reverse.Problem, ps, bad)
 
 
@@ -279,6 +281,8 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(ws("claude"), {"worker": "claude", "claude_worker_model": "opus"})
         self.assertEqual(ws("deepseek")["cloud_provider"], "deepseek")
         self.assertEqual(ws(f"nvidia:{m}"), {"worker": "dsh", "cloud": "only", "cloud_provider": "nvidia", "cloud_model": m})
+        g = reverse.CLOUD_MODELS["gemini"][0]
+        self.assertEqual(ws(f"gemini:{g}"), {"worker": "dsh", "cloud": "only", "cloud_provider": "gemini", "cloud_model": g})
         self.assertEqual(ws("local:q-64k:latest"), {"worker": "dsh", "cloud": "off", "dsh_model": "q-64k:latest"})
         for bad in ("x", ":a", "claude:sonnet", "nvidia", "nvidia:none", "deepseek:x", "local:a b", "local:x\ny"):
             self.assertRaises(reverse.Problem, ws, bad)
@@ -290,7 +294,7 @@ class WorkerTest(unittest.TestCase):
             self.assertIn(s[k], webview.SETTINGS_SPEC[k][1])
 
     def test_settings_are_accepted_by_the_page(self):
-        for c in ("deepseek", "claude:haiku", "nvidia:" + reverse.CLOUD_MODELS["nvidia"][0], "local:q:latest"):
+        for c in ("deepseek", "claude:haiku", "nvidia:" + reverse.CLOUD_MODELS["nvidia"][0], "gemini:" + reverse.CLOUD_MODELS["gemini"][0], "local:q:latest"):
             for k, v in reverse.worker_settings(c).items():
                 kind, allowed = webview.SETTINGS_SPEC[k]
                 self.assertTrue(v in allowed if kind == "choice" else webview.MODEL_RE.match(v), (c, k, v))

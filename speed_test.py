@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from orch_common import cloud_config, CLOUD_MODELS  # noqa: E402
+from orch_common import cloud_config, CLOUD_MODELS, FREE_PROVIDERS  # noqa: E402
 
 RESULTS = HERE / "bench" / "speed_results.jsonl"
 PROMPT = ("Skriv en lang, sammenhængende forklaring på dansk om, hvordan en vandkedel fungerer. "
@@ -17,13 +17,15 @@ MAX_TOKENS = 600
 TIMEOUT = 90   # no data for this long = the model does not answer
 
 
-def stream_chat(base, key, model):
+def stream_chat(base, key, model, hidden=False):
+    """`hidden`: the model thinks without streaming it (Gemini), so its thinking gets room and is not counted."""
     body = json.dumps({"model": model, "messages": [{"role": "user", "content": PROMPT}],
-                       "max_tokens": MAX_TOKENS, "stream": True,
+                       "max_tokens": MAX_TOKENS * (5 if hidden else 1), "stream": True,
+                       **({"reasoning_effort": "low"} if hidden else {}),
                        "stream_options": {"include_usage": True}}).encode()
     req = urllib.request.Request(base + "/chat/completions", body,
                                  {"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
-    t0 = time.time(); first = None; last = None; chunks = 0; usage = None
+    t0 = time.time(); first = None; last = None; chunks = 0; usage = None; chars = 0
     with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
         for raw in r:
             line = raw.decode("utf-8", "replace").strip()
@@ -34,12 +36,13 @@ def stream_chat(base, key, model):
                 usage = ev["usage"]
             for ch in ev.get("choices") or []:
                 d = ch.get("delta") or {}
+                chars += len(d.get("content") or "")
                 if d.get("content") or d.get("reasoning_content") or d.get("reasoning"):
                     now = time.time()
                     first = first or now
                     last = now
                     chunks += 1
-    n = (usage or {}).get("completion_tokens") or chunks
+    n = chars // 4 if hidden else (usage or {}).get("completion_tokens") or chunks   # about 4 characters per token
     gen = (last - first) if (first and last) else 0
     return {"t_first": round((first or t0) - t0, 2), "gen_s": round(gen, 2), "tokens": n,
             "tps": round(n / gen, 1) if gen > 0 and n else None,
@@ -62,9 +65,12 @@ def targets(only):
     t = []
     ds = cloud_config("deepseek")
     t.append(("DeepSeek (sky)", "deepseek-flash", lambda m: stream_chat(ds["base_url"], ds["key"], m)))
-    nv = cloud_config("nvidia")
-    for m in CLOUD_MODELS["nvidia"]:
-        t.append(("NVIDIA", m, lambda m_, m=m: stream_chat(nv["base_url"], nv["key"], m)))
+    for p in FREE_PROVIDERS:
+        c = cloud_config(p)
+        if p != "nvidia" and not c["key"]:
+            continue   # no key, so nothing to measure
+        for m in CLOUD_MODELS[p]:
+            t.append((c["label"], m, lambda m_, m=m, c=c: stream_chat(c["base_url"], c["key"], m, c["provider"] == "gemini")))
     return [x for x in t if not only or x[1] in only]
 
 

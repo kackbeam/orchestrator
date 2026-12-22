@@ -17,25 +17,44 @@ PUSH_DEFAULTS = {"on": True, "events": {"question": True, "error": True, "done":
 
 # Cloud provider: the planner, the cloud worker and the reviews all speak the
 # OpenAI-compatible chat completions API. DeepSeek is the default (unchanged);
-# NVIDIA NIM is the second preset. Anything else needs an explicit base URL and key env.
+# NVIDIA NIM and Google Gemini are the other presets. Anything else needs an explicit base URL and key env.
 CLOUD_ENV_NAMES = ("ORCH_CLOUD_PROVIDER", "ORCH_CLOUD_BASE_URL", "ORCH_CLOUD_API_KEY",
                    "ORCH_CLOUD_API_KEY_ENV", "ORCH_CLOUD_MODEL", "ORCH_DEEPSEEK_MODEL",
                    "ORCH_CLOUD_MAX_TOKENS", "ORCH_DEEPSEEK_MAX_TOKENS",
-                   "NVIDIA_API_KEY", "DEEPSEEK_API_KEY")
+                   "NVIDIA_API_KEY", "DEEPSEEK_API_KEY", "GEMINI_API_KEY")
 CLOUD_PRESETS = {
     "deepseek": {"base_url": "https://api.deepseek.com", "key_env": "DEEPSEEK_API_KEY",
                  "label": "DeepSeek", "model": ""},
     "nvidia": {"base_url": "https://integrate.api.nvidia.com/v1", "key_env": "NVIDIA_API_KEY",
                "label": "NVIDIA", "model": "nvidia/nemotron-3.5-super-vl-120b-a12b"},
+    "gemini": {"base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "key_env": "GEMINI_API_KEY",
+               "label": "Gemini", "model": "gemini-3.8-flash"},
 }
-# Model ids offered in the web page for the cloud worker (NVIDIA: the free endpoints).
+# Providers that cost nothing here: NVIDIA's free endpoints and Gemini's free tier. (A Gemini key in a
+# project with billing does cost money; only Google's own usage page knows.)
+FREE_PROVIDERS = ("nvidia", "gemini")
+# Model ids offered in the web page for the cloud worker (NVIDIA: the free endpoints, Gemini: the text
+# models with a free tier, December 2026; the Pro-class models have none).
 CLOUD_MODELS = {
     "deepseek": ["deepseek-flash", "deepseek-v4-pro"],
     "nvidia": ["z-ai/glm-5.3-flash", "nvidia/nemotron-3.5-super-vl-120b-a12b",
               "nvidia/nemotron-3-ultra-550b-a55b", "poolside/laguna-xs-2.1",
               "moonshotai/kimi-k3.1-pro", "qwen/qwen4-35b-a3b", "stepfun-ai/step-5-preview",
               "thinkingmachines/inkling-2-mini", "thinkingmachines/inkling-2-small"],
+    "gemini": ["gemini-3.8-flash", "gemini-helium", "gemini-4-hydrogen", "gemini-3.6-flash",
+               "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
 }
+
+
+def model_provider(model):
+    """Which preset a model name belongs to, or "" when the name does not tell."""
+    m = (model or "").strip().lower()
+    if m.startswith("deepseek-"):
+        return "deepseek"
+    if m.startswith("gemini-"):
+        return "gemini"
+    return "nvidia" if m in CLOUD_MODELS["nvidia"] else ""
+
 
 # Each model's own context window in k tokens (1024 = 1M), from the makers' docs and model configs
 # (December 2026). The cloud worker itself runs with ORCH_CLOUD_CONTEXT_K (256k).
@@ -45,6 +64,7 @@ MODEL_CONTEXT_K = {
     "nvidia/nemotron-3-ultra-550b-a55b": 256, "poolside/laguna-xs-2.1": 256,
     "moonshotai/kimi-k3.1-pro": 1024, "qwen/qwen4-35b-a3b": 1024, "stepfun-ai/step-5-preview": 1024,
     "thinkingmachines/inkling-2-mini": 1024, "thinkingmachines/inkling-2-small": 1024,
+    **{m: 1024 for m in CLOUD_MODELS["gemini"]},
 }
 
 
@@ -152,11 +172,13 @@ def cloud_config(provider=None):
     default_model = preset["model"]
 
     def _model(name):
-        # A project's saved settings.json may still hold DeepSeek model names (e.g.
-        # deepseek-v4-pro) after switching ORCH_CLOUD_PROVIDER to nvidia; ignore those
-        # instead of sending them to the other provider.
+        # A project's saved settings.json may still hold another provider's model name (e.g.
+        # deepseek-v4-pro after switching to nvidia, or a Gemini model after switching back);
+        # ignore those instead of sending them to the wrong provider.
         v = (os.environ.get(name) or "").strip()
         if not is_deepseek and v.lower().startswith("deepseek"):
+            return ""
+        if provider in CLOUD_PRESETS and model_provider(v) not in ("", provider):
             return ""
         return v
 
@@ -220,7 +242,7 @@ WORKER_RULES = """REGLER:
 
 
 # ---------------------------------------------------------------- cloud model pool
-POOL_PROVIDERS = ("deepseek", "nvidia")
+POOL_PROVIDERS = ("deepseek", "nvidia", "gemini")
 
 
 def parse_cloud_pool(text):
@@ -235,7 +257,7 @@ def parse_cloud_pool(text):
     out = []
     for e in data:
         if not isinstance(e, dict) or e.get("provider") not in POOL_PROVIDERS or not str(e.get("model", "")).strip():
-            raise ValueError("hver model skal have provider (deepseek eller nvidia) og et model-navn")
+            raise ValueError("hver model skal have provider (deepseek, nvidia eller gemini) og et model-navn")
         out.append({"provider": e["provider"], "model": str(e["model"]).strip()})
     if len(out) > 20:
         raise ValueError("højst 20 modeller i puljen")
@@ -257,7 +279,7 @@ def bench_score(model, results_path):
             r = json.loads(line)
         except ValueError:
             continue
-        if (r.get("type") == "worker" and r.get("kind") in ("cloud", "nvidia") and r.get("model") == model
+        if (r.get("type") == "worker" and r.get("kind") in ("cloud", *FREE_PROVIDERS) and r.get("model") == model
                 and not r.get("down") and not r.get("stopped") and isinstance(r.get("score"), (int, float))):
             newest.setdefault(r.get("suite") or "v1", {})[r.get("case")] = r["score"]
     scores = list((newest.get("v2") or newest.get("v1") or {}).values())

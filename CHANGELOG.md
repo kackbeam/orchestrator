@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Google Gemini as planner, cloud worker and test reviewer.** Set `GEMINI_API_KEY` as a user environment variable and choose
+  Gemini where you can choose NVIDIA, also in the model pool, the model test and the speed test. Six models have a free quota;
+  Gemini 3.8 Flash is the default. At the limit per minute the planner and the reviewer wait as long as Google asks. When the
+  day's quota is used up, the cloud worker and the test review move on to DeepSeek.
 - **An old error no longer stays on the reverse engineering sheet.** The error from the last try goes away when you choose other
   files or edit the list, so it does not look like the new files failed. If the next try fails, its own error is shown.
 - **Pick a whole folder in reverse engineering.** On the PC, in the page's file list or from another computer. The programs in the
