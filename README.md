@@ -283,8 +283,8 @@ running and shows all projects. The interface is in Danish.
   [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#plan).
 - **Orchestrator:** the worker's fixed rules as they are written, your own extra rules (saved with the settings and added to every worker prompt from the next attempt), the worker timeout, daily DeepSeek budget, milestone and test review on/off, max ☁ tasks per milestone, the cloud worker (on / off / cloud only), the cloud thinking level, when Claude takes over as worker after failed attempts, a cloud model pool the orchestrator picks from per cloud task, and the prompt each worker attempt got.
 - **Dokumentation:** a file tree of the project's and the orchestrator's Markdown documentation and wiki copies, with a reader for each file (see [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#dokumentation)).
-- **⚙ Settings:** cloud worker, worker (dsh, Hermes or Claude with Opus or Haiku), models, reviews, timeouts and daily budget. The planner and
-  the worker are chosen with the two pills at the top. The tabs at the top split them into
+- **⚙ Settings:** cloud worker, planner (DeepSeek, Claude, NVIDIA or local), Claude model for the planner, worker (dsh, Hermes or Claude with Opus or Haiku), models, reviews, timeouts and daily budget. The planner and
+  the worker can also be chosen with the two pills at the top while a project runs. The presets (Kun lokalt, Standard, Maks kvalitet) set the planner too. The tabs at the top split them into
   ⚙ Kørsel, 🧪 Modeller og test and 🖥 System (or Alle). Changes take
   effect from the next task. The **🧪 Model test** and **⚡ Speed test** live here too (see below).
   Under ⚙ Kørsel are the **🧭 Stående instrukser** (standing instructions): fixed rules for the
