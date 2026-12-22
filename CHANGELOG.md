@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Ghidra and REA have their own mark:** in the Log and Live tabs a lookup in Ghidra shows as 🐉 `ghidra` decompile 0x…
+  instead of a long `pwsh` line, and reading REA's overview as 🧬 `rea`. The status card says **Slår op i Ghidra** or
+  **Læser REA's overblik**.
 - **Reverse engineer a file on the phone:** when the page is open on another device, the reverse engineering sheet has
   **📱 Vælg fra telefonen** next to the PC's own files. The file is sent to the PC in pieces with a progress bar, continues
   after a short break in the connection, and is deleted again once the project has its own copy.

@@ -3736,6 +3736,8 @@ b.mdl{font-weight:600}
 .k-tool .tag.t-edit{background:#33290f;color:#f0c66b}
 .k-tool .tag.t-run{background:#15302f;color:#7fe0d2}
 .k-tool .tag.t-oth{background:#2a2e36;color:#b9c1cc}
+.k-tool .tag.t-gh{background:#3a1f2b;color:#ff9fb8}
+.k-tool .tag.t-rea{background:#2b2342;color:#c9b0ff}
 /* Live tab: calmer rows, a soft card per box, a quiet hover */
 #lact .lr.mono .tx{font-size:13px;color:#b9c6d4}
 #lact .lr{border-radius:7px;padding:2px 4px;margin:0 -2px}
@@ -4789,11 +4791,12 @@ function waitSecs(a){   // the longest the tool will wait, in seconds (job_outpu
 function toolRow0(line, id){
   const m = line.match(/^\[([\w.-]+)\]\s*(\{[\s\S]*)$/);
   if (!m) return null;
-  const name = m[1], ic = TOOLICON[name.toLowerCase()] || "🔧";
   let a = null; try { a = JSON.parse(m[2]); } catch (e) {}
+  const re = reTool(m[1], a ? a.command || a.file_path || a.path : m[2]);
+  const name = re ? re.tag : m[1], ic = re ? re.i : TOOLICON[name.toLowerCase()] || "🔧";
   let txt;
   if (!a) txt = id ? "…" : relp(m[2]);
-  else if (a.command) txt = a.command;
+  else if (a.command) txt = re ? re.t : a.command;
   else if (a.pattern) txt = a.pattern + (a.path ? "   i " + (relp(a.path) || ".") : "");
   else if (a.file_path || a.path) {
     const fp = relp(a.file_path || a.path).replace(/^[\\\/]+/, ""), pm = fp.match(/^(.*[\\\/])?([^\\\/]*)$/);
@@ -4922,7 +4925,10 @@ function hlast(sel){   // newest non-empty line in a live box
 // What the worker is doing, in plain words, from its newest tool call.
 const HDOC = /(^|[\\\/])(docs|findings)[\\\/]|\.(md|txt)$|HANDOVER|analyse/i, HTEST = /(^|[\\\/_])tests?([\\\/_.]|$)|_test\.|test_/i;
 function hdoing(tag, txt){
-  tag = (tag || "").toLowerCase(); const t = txt || "";
+  tag = (tag || "").toLowerCase(); const t = txt || "", re = reTool(tag, t);
+  if (re) tag = re.tag;
+  if (tag === "ghidra") return "Slår op i Ghidra";
+  if (tag === "rea") return "Læser REA's overblik";
   if (tag === "read") return HDOC.test(t) ? "Læser projektinformation" : HTEST.test(t) ? "Læser testene" : "Læser kode";
   if (tag === "edit") return HDOC.test(t) ? "Dokumenterer fund" : HTEST.test(t) ? "Retter testene" : "Retter kode";
   if (tag === "write") return HDOC.test(t) ? "Skriver dokumentation" : HTEST.test(t) ? "Skriver tests" : "Skriver kode";
@@ -5548,10 +5554,20 @@ function verReload(){
 const ROOT = @@ROOT@@;   // the project folder; stripped from paths so lines stay short
 const TOOLICON = {pwsh:"💻", powershell:"💻", bash:"💻", shell:"💻", read:"📖", edit:"✏️", write:"📝",
   grep:"🔍", glob:"🗂️", ls:"🗂️", list:"🗂️", fetch:"🌐", web:"🌐", task:"🧩", todo:"📋"};
+// Ghidra and REA in a reverse engineering project get their own mark. The worker reaches Ghidra through
+// tools\ghidra.py and REA through its finished overview, so both would otherwise look like any pwsh or read.
+function reTool(name, txt){
+  txt = String(txt || ""); const sh = /^(pwsh|powershell|bash|shell|cmd)$/i.test(name);
+  if (sh && /ghidra\.py["']?\s+(functions|strings|search|info|decompile|import)\b/i.test(txt))
+    return {i: "🐉", tag: "ghidra", t: txt.replace(/^\s*(?:&\s*)?(?:python|py)[\w.]*\s+(?:-X\s*\S+\s+|-\w+\s+)*["']?[^\s"']*ghidra\.py["']?\s+/i, "")};
+  if ((sh || /^(read|grep)$/i.test(name)) && /rea-overview\.txt/i.test(txt) || sh && /^\s*(?:&\s*)?rea(\.cmd)?\s/i.test(txt))
+    return {i: "🧬", tag: "rea", t: txt};
+  return null;
+}
 function kind(t){
-  let m;
+  let m, re;
   if ((m = t.match(/^▸\s*([\w.-]+):\s?([\s\S]*)$/)))
-    return {i: TOOLICON[m[1].toLowerCase()] || "🔧", c: "k-tool mono", tag: m[1], t: m[2]};
+    return (re = reTool(m[1], m[2])) ? {i: re.i, c: "k-tool mono", tag: re.tag, t: re.t} : {i: TOOLICON[m[1].toLowerCase()] || "🔧", c: "k-tool mono", tag: m[1], t: m[2]};
   if ((m = t.match(/^»\s*RESULTAT:\s?(.*)$/))) return {i:"🏁", c:"k-say k-res", t:resText(m[1])};
   const sym = [["»","💬","k-say"],["☁","☁️","k-cloud"],["◆","🔬","k-cloud"],["⇄","🔁","k-bridge"],["▶","▶️","k-task"],
     ["✔","✅","k-ok"],["✘","❌","k-err"],["⚠","⚠️","k-warn"],["❗","❗","k-warn"],["·","•","k-fix"],
@@ -5582,7 +5598,7 @@ function resText(t){
 function toolCls(t){
   t = String(t).toLowerCase();
   return /^(read|glob|grep|ls|list|find|search)$/.test(t) ? "t-read" : /^(edit|write|multiedit|apply_patch|patch)$/.test(t) ? "t-edit"
-       : /^(pwsh|bash|shell|powershell|cmd)$/.test(t) ? "t-run" : "t-oth";
+       : /^(pwsh|bash|shell|powershell|cmd)$/.test(t) ? "t-run" : t === "ghidra" ? "t-gh" : t === "rea" ? "t-rea" : "t-oth";
 }
 function logRow(line){
   line = line.replace(/\r/g, "");
@@ -5603,7 +5619,7 @@ function logRow(line){
   const pad = !tm && ind > 3 ? ` style="padding-left:${Math.min(ind - 3, 6) * 0.3}em"` : "";
   txt = stripRoot(txt);
   let html = esc(txt), extra = "";
-  if (k.tag && /^(read|edit|write|grep|glob|ls|list)$/i.test(k.tag)) {
+  if (k.tag && /^(read|edit|write|grep|glob|ls|list|rea)$/i.test(k.tag)) {
     const pm = txt.match(/^[\\\/]?((?:[^\s\\\/]+[\\\/])*)([^\s\\\/]+)$/);
     if (pm) html = `<span class="dir">${escPath(pm[1])}</span><b>${esc(pm[2])}</b>`;
   }
