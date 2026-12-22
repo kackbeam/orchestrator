@@ -893,6 +893,15 @@ GUARD_SCHEMA = {
 GUARD_DIFF_MAX = 150_000   # characters of diff sent to Claude
 
 
+def claude_live_line(live, line):
+    """One stream-json line from Claude Code: thoughts and answer text go to the live file."""
+    ev = json.loads(line)
+    d = (ev.get("event") or {}).get("delta") or {} if ev.get("type") == "stream_event" else {}
+    live.add("tænker", d.get("thinking"))
+    live.add("skriver", d.get("text") or d.get("partial_json"))
+    live.tick()
+
+
 def claude_cli_call(system, user, schema, timeout=600, model=None):
     """One question to Claude through the Claude Code CLI (claude -p), which runs on the user's
     Claude subscription. No tools, no MCP, no session saved; the prompt goes in on stdin.
@@ -901,10 +910,16 @@ def claude_cli_call(system, user, schema, timeout=600, model=None):
     if not exe:
         raise RuntimeError("Claude Code (claude) er ikke installeret")
     with tempfile.TemporaryDirectory() as tmp:   # empty folder: no project files or CLAUDE.md
-        rc, out, err = run_capped([exe, "-p", "--output-format", "json", "--tools", "", "--no-session-persistence",
-                                   "--strict-mcp-config", "--json-schema", json.dumps(schema), "--system-prompt", system]
-                                  + (["--model", model] if model else []),
-                                  timeout, stdin_text=user, cwd=tmp, env=claude_cli_env())
+        cmd = ([exe, "-p", "--tools", "", "--no-session-persistence",
+                "--strict-mcp-config", "--json-schema", json.dumps(schema), "--system-prompt", system]
+               + (["--model", model] if model else []))
+        kw = dict(stdin_text=user, cwd=tmp, env=claude_cli_env())
+        if planner_live_on():   # the last line is the same result object as with plain json
+            with PlannerLive(f"Claude {model or ''}".strip()) as live:
+                rc, out, err = run_capped(cmd + ["--output-format", "stream-json", "--verbose", "--include-partial-messages"],
+                                          timeout, on_line=lambda line: claude_live_line(live, line), **kw)
+        else:
+            rc, out, err = run_capped(cmd + ["--output-format", "json"], timeout, **kw)
         if rc is None:
             raise RuntimeError(f"Claude Code svarede ikke inden for {timeout // 60} min")
     try:
@@ -1697,16 +1712,43 @@ def kill_tree(pid):
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
 
 
-def run_capped(cmd, timeout, stdin_text=None, **kw):
+def run_capped(cmd, timeout, stdin_text=None, on_line=None, **kw):
     """Run a command and return (exit code, stdout, stderr); exit code None = timeout. subprocess.run
     stops only the command itself at the timeout and then waits for its child processes, which keep the
     output open, so a test that left a server running could hang the run. Here the output goes to
-    files, and a timeout stops the whole process tree."""
+    files, and a timeout stops the whole process tree.
+    on_line: called with each line of stdout as it comes; an error in it never stops the command."""
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE if stdin_text is not None else None,
-                             stdout=out, stderr=err, **kw)
+                             stdout=subprocess.PIPE if on_line else out, stderr=err, **kw)
+        reader = None
+        if on_line:
+            def read():
+                try:
+                    for raw in p.stdout:
+                        out.write(raw)
+                        try:
+                            on_line(raw.decode("utf-8", "replace"))
+                        except Exception:
+                            pass
+                except (OSError, ValueError):   # the files are closed: a child process kept the output open
+                    pass
+
+            def feed():
+                try:
+                    p.stdin.write(stdin_text.encode("utf-8"))
+                    p.stdin.close()
+                except OSError:
+                    pass
+            reader = threading.Thread(target=read, daemon=True)
+            reader.start()
+            if stdin_text is not None:
+                threading.Thread(target=feed, daemon=True).start()
         try:
-            p.communicate(None if stdin_text is None else stdin_text.encode("utf-8"), timeout=timeout)
+            if on_line:
+                p.wait(timeout=timeout)
+            else:
+                p.communicate(None if stdin_text is None else stdin_text.encode("utf-8"), timeout=timeout)
             rc = p.returncode
         except subprocess.TimeoutExpired:
             kill_tree(p.pid)
@@ -1718,6 +1760,8 @@ def run_capped(cmd, timeout, stdin_text=None, **kw):
         except BaseException:   # Ctrl+C: do not leave the command running
             kill_tree(p.pid)
             raise
+        if reader:
+            reader.join(10)
         texts = []
         for f in (out, err):
             f.seek(0)
@@ -1859,6 +1903,80 @@ SUMMARY_SCHEMA = {
 }
 
 
+def planner_live_on():
+    return bool(PLANNER_LIVE_DIR) and not os.environ.get("ORCH_NO_LIVE")
+
+
+class PlannerLive:
+    """The live file of one planner call: what the model thinks and writes, as it comes. The web
+    page shows the newest one. The header is written before the model is asked, so the page can
+    tell that it is waiting for the first word."""
+
+    def __init__(self, model):
+        self.label, self.model = PLANNER_LABEL, model
+        self.phase, self.n, self.t0 = None, 0, time.time()
+        self.last = self.t0
+
+    def __enter__(self):
+        PLANNER_LIVE_DIR.mkdir(parents=True, exist_ok=True)
+        path = PLANNER_LIVE_DIR / f"planner-{datetime.datetime.now():%Y%m%d-%H%M%S}.live.txt"
+        self.f = open(path, "w", encoding="utf-8")
+        self.f.write(f"Live: {self.label} ({self.model}) kl. {now()}\n")
+        self.f.flush()
+        return self
+
+    def add(self, kind, txt):
+        if not txt:
+            return
+        if kind != self.phase:
+            self.f.write(f"\n\n--- {kind} ---\n")
+            self.phase = kind
+        self.f.write(txt)
+        self.f.flush()
+        self.n += 1
+
+    def tick(self):
+        """A line in the log once a minute."""
+        if time.time() - self.last >= 60:
+            say(f"  {self.label} ... {(time.time() - self.t0) / 60:.0f} min · {self.phase or 'venter'} · "
+                f"{self.n:,} tokens".replace(",", "."))
+            self.last = time.time()
+
+    def __exit__(self, typ, e, tb):
+        mins = (time.time() - self.t0) / 60
+        self.f.write(f"\n\n(afbrudt efter {mins:.1f} min: {str(e)[:300]})\n" if typ else
+                     f"\n\n===== slut: {self.n} tokens på {mins:.1f} min =====\n")
+        self.f.close()
+
+
+def ollama_chat(body, timeout):
+    """One question to a local model. Streamed into a live file when the live view is on; the
+    answer has the same shape either way."""
+    live_on = planner_live_on()
+    req = urllib.request.Request(OLLAMA, json.dumps(dict(body, stream=live_on)).encode(),
+                                 {"Content-Type": "application/json"})
+    if not live_on:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read())
+    content, out = [], {}
+    with PlannerLive(body["model"]) as live, urllib.request.urlopen(req, timeout=timeout) as r:
+        for line in r:
+            if not line.strip():
+                continue
+            out = json.loads(line)
+            if out.get("error"):
+                raise ValueError(f"Ollama: {out['error']}")
+            m = out.get("message") or {}
+            live.add("tænker", m.get("thinking"))
+            live.add("skriver", m.get("content"))
+            content.append(m.get("content") or "")
+            live.tick()
+        if not out.get("done"):
+            raise ValueError("svaret fra Ollama blev afbrudt")
+    out["message"] = {"role": "assistant", "content": "".join(content)}
+    return out
+
+
 class ClaudePlanner:
     name = "claude"
 
@@ -1963,15 +2081,12 @@ class LocalPlanner:
         raise RuntimeError(f"den lokale planlægger gav ikke gyldig JSON: {last}")
 
     def _once(self, system, user, schema):
-        body = json.dumps({
-            "model": LOCAL_MODEL, "stream": False, "format": schema,
+        out = ollama_chat({
+            "model": LOCAL_MODEL, "format": schema,
             "options": {"num_ctx": 65536},
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": user}],
-        }).encode()
-        req = urllib.request.Request(OLLAMA, body, {"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=3600) as resp:
-            out = json.loads(resp.read())
+        }, 3600)
         say(f"  lokal planner: {out.get('prompt_eval_count')} ind / {out.get('eval_count')} ud tokens")
         return out
 
@@ -2089,56 +2204,40 @@ class DeepSeekPlanner:
 
     def _chat(self, body):
         """Chat completion; streamed into a live file when the live view is on."""
-        if not PLANNER_LIVE_DIR or os.environ.get("ORCH_NO_LIVE"):
+        if not planner_live_on():
             return self._req("/chat/completions", body)
         body = dict(body, stream=True, stream_options={"include_usage": True})
-        label = PLANNER_LABEL
-        PLANNER_LIVE_DIR.mkdir(parents=True, exist_ok=True)
-        path = PLANNER_LIVE_DIR / f"planner-{datetime.datetime.now():%Y%m%d-%H%M%S}.live.txt"
         req = urllib.request.Request(self.URL + "/chat/completions", json.dumps(body).encode(),
                                      {"Authorization": f"Bearer {self.key}",
                                       "Content-Type": "application/json",
                                       "Accept-Encoding": "identity"})
-        content, usage, finish, phase, n = [], {}, None, None, 0
-        t0 = last = time.time()
-        try:
-            with urllib.request.urlopen(req, timeout=self.TIMEOUT) as r, \
-                 open(path, "w", encoding="utf-8") as f:
-                f.write(f"Live: {label} ({self.model}) kl. {now()}\n")
-                for raw in r:
-                    line = raw.decode("utf-8", errors="replace").strip()
-                    if not line.startswith("data:"):
-                        continue
-                    data = line[5:].strip()
-                    if data == "[DONE]":
-                        break
-                    try:
-                        ev = json.loads(data)
-                    except ValueError:
-                        continue
-                    if ev.get("usage"):
-                        usage = ev["usage"]
-                    for ch in ev.get("choices") or []:
-                        d = ch.get("delta") or {}
-                        for kind, txt in (("tænker", d.get("reasoning_content")),
-                                          ("skriver", d.get("content"))):
-                            if txt:
-                                if kind != phase:
-                                    f.write(f"\n\n--- {kind} ---\n")
-                                    phase = kind
-                                f.write(txt)
-                                f.flush()
-                                n += 1
-                                if kind == "skriver":
-                                    content.append(txt)
-                        finish = ch.get("finish_reason") or finish
-                    if time.time() - last >= 60:
-                        say(f"  {label} ... {(time.time() - t0) / 60:.0f} min · {phase or 'venter'} · "
-                            f"{n:,} tokens".replace(",", "."))
-                        last = time.time()
-                f.write(f"\n\n===== slut: {n} tokens på {(time.time() - t0) / 60:.1f} min =====\n")
-        except urllib.error.HTTPError as e:
-            raise RuntimeError(f"{self.label} API {e.code}: {e.read().decode(errors='replace')[:300]}") from e
+        content, usage, finish = [], {}, None
+        with PlannerLive(self.model) as live:
+            try:
+                with urllib.request.urlopen(req, timeout=self.TIMEOUT) as r:
+                    for raw in r:
+                        line = raw.decode("utf-8", errors="replace").strip()
+                        if not line.startswith("data:"):
+                            continue
+                        data = line[5:].strip()
+                        if data == "[DONE]":
+                            break
+                        try:
+                            ev = json.loads(data)
+                        except ValueError:
+                            continue
+                        if ev.get("usage"):
+                            usage = ev["usage"]
+                        for ch in ev.get("choices") or []:
+                            d = ch.get("delta") or {}
+                            live.add("tænker", d.get("reasoning_content") or d.get("reasoning"))
+                            live.add("skriver", d.get("content"))
+                            if d.get("content"):
+                                content.append(d["content"])
+                            finish = ch.get("finish_reason") or finish
+                        live.tick()
+            except urllib.error.HTTPError as e:
+                raise RuntimeError(f"{self.label} API {e.code}: {e.read().decode(errors='replace')[:300]}") from e
         return {"choices": [{"message": {"content": "".join(content)}, "finish_reason": finish}],
                 "usage": usage}
 

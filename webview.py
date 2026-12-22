@@ -1353,7 +1353,9 @@ def bench_live(run_id, limit=60000):
     newest = files[-1]
     try:
         text = _file_tail(newest, limit)
-        waiting = text.rstrip().endswith("=====")          # only the call header so far: no words yet
+        # only the call header so far (worker) or the first line (planner): no words yet
+        waiting = text.rstrip().endswith("=====") and "===== slut:" not in text[-200:] \
+            or (text.startswith("Live: ") and len(text.strip().splitlines()) == 1)
         name = newest.parent.parent.parent.name + " · " + newest.name
         if waiting and len(files) > 1:
             prev = files[-2]

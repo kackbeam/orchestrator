@@ -156,14 +156,9 @@ def call_planner(kind, model, system, user):
     """Returns (plan, info) where info has secs, tokens out, tokens/s, usd."""
     t0 = time.time()
     if kind == "local":
-        import urllib.request
-        body = json.dumps({"model": model, "stream": False, "format": o.PLAN_SCHEMA,
-                           "options": {"num_ctx": 65536},
-                           "messages": [{"role": "system", "content": system},
-                                        {"role": "user", "content": user}]}).encode()
-        req = urllib.request.Request(o.OLLAMA, body, {"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=7200) as r:
-            out = json.loads(r.read())
+        out = o.ollama_chat({"model": model, "format": o.PLAN_SCHEMA, "options": {"num_ctx": 65536},
+                             "messages": [{"role": "system", "content": system},
+                                          {"role": "user", "content": user}]}, 7200)
         n, dur = out.get("eval_count") or 0, (out.get("eval_duration") or 0) / 1e9
         return json.loads(out["message"]["content"]), {
             "secs": round(time.time() - t0, 1), "tokens": n, "tps": round(n / dur, 1) if dur else None, "usd": 0}
@@ -291,7 +286,12 @@ def run_planner(args, cases, run_id):
                  "case_title": case["title"], "level": case["level"]}
         write_status(pending=dict(entry, t0=time.time()))   # the web page saves this if the test is stopped
         try:
-            plan, info = call_planner(args.kind, args.model, system, planner_user(case))
+            # stream into the place where the web page looks for live text; the judge is not shown
+            o.PLANNER_LIVE_DIR = BENCH / "runs" / run_id / case["id"] / ".orch" / "logs"
+            try:
+                plan, info = call_planner(args.kind, args.model, system, planner_user(case))
+            finally:
+                o.PLANNER_LIVE_DIR = None
             entry.update(info)
             if info.get("model"):
                 entry["model"] = info["model"]
@@ -618,7 +618,7 @@ def main():
             return time.time()
         px = (o.LIVE_CLOUD if CLOUD_RUN else o.LIVE)
         return px.last_activity if px else None
-    # A planner answers in one call without streaming, so "no output for 3 min" says nothing there;
+    # A planner answers in one call and may wait long for its first word, so "no output for 3 min" says little there;
     # only the error rule is used for planner tests.
     WATCH.start(say_raw, o.notify, (lambda: time.time()) if args.type == "planner" else _activity)
     say(f"Modeltest: {'planlægger' if args.type == 'planner' else 'worker'} · {label} · "
