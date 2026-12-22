@@ -4561,6 +4561,7 @@ function hdoing(tag, txt){
   if (/^job_/.test(tag)) return /output|status|wait/.test(tag) ? "Venter på et baggrundsjob" : "Styrer et baggrundsjob";
   if (/^(pwsh|powershell|bash|shell)$/.test(tag)) {
     if (/koer_test|bridge/i.test(t)) return "Beder om en testkørsel";
+    if (/\buntil\b|Start-Sleep|\bsleep \d/i.test(t)) return "Venter på et baggrundsjob";
     if (/\bgit\b/i.test(t)) return "Kigger i git-historikken";
     if (/esphome/i.test(t)) return "Bygger firmware med ESPHome";
     if (/gradle/i.test(t)) return "Bygger appen";
@@ -4568,7 +4569,7 @@ function hdoing(tag, txt){
     if (/pytest|unittest|\btest|node --test/i.test(t)) return "Kører tests";
     if (/py_compile|--check|lint|ruff/i.test(t)) return "Tjekker koden for fejl";
     if (/Get-Content|Select-String|\bcat\b|\brg\b|grep|Get-ChildItem|\bls\b|dir\b/i.test(t)) return "Læser filer med PowerShell";
-    return "Bruger PowerShell";
+    return tag === "bash" ? "Kører en kommando" : "Bruger PowerShell";
   }
   return tag ? "Bruger " + tag : "Bruger et værktøj";
 }
@@ -4602,12 +4603,28 @@ function hwhim(ph){
   }
   return hwWord + " …";
 }
+// Claude Code as worker does not run through the live proxy, so its newest step is read from the log.
+function cstep(){
+  for (let i = logLines.length - 1; i >= 0 && i > logLines.length - 400; i--) {
+    const l = logLines[i];
+    const m = l.match(/^\[(\d+):(\d+):(\d+)\]\s+(?:▸ ([^:]+)(?:: (.*))?$|▶ )/);
+    if (!m) { if (/^=====|🟠 Claude Code: |✔ .* bestået|✘ /.test(l)) return null; continue; }   // null: the attempt is over
+    const d = new Date(); let el = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds() - (+m[1] * 3600 + +m[2] * 60 + +m[3]);
+    if (el < -300) el += 86400;   // past midnight; a small minus is only two clocks that differ
+    return {tag: (m[4] || "").trim(), txt: m[5] || "", el: Math.max(0, el)};
+  }
+  return null;
+}
 function hnow(){
   const s = state, card = $("#hnow"); if (!s || !card) return;
   const run = !!s.running, t = curTask(s), lg = run ? hlog() : null;
-  let ph, label, act = "", tip = "", fun = true;
+  let ph, label, act = "", tip = "", fun = true, cs = null;
   if (s.question) { ph = "ask"; label = "❓ venter på dig"; act = $("#qtt") ? $("#qtt").textContent : ""; fun = false; }
   else if (!run) { ph = "stop"; label = "⏹ stoppet"; act = "Orchestratoren kører ikke · " + (s.stop_reason || "ingen årsag registreret"); fun = false; }
+  else if (lphase === "idle" && !xpTest() && !lg && (s.run && s.run.worker === "claude" || t && t.claude) && (cs = cstep())) {
+    ph = "tool"; label = "🟠 Claude arbejder"; tip = cs.txt;
+    act = (cs.tag ? hdoing(cs.tag, cs.txt) : "Læser opgaven") + ` · ${ago(cs.el)} siden ${cs.tag ? "sidste skridt" : "start"}`;
+  }
   else if (xpTest()) {   // the worker's or the orchestrator's own sandbox-less test: shown in the header, with elapsed time
     const xt = xpTest(), d = new Date(), now = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
     let el = xt.t0 == null ? null : now - xt.t0; if (el != null && el < 0) el += 86400;
