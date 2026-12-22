@@ -46,6 +46,8 @@ class KindTest(unittest.TestCase):
                                  ("a.jar", self.zipped("x/Main.class"), "java"),
                                  ("a.zip", self.zipped("a.exe"), "archive"),
                                  ("a.so", b"\x7fELF" + bytes(50), "native"), ("a.txt", b"hello", "unknown"),
+                                 ("mog", b"\0\0\3\xf3" + bytes(20), "amiga"), ("a.ADF", b"anything", "adf"),
+                                 ("disk.img", b"DOS\0" + bytes(901116), "adf"),
                                  ("a.exe", b"MZ", "native"), ("a.exe", b"", "unknown")):
             self.assertEqual(self.kind(name, data), want, (name, want))
 
@@ -185,6 +187,34 @@ class SeveralTest(unittest.TestCase):
         info = json.loads((dest / "tests/target.json").read_text())
         self.assertEqual(sorted(info), ["facts_sha256", "file", "mode", "sha256"])
         self.assertEqual(self.report(dest, function="0x401000", evidence=[{"kind": "string", "value": "a.exe"}])[0], 0)
+
+    def test_amiga_disks(self):
+        from test_amiga import disk, program
+        a = self.file("Game A.adf", disk({"small": program(), "c/big": program(extra=400), "snd.a": program(start=b"FORM"), "x.cel": b"pic"}))
+        b = self.file("Game B.adf", disk({"y.cel": b"pic"}))
+        dest = self.create([a, b])          # disk B has only data
+        info = json.loads((dest / "tests/target.json").read_text())
+        self.assertEqual([info["file"], *(p["file"] for p in info["more"])], ["big.elf", "small.elf"])
+        self.assertEqual((dest / "target/big.elf").read_bytes()[:4], b"\x7fELF")
+        self.assertEqual((dest / "work/unpacked-1-amiga/disk/x.cel").read_bytes(), b"pic")
+        self.assertIn("COLOR00", (dest / "goal.md").read_text(encoding="utf-8"))
+
+    def test_amiga_problems(self):
+        from test_amiga import disk
+        for name, data, text in (("B.adf", disk({"y.cel": b"pic"}), "kun data"), ("own.adf", bytes(901120), "own.adf: .*filsystem"),
+                                 ("cut", b"\0\0\3\xf3\0\0", "cut: .*afkortet")):
+            with self.assertRaisesRegex(reverse.Problem, text):
+                self.create([self.file(name, data)])
+
+    def test_amiga_disks_in_a_zip(self):
+        from test_amiga import disk, program
+        def unpack(path, out):
+            out.mkdir(parents=True)
+            for n in "AB":
+                (out / f"{n}.adf").write_bytes(disk({f"game{n}": program(extra=ord(n) * 4)}))
+        with mock.patch.object(reverse, "unpack_archive", unpack):
+            dest = self.create([self.file("game.zip", b"7z\xbc\xaf\x27\x1c")])
+        self.assertEqual(sorted(p.name for p in (dest / "target").iterdir()), ["gameA.elf", "gameB.elf"])
 
     def test_two_kinds_are_refused(self):
         with self.assertRaisesRegex(reverse.Problem, "a.exe.*b.dll"):

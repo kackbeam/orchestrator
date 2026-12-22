@@ -122,7 +122,9 @@ def show(lines):
 
 
 def cmd_import():
-    run_ghidra(["-import", str(target()), "-overwrite", "-analysisTimeoutPerFile", "2400"], {"action": "facts", "out": str(facts_file())})
+    # A program from an Amiga (amiga.py): Ghidra would guess ColdFire, a later processor with other instructions.
+    processor = ["-processor", "68000:BE:32:default"] if b".amiga_hw" in target().read_bytes() else []
+    run_ghidra(["-import", str(target()), "-overwrite", *processor, "-analysisTimeoutPerFile", "2400"], {"action": "facts", "out": str(facts_file())})
     data = facts()
     print(f"{len(data['functions'])} functions, {len(data['strings'])} strings, {data['language']}")
 

@@ -27,6 +27,7 @@ runs the task's test, reviews the result and commits it. A web page shows it all
 | `project_delete.py` | "🗑 Slet" in the project list: off the list, or the folder to the Recycle Bin. `why_not()` lists folders that are never deleted. |
 | `docfiles.py` | Files behind the Dokumentation tab. Only documentation can be opened. |
 | `reverse.py` | "🔬 Reverse engineering": unpacks a program, picks ILSpy/jadx/Ghidra and sets up the project. |
+| `amiga.py` | Amiga for `reverse.py`: reads files from `.adf` disks and rewrites 68000 programs (hunk files) as ELF for Ghidra, with names on the hardware registers. `prepareAmiga()` in `Query.java` does the Ghidra part. |
 | `report_review.py` | Review af rapporter i reverse engineering-projekter: rapporten og de metoder, den nævner, sendes til test-review-modellen (`review_reports`). Finder metoderne med `members()` i `reverse_template/tests/check_report.py`. |
 | `craft_proxy.py` | Craft Anything til workeren (`craft_anything`): MCP-filter, der kun lader læseværktøjerne i `ALLOWED` igennem, og kun for filer i projektmappen. MCP-servere kører uden for workerens sandkasse, så tilføj aldrig et værktøj, der skriver. |
 | `worker_score.py` | Karakter (1-10) og kort review af worker-modellen efter hver milepæl; gemmes i milepælens `worker_score`. |

@@ -5409,7 +5409,7 @@ function revDraw(d){
     <label for="rvfile">Program (flere: én sti pr. linje)</label>
     <div class="rf"><textarea id="rvfile" rows="1" wrap="off" placeholder="C:\\sti\\til\\program.exe" spellcheck="false"></textarea><button id="rvbrowse">📂 ${d.here ? "Browse" : "På pc'en"}</button></div><div class="fb" id="rvfb1"></div>
     ${d.here ? "" : `<button type="button" class="rup" id="rvup">${matchMedia("(pointer:coarse)").matches ? "📱 Vælg fra telefonen" : "💻 Vælg fra denne computer"}</button><input type="file" id="rvupf" multiple hidden><div class="upl" id="rvups"></div>`}
-    <div class="gnote">exe, dll, msi, apk, jar, zip … Programmet bliver kun læst, aldrig startet eller installeret. Vælg flere filer med Ctrl+klik; de bliver til ét projekt og skal være af samme slags.</div>
+    <div class="gnote">exe, dll, msi, apk, jar, zip, adf (Amiga) … Programmet bliver kun læst, aldrig startet eller installeret. Vælg flere filer med Ctrl+klik; de bliver til ét projekt og skal være af samme slags.</div>
     <div class="rsec">❓ Dit spørgsmål</div>
     <label for="rvq">Hvad vil du gerne vide?</label>
     <textarea id="rvq" placeholder="Fx: Hvordan beregner programmet …?"></textarea>

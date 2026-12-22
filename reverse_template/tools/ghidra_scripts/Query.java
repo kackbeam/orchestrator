@@ -2,6 +2,7 @@
 import com.google.gson.*;
 import ghidra.app.decompiler.*;
 import ghidra.app.script.GhidraScript;
+import ghidra.app.util.PseudoDisassembler;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.data.StringDataInstance;
 import ghidra.program.model.listing.*;
@@ -28,6 +29,7 @@ public class Query extends GhidraScript {
     }
 
     private Map<String, Object> facts() throws Exception {
+        prepareAmiga();
         Listing listing = currentProgram.getListing();
         Map<String, Set<String>> users = new HashMap<>();
         Map<String, Object> functions = new LinkedHashMap<>();
@@ -79,12 +81,40 @@ public class Query extends GhidraScript {
         return out;
     }
 
+    /** Programs made by amiga.py. Does nothing for others. */
+    private void prepareAmiga() throws Exception {
+        boolean amiga = false;
+        for (MemoryBlock b : currentProgram.getMemory().getBlocks())
+            if (b.getName().startsWith(".amiga_hw")) {
+                b.setVolatile(true);     // hardware registers: each read and write counts, so the decompiler must keep them all
+                amiga = true;
+            }
+        if (!amiga) return;
+        MemoryBlock list = currentProgram.getMemory().getBlock(".amiga_pointed");
+        if (list == null) return;
+        byte[] raw = new byte[(int) list.getSize()];
+        list.getBytes(list.getStart(), raw);
+        java.nio.ByteBuffer pointed = java.nio.ByteBuffer.wrap(raw);       // big endian
+        // Places the program points to become functions if they hold valid code and are not already known as something else.
+        // A routine that never returns is not a "valid subroutine", but its code is valid (tasks in a game loop forever).
+        Listing listing = currentProgram.getListing();
+        PseudoDisassembler checker = new PseudoDisassembler(currentProgram);
+        while (pointed.remaining() >= 4) {
+            Address a = toAddr(Integer.toUnsignedLong(pointed.getInt()));
+            if (listing.getFunctionContaining(a) != null || listing.getDefinedDataContaining(a) != null) continue;
+            boolean read = listing.getInstructionAt(a) != null;     // Ghidra has read it as code, but nothing calls it directly
+            if (!read && listing.getInstructionContaining(a) != null) continue;
+            if (read || (checker.isValidSubroutine(a, true) || checker.isValidCode(a)) && disassemble(a)) createFunction(a, null);
+        }
+        analyzeChanges(currentProgram);
+    }
+
     /** Where each part of the file is loaded, so a file offset can be turned into an address. */
     private List<Object> blocks() {
         List<Object> all = new ArrayList<>();
         for (MemoryBlock b : currentProgram.getMemory().getBlocks())
             for (MemoryBlockSourceInfo i : b.getSourceInfos())
-                if (i.getFileBytesOffset() >= 0)
+                if (i.getFileBytesOffset() >= 0 && !b.getName().equals(".amiga_pointed"))
                     all.add(List.of(i.getFileBytesOffset(), i.getLength(), key(i.getMinAddress())));
         return all;
     }

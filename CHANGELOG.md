@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Amiga disks and programs in reverse engineering.** Pick one or more `.adf` files, a zip with them, or an Amiga program itself.
+  The programs are found on the disks (up to 8 from each) and analysed with Ghidra as 68000 code, also functions that are only
+  called through a pointer, and the hardware registers have their usual names. Disks with a game's own file system cannot be read.
 - **Several files in one reverse engineering project.** Pick up to 20 files with Ctrl+click, in Windows' own dialog, in the page's
   file list (on a phone: press the 📄 icon) or from another device. They share one question and one project, so you can ask how a
   program and its dll files work together. The files must be of the same kind: machine code (Ghidra) or decompiled source.

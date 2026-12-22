@@ -6,7 +6,8 @@
   python reverse.py tools
 
 The file type decides what happens. Installers and archives are unpacked first, C# (also Unity) is
-decompiled with ILSpy, Java/Android with jadx, and native code is analysed with Ghidra. The program
+decompiled with ILSpy, Java/Android with jadx, and native code is analysed with Ghidra. Amiga disks (.adf)
+and programs are read by amiga.py and analysed with Ghidra too. The program
 is only read, never started or installed. Several files become one project with one question. All of this runs outside the worker's sandbox, so the
 worker gets finished material plus tools that do work inside it.
 
@@ -14,6 +15,7 @@ The web page starts these commands in the background and reads JOB_FILE for prog
 """
 import argparse, hashlib, json, os, re, secrets, shutil, struct, subprocess, sys, threading, time, urllib.request, zipfile
 from pathlib import Path
+import amiga
 from orch_common import CLOUD_MODELS
 
 HERE = Path(__file__).resolve().parent
@@ -180,7 +182,7 @@ def is_dotnet(head):
 
 
 def kind_of(path):
-    """msi, nsis, inno, archive, java, unity, dotnet, native or unknown."""
+    """msi, nsis, inno, archive, java, unity, dotnet, native, adf (Amiga disk), amiga (its programs) or unknown."""
     path = Path(path)
     with open(path, "rb") as f:
         head = f.read(8192)
@@ -206,6 +208,10 @@ def kind_of(path):
         return "nsis" if contains(path, b"NullsoftInst") else "native"
     if head[:4] in (b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe"):
         return "native"
+    if head[:4] == amiga.HUNK_MAGIC:
+        return "amiga"
+    if path.suffix.lower() == ".adf" or head[:3] == b"DOS" and path.stat().st_size in amiga.DISK_SIZES:
+        return "adf"
     return "unknown"
 
 
@@ -463,8 +469,36 @@ def create(files, question, name=None, local=False, dest_root=None, step=print, 
     return dest
 
 
-def find_program(file, unpacked, step):
-    """The program in a chosen file and its kind: dotnet, java or native. Packages are unpacked first."""
+DISK_PROGRAMS = 8       # from one Amiga disk; a system disk has a hundred small commands
+
+
+def amiga_programs(files, folder, step):
+    """The programs in Amiga disks and program files, largest first, as ELF files that Ghidra can read."""
+    largest = lambda paths: sorted(paths, key=lambda p: -p.stat().st_size)
+    found, taken, programs = [p for p in files if kind_of(p) != "adf"], set(), []
+    disks = [p for p in files if p not in found]
+    try:
+        for i, file in enumerate(disks, 1):
+            step(f"Læser Amiga-disketten {file.name}")
+            out = folder / (f"disk{i}" if len(disks) > 1 else "disk")
+            amiga.unpack_disk(file, out)
+            on_disk = largest(p for p in out.rglob("*") if p.is_file() and amiga.is_program(p.read_bytes()))
+            if len(on_disk) > DISK_PROGRAMS:
+                step(f"{file.name} har {len(on_disk)} programmer. De {DISK_PROGRAMS} største tages med")
+            found += on_disk[:DISK_PROGRAMS]
+        (folder / "elf").mkdir(parents=True, exist_ok=True)
+        for file in largest(found):
+            elf = folder / "elf" / unique_name(file.name + ".elf", taken)
+            elf.write_bytes(amiga.to_elf(file.read_bytes()))
+            programs.append((elf, "native"))
+    except amiga.BadFile as e:
+        raise Problem(f"{file.name}: {e}")
+    return programs
+
+
+def find_programs(file, unpacked, step):
+    """The programs in a chosen file with their kind: dotnet, java or native. Packages are unpacked first, and hold one
+    program. Only Amiga disks can hold several, or none (a game's second disk is often just sound and graphics)."""
     program, kind = file, kind_of(file)
     for depth in range(3):      # an archive may hold an installer that holds the program
         if kind not in ("msi", "nsis", "archive"):
@@ -472,15 +506,24 @@ def find_program(file, unpacked, step):
         step(f"Pakker {program.name} ud (intet installeres)")
         out = unpacked.with_name(f"{unpacked.name}{f'-{depth}' if depth else ''}")
         (unpack_msi if kind == "msi" else unpack_archive)(program, out)
-        program = main_program(out)
+        try:
+            program = main_program(out)
+        except Problem:         # no program for a PC or phone: disks or programs for an Amiga?
+            kinds = [(p, kind_of(p)) for p in sorted(out.rglob("*")) if p.is_file()]
+            old = [p for p, k in kinds if k == "adf"] or [p for p, k in kinds if k == "amiga" and amiga.is_program(p.read_bytes())]
+            if not old:
+                raise
+            return amiga_programs(old, unpacked.with_name(unpacked.name + "-amiga"), step)
         kind = kind_of(program)
     if kind == "unity":
         program, kind = program.parent / f"{program.stem}_Data" / "Managed" / "Assembly-CSharp.dll", "dotnet"
+    if kind in ("adf", "amiga"):
+        return amiga_programs([program], unpacked.with_name(unpacked.name + "-amiga"), step)
     if kind == "inno":
         raise Problem(f"{program.name} er en Inno Setup-installationsfil, som ikke kan pakkes ud her. Vælg selve programfilen i stedet.")
     if kind not in ("dotnet", "java", "native"):
         raise Problem(f"Filtypen understøttes ikke: {program.name}")
-    return program, kind
+    return [(program, kind)]
 
 
 def same_mode(programs):
@@ -507,7 +550,11 @@ def unique_name(name, taken):
 def _build(files, question, dest, local, step, chosen):
     step("Undersøger filen" if len(files) == 1 else f"Undersøger {len(files)} filer")
     work = dest / "work"
-    programs = [find_program(f, work / ("unpacked" if len(files) == 1 else f"unpacked-{i}"), step) for i, f in enumerate(files, 1)]
+    programs = [p for i, f in enumerate(files, 1) for p in find_programs(f, work / ("unpacked" if len(files) == 1 else f"unpacked-{i}"), step)]
+    if not programs:
+        raise Problem("Der er ingen Amiga-programmer på disketten, kun data.")
+    if len(programs) > FILES_MAX:
+        raise Problem(f"Filerne indeholder {len(programs)} programmer. Der kan højst være {FILES_MAX} i ét projekt.")
     mode = same_mode(programs)
 
     shutil.copytree(TEMPLATE, dest, dirs_exist_ok=True,
@@ -578,6 +625,8 @@ def _build(files, question, dest, local, step, chosen):
         goal = goal.replace("programmet @@NAME@@ virker", "programmerne @@NAME@@ virker")
     else:
         label = programs[0][0].name if programs[0][0] == files[0] else f"{programs[0][0].name} (fra {files[0].name})"
+    if any(p.parent.name == "elf" and p.is_relative_to(work) for p, _ in programs):
+        tools += "\n\n" + (TEMPLATE / "goal_amiga.md").read_text(encoding="utf-8").strip()
     # The question goes in last, so text in it is never taken for a placeholder.
     goal = goal.replace("@@NAME@@", label).replace("@@TOOLS@@", tools).replace("@@OVERVIEW@@", overview).replace("@@QUESTION@@", question)
     (dest / "goal.md").write_text(goal, encoding="utf-8")
@@ -630,12 +679,12 @@ def pick_files():
     """Windows' own file dialog on this PC (Ctrl+click for several). Returns the paths, or [] if it was cancelled."""
     code = ("import tkinter, tkinter.filedialog as d, sys; r = tkinter.Tk(); r.withdraw(); r.attributes('-topmost', True); "
             "sys.stdout.reconfigure(encoding='utf-8'); print(*d.askopenfilenames(parent=r, title='Vælg det, der skal analyseres (Ctrl+klik for flere)', "
-            "filetypes=[('Programmer og pakker', '*.exe *.dll *.msi *.apk *.jar *.zip *.7z *.rar *.cab *.so'), ('Alle filer', '*.*')]), sep='\\n')")
+            "filetypes=[('Programmer og pakker', '*.exe *.dll *.msi *.apk *.jar *.zip *.7z *.rar *.cab *.so *.adf'), ('Alle filer', '*.*')]), sep='\\n')")
     r = run([python_console(), "-c", code], timeout=600)
     return [str(Path(p)) for p in r.stdout.splitlines() if p.strip()]
 
 
-PROGRAMS = (".exe", ".dll", ".msi", ".apk", ".jar", ".zip", ".7z", ".rar", ".cab", ".so")
+PROGRAMS = (".exe", ".dll", ".msi", ".apk", ".jar", ".zip", ".7z", ".rar", ".cab", ".so", ".adf")
 
 
 def browse(path="", files=False):
