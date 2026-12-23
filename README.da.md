@@ -542,7 +542,7 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_CLOUD_MODEL` | `deepseek-flash` | Cloud-workerens model (ved NVIDIA: `nvidia/nemotron-3.5-super-vl-120b-a12b`, ved Gemini: `gemini-3.8-flash`) |
 | `ORCH_CLOUD_ONLY` | | `1`: alle opgaver i skyen |
 | `ORCH_CLOUD_MAX` | 4 | ☁-opgaver pr. milepæl |
-| `ORCH_CLOUD_EFFORT` | `high` | Tænkeniveau: `off`, `low`, `high`, `max` |
+| `ORCH_WORKER_EFFORT` | | Hvor meget workeren tænker: `off`, `low`, `medium`, `high`, `max` (⚙ → Worker-tænkning). Virker med lokale modeller (Ollama, Strata, Hermes), Claude og sky-modellerne. En model uden niveauet bruger sit nærmeste. Et lavere niveau gælder ikke svære opgaver, der sendes videre til skyen eller Claude. Tom = modellens egen standard. Det gamle navn `ORCH_CLOUD_EFFORT` virker stadig |
 | `ORCH_PLANNER_EFFORT` | | Hvor meget planlæggeren tænker, når den planlægger en milepæl: `off`, `low`, `medium`, `high`, `max` (⚙ → Planlægger-tænkning). Virker med DeepSeek, Claude, NVIDIA, Gemini og lokale modeller. En model uden niveauet bruger sit nærmeste, og afviser udbyderen det, planlægges der med modellens egen standard; 💭-mærket på modellisten viser, hvad hver model kan sættes til. Tom = modellens egen standard |
 | `ORCH_WORKER_TIMEOUT_MIN` | 150 / 90 | Maks. minutter pr. worker-forsøg (dsh/hermes) |
 | `ORCH_LOOP_ABORT` | 8 | Stopper workeren, når den kalder det samme værktøj med de samme argumenter så mange gange i træk. Et tip fra vagten får først nogle kald til at virke; det dobbelte af grænsen stopper altid, og gentagen venten på et baggrundsjob (`job_output`, `wait_agent`) stopper først ved fem gange grænsen. `0` = aldrig |

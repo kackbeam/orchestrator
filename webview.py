@@ -18,7 +18,7 @@ import orch_common
 import strata_server
 if "_LOADED_MTIME" in globals():   # hot reload of the page: take the shared rules and model lists along
     __import__("importlib").reload(orch_common)
-from orch_common import think_info, ollama_think_levels, CLOUD_MODELS, FREE_PROVIDERS, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
+from orch_common import think_info, ollama_think_levels, migrate_settings, CLOUD_MODELS, FREE_PROVIDERS, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
 
 HERE = Path(__file__).resolve().parent
 TOKEN_FILE = HERE / "web-token.txt"
@@ -601,7 +601,7 @@ def orch_info(orch):
             "timeout_min": str(s.get("worker_timeout_min") or ""), "budget_day": str(s.get("budget_day") or ""),
             "review_milestone": str(s.get("review_milestone") or ""), "review_tests": str(s.get("review_tests") or ""),
             "cloud_max": str(s.get("cloud_max") or ""), "cloud": str(s.get("cloud") or ""),
-            "cloud_effort": str(s.get("cloud_effort") or ""), "claude_escalate": str(s.get("claude_escalate") or ""),
+            "worker_effort": str(migrate_settings(s).get("worker_effort") or ""), "claude_escalate": str(s.get("claude_escalate") or ""),
             "pool": pool_status(orch, pool), "cloud_models": CLOUD_MODELS,
             "lessons": lessons_info(orch), "lessons_off": str(s.get("worker_lessons") or "") == "0"}
 
@@ -1107,7 +1107,7 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "cloud_provider": ("choice", ["", "deepseek", "nvidia", "gemini"]),
     "dsh_model": ("model", None), "hermes_model": ("model", None), "local_model": ("model", None),
     "deepseek_model": ("model", None), "cloud_model": ("model", None),
-    "cloud_effort": ("choice", ["", "off", "low", "high", "max"]),
+    "worker_effort": ("choice", ["", "off", "low", "medium", "high", "max"]),
     "cloud_max": ("int", (0, 50)),
     "review_milestone": ("choice", ["", "1", "0"]), "review_tests": ("choice", ["", "1", "0"]),
     "review_reports": ("choice", ["", "1", "0"]),   # analysis reports against the code (report_review.py)
@@ -2207,9 +2207,9 @@ def _dsh_models():
 
 
 def think_options(ollama, deepseek):
-    """What each planner model's thinking can be set to, for the 💭 badge: {model: {"levels", "std"}}."""
+    """What each model's thinking can be set to, for the 💭 badge: {model: {"levels", "std"}}."""
     out = {m: _model_facts(m)["think"] for m in ollama if "think" in _model_facts(m)}
-    for p, models in {**CLOUD_MODELS, "deepseek": deepseek or CLOUD_MODELS["deepseek"], "claude": ["opus", "sonnet", "haiku"]}.items():
+    for p, models in {**CLOUD_MODELS, "deepseek": deepseek or CLOUD_MODELS["deepseek"], "claude": ["opus", "sonnet", "haiku"], "strata": strata_server.installed()}.items():
         for m in models:
             t = think_info(p, m)
             if t:
@@ -3175,7 +3175,7 @@ def _route_get(self):
             live = newest_live(self.orch / "logs")
             return self._send(200, live_todo(live) if live else {"name": None})
         if u.path == "/api/settings":
-            s = read_json(self.orch / "settings.json") or {}
+            s = migrate_settings(read_json(self.orch / "settings.json"))
             try:
                 saved = (self.orch / "settings.json").stat().st_mtime
             except OSError:
@@ -3433,7 +3433,7 @@ def _route_post(self):
             if isinstance(body.get("changes"), dict):
                 # Only what the user changed on this page is applied to the file as it is
                 # now, so a page opened before someone else saved cannot undo their change.
-                merged = dict(read_json(orch / "settings.json") or {})
+                merged = migrate_settings(read_json(orch / "settings.json"))
                 for k, v in body["changes"].items():
                     if k in SETTINGS_SPEC:
                         if v is None or str(v).strip() == "":
@@ -6359,9 +6359,9 @@ async function qpOpen(kind){
     return `<em class="${!n.tps ? "bad" : n.tps < 15 ? "slow" : ""}" title="${esc(tip)}">${speedTxt(n)}</em>`;
   };
   $("#qpb").innerHTML = `<h3>${{planner: "🧠 Vælg planlægger", cloud: "☁ Vælg, hvordan skyen bruges"}[kind] || "🛠 Vælg worker"}</h3>` +
-    `<div class="qn">${state && state.running ? "Gemmes nu og bruges fra næste opgave. Den opgave, der kører, gøres færdig først." : "Gemmes nu og bruges, næste gang orchestratoren startes."} 256k eller 1M er, hvor mange tokens modellen kan rumme${kind !== "planner" ? " (orchestratoren bruger højst 256k af dem hos sky-modellerne)" : ". 💭 er, hvad ⚙ → Planlægger-tænkning kan sættes til hos modellen"}.${sp.length ? " ⚡ er farten i den seneste hastighedstest." : ""}${Object.keys(wsc).length ? " ⭐ er workerens gennemsnitskarakter (antal milepæle i parentes)." : ""}</div>` +
+    `<div class="qn">${state && state.running ? "Gemmes nu og bruges fra næste opgave. Den opgave, der kører, gøres færdig først." : "Gemmes nu og bruges, næste gang orchestratoren startes."} 256k eller 1M er, hvor mange tokens modellen kan rumme${kind !== "planner" ? " (orchestratoren bruger højst 256k af dem hos sky-modellerne)" : ""}. 💭 er, hvad ⚙ → ${kind === "planner" ? "Planlægger" : "Worker"}-tænkning kan sættes til hos modellen.${sp.length ? " ⚡ er farten i den seneste hastighedstest." : ""}${Object.keys(wsc).length ? " ⭐ er workerens gennemsnitskarakter (antal milepæle i parentes)." : ""}</div>` +
     items.map((x, i) => x.g ? `<div class="qg">${esc(x.g)}</div>` :
-      `<button class="qo${x.cur ? " cur" : ""}" data-i="${i}"><span class="nm">${esc(x.label.replace(/ · \d+k\b/, ""))}${x.cur ? " ✓" : ""}${starOf(x.ch)}${kind === "planner" ? thinkOf(x.ch) : ""}</span><span class="qr">${x.note ? `<small>${esc(x.note)}</small>` : ""}${ctxOf(x.ch)}${tag(x.ch) || "<em></em>"}</span></button>`).join("");
+      `<button class="qo${x.cur ? " cur" : ""}" data-i="${i}"><span class="nm">${esc(x.label.replace(/ · \d+k\b/, ""))}${x.cur ? " ✓" : ""}${starOf(x.ch)}${thinkOf(x.ch)}</span><span class="qr">${x.note ? `<small>${esc(x.note)}</small>` : ""}${ctxOf(x.ch)}${tag(x.ch) || "<em></em>"}</span></button>`).join("");
   $("#qpb").querySelectorAll(".qo").forEach(b => b.onclick = async () => {
     const x = items[+b.dataset.i];
     try {
@@ -7321,9 +7321,9 @@ function renderOrch(){
       ${orchSet("otimeout", "Worker-timeout (minutter)", "Så længe må ét forsøg køre. Standard: 150 min (dsh) / 90 min (Hermes).", num(5, 600, 1, "Standard", d.timeout_min))}
       ${orchSet("obudget", "Dagsbudget for DeepSeek ($)", "Når det er brugt, kører resten af døgnet lokalt. Tæller alle projekter. Tom = intet loft.", num(0, 1000, 0.5, "Intet loft", d.budget_day))}
       ${orchSet("oescal", "Claude som worker efter fejl", "Efter så mange fejlede forsøg tager Claude Code over (dit abonnement, ingen API-pris). Standard: 3.", sel(d.claude_escalate, [["", "Standard"], ["0", "Aldrig"], ["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"]]))}
+      ${orchSet("oworkeff", "Worker-tænkning", "Hvor meget workeren tænker. Mindre er hurtigere, mere er grundigere. Standard: modellens eget niveau.", sel(d.worker_effort, [["", "Standard"], ["off", "Fra"], ["low", "Lav"], ["medium", "Mellem"], ["high", "Høj"], ["max", "Maks"]]))}
       <h4>Sky</h4>
       ${orchSet("ocloud", "Cloud-worker", "Til: svære opgaver og efter 2 fejl. Koster API-kredit. Med Claude som worker bruges skyen kun til reviews.", sel(d.cloud, [["", "Standard"], ["auto", "Til"], ["off", "Fra"], ["only", "Kun sky"]]))}
-      ${orchSet("ocloudeff", "Cloud-tænkning", "Hvor meget der tænkes i cloud-modellen. Standard: Høj.", sel(d.cloud_effort, [["", "Standard"], ["off", "Fra"], ["low", "Lav"], ["high", "Høj"], ["max", "Maks"]]))}
       ${orchSet("ocloudmax", "Højst ☁-opgaver pr. milepæl", "Standard: 4.", num(0, 50, 1, "Standard", d.cloud_max))}
       <h4>Review</h4>
       ${orchSet("orevm", "Review af milepæl", "Cloud-review af hele milepælens ændringer. Standard: Til.", sel(d.review_milestone, [["", "Standard"], ["1", "Til"], ["0", "Fra"]]))}
@@ -7406,7 +7406,7 @@ async function openOrchPrompt(name){
 async function saveOrchRun(){
   const changes = {worker_timeout_min: $("#otimeout").value.trim(), budget_day: $("#obudget").value.trim(),
     review_milestone: $("#orevm").value, review_tests: $("#orevt").value, cloud_max: $("#ocloudmax").value.trim(),
-    cloud: $("#ocloud").value, cloud_effort: $("#ocloudeff").value, claude_escalate: $("#oescal").value};
+    cloud: $("#ocloud").value, worker_effort: $("#oworkeff").value, claude_escalate: $("#oescal").value};
   try { await post("/api/settings", {changes}); setData = null; setLoaded = false; orchRunDirty = false;
     toast("✔ Kørsel gemt, bruges fra næste opgave");
     await loadOrch(); }
@@ -7451,7 +7451,7 @@ $("#orchc").addEventListener("click", e => {
   if (e.target.dataset && e.target.dataset.pa) orchPoolAct(e.target.dataset.pa, Number(e.target.dataset.i));
   if (e.target.id === "oksave") saveOrchRun();
 });
-const ORCH_RUN_FIELDS = ["otimeout", "obudget", "orevm", "orevt", "ocloudmax", "ocloud", "ocloudeff", "oescal"];
+const ORCH_RUN_FIELDS = ["otimeout", "obudget", "orevm", "orevt", "ocloudmax", "ocloud", "oworkeff", "oescal"];
 function orchRunChanged(e){ if (ORCH_RUN_FIELDS.includes(e.target.id)) { orchRunDirty = true; $("#oksave").disabled = false; } }
 $("#orchc").addEventListener("change", orchRunChanged);
 $("#orchc").addEventListener("input", e => {
@@ -7603,7 +7603,7 @@ const SET = [
   ["local_model", "🏠", "Planlægger-model (lokal)", "ollama", null, "Kun med planlægger = Lokal. Standard: Qwen4 35B · 64k."],
   ["cloud_provider", "☁️", "Cloud-worker-leverandør", "seg", [["deepseek","DeepSeek"],["nvidia","NVIDIA"],["gemini","Gemini"]], "Hvilken API cloud-workeren bruger. Planlæggeren vælges for sig under »Planlægger«; reviews laves af DeepSeek, men test-reviewet kan flyttes under »Kontrol«."],
   ["cloud_model", "☁️", "Cloud-worker-model", "cloudm", null, "Standard: DeepSeek Flash, ved NVIDIA Nemotron 3.5 Super, ved Gemini 3.8 Flash. Geminis gratis kvote har loft pr. minut og dag, og Google må bruge indholdet til at forbedre deres produkter."],
-  ["cloud_effort", "💭", "Cloud-tænkning", "seg", [["off","Fra"],["low","Lav"],["high","Høj"],["max","Maks"]], "Standard: Høj."],
+  ["worker_effort", "💭", "Worker-tænkning", "seg", [["off","Fra"],["low","Lav"],["medium","Mellem"],["high","Høj"],["max","Maks"]], "Hvor meget workeren tænker, uanset om den er lokal, i skyen eller Claude. Mindre er hurtigere, mere er grundigere, men en lokal model kan blive meget langsom på Maks. 💭 på modellisten viser, hvad hver model kan sættes til; mangler niveauet, bruges det nærmeste. Skruer du ned, gælder det ikke svære opgaver, der sendes videre til skyen eller Claude. Standard: modellens eget niveau."],
   ["cloud_max", "🔢", "Højst ☁-opgaver pr. milepæl", "int", [0, 50, 1], "Standard: 4."],
   ["budget_day", "💰", "Dagsbudget for DeepSeek ($)", "num", [0, 1000, 0.5], "Når det er brugt, kører resten af døgnet lokalt: ingen ☁-opgaver, ingen eskalering og ingen reviews (med »Kun sky« stopper kørslen). Tæller alle projekter. Tom = intet loft."],
   ["🛡️", "Kontrol"],
@@ -8383,8 +8383,8 @@ function opt(v, label, cur){ return `<option value="${esc(v)}"${v===cur?" select
 const PRESETS = [
   ["🏠", "Kun lokalt", "Gratis: ingen DeepSeek-kald", {worker: "dsh", planner: "local", cloud: "off", review_milestone: "0", review_tests: "0", review_reports: "0"}],
   ["⚖️", "Standard", "Som orchestratoren blev startet", {}],
-  ["🚀", "Maks kvalitet", "Stærkeste modeller, koster mere",
-   {worker: "dsh", planner: "deepseek", cloud: "auto", cloud_effort: "max", planner_effort: "max", deepseek_model: "deepseek-v4-pro", cloud_model: "deepseek-v4-pro",
+  ["🚀", "Maks kvalitet", "Stærkeste modeller og mest tænkning, koster mere og er langsommere",
+   {worker: "dsh", planner: "deepseek", cloud: "auto", worker_effort: "max", planner_effort: "max", deepseek_model: "deepseek-v4-pro", cloud_model: "deepseek-v4-pro",
     review_milestone: "1", review_tests: "1", review_reports: "1"}],
 ];
 const MDESC = {"deepseek-flash": "hurtig og billig", "deepseek-v4-pro": "stærkest · dyrere",
@@ -8400,9 +8400,9 @@ function thinkTxt(m){   // "💭 lav · høj · maks" ("" = not known)
 }
 function thinkTip(m){
   const t = thinkInfo(m); return !t ? "" : !t.levels.length ? "Modellens tænkning kan ikke indstilles" :
-    `Planlægger-tænkning kan sættes til: ${t.levels.map(l => THINK[l]).join(", ")}.` + (t.std ? ` Modellens egen standard: ${THINK[t.std]}.` : "");
+    `Tænkning kan sættes til: ${t.levels.map(l => THINK[l]).join(", ")}.` + (t.std ? ` Modellens egen standard: ${THINK[t.std]}.` : "");
 }
-const THINK_KEYS = ["deepseek_model", "nvidia_planner_model", "gemini_planner_model", "local_model"];   // only the planner's models use the setting
+const THINK_KEYS = ["deepseek_model", "nvidia_planner_model", "gemini_planner_model", "local_model", "dsh_model", "hermes_model", "cloud_model"];   // planner and worker have a setting, the reviewers do not
 function mThink(k, v){ const t = THINK_KEYS.includes(k) && thinkTxt(v); return t ? `<span class="think" title="${esc(thinkTip(v))}">${esc(t)}</span>` : ""; }
 function mMeta(kind, v){
   const o = setData.options || {}, inf = (o.info || {})[v] || (o.info || {})[v + ":latest"] || {}, t = [];

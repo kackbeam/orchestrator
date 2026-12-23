@@ -17,7 +17,7 @@ import base64, argparse, datetime, json, os, re, shutil, subprocess, sys, tempfi
 from pathlib import Path
 import urllib.parse
 import craft_proxy, report_review, strata_server
-from orch_common import cloud_config, model_provider, CLOUD_PRESETS, FREE_PROVIDERS, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, think_levels, ollama_think_levels, pick_think, THINK_NAMES, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
+from orch_common import cloud_config, model_provider, CLOUD_PRESETS, FREE_PROVIDERS, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, think_levels, ollama_think_levels, openai_think, pick_think, migrate_settings, THINK_NAMES, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
 
 # ---------------------------------------------------------------- settings from the web page
 # The phone page's ⚙ tab saves <project>/.orch/settings.json. The `run` child reads it here,
@@ -27,7 +27,7 @@ from orch_common import cloud_config, model_provider, CLOUD_PRESETS, FREE_PROVID
 SETTINGS_ENV = {
     "dsh_model": "ORCH_DSH_MODEL", "hermes_model": "ORCH_HERMES_MODEL",
     "local_model": "ORCH_LOCAL_MODEL", "deepseek_model": "ORCH_DEEPSEEK_MODEL",
-    "cloud_model": "ORCH_CLOUD_MODEL", "cloud_effort": "ORCH_CLOUD_EFFORT",
+    "cloud_model": "ORCH_CLOUD_MODEL", "worker_effort": "ORCH_WORKER_EFFORT",
     "cloud_provider": "ORCH_CLOUD_PROVIDER", "nvidia_planner_model": "ORCH_NVIDIA_PLANNER_MODEL",
     "gemini_planner_model": "ORCH_GEMINI_PLANNER_MODEL",
     "planner_effort": "ORCH_PLANNER_EFFORT",
@@ -94,6 +94,7 @@ def _apply_settings():
         return {}
     if not isinstance(s, dict):
         return {}
+    s = migrate_settings(s)
     for key, env in SETTINGS_ENV.items():
         v = s.get(key)
         if v not in (None, ""):
@@ -171,7 +172,8 @@ CLOUD_MAX = int(os.environ.get("ORCH_CLOUD_MAX", "4"))
 # by the worker at all.
 CLOUD_ONLY = os.environ.get("ORCH_CLOUD_ONLY", "").lower() in ("1", "true", "ja", "yes")
 CLOUD_CONTEXT = int(os.environ.get("ORCH_CLOUD_CONTEXT_K", "256")) * 1024
-CLOUD_EFFORT = os.environ.get("ORCH_CLOUD_EFFORT", "high")   # off | low | high | max
+# How much the worker thinks: "" (the model's own default) or a level in THINK_NAMES. ORCH_CLOUD_EFFORT is its old name.
+WORKER_EFFORT = (os.environ.get("ORCH_WORKER_EFFORT") or os.environ.get("ORCH_CLOUD_EFFORT") or "").strip().lower()
 CLOUD_LABEL = "DeepSeek"      # the cloud worker's provider name, set by start_cloud
 CLOUD_PROVIDER = "deepseek"   # deepseek | nvidia | gemini (the cloud worker only; planner and reviews stay on DeepSeek)
 CLOUD_PATCH = None
@@ -603,6 +605,14 @@ def start_test_reviewer(cloud_allowed):
         say(f"Test-review: {TEST_REVIEWER.label} ({TEST_REVIEWER.model}), gratis")
 
 
+def worker_effort(handed_on=False):
+    """The level the user chose for the worker. A task handed on to a stronger model (the cloud or Claude, when
+    another worker is chosen) is a hard one, so there the level can only turn the thinking up, not down."""
+    if WORKER_EFFORT not in THINK_NAMES or (handed_on and WORKER_EFFORT in ("off", "low", "medium")):
+        return ""
+    return WORKER_EFFORT
+
+
 def start_cloud(st, enabled):
     """Check the key, pick the model, start a live proxy to the cloud API, write the overlay."""
     global CLOUD, CLOUD_MODEL, CLOUD_PATCH, LIVE_CLOUD, CLOUD_LABEL, CLOUD_PROVIDER
@@ -647,8 +657,17 @@ def start_cloud(st, enabled):
             # Keep the API path prefix (NVIDIA NIM needs /v1/chat/completions) behind the proxy.
             base = LIVE_CLOUD.url + urllib.parse.urlsplit(cfg["base_url"]).path.rstrip("/")
         tmo = float(os.environ.get("ORCH_DSH_MODEL_TIMEOUT_MIN", "60"))
-        # dsh rejects reasoningEffort unless the model declares it; only DeepSeek uses the setting.
-        effort = CLOUD_EFFORT if cfg["is_deepseek"] else "off"
+        want, levels = worker_effort(not CLOUD_ONLY), think_levels(CLOUD_PROVIDER, CLOUD_MODEL)
+        level = think_value(levels, CLOUD_MODEL, want) if want else None
+        # dsh rejects reasoningEffort unless the model declares it: only DeepSeek's does. The others get the
+        # level from the proxy, and so does DeepSeek without thinking: dsh then says nothing, and it would think.
+        effort = "off"
+        if cfg["is_deepseek"]:
+            effort = {None: "high", "none": "off"}.get(level, level)
+        if level and effort == "off" and LIVE_CLOUD and not os.environ.get("ORCH_NO_LIVE"):
+            LIVE_CLOUD.extra = think_fields(level)
+        elif level and effort == "off":
+            say("  tænkning: niveauet kan kun sættes med live-visningen slået til")
         text = liveproxy.make_cloud_patch(user_patch, base, CLOUD_MODEL, tmo, CLOUD_CONTEXT, effort,
                                           key_env=cfg["key_env"], display_name=cfg["label"],
                                           max_tokens=cfg["max_tokens"])
@@ -660,7 +679,7 @@ def start_cloud(st, enabled):
         CLOUD_PATCH.write_text(text, encoding="utf-8")
         CLOUD = True
         start_reviews()
-        say(f"Cloud-worker: {CLOUD_MODEL} (tænkning: {CLOUD_EFFORT if CLOUD_PROVIDER == 'deepseek' else 'fra'}) via {CLOUD_LABEL} API (højst {CLOUD_MAX} ☁-opgaver pr. "
+        say(f"Cloud-worker: {CLOUD_MODEL} (tænkning: {THINK_NAMES.get(pick_think(levels, want), 'modellens standard')}) via {CLOUD_LABEL} API (højst {CLOUD_MAX} ☁-opgaver pr. "
             "milepæl + eskalering efter 2 lokale fejl; --no-cloud slår det fra)")
     except Exception as e:
         CLOUD = False
@@ -2522,6 +2541,11 @@ def think_value(levels, model, want):
     return levels[level]
 
 
+def think_fields(value):
+    """The request fields that set a thinking level in an OpenAI-style API."""
+    return value if isinstance(value, dict) else {"reasoning_effort": value}
+
+
 class ClaudePlanner:
     name = "claude"
 
@@ -2845,7 +2869,7 @@ class DeepSeekPlanner:
                                  {"role": "user", "content": user}]}
             if self.JSON_MODE:
                 body["response_format"] = {"type": "json_object"}
-            extra = level if isinstance(level, dict) else {"reasoning_effort": level} if level else {}
+            extra = think_fields(level) if level else {}
             body.update(extra)
             if level == "max" and self.PROVIDER == "deepseek":   # the thinking counts as output (the API allows 384k)
                 body["max_tokens"] = max(body["max_tokens"], 262144)
@@ -3475,6 +3499,9 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
                "--usage-file", str(log(".usage.json"))]
         if os.environ.get("ORCH_HERMES_MODEL"):
             cmd += ["-m", os.environ["ORCH_HERMES_MODEL"]]
+            level = local_level() if worker_effort() else None
+            if level:
+                cmd += ["--reasoning", level]
     else:
         # --json: stdout becomes an NDJSON event stream (session, status, text,
         # thinking, tool_call, tool_result, final/error) that we show live.
@@ -3688,6 +3715,9 @@ def run_claude_worker(st, task, prompt, log):
         cmd += ["--mcp-config", craft_proxy.claude_config(st.proj)]
     if model:
         cmd += ["--model", model]
+    want = worker_effort(WORKER != "claude")
+    if want:
+        cmd += ["--effort", think_value(think_levels("claude", model), claude_worker_label(), want)]
     final, rate, last = {}, {}, {"t": time.time()}
     live_f = log(".live.txt")
     live_f.write_text(f"Live: {task['id']} forsøg {n} 🟠 Claude Code\n", encoding="utf-8")
@@ -3822,6 +3852,14 @@ def on_strata():
     return WORKER == "dsh" and strata_server.is_strata(worker_model_name())
 
 
+def local_level():
+    """The chosen thinking level in the words of the local worker model's server, or None."""
+    m = worker_model_name()
+    levels = think_levels("strata", m.removesuffix(":latest")) if on_strata() else ollama_levels(m)
+    v = think_value(levels, m, worker_effort())
+    return None if v is None else openai_think(v)
+
+
 def start_live(st):
     """Start the live proxy and write the dsh overlay that routes dsh through it. A model on Strata needs the
     overlay also without the live view: the user's own profile only knows Ollama."""
@@ -3845,6 +3883,8 @@ def start_live(st):
         if not no_live:
             LIVE = liveproxy.LiveProxy(strata_server.URL, server) if strata else liveproxy.LiveProxy()
             LIVE.inject = live_tip
+            level = local_level() if worker_effort() and not CLOUD_ONLY else None
+            LIVE.extra = think_fields(level) if level else None
         st.logs.mkdir(parents=True, exist_ok=True)
         LIVE_PATCH = st.logs / "dsh-live.patch.yml"
         tmo = float(os.environ.get("ORCH_DSH_MODEL_TIMEOUT_MIN", "60"))

@@ -8,7 +8,8 @@ tool-call arguments) is also appended to a live file that `orchestrator.py live`
 follows. The proxy does not alter responses, but restart() can ask for an answer once more when the
 model goes round in circles in it. Requests are passed on unchanged, except
 that a message from the user (the web page's 📝 tip, via `inject`) is added to the end of
-a chat request; if anything about that fails, the original request goes through.
+a chat request, and that the thinking level (`extra`) is put in it; if anything about that fails, the
+original request goes through.
 """
 import http.client, json, queue, re, socket, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -61,6 +62,7 @@ class LiveProxy:
         self.log_path = None
         self.events = []          # short notices for the orchestrator (aborted calls etc.)
         self.inject = None        # callable -> text to add to the next chat request, or None
+        self.extra = None         # fields for the worker's own chat requests (the thinking level), or None
         self.running = {}         # call number -> its new_call(); the worker's side calls may overlap its own
         self.reset()
         proxy = self
@@ -246,6 +248,10 @@ class LiveProxy:
         body = h.rfile.read(length) if length else None
         headers = {k: v for k, v in h.headers.items() if k.lower() not in HOP}
         is_chat = h.command == "POST" and "chat/completions" in h.path
+        extra = self.extra if is_chat and body else None
+        if extra:
+            new = add_fields(body, extra)
+            extra, body = (extra, new) if new else (None, body)
         plain = body   # without a tip: a restart adds the newest one
         note = None
         if is_chat and body and self.inject:
@@ -286,6 +292,14 @@ class LiveProxy:
             try:
                 up.request(h.command, h.path, body=body, headers=headers)
                 r = up.getresponse()
+                if extra and r.status in (400, 422):   # the level may be what it refuses: ask once more without it
+                    r.read()
+                    up.request(h.command, h.path, body=add_fields(body, dict.fromkeys(extra)), headers=headers)
+                    r = up.getresponse()
+                    if r.status < 400:
+                        self.extra = None
+                        with self.lock:
+                            self.events.append("modelserveren afviste tænkeniveauet, så modellen bruger sin egen standard")
                 q.put(("resp", r, src))
                 while True:
                     chunk = r.read1(65536)
@@ -443,6 +457,19 @@ def hang_up(up):
         up.close()
     except Exception:
         pass
+
+
+def add_fields(body, fields):
+    """The chat request with `fields` set (None = taken out), or None when it is not one of the worker's own
+    calls. dsh also asks for small things like a title: without tools, with little room, and without thinking."""
+    try:
+        d = json.loads(body)
+        if not d.get("tools"):
+            return None
+        d.update(fields)
+        return json.dumps({k: v for k, v in d.items() if v is not None or k not in fields}, ensure_ascii=False).encode("utf-8")
+    except (ValueError, TypeError, AttributeError):
+        return None
 
 
 def add_note(body, note):

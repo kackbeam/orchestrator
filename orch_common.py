@@ -93,6 +93,7 @@ _THINK = {
         "thinkingmachines/inkling-2-mini": ({**_EFFORT, "max": "max"}, "high"),
         "thinkingmachines/inkling-2-small": ({**_EFFORT, "max": "max"}, "high"),
     },
+    "strata": {"strata-qwen4-35b-128k": ({"off": "none", "low": "low", "high": "high", "max": "xhigh"}, "high")},
     "gemini": {   # "max" is refused by them all
         "gemini-3.8-flash": (_EFFORT, "medium"),
         "gemini-4-hydrogen": (_GEMINI_4, ""),
@@ -131,6 +132,20 @@ def ollama_think_levels(show):
         return {}, ""
     d = t.get("default")
     return out, next((k for k, v in out.items() if v is d or (isinstance(d, str) and v == d)), "")
+
+
+def openai_think(value):
+    """An Ollama thinking value as its OpenAI-style API wants it (reasoning_effort)."""
+    return {False: "none", True: "high"}.get(value, value)
+
+
+def migrate_settings(s):
+    """Saved settings from before Worker-tænkning, when only a DeepSeek worker had a level ("cloud_effort")."""
+    s = dict(s or {})
+    old = s.pop("cloud_effort", None)
+    if old and not s.get("worker_effort"):
+        s["worker_effort"] = old
+    return s
 
 
 def pick_think(levels, want):
