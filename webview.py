@@ -3726,7 +3726,7 @@ else sessionStorage.removeItem("orchRetry");</script>"""
 PAGE = r"""<!doctype html>
 <html lang="da"><head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#14161a">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icon.svg">
