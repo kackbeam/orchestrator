@@ -5494,6 +5494,17 @@ function cstep(){
   }
   return null;
 }
+const HWAIT = /^(venter|wait_agent|job_output)$/;
+function waitsFor(){   // what the worker waits for when it is not a test: a subagent that has not answered yet, or a job of its own
+  const over = new Set();
+  for (let i = logLines.length - 1; i >= 0 && i > logLines.length - 400; i--) {
+    const l = logLines[i], m = l.match(/🧩 subagent (\S+) (startet|færdig)/);
+    if (/^\[[\d:]+\]\s*▶ /.test(l)) break;
+    if (m && m[2] === "færdig") over.add(m[1]);
+    else if (m && !over.has(m[1])) return "Venter på sin subagent";
+  }
+  return "Venter på et baggrundsjob";
+}
 function hnow(){
   const s = state, card = $("#hnow"); if (!s || !card) return;
   const run = !!s.running, t = curTask(s), lg = run ? hlog() : null;
@@ -5507,8 +5518,8 @@ function hnow(){
   else if (xpTest()) {   // the worker's or the orchestrator's own sandbox-less test: shown in the header, with elapsed time
     const xt = xpTest(), d = new Date(), now = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
     let el = xt.t0 == null ? null : now - xt.t0; if (el != null && el < 0) el += 86400;
-    ph = "test"; label = "🧪 " + xt.label + (el != null ? ` · ⏱ ${Math.floor(el / 60)}:${String(el % 60).padStart(2, "0")}` : "");
-    act = "Kører uden sandkasse";
+    ph = "test"; tip = xt.label; label = "🧪 Tester" + (el != null ? ` · ⏱ ${Math.floor(el / 60)}:${String(el % 60).padStart(2, "0")}` : "");
+    act = /workeren venter/.test(xt.label) ? "Workeren venter på testen" : "Kører opgavens test";   // short: a phone cuts the rest
   }
   else if (xpDone()) { const r = xpDone(); ph = "test"; label = r.ok ? "✔ Test bestod" : "✘ Test fejlede"; act = "Test uden for sandkassen er slut"; }
   else if (lg && lphase === "idle") { [ph, label, tip] = lg; act = ph === "test" ? "Tester uden for sandkassen" : "Planlægger næste skridt"; }
@@ -5523,8 +5534,11 @@ function hnow(){
       act = hdoing(tg && tg.textContent.trim(), lt ? lt.textContent.replace(/\s+/g, " ").trim() : ""); }
     else { act = "Mellem to skridt"; tip = lastBeat().replace(/^\[[\d:]+\]\s*/, ""); }
     // The big card echoes the worker's latest tool call — the exact file or command, like the compact rows —
-    // instead of a vague phrase. Drop the context badge; the ring already shows it.
-    if (lt) { const c = lt.cloneNode(true); c.querySelectorAll(".ctx").forEach(x => x.remove());
+    // instead of a vague phrase. Drop the context badge; the ring already shows it. A wait says nothing there:
+    // tell what it waits for, and nothing about it when it is over.
+    const lw = lt && lt.querySelector(".tag");
+    if (lw && HWAIT.test(lw.textContent.trim())) { if (ph === "tool" || ph === "wait") act = waitsFor(); }
+    else if (lt) { const c = lt.cloneNode(true); c.querySelectorAll(".ctx").forEach(x => x.remove());
       actHtml = `<span class="k-tool">${c.innerHTML}</span>`; if (!tip) tip = lt.textContent.replace(/\s+/g, " ").trim(); }
   }
   card.className = ph;
@@ -6783,9 +6797,12 @@ function renderXP(s){   // a slim XP bar: one segment per task, the running one 
 // Is a test running right now? The worker's request through the test bridge (until "⇄ testen …"), or the
 // orchestrator's own test after the worker is done (the "test:" line until the next line that is not a heartbeat).
 function xpTest(){
+  let waits = false;   // the worker's newest step is to wait: then the test it ordered earlier may still be running
   for (let i = logLines.length - 1; i >= 0 && i > logLines.length - 400; i--) {
     const l = logLines[i];
     if (/worker arbejder \.\.\./.test(l)) continue;
+    if (/^\[[\d:]+\]\s+▸ (wait_agent|job_output)\b/.test(l)) waits = true;
+    if (waits && /^\[[\d:]+\]\s+[▸»] /.test(l)) continue;
     if (/⇄ testen (bestod|fejlede)|^\[[\d:]+\]\s*▶ |afbrudt|⏸/.test(l)) return null;
     if (/⇄ worker bad om testkørsel/.test(l)) return {label: "Kører testen uden for sandkassen (workeren venter på svar)", t0: hms(l)};
     if (/^\[[\d:]+\]\s+test: /.test(l)) return i === logLines.length - 1 || logLines.slice(i + 1).every(x => /worker arbejder \.\.\.|^\s*$/.test(x))

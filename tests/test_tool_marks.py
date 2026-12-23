@@ -15,8 +15,9 @@ class ToolMarkTest(unittest.TestCase):
         page = check.page_script((ROOT / "webview.py").read_text(encoding="utf-8"))
         parts = [re.search(rf"^{start}.*?^{end}", page, re.S | re.M)[0] for start, end in (
             ("const TOOLICON", r"  subagent:[^\n]*"), (r"function toolName\(", ""), (r"function reTool\(", "}"), (r"function kind\(", "}"),
-            (r"function toolCls\(", "}"), ("const HDOC", r"function hdoing\(.*?^}"))]
-        code = "\n".join(parts) + f"\nconsole.log(JSON.stringify({json.dumps(values)}.map(v => {expression})));"
+            (r"function toolCls\(", "}"), ("const HDOC", r"function hdoing\(.*?^}"),
+            (r"function hms\(", ""), (r"function xpTest\(", "}"), (r"function waitsFor\(", "}"))]
+        code = "let logLines = [];\n" + "\n".join(parts) + f"\nconsole.log(JSON.stringify({json.dumps(values)}.map(v => {expression})));"
         r = subprocess.run([NODE, "-"], input=code, capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout)
@@ -53,6 +54,23 @@ class ToolMarkTest(unittest.TestCase):
                          [["🧩", "", "subagent", "Find X"], ["🧩", "agent-1", "", "startet: Find X"], ["", "agent-1", "read", "src/a.py"],
                           ["🧩", "kigger", "", "færdig (0:12 min): a ▸ b: c"], ["🧩", "agent-1", "", "modelkaldet blev afbrudt"]])
         self.assertEqual(self.js("hdoing(v, '')", "subagent"), ["Sender en subagent af sted"])
+
+    def header(self, *steps):
+        """What the status card says for a log: (a test is running, else what a wait is for)."""
+        return self.js("(logLines = v, [!!xpTest(), waitsFor()])", [f"[23:44:{i:02}]     {x}" for i, x in enumerate(steps)])[0]
+
+    def test_a_wait_says_what_it_is_for(self):
+        ordered, wait = "⇄ worker bad om testkørsel uden sandkasse (#4)", "▸ wait_agent: op til 300 s"
+        job = '▸ job_output: {"job_id": "pwsh-1"}'
+        self.assertTrue(self.header(ordered)[0])
+        self.assertTrue(self.header(ordered, job, "» jeg venter", wait, "  worker arbejder ... 24 min")[0])
+        self.assertTrue(self.header(ordered, "▸ read: a.py", wait)[0])
+        self.assertFalse(self.header(ordered, wait, "▸ read: a.py")[0])             # it does something else meanwhile
+        for over in ("⇄ testen bestod", "⇄ testen fejlede", "⇄ testen afbrudt: ny bestilt"):
+            self.assertEqual(self.header(ordered, wait, over, job, wait), [False, "Venter på et baggrundsjob"])
+        started, done = "🧩 subagent agent-1 startet: find x", "🧩 subagent agent-1 færdig (0:42 min): svaret"
+        self.assertEqual(self.header(started, wait), [False, "Venter på sin subagent"])
+        self.assertEqual(self.header(started, done, wait), [False, "Venter på et baggrundsjob"])
 
     def test_a_pause_does_not_look_like_a_subagent(self):
         self.assertEqual(self.log("▸ wait_agent: op til 120 s"), [("⏳", "venter", "op til 120 s")])
