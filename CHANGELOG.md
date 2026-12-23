@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## What's new in 1.8
 
+- **Strata models can be chosen as planner,** also in the model test. A Strata model that cannot be used because the worker has
+  another one is greyed out in the list, with the reason.
+- **Kun sky (cloud only) can be switched on and off from the top of the page,** next to the models.
 - **The loop guard also sees two calls taking turns** (A, B, A, B), not only one call again and again. The worker gets the tip
   after three rounds and is stopped after eight.
 - **A rule suggestion is not lost when the judge cannot answer** (not logged in, no credit, no network): it is asked again after
