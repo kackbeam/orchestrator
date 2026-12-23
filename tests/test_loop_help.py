@@ -88,6 +88,14 @@ class LoopHelpTest(unittest.TestCase):
         self.assertTrue(o.loop_should_abort({"_rep": 16, "loop_pending": True}, 8))
         self.assertFalse(o.loop_should_abort({"_rep": 30}, 0))
 
+    def test_a_wait_is_only_stuck_after_a_long_time_not_after_many_polls(self):
+        final = {}
+        for _ in range(45):
+            o.loop_count(final, "job_output", "j1", "job_output j1")
+        self.assertFalse(o.wait_stuck(final))
+        final["_row_t0"] -= o.WAIT_STUCK_S
+        self.assertTrue(o.wait_stuck(final))
+
     def test_a_looping_answer_is_cut_off_when_the_tip_is_ready(self):
         live = mock.Mock()
         ready = []

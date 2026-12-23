@@ -2236,7 +2236,8 @@ screenshots. summary: what it is stuck on, in one sentence. At most 2 findings, 
 instruction to the worker in "fix". Your advice must not break the worker's own rules (last in the
 message). Write in Danish."""
 WAIT_TOOLS = {"job_output", "wait_agent"}   # repeated while waiting for a job: not a sign of being stuck
-WAIT_LIMIT_X = 5     # so they are stopped only after this many times the limit (a job that never ends)
+WAIT_LIMIT_X = 5     # so they are stopped only after this many times the limit (a job that never ends) ...
+WAIT_STUCK_S = 1800  # ... and only when the same wait has also lasted this long: polls can come seconds apart
 LOOP_TIP_WAIT_S = 60   # an answer that goes round in circles is cut off at the latest after this
 LOOP_STATE = None    # the running attempt's State (set by run_worker)
 LOOP_FINAL = None    # the running attempt's `final` dict; live_tip reads the guard's tip from it
@@ -2313,6 +2314,8 @@ def loop_count(final, name, sig, text):
     last, before = (calls[-1] if calls else None), (calls[-2] if len(calls) > 1 else None)
     same = bool(last) and sig == last[0]
     final["_row"] = final.get("_row", 0) + 1 if same else 1
+    if not same:
+        final["_row_t0"] = time.time()
     if same or name in WAIT_TOOLS or (last and last[1] in WAIT_TOOLS):
         final["_alt"] = 1                       # the length of the tail where two calls take turns
     elif before and sig == before[0]:
@@ -2336,6 +2339,11 @@ def loop_should_abort(final, limit):
     if rep >= 2 * limit:
         return True
     return not final.get("loop_pending") and rep >= final.get("tip_rep", 0) + 3
+
+
+def wait_stuck(final):
+    """Has the worker been waiting for the same thing for so long that the job will never end?"""
+    return time.time() - final.get("_row_t0", time.time()) >= WAIT_STUCK_S
 
 
 def pause_files(st):
@@ -3905,7 +3913,9 @@ def run_worker(st, task, note=""):
   (browser, emulator, programmer med vindue, registry), og når du vil tjekke, om du er
   færdig. Ret fejl og kør igen; højst {BRIDGE_MAX_RUNS} gange i dette forsøg. Den kan
   tage flere minutter; giver den exit-kode 3, så hent resultatet med kommandoen, den
-  skriver. Exit-kode 4: testen bestod, men et review fandt noget, du skal rette
+  skriver. Bliver kommandoen til et baggrundsjob, så vent på det med job_output med
+  wait: true og timeout_ms 600000; spørg ikke igen og igen uden wait, det koster et
+  modelkald hver gang. Exit-kode 4: testen bestod, men et review fandt noget, du skal rette
   (står i output); ret det, og kør den igen. Den kører kun opgavens test, ikke andre kommandoer.
 SE ET BILLEDE ELLER EN VIDEO: `python {bridge.vision_helper.relative_to(st.proj)} <billedfil> "<spørgsmål>"`
   En billedmodel beskriver billedet som tekst (al tekst ordret, layout, farver, om det
@@ -4609,7 +4619,8 @@ def follow_events(stream, path, final):
                         short = f"workeren har kaldt {name} med præcis de samme argumenter 3 gange i træk"
                     helped = loop_help(final, what, path)
                     loop_alert(final, short, helped)
-                if not final.get("loop_abort") and loop_should_abort(final, loop_abort_after() * (WAIT_LIMIT_X if waits else 1)):
+                if (not final.get("loop_abort") and loop_should_abort(final, loop_abort_after() * (WAIT_LIMIT_X if waits else 1))
+                        and (not waits or wait_stuck(final))):
                     # _drive_worker sees this and stops the worker (it would otherwise run
                     # in circles until the timeout).
                     final["loop_abort"] = (pair or f"{name} {_args_summary(args)[:160]}", rep)

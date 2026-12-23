@@ -46,7 +46,9 @@ class LoopAbortTest(unittest.TestCase):
         final = self.run_events([wait] * 39)
         self.assertNotIn("loop_abort", final)
         self.assertNotIn("loop_pushed", final)          # and the user gets no push about it
-        self.assertIn("loop_abort", self.run_events([wait] * 40))   # a job that never ends
+        self.assertNotIn("loop_abort", self.run_events([wait] * 60))   # many polls close together: still waiting
+        with mock.patch.object(orchestrator, "WAIT_STUCK_S", 0):   # the same wait for too long: the job never ends
+            self.assertIn("loop_abort", self.run_events([wait] * 40))
 
     def test_two_calls_taking_turns(self):
         self.assertNotIn("loop_abort", self.run_events([call("a"), call("b")] * 7 + [call("a")]))

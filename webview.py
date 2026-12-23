@@ -3777,6 +3777,7 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #hpw .sky u::after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:#dfe5ec;transition:left .15s}
 #hpw .sky.on u{background:#3b82c4} #hpw .sky.on u::after{left:14px}
 #hpw .pw i{font-style:normal;font-size:10px;color:#6b7380}
+.lr .rn{display:inline-block;padding:0 7px;border-radius:99px;background:#3d3418;color:#ffe08a;font-size:12px}
 #hpw .pwc{display:inline-flex;flex-direction:column;align-items:flex-end;gap:3px;min-width:0}
 #hpw:has(.pnext){align-items:flex-start} #hpw .pwc>button.pw{max-width:100%}
 #hpw button.pw.pnext{display:block;max-width:100%;box-sizing:border-box;text-overflow:ellipsis;padding:1px 8px;font-size:11px;text-align:center;white-space:nowrap;color:#ffe08a;
@@ -6418,7 +6419,23 @@ function logPlace(el, line){
     html = html.replace('class="lr ', 'class="lr hb ');
     const last = tgt.lastElementChild; if (last && last.classList.contains("hb")) last.remove();
   }
+  // The same call or remark over and over (a worker asking again and again) is one row with a counter.
+  const key = tm && /^[▸»] /.test(body) ? body.replace(/\s*\[kontekst [^\]]*\]\s*$/, "") : "";
+  if (key) {
+    const rows = [];
+    for (let r = tgt.lastElementChild; r && rows.length < 2; r = r.previousElementSibling) if (!r.classList.contains("hb")) rows.push(r);
+    const waiting = r => /^▸ (wait_agent|job_output)\b/.test(r.dataset.key || "");
+    const same = rows[0] && rows[0].dataset.key === key ? rows[0]
+      : rows[1] && rows[1].dataset.key === key && (waiting(rows[0]) || waiting(rows[1])) ? rows[1] : null;
+    if (same) {
+      same.dataset.n = (+same.dataset.n || 1) + 1;
+      if (!same.querySelector(".rn")) same.querySelector(".tx").insertAdjacentHTML("beforeend", ` <b class="rn"></b>`);
+      same.querySelector(".rn").textContent = "×" + same.dataset.n;
+      return;
+    }
+  }
   tgt.insertAdjacentHTML("beforeend", html);
+  if (key) tgt.lastElementChild.dataset.key = key;
 }
 function logCount(){
   [["#lcw", logCnt.w], ["#lce", logCnt.e]].forEach(([id, n]) => { const e = $(id); e.textContent = n; e.classList.toggle("on", n > 0); });
