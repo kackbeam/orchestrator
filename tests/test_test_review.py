@@ -17,10 +17,11 @@ class Reviewer:
     label, model = "x", "m"
 
     def __init__(self, *answers):
-        self.answers, self.calls = list(answers), 0
+        self.answers, self.calls, self.asked = list(answers), 0, []
 
     def review(self, st, what, system, user, schema):
         self.calls += 1
+        self.asked.append(user)
         return {"summary": "s", "findings": self.answers.pop(0) if self.answers else []}
 
 
@@ -72,9 +73,52 @@ class InTheBridge(Project):
         code, out = self.answer(rv)
         self.assertEqual(code, 4)
         self.assertIn("kan ikke fejle -> sammenlign tallet", out)
-        self.write_test("assert 1 == 1")
-        self.assertEqual(self.answer(rv), (0, "output"))
+        self.assertEqual(self.answer(rv), (0, "output"))       # the same test again: no new review
         self.assertEqual(rv.calls, 1)
+        self.write_test("assert 1 == 1")
+        self.assertEqual(self.answer(rv), (0, "output"))       # what is new now waits for the milestone review
+        self.write_test("assert 2 == 2")
+        self.assertEqual(self.answer(rv), (0, "output"))
+        self.assertEqual(rv.calls, 2)
+
+    def test_a_finding_that_is_not_solved_comes_once_more(self):
+        new = dict(IMPORTANT, problem="et nyt problem")
+        rv = Reviewer([IMPORTANT], [dict(IMPORTANT, again=1), new], [dict(IMPORTANT, again=1)])
+        self.answer(rv)
+        self.assertNotIn("FINDINGS THE WORKER WAS TOLD TO FIX", rv.asked[0])
+        self.write_test("assert 1 == 1")
+        code, out = self.answer(rv)
+        self.assertEqual(code, 4)
+        self.assertIn("stadig ikke løst", out)
+        self.assertIn("kan ikke fejle", out)
+        self.assertNotIn("et nyt problem", out)
+        self.assertIn("1. tests/test_a.py: kan ikke fejle", rv.asked[1])
+        self.write_test("assert 2 == 2")
+        self.assertEqual(self.answer(rv)[0], 0)
+        self.assertEqual(rv.calls, 2)
+
+    def test_a_wrong_number_is_a_new_finding(self):
+        for n in (0, 2, -1, "x", None):
+            with self.subTest(n=n):
+                self.task.pop("_test_review", None)
+                rv = Reviewer([IMPORTANT], [dict(IMPORTANT, again=n)])
+                self.write_test("print(1)")
+                self.answer(rv)
+                self.write_test("assert 1 == 1")
+                self.assertEqual(self.answer(rv)[0], 0)
+
+    def test_a_task_from_before_the_count(self):
+        self.assertEqual(o.review_given({"_test_review": {"sig": "a", "found": [], "told": True}}), 1)
+        self.assertEqual(o.review_given({"_test_review": {"sig": "a", "found": []}, "test_review_retry": True}), 2)
+        self.assertEqual(o.review_given({}), 0)
+
+    def test_the_reviewer_knows_the_users_messages(self):
+        tips = [{"id": "a", "task": "M1.T1", "text": "Drop knappen"}, {"id": "b", "task": "M1.T1", "text": "Et tip", "by": "planner"}]
+        rv = Reviewer([])
+        with mock.patch.object(o, "tips_load", return_value=tips):
+            self.answer(rv)
+        self.assertIn("1. Drop knappen", rv.asked[0])
+        self.assertNotIn("Et tip", rv.asked[0])
 
     def test_sound_test_is_not_reviewed_again_at_the_end(self):
         rv = Reviewer([])
@@ -144,6 +188,22 @@ class WholeTask(Project):
             self.write_test("print('stadig svag')")
         self.assertEqual(len(self.run_task(Reviewer([IMPORTANT], [IMPORTANT]), worker)), 1)
 
+    def test_a_new_problem_found_in_the_second_round_does_not_send_back(self):
+        def worker(n, rv):
+            self.answer(rv)
+            self.write_test("print('rettet')")
+            self.answer(rv)
+        self.assertEqual(len(self.run_task(Reviewer([IMPORTANT], [dict(IMPORTANT, problem="nyt")]), worker)), 1)
+
+    def test_not_solved_at_the_end_gives_one_new_attempt(self):
+        def worker(n, rv):
+            self.answer(rv)
+            self.write_test(f"print('stadig svag {n}')")
+        still = [dict(IMPORTANT, again=1)]
+        notes = self.run_task(Reviewer([IMPORTANT], still, still, still), worker)
+        self.assertEqual(len(notes), 2)
+        self.assertIn("stadig ikke løst", notes[1])
+
     def test_ignored_findings_give_one_new_attempt(self):
         def worker(n, rv):
             self.answer(rv)
@@ -155,6 +215,12 @@ class WholeTask(Project):
         def worker(n, rv):
             self.write_test(f"print({n + 10})")
         self.assertEqual(len(self.run_task(Reviewer([IMPORTANT], [IMPORTANT]), worker)), 2)
+
+    def test_without_the_bridge_what_is_not_solved_is_sent_back_once_more(self):
+        def worker(n, rv):
+            self.write_test(f"print({n + 10})")
+        still = [dict(IMPORTANT, again=1)]
+        self.assertEqual(len(self.run_task(Reviewer([IMPORTANT], still, still, still), worker)), 3)
 
 
 class ChooseReviewer(unittest.TestCase):

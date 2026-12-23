@@ -894,7 +894,7 @@ def tips_state(orch):
     for t in lst[-8:]:
         _, _, task = find_task(plan, t.get("task") or "")
         out.append({"id": t.get("id"), "text": str(t.get("text") or "")[:1500], "at": t.get("at"),
-                    "task": t.get("task"), "seen": t.get("seen"),
+                    "task": t.get("task"), "seen": t.get("seen"), "refused": t.get("refused"),
                     "task_done": bool(task) and task.get("status") in ("done", "failed", "skipped")})
     return out
 
@@ -923,8 +923,9 @@ def running_task(orch):
     return ids[-1] if ids else None
 
 
-def tip_add(orch, text, remove=None, task=None):
-    """Add a message to the worker and return its id, or remove one the worker has not seen."""
+def tip_add(orch, text, remove=None, task=None, by=None):
+    """Add a message to the worker and return its id, or remove one the worker has not seen. by="planner": a tip the
+    user has not read, so it does not outrank the task as the user's own messages do."""
     new = None
     lst = read_json(orch / "TIPS.json")
     lst = lst if isinstance(lst, list) else []
@@ -932,7 +933,7 @@ def tip_add(orch, text, remove=None, task=None):
         lst = [t for t in lst if not (t.get("id") == remove and not t.get("seen"))]
     else:
         new = secrets.token_hex(4)
-        lst.append({"id": new, "text": text, "at": time.time(), "task": running_task(orch) or task, "seen": None})
+        lst.append({"id": new, "text": text, "at": time.time(), "task": running_task(orch) or task, "seen": None, **({"by": by} if by else {})})
     _exclude(orch.parent, ".orch/TIPS*", ".orch/STOP*")
     tmp = orch / "TIPS.tmp"
     tmp.write_text(json.dumps(lst[-50:], ensure_ascii=False, indent=1), encoding="utf-8")
@@ -4615,7 +4616,7 @@ footer #pause{white-space:nowrap;flex:none}
 .tipr{display:flex;gap:9px;align-items:flex-start;padding:9px 10px;margin:0 0 6px;border-radius:11px;background:#16181d;border:1px solid var(--line)}
 .tipr .tx3{flex:1;min-width:0;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
 .tipr .ts{display:block;font-size:12px;color:var(--dim);margin-top:3px}
-.tipr .ts.seen{color:var(--green)} .tipr .ts.wait{color:var(--amber)}
+.tipr .ts.no{color:var(--red)} .tipr .ts.seen{color:var(--green)} .tipr .ts.wait{color:var(--amber)}
 .tipr button{flex:none;padding:3px 9px;border-radius:8px;font-size:12px}
 footer #tipb,footer #wishb{flex:none;white-space:nowrap;position:relative}
 footer #wishb .bd{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;border-radius:9px;background:#e7c84a;color:#1b1e24;
@@ -7688,11 +7689,12 @@ function lessonsHtml(d){
     const ed = lesEdit && lesEdit.id === r.id, act = r.status === "active", btn = (a, t, c) => `<button data-les="${a}" data-id="${esc(r.id)}"${c ? ` class="${c}"` : ""}>${t}</button>`;
     return `<div class="les${r.status === "waiting" ? " new" : ""}">` + (ed ? `<textarea id="lestxt" maxlength="240">${esc(lesEdit.text)}</textarea>` : esc(r.text)) +
       (r.why ? `<small>Fordi: ${esc(r.why.replace(/[.\s]+$/, ""))}.${r.seen ? ` ${r.from === "reviews" ? `Fik ${r.seen} opgaver sendt tilbage` : `Set i ${r.seen} milepæle`}${r.projects > 1 ? ` i ${r.projects} projekter` : ""}.` : ""}</small>` : "") +
+      (r.only ? `<small>🔬 Kun til opgaver om reverse engineering eller firmware</small>` : "") +
       (r.sharpens ? `<small>Skærper en fast regel: »${esc(r.sharpens)}«</small>` : "") +
       (act && (r.back_before || r.back_after) ? `<small>↩ Sendt tilbage før reglen: ${r.back_before ? bk(r.back_before) : "–"} · efter: ${r.back_after ? bk(r.back_after) : "ingen opgaver endnu"}</small>` : "") +
       (act && (r.before || r.after) ? `<small>⭐ Karakter før reglen: ${r.before ? `${n1(r.before)} (${ms(r.before)})` : "–"} · efter: ${r.after ? `${n1(r.after)} (${ms(r.after)})` : "ingen milepæle endnu"}</small>` : "") +
       `<div class="lesb">${ed ? btn(act ? "save" : "saveuse", act ? "✔ Gem" : "✔ Gem og brug", "pri") + btn("cancel", "Annuller")
-        : r.status === "rejected" ? btn("use", "↩ Brug alligevel") : (act ? "" : btn("use", "✔ Brug", "pri")) + btn("edit", "✎ Ret") + btn("reject", act ? "✕ Fjern" : "✕ Afvis")}</div></div>`; };
+        : r.status === "rejected" ? btn("use", "↩ Brug alligevel") : (act ? "" : btn("use", "✔ Brug", "pri")) + btn("edit", "✎ Ret") + btn("scope", r.only ? "Til alle opgaver" : "Kun reverse eng.") + btn("reject", act ? "✕ Fjern" : "✕ Afvis")}</div></div>`; };
   const of = (g, ...st) => g.rules.filter(r => st.includes(r.status)), rej = d.lessons.reduce((n, g) => n + of(g, "rejected").length, 0);
   return `<h3><i>🎓</i>Lærte regler</h3><div class="ogn">Bliver modellens opgaver ved med at blive sendt tilbage for den samme slags fejl, eller går den samme svaghed igen i flere milepæle, foreslås en kort regel mod det. Du godkender den, før den bruges. Reglerne følger modellen, også til dine andre projekter, og bruges fra næste forsøg.${d.lessons_off ? " <b>Slået fra i dette projekt (⚙ → Kontrol).</b>" : ""}</div>` +
     d.lessons.map(g => { const l = [...of(g, "waiting"), ...of(g, "active")]; return l.length ? `<h4>${esc(niceModel(g.model))}</h4>` + l.map(one).join("") : ""; }).join("") +
@@ -9082,6 +9084,7 @@ $("#plan").addEventListener("click", e => {
 $("#tipb").onclick = () => { if (!state) return;
   openG("tip", "📝 Tip og besked til workeren", `<div class="ptipbox"><input id="ptipq" maxlength="1000" placeholder="Valgfrit spørgsmål til planlæggeren (ellers får du det vigtigste tip)"><button class="gbtn" id="ptipask">💡 Bed planlæggeren om et tip</button><div class="gnote">Er tippet til workeren, bliver det sendt til den med det samme.</div><div id="ptip"></div></div><textarea id="tipt" maxlength="1500" placeholder="Fx: Brug den eksisterende Gem-Log i stedet for at skrive en ny"></textarea>` +
     `<div class="gnote">Workeren får beskeden i sit næste modelkald (mens den arbejder) og i alle senere forsøg på opgaven. ` +
+    `Din besked går forud for opgaven. Følger workeren den ikke, får du det at vide. ` +
     `Kører der ingen opgave, får den næste opgave beskeden.</div><button class="pri gbtn" id="tips">Send til workeren</button><div id="tipl"></div>`);
   tipList(state);
   ptipRender(state);
@@ -9105,7 +9108,7 @@ function tipList(s){
   const e = $("#tipl"); if (!e) return;
   const lst = (s.tips || []).slice().reverse();
   e.innerHTML = lst.length ? `<h4>Sendte beskeder</h4>` + lst.map(t => {
-    const st = t.task_done ? [`✓ ${esc(t.task || "")} er færdig`, ""] : t.seen ? [`👁 givet til modellen${t.task ? " · " + esc(t.task) : ""} kl. ${hhmm(t.seen)}`, "seen"]
+    const st = t.refused ? [`✋ workeren følger den ikke${t.task ? " · " + esc(t.task) : ""}: ${esc(t.refused)}`, "no"] : t.task_done ? [`✓ ${esc(t.task || "")} er færdig`, ""] : t.seen ? [`👁 givet til modellen${t.task ? " · " + esc(t.task) : ""} kl. ${hhmm(t.seen)}`, "seen"]
       : [`⏳ venter${t.task ? " · " + esc(t.task) : " på næste opgave"}`, "wait"];
     return `<div class="tipr"><span class="tx3">${esc(t.text)}<span class="ts ${st[1]}">${st[0]} · skrevet kl. ${hhmm(t.at)}</span></span>` +
       (!t.seen ? `<button data-rm="${esc(t.id)}">Fortryd</button>` : "") + `</div>`; }).join("") : "";

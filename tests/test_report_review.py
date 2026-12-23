@@ -62,7 +62,7 @@ class InTheBridge(Reports):
         self.assertNotIn("review af testen", out)
         self.report(summary="Lift grows with speed above 1")
         self.assertEqual(self.answer(rv), (0, "output"))
-        self.assertEqual(rv.calls, 1)
+        self.assertEqual(rv.calls, 2)      # looked at again, but the worker may have rejected it: not sent back
         self.assertEqual(self.task["review_notes"][0]["file"], "findings/wing.json")
 
     def test_only_the_named_methods_are_sent(self):

@@ -7,7 +7,8 @@ is only used after the user has approved it on the Orchestrator tab.
 
 The rules belong to the model, not to a project: they are kept in worker-lessons.json next to this file
 and follow the model into every project. The context size in a local model's name does not matter
-(qwen4-35b-64k and qwen4-35b-128k share their rules). A model never gets another model's rules.
+(qwen4-35b-64k and qwen4-35b-128k share their rules), and neither does where it runs (ALIAS). A model never gets
+another model's rules. A rule with "only": "reverse" is just for tasks about taking programs or firmware apart.
 """
 import json, os, re, secrets, time
 from contextlib import contextmanager
@@ -45,8 +46,12 @@ standing rule for this model, or none.
   (speed, model size, an unclear task) do not. An empty list is a good answer.
 - Choose a weakness that still shows up in the newest milestones. One that has stopped needs no rule.
 - "rules" holds one rule at most: the one that would help most.
-- The rule must tell the worker what to DO, concretely enough to follow in any project. No project, file,
-  function or task names. Not "be careful" or "write better code".
+- The rule must tell the worker what to DO, concretely enough to follow in any project. Not "be careful" or "write
+  better code".
+- The rule must make sense to a worker that builds a game or a web shop and has never seen these projects. No project,
+  file, function or task names, no examples from the projects, and none of the projects' own terms.
+- Never tell it to do more than the task asks: no extra files, documentation, screenshots or test cases, and no aiming
+  above a minimum. It may only touch the files the task names.
 - Do not repeat or reword a rule it already has, a rule waiting for approval, or one the user rejected.
 - Never loosen a fixed rule, and never tell the worker to skip, weaken or work around a test or a review.
 - Write in plain Danish, in the imperative, at most 200 characters.
@@ -94,9 +99,16 @@ class Problem(Exception):
     """An error with a message meant for the user."""
 
 
+ALIAS = {"qwen/qwen4-35b-a3b": "qwen4-35b"}     # the same model under a cloud provider's name
+
+
 def family(model):
-    """The name the rules are kept under: without the tag and the context size."""
-    return re.sub(r"-\d+k$", "", re.sub(r":latest$", "", str(model or "").strip()), flags=re.I)
+    """The name the rules are kept under: without the tag, the context size and Strata's prefix."""
+    name = re.sub(r"-\d+k$", "", re.sub(r":latest$", "", str(model or "").strip()), flags=re.I).removeprefix("strata-")
+    return ALIAS.get(name.lower(), name)
+
+
+REVERSE_RE = re.compile(r"reverse.?engineer|de[kc]ompil|disassembl|firmware|check_report\.py|\b(?:ghidra|jadx|ilspy)\b", re.I)
 
 
 def tidy(text):
@@ -156,10 +168,12 @@ def changing():
 
 
 # ---------------------------------------------------------------- in the worker's prompt
-def block(model):
-    """The approved rules for this model as a piece of the worker's prompt, or ""."""
+def block(model, task=""):
+    """The approved rules for this model as a piece of the worker's prompt, or "". task: the task's text; it decides
+    if the rules for reverse engineering are in."""
     try:
-        rules = [r["text"] for r in load() if r["model"] == family(model) and r.get("status") == "active"]
+        rules = [r["text"] for r in load() if r["model"] == family(model) and r.get("status") == "active"
+                 and (r.get("only") != "reverse" or REVERSE_RE.search(task or ""))]
     except (OSError, ValueError):
         return ""
     if not rules:
@@ -284,7 +298,7 @@ def _suggest(name, judges, system, user, schema, numbers, shown, holds, fixed, s
             found = sorted(found, key=lambda x: -len(cases(x)))
         for x in found:     # the first that holds is used
             text, seen = tidy(x.get("text")) if isinstance(x, dict) else "", cases(x)
-            if not text or len(text) > MAX_CHARS or not holds(seen) or (numbers == "tasks" and SPECIFIC_RE.search(text)):
+            if not text or len(text) > MAX_CHARS or not holds(seen) or SPECIFIC_RE.search(text):
                 continue
             new = {"id": secrets.token_hex(6), "model": name, "status": "waiting", "text": text, "why": tidy(x.get("why"))[:200],
                    "seen": len(seen), "projects": len({shown[n - 1]["p"] for n in seen}), "at": time.time()}
@@ -331,7 +345,7 @@ def info(plans, logs=()):
     sent back for a rule from the test reviews, the average score for the others."""
     out, hist, tasks = {}, {}, {}
     for r in load():
-        row = {k: r.get(k) for k in ("id", "status", "text", "why", "seen", "projects", "from", "sharpens")}
+        row = {k: r.get(k) for k in ("id", "status", "text", "why", "seen", "projects", "from", "sharpens", "only")}
         used = r.get("status") == "active" and r.get("since")
         if used and r.get("from") == "reviews":
             if r["model"] not in tasks:
@@ -345,7 +359,8 @@ def info(plans, logs=()):
 
 
 def act(rid, action, text=None):
-    """The user's choice about one rule: use (with or without a changed text), edit, or reject."""
+    """The user's choice about one rule: use (with or without a changed text), edit, reject, or scope (switch between
+    all tasks and only those about reverse engineering)."""
     if text is not None:
         text = tidy(text)
         if not text or len(text) > MAX_CHARS:
@@ -361,6 +376,8 @@ def act(rid, action, text=None):
                 r.update(status="active", since=time.time())
         elif action == "reject":
             r["status"] = "rejected"        # kept, so it is not suggested again
+        elif action == "scope":
+            r["only"] = "" if r.get("only") else "reverse"
         elif action != "edit" or text is None:
             raise Problem("ukendt handling")
         if text is not None:

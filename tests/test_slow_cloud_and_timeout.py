@@ -166,6 +166,24 @@ class Drive(Base):
         self.assertNotIn("slow_cloud", final)
         self.assertEqual((self.killed, len(self.pushed)), ([], 1))
 
+    def test_a_model_that_stops_twice_is_left(self):
+        self.strata(installed=[STRATA])
+        lv = live([1])
+        lv.stalls = 1
+        self.assertNotIn("slow_cloud", self.drive(lv, 5))
+        lv.stalls = 2
+        final = self.drive(lv, 100)
+        self.assertEqual((final["slow_cloud"], self.killed), ("gik i stå 2 gange i træk uden nyt i 5 min", [1]))
+        with mock.patch.object(o, "CLOUD_ACTIVE", False), mock.patch.object(o, "LIVE", lv):
+            self.assertEqual(o.stalled_cloud(), "")
+
+    def test_a_model_that_stops_is_reported_once_when_there_is_no_other(self):
+        self.env({"ORCH_NO_FALLBACK": "1"})
+        lv = live([1])
+        lv.stalls = 2
+        self.assertNotIn("slow_cloud", self.drive(lv, 10))
+        self.assertEqual((self.killed, len(self.pushed)), ([], 1))
+
     def test_a_task_is_not_moved_for_ever(self):
         self.strata(installed=[STRATA])
         self.assertNotIn("slow_cloud", self.drive(live([85] * 4), 10, {"slow_moves": o.SLOW_MAX}))

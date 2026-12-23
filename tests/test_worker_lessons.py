@@ -55,7 +55,24 @@ class LessonsTest(unittest.TestCase):
     def test_context_size_does_not_matter(self):
         for name in ("qwen4-35b-64k:latest", "qwen4-35b-128k", "qwen4-35b"):
             self.assertEqual(wl.family(name), "qwen4-35b")
+        for name in ("qwen/qwen4-35b-a3b", "strata-qwen4-35b-128k"):       # the same model somewhere else
+            self.assertEqual(wl.family(name), "qwen4-35b")
         self.assertEqual(wl.family("nvidia/nemotron-3.5-super-vl-120b-a12b"), "nvidia/nemotron-3.5-super-vl-120b-a12b")
+
+    def test_a_rule_for_reverse_engineering_only(self):
+        r, = self.suggest(answer("Angiv beviset for hvert navn"))
+        wl.act(r["id"], "use")
+        wl.act(r["id"], "scope")
+        self.assertEqual(wl.info([])[0]["rules"][0]["only"], "reverse")
+        self.assertEqual((wl.block("deepseek-flash"), wl.block("deepseek-flash", "Byg en webshop")), ("", ""))
+        for task in ("Find ud af, hvordan firmwaren starter", "Dekompilér programmet", "python tests\\check_report.py findings\\a.json"):
+            self.assertIn("Angiv beviset", wl.block("deepseek-flash", task))
+        wl.act(r["id"], "scope")
+        self.assertIn("Angiv beviset", wl.block("deepseek-flash", "Byg en webshop"))
+
+    def test_a_rule_with_one_projects_details_is_not_suggested(self):
+        for text in ("Ret altid README.md", "Kald gem_log før du stopper", "Gør som i M14"):
+            self.assertEqual(self.suggest(answer(text)), [])
 
     def test_needs_the_weakness_in_several_milestones(self):
         never = mock.Mock(side_effect=AssertionError("must not be asked"))
@@ -138,10 +155,10 @@ class LessonsTest(unittest.TestCase):
         r, = self.suggest(answer())
         wl.act(r["id"], "use")
         with mock.patch.dict(orchestrator.os.environ, {"ORCH_WORKER_LESSONS": ""}):
-            self.assertIn("Kør koden", orchestrator.worker_lessons_block("deepseek-flash"))
+            self.assertIn("Kør koden", orchestrator.worker_lessons_block("deepseek-flash", {}))
         with mock.patch.dict(orchestrator.os.environ, {"ORCH_WORKER_LESSONS": "0"}), \
                 mock.patch.object(wl, "suggest") as suggest:
-            self.assertEqual(orchestrator.worker_lessons_block("deepseek-flash"), "")
+            self.assertEqual(orchestrator.worker_lessons_block("deepseek-flash", {}), "")
             orchestrator.suggest_lessons(SimpleNamespace(), {"workers": [{"model": "deepseek-flash", "bad": ["x"]}]})
             suggest.assert_not_called()
 

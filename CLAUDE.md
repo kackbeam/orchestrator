@@ -32,7 +32,7 @@ runs the task's test, reviews the result and commits it. A web page shows it all
 | `report_review.py` | Review af rapporter i reverse engineering-projekter: rapporten og de metoder, den nævner, sendes til test-review-modellen (`review_reports`). Finder metoderne med `members()` i `reverse_template/tests/check_report.py`. |
 | `craft_proxy.py` | Craft Anything til workeren (`craft_anything`): MCP-filter, der kun lader læseværktøjerne i `ALLOWED` igennem, og kun for filer i projektmappen. MCP-servere kører uden for workerens sandkasse, så tilføj aldrig et værktøj, der skriver. |
 | `worker_score.py` | Karakter (1-10) og kort review af worker-modellen efter hver milepæl; gemmes i milepælens `worker_score`. |
-| `worker_lessons.py` | Lærte regler pr. worker-model: forslag ud fra det, test-reviewene sender opgaver tilbage for (må skærpe en fast regel), ellers ud fra gentagne svagheder i `worker_score`; godkendes på Orchestrator-fanen, gemmes i `worker-lessons.json` (ikke i git) og gælder i alle projekter. |
+| `worker_lessons.py` | Lærte regler pr. worker-model: forslag ud fra det, test-reviewene sender opgaver tilbage for (må skærpe en fast regel), ellers ud fra gentagne svagheder i `worker_score`; en regel kan gælde kun opgaver om reverse engineering (`"only": "reverse"`); godkendes på Orchestrator-fanen, gemmes i `worker-lessons.json` (ikke i git) og gælder i alle projekter. |
 | `orch_common.py` | Shared config: `CLOUD_MODELS`, `CLOUD_PRESETS`, `cloud_config()`. |
 | `strata_server.py` | Strata (faster local server than Ollama) as worker: `start()`/`release()` make the two take turns on the graphics card, `ask()` answers local reviews while the worker is on Strata. Models in `MODELS`, chosen as `dsh_model` = `strata-…`; never downloads anything. Tests run with `ORCH_STRATA_PORT=1`, so they cannot touch a real server. |
 | `liveproxy.py` | Proxy between dsh and Ollama/cloud; live text, token counts, tool-name rewriting (`shell`/`bash` → `pwsh`). It also knows dsh's subagents by their first message: their model calls are marked 🧩 in the live file, `on_agent` tells the log what they do, and calls that overlap are written one after the other. |
@@ -80,6 +80,15 @@ They map to `ORCH_*` environment variables (`SETTINGS_ENV` in `orchestrator.py`)
 - NVIDIA can also be up but very slow (over a minute before the first word of each call, nothing from the cache), which looks like a task that is too big. `slow_cloud()` moves the task to another model; the log line starts with 🐢.
 - dsh's own events say that a subagent was started and what it answered, but not what it does. Only the live proxy sees its calls. How many may work at a time is set in the overlay (`subagent_patch`): one on the local model, three in the cloud.
 - dsh from npm is not the same as dsh in the desktop app: the app carries DeepSeek's own patch of the model adapter (pi-ai), npm does not. Without it Gemini's signatures are not sent back, so do not point `DSH_CMD` at an npm install. Tried with 0.3.0-rc.5 on 2026-12-23; with the patch, everything the orchestrator uses worked.
+- A worker model may take a message in a tool result for injected text and refuse it, quite rightly. The prompt therefore tells
+  it a code that is new for each attempt (`TIP_CODE`), and only a message with that code is from the user. The user's messages
+  outrank the task; a planner's automatic tip (`"by": "planner"` in `TIPS.json`) does not. A message that is not followed is
+  reported with "BESKED <nummer> IKKE FULGT:", which gives a push and a red line under 📝 Tip.
+- A cloud call can go silent for ever in the middle of an answer, and neither dsh nor the proxy gave up. After `ORCH_STALL_S`
+  (300 s, 0 = never) the proxy asks again; the second time in a row the task moves to another model. Never for local models:
+  they are silent for minutes while they write a whole file.
+- The test review gives the worker findings at most twice (`REVIEW_ROUNDS`): the second time only those that are still there
+  ("again"). New ones wait for the milestone review.
 - A test run by the worker that passed is reused by the final check when nothing changed (`ORCH_TEST_REUSE=0` turns it off).
 
 ## The user

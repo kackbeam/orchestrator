@@ -56,13 +56,13 @@ _ARG_KEYS = ("command", "path", "file_path", "pattern", "query", "url", "descrip
 
 
 def new_call(n=0, q=None):
-    """What is kept for one model call. fixed: it can no longer be asked again. text, checked and warned: the
+    """What is kept for one model call. fixed: it can no longer be asked again. over: the answer is whole. text, checked and warned: the
     repetition check. agent: the subagent that makes the call, or None. tools: its tool calls, [name, arguments, id].
     phase, tokens, usage, start, first and last: its own numbers, since calls may overlap. head, held and said: its
     place in the live file (_out)."""
     return {"n": n, "queue": q, "fixed": False, "text": "", "checked": 0, "warned": False,
             "agent": None, "tools": [], "answer": "", "phase": None, "tokens": 0, "usage": None,
-            "start": None, "first": None, "last": None, "head": "", "held": [], "said": False}
+            "over": False, "start": None, "first": None, "last": None, "head": "", "held": [], "said": False}
 
 
 def one_line(text, limit):
@@ -96,6 +96,7 @@ class LiveProxy:
         self.events = []          # short notices for the orchestrator (aborted calls etc.)
         self.inject = None        # callable -> text to add to the next chat request, or None
         self.on_agent = None      # callable(text): what a subagent does, for the orchestrator's log
+        self.stall_s = 0          # ask again when a call has given nothing new for this long; 0 = never
         self.extra = None         # fields for the worker's own chat requests (the thinking level), or None
         self.running = {}         # call number -> its new_call(); the worker's side calls may overlap its own
         self.reset()
@@ -150,6 +151,7 @@ class LiveProxy:
             self.tail = ""
             self.events = []
             self.keepalives = 0
+            self.stalls = 0          # calls in a row that stopped in the middle; an answer that ends sets it to 0
             self.agents = []         # the subagents the worker has started in this attempt
             self.holder = None       # the call that writes to the live file now; the others wait in line
             self.line = []
@@ -392,6 +394,7 @@ class LiveProxy:
                             self._piece("tool", f"\n[{fn['name']}] ", me)
                         self._piece("tool", fn.get("arguments") or "", me)
                     if ch.get("finish_reason"):
+                        me["over"] = True
                         self._note_agents(me)
             except (ValueError, AttributeError, TypeError):
                 pass
@@ -449,6 +452,7 @@ class LiveProxy:
             # src: which request the pieces belong to; the rest of one that was cut off is dropped.
             try:
                 up.request(h.command, h.path, body=body, headers=headers)
+                up.raw = up.sock   # getresponse() lets go of it when the server answers "Connection: close"
                 r = up.getresponse()
                 if extra and r.status in (400, 422):   # the level may be what it refuses: ask once more without it
                     r.read()
@@ -476,8 +480,23 @@ class LiveProxy:
             threading.Thread(target=pump, args=(up, body, src), daemon=True).start()
             return up
 
+        def ask_again(new, why):
+            # Drop the request under way and send `new` in its place, inside the same answer to the worker.
+            nonlocal src, buf, up, asked
+            cut.add(src)
+            # Closed in its own thread: close() waits for the read that is under way.
+            threading.Thread(target=hang_up, args=(up,), daemon=True).start()
+            src += 1
+            buf = b""
+            with self.lock:
+                me.update(text="", checked=0, warned=False, answer="", phase=None)
+                self._out(me, f"\n\n===== modelkald #{n} {why} =====\n")
+            up, asked = ask(new, src), time.time()
+
         cut = set()   # the requests that were cut off
-        src, again = 0, False   # requests sent before this one; again: a restart waits for a whole event
+        src, tips, again = 0, 0, False   # requests sent before this one, those with a tip; again: a restart waits for a whole event
+        asked = time.time()
+        stall_s = self.stall_s if is_chat else 0
         up = ask(body, src)
         aborted = False
         headers_sent = False
@@ -489,23 +508,37 @@ class LiveProxy:
             while True:
                 if again and at_boundary:
                     again = False
-                    note = self._tip() if streaming and headers_sent and not err_status and src < RESTARTS_MAX else None
-                    with self.lock:
-                        new = add_note(plain, note) if note and not me["fixed"] else None
-                        if new:
-                            me.update(text="", checked=0, warned=False, answer="", phase=None)
+                    note = self._tip() if streaming and headers_sent and not err_status and tips < RESTARTS_MAX else None
+                    new = add_note(plain, note) if note and not me["fixed"] else None
                     if new:
-                        cut.add(src)
-                        # Closed in its own thread: close() waits for the read that is under way.
-                        threading.Thread(target=hang_up, args=(up,), daemon=True).start()
-                        src += 1
-                        buf = b""
-                        up = ask(new, src)
+                        tips += 1
+                        ask_again(new, "afbrudt af vagten og startet igen med dens tip")
                         with self.lock:
-                            self._out(me, f"\n\n===== modelkald #{n} afbrudt af vagten og startet igen med dens tip =====\n")
                             self.events.append(f"RESTART: modelkald #{n}")
+                wait = KEEPALIVE_S
+                if stall_s:
+                    # Counted from the last word, not the last byte: a server may send comments for ever.
+                    left = max(asked, me["last"] or 0) + stall_s - time.time()
+                    if left <= 0 and me["over"]:   # only the end of the stream is missing
+                        stall_s = 0
+                        q.put(("end", None, src))
+                    elif left <= 0:
+                        quiet = f"har ikke givet noget nyt i {stall_s / 60:.0f} min"
+                        # What the worker already has of a tool call cannot be taken back, and neither can half an event.
+                        whole = streaming and at_boundary and not me["fixed"] and not err_status
+                        with self.lock:
+                            self.stalls += 1
+                            self.events.append(f"STALL: modelkald #{n} {quiet}: " + ("spørger igen" if whole else "afbrudt, så workeren prøver igen"))
+                        if whole:
+                            note = None if agent or not self.inject else self._tip()
+                            ask_again(note and add_note(plain, note) or plain, f"{quiet} og er startet igen")
+                            continue
+                        cut.add(src)
+                        src += 1   # nothing more from the old request counts
+                        q.put(("err", f"connection timed out (modellen {quiet})", src))
+                    wait = min(wait, max(0.05, left))
                 try:
-                    kind, val, *of = q.get(timeout=KEEPALIVE_S)
+                    kind, val, *of = q.get(timeout=wait)
                 except queue.Empty:
                     if not streaming:
                         continue
@@ -557,6 +590,9 @@ class LiveProxy:
                     if is_chat:
                         buf = self._parse_sse(buf, val, me)
                 elif kind == "end":
+                    if is_chat and not err_status:
+                        with self.lock:
+                            self.stalls = 0
                     if err_status:
                         # Headers already went out as 200: pass the error on as an SSE
                         # error event, which the OpenAI client turns into an exception.
@@ -576,7 +612,7 @@ class LiveProxy:
                     try:
                         if headers_sent:
                             ev = json.dumps({"error": {"message": f"proxy: {self.name}-forbindelsen fejlede: {val}"}})
-                            h.wfile.write(f"data: {ev}\n\n".encode())
+                            h.wfile.write((b"" if at_boundary else b"\n\n") + f"data: {ev}\n\n".encode())
                             h.wfile.flush()
                         else:
                             h.send_error(502, f"{self.name} ikke tilgængelig")
@@ -584,7 +620,7 @@ class LiveProxy:
                         pass
                     break
         finally:
-            up.close()   # closing also makes Ollama stop generating for an aborted call
+            hang_up(up)   # closing also makes Ollama stop generating for an aborted call
             if is_chat:
                 with self.lock:
                     self.running.pop(n, None)
@@ -637,8 +673,9 @@ def tool_about(args):
 def hang_up(up):
     """Close a request that is still being answered, so the model stops writing."""
     try:
-        if up.sock:
-            up.sock.shutdown(socket.SHUT_RDWR)
+        sock = getattr(up, "raw", None) or up.sock
+        if sock:
+            sock.shutdown(socket.SHUT_RDWR)   # first, since close() waits for a read that is under way
     except OSError:
         pass
     try:
