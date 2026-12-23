@@ -212,6 +212,12 @@ def live_section(path, start):
     return out + (mark + "\n" if mark else "")
 
 
+def with_scenario(n):
+    """A review finding's problem, and when it happens."""
+    text = str(n.get("problem") or n.get("issue") or "")[:600]
+    return text + (f" Sker når: {n['scenario']}" if n.get("scenario") else "")
+
+
 _TODO_CACHE = {}
 _TD_ITEM = re.compile(r"^ {0,3}(\d{1,2})[.)]\s+(\S.{2,})$")
 _TD_SUB = re.compile(r"^(?: {2,}|\t)\s*(?:[-*•+]|\d{1,2}[.)]|[a-z][.)])\s+(\S.+)$")
@@ -247,8 +253,13 @@ def live_todo(path):
         return {"name": None}
     mode, call, tools, fence, in_list = "act", 0, 0, False, False
     todos, todos_call, block, plan, edits, steps = None, 0, None, None, [], []
+    agent = False      # a subagent's model call: its own list and plan are not the worker's
     for raw in text.splitlines():
         s = raw.strip()
+        if s.startswith("===== modelkald #"):
+            agent = "(🧩 " in s
+        if agent:
+            continue
         if s == "--- tænker ---":
             mode, fence, in_list = "think", False, False
             continue
@@ -426,7 +437,7 @@ def task_rows(m, claude=""):
 
 def _findings(lst):
     return [{"sev": n.get("severity", ""), "file": n.get("file", ""),
-             "problem": str(n.get("problem") or n.get("issue") or "")[:600],
+             "problem": with_scenario(n)[:900],
              "fix": str(n.get("fix") or n.get("suggestion") or "")[:400]}
             for n in (lst or []) if isinstance(n, dict)][:12]
 
@@ -665,7 +676,7 @@ def task_detail(orch, tid):
                 continue
             test = {"attempt": best, "text": txt[-8000:], "cut": len(txt) > 8000, "time": f.stat().st_mtime}
     notes = [{"sev": n.get("severity", ""), "file": n.get("file", ""),
-              "problem": str(n.get("problem") or "")[:600], "fix": str(n.get("fix") or "")[:400]}
+              "problem": with_scenario(n)[:900], "fix": str(n.get("fix") or "")[:400]}
              for n in (t.get("review_notes") or []) if isinstance(n, dict)][:12]
     mt = m.get("tasks") or []
     return {"id": tid, "title": t.get("title", ""), "status": task_status(mt, mt.index(t)) if t in mt else t.get("status", ""), "milestone": num,
@@ -4106,6 +4117,11 @@ b.mdl{font-weight:600}
 #log .lr .tt{font:400 13.5px/1.5 ui-monospace,"Cascadia Mono",Consolas,monospace;color:#b9c6d4}
 #log .k-tool b,#lact .k-tool b{font-weight:600;color:#e6eef7}
 #log .k-tool .tag,#lact .k-tool .tag{min-width:3.6em;font-weight:600;letter-spacing:.02em}
+.k-agent .tx{color:#a9e3f0} .k-astep .tx{color:#8fb3bd} .lr.k-agent{box-shadow:inset 2px 0 0 #2f7f92;border-radius:0}
+.who{flex:none;margin-right:7px;padding:0 7px;border-radius:99px;background:#12323b;color:#7fd8ec;font-size:.88em;font-weight:600}
+.k-astep .tag{margin-right:7px;padding:0 6px;border-radius:6px;background:#1c2a30;color:#9cc7d3;font-weight:600}
+.turn.agent{margin-left:14px;border-color:#235361} .turn.agent .th{background:#14272d;color:#8fdcee} .turn.agent.on{border-color:#2f9bb5}
+.turn .th .job{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c4dfe6} .tgrp.agent{margin-left:14px;border-color:#235361}
 .k-tool .tag.t-read,.turn .th .tl .tag.t-read{background:#1c2a3b;color:#8fc1ff}
 .k-tool .tag.t-edit,.turn .th .tl .tag.t-edit{background:#33290f;color:#f0c66b}
 .k-tool .tag.t-run,.turn .th .tl .tag.t-run{background:#15302f;color:#7fe0d2}
@@ -4146,7 +4162,7 @@ b.mdl{font-weight:600}
 .lgrp>.gb{padding:2px 10px 8px;border-top:1px solid var(--line)} .lgrp .lr{grid-template-columns:0 1.7em minmax(0,1fr)}
 .lgrp .lr .tm{overflow:hidden}
 .lgrp.g-start>summary .st{color:var(--violet)} .lgrp.g-rev>summary .st{color:#a9d4ff}
-#log.f-imp .k-tool,#log.f-imp .k-say:not(.k-res),#log.f-imp .k-dim,#log.f-imp .k-bridge,#log.f-imp .k-fix,
+#log.f-imp .k-tool,#log.f-imp .k-astep,#log.f-imp .k-say:not(.k-res),#log.f-imp .k-dim,#log.f-imp .k-bridge,#log.f-imp .k-fix,
 #log.f-imp .k-test,#log.f-imp .blank,#log.f-imp .lr.cont:not(.k-err):not(.k-warn){display:none}
 #log.f-imp .lgrp .lr{display:grid}
 #log.f-err .lr:not(.k-err):not(.k-warn):not(.k-task),#log.f-err .lgrp{display:none}
@@ -5200,7 +5216,7 @@ const lfollow = {think: true, act: true};
 // Live text is split by the section markers the proxy writes: "--- tænker ---" goes to the
 // top box, "--- skriver ---" / "--- værktøjskald ---" and the call markers to the bottom one.
 // Every line becomes a row (time | symbol | text) like in the Log tab.
-let lmode = "act", lcarry = "", lsay = false;
+let lmode = "act", lcarry = "", lsay = false, lagent = "";   // lagent: the subagent whose model call is shown now
 const LMARK = /^(--- (tænker|skriver|værktøjskald) ---|={5} .*={5}|#{5} .*#{5}|Live: .*)$/;
 function nowTool(tx){   // "glob  android/gradle.properties" from a live tool row
   const tg = tx.querySelector(".tag"), rest = [...tx.childNodes].filter(n => n !== tg).map(n => n.textContent).join("");
@@ -5245,6 +5261,8 @@ function toolRow0(line, id){
   let txt;
   if (!a) txt = id ? "…" : relp(m[2]);
   else if (a.command) txt = re ? re.t : a.command;
+  else if (name === "wait_agent") txt = `op til ${Math.round((a.timeout_ms || 30000) / 1000)} s`;
+  else if (a.prompt && a.description) txt = a.description;   // a subagent; its whole task is in the details
   else if (a.pattern) txt = a.pattern + (a.path ? "   i " + (relp(a.path) || ".") : "");
   else if (a.file_path || a.path) {
     const fp = relp(a.file_path || a.path).replace(/^[\\\/]+/, ""), pm = fp.match(/^(.*[\\\/])?([^\\\/]*)$/);
@@ -5303,7 +5321,7 @@ function lline(line, mode, id){   // one text line in the current section
   const ic = lsay && !id ? "💬" : ""; if (!id) lsay = false;
   // a model answering in JSON (plans, reviews): show it as quiet code, and lift out the readable fields
   if (/^\s*[\[{]|"\s*:\s*["\[{\d]|^\s*"[\w ]+"\s*:|^\s*[}\]],?\s*$/.test(line)) {
-    const hl = esc(line).replace(/(?:&quot;|")(severity|file|problem|fix|title|summary|id|test|goal_complete|rationale)(?:&quot;|")\s*:/g,
+    const hl = esc(line).replace(/(?:&quot;|")(severity|file|problem|scenario|fix|title|summary|id|test|goal_complete|rationale)(?:&quot;|")\s*:/g,
       '<span class="jk">$1</span>: ').replace(/\},\s*\{/g, '},<br>{');
     return lrow("k-say k-json", "", ic, hl, id);
   }
@@ -5353,7 +5371,7 @@ const LPH = {prompt: "📥 læser prompten", think: "💭 tænker", say: "✍️
 function lnow(){
   const run = !!(state && state.running), ph = run ? lphase : "stop", e = $("#lph");
   e.className = "ph " + ph + (run && ph !== "idle" ? " run" : "");
-  e.textContent = run ? LPH[lphase] : "⏹ stoppet";
+  e.textContent = run ? (lagent ? `🧩 subagent ${lagent}: ` : "") + LPH[lphase] : "⏹ stoppet";
   const tn = lturn && lturn.isConnected ? lturn.parentElement : null;
   $("#lnt").innerHTML = tn ? `🤖 <b>#${tn.dataset.n}</b>` + (tn.dataset.tools > 0 ? ` · 🔧 ${tn.dataset.tools}` : "") : "";
   $("#lel").innerHTML = run && lt0 && lphase !== "idle" ? `⏱ <b>${lclock()}</b>` : "";
@@ -5393,6 +5411,8 @@ function hdoing(tag, txt){
   if (/^(grep|glob|ls|list)$/.test(tag)) return "Leder rundt i projektet";
   if (/^(fetch|web)/.test(tag)) return "Slår noget op på nettet";
   if (/^(todo|task)$/.test(tag)) return "Holder styr på sin huskeliste";
+  if (/^subagent/.test(tag)) return "Sender en subagent af sted";
+  if (tag === "wait_agent") return "Venter på sin subagent";
   if (/^job_/.test(tag)) return /output|status|wait/.test(tag) ? "Venter på et baggrundsjob" : "Styrer et baggrundsjob";
   if (/^(pwsh|powershell|bash|shell)$/.test(tag)) {
     if (/koer_test|bridge/i.test(t)) return "Beder om en testkørsel";
@@ -5469,9 +5489,10 @@ function hnow(){
   else if (xpDone()) { const r = xpDone(); ph = "test"; label = r.ok ? "✔ Test bestod" : "✘ Test fejlede"; act = "Test uden for sandkassen er slut"; }
   else if (lg && lphase === "idle") { [ph, label, tip] = lg; act = ph === "test" ? "Tester uden for sandkassen" : "Planlægger næste skridt"; }
   else {
-    ph = lphase; label = LPH[lphase] || "⏳ venter";
+    ph = lphase; label = (lagent ? `🧩 subagent ${lagent}: ` : "") + (LPH[lphase] || "⏳ venter");
     const lt = [...document.querySelectorAll("#lact .k-tool .tx")].pop();
-    if (ph === "think") act = "Overvejer næste skridt";
+    if (lagent && ph !== "tool") act = ph === "say" ? "Subagenten skriver sit svar" : "En subagent arbejder for workeren";
+    else if (ph === "think") act = "Overvejer næste skridt";
     else if (ph === "say") act = "Skriver sit svar";
     else if (ph === "prompt") act = "Læser opgaven og samtalen indtil nu";
     else if (ph === "tool" || ph === "wait") { const tg = lt && lt.querySelector(".tag");
@@ -6042,7 +6063,7 @@ function lscroll(){
   [["think","#lb-think"],["act","#lb-act"]].forEach(([w,id]) => { if (lfollow[w]) { const b=$(id); b.scrollTop=b.scrollHeight; } });
 }
 function liveFeed(text, reset){
-  if (reset) { $("#lthink").innerHTML = ""; $("#lact").innerHTML = ""; lmode = "act"; lcarry = ""; lsay = false; lturn = null; lthk = null; lphase = "idle"; lt0 = ""; lwait0 = null; }
+  if (reset) { $("#lthink").innerHTML = ""; $("#lact").innerHTML = ""; lmode = "act"; lcarry = ""; lsay = false; lturn = null; lthk = null; lphase = "idle"; lt0 = ""; lwait0 = null; lagent = ""; }
   if (text) {
     rmTails();
     const lines = (lcarry + text.replace(/\r/g, "")).split("\n");
@@ -6058,15 +6079,21 @@ function liveFeed(text, reset){
       if (m === "--- værktøjskald ---") { lmode = "act"; lphase = "tool"; continue; }
       if ((mm = m.match(/^={5} modelkald #(\d+) kl\. ([\d:]+)\s*(?:\((.*?)\))?\s*={5}$/))) {
         flush(); lgrpN();
-        const tb = $("#lthink");
+        const tb = $("#lthink"), ag = (mm[3] || "").match(/^🧩 subagent ([^\s:]+): (.*) · (prompt [^·]*)$/u);
+        lagent = ag ? ag[1] : "";
+        const who = ag ? "🧩" : "🤖", about = ag ? `<span class="who">${esc(ag[1])}</span><span class="job">${esc(ag[2])}</span>` : "";
+        // a call that gave way to another one before it had said anything comes again with its header
+        { const old = [...$("#lact").querySelectorAll(`.turn[data-n="${mm[1]}"]`)].pop();
+          if (old && old.dataset.t === mm[2] && !old.querySelector(".tb").childElementCount) {
+            old.remove(); const g = [...tb.querySelectorAll(`.tgrp.empty[data-n="${mm[1]}"]`)].pop(); if (g) g.remove(); } }
         if (lfollow.think) tb.querySelectorAll(".tgrp[open]").forEach(g => { if (!g.dataset.user) g.open = false; });
-        tb.insertAdjacentHTML("beforeend", `<details class="tgrp empty" open><summary><span>🤖</span><b>#${mm[1]}</b>` +
-          `<span class="t">${esc(mm[2])}</span><span class="pv"></span><span class="n"></span></summary><div class="gb"></div></details>`);
+        tb.insertAdjacentHTML("beforeend", `<details class="tgrp empty${ag ? " agent" : ""}" data-n="${mm[1]}" open><summary><span>${who}</span><b>#${mm[1]}</b>` +
+          `${ag ? `<span class="who">${esc(ag[1])}</span>` : ""}<span class="t">${esc(mm[2])}</span><span class="pv"></span><span class="n"></span></summary><div class="gb"></div></details>`);
         lthk = tb.lastElementChild.querySelector(".gb");
         while (tb.childElementCount > 300) tb.firstElementChild.remove();
         const box = $("#lact"); box.querySelectorAll(".turn.on").forEach(t => { t.classList.remove("on"); const e = t.querySelector(".el"); if (e) e.textContent = ""; });
-        box.insertAdjacentHTML("beforeend", `<div class="turn on" data-n="${mm[1]}" data-tools="0"><div class="th"><span>🤖</span><b>modelkald #${mm[1]}</b>` +
-          `<span class="t">${esc(mm[2])}</span><span class="el"></span><span class="sm">${esc((mm[3] || "").replace(/^prompt\s*/, "prompt "))}</span></div><div class="tb"></div></div>`);
+        box.insertAdjacentHTML("beforeend", `<div class="turn on${ag ? " agent" : ""}" data-n="${mm[1]}" data-t="${esc(mm[2])}" data-tools="0"><div class="th"><span>${who}</span><b>${ag ? "subagent" : "modelkald"} #${mm[1]}</b>` +
+          `${about}<span class="t">${esc(mm[2])}</span><span class="el"></span><span class="sm">${esc((ag ? ag[3] : mm[3] || "").replace(/^prompt\s*/, "prompt "))}</span></div><div class="tb"></div></div>`);
         lturn = box.lastElementChild.querySelector(".tb"); lt0 = mm[2]; lphase = "prompt"; lwait0 = null;
         while (box.childElementCount > 400) box.firstElementChild.remove();
         lmode = "act"; continue; }
@@ -6078,7 +6105,7 @@ function liveFeed(text, reset){
         if (lturn) { const t = lturn.parentElement; t.classList.remove("on"); const e = t.querySelector(".el"); if (e) e.textContent = ""; }
         { const t0 = hms(lt0), dm = (mm[1].match(/på ([\d.]+) min/) || [])[1];   // the tool starts when the call ends
           lwait0 = t0 == null ? null : (t0 + Math.round(+(dm || 0) * 60)) % 86400; }
-        lmode = "act"; lphase = "wait"; continue; }
+        lmode = "act"; lphase = "wait"; lagent = ""; continue; }
       if (/^#{5}/.test(m)) { flush(); lgrpN(); lturn = null; lthk = null; lphase = "idle"; lt0 = "";
         continue; }   // the "Live:" line right after it names the task
       if (/^Live: /.test(m)) {
@@ -6146,7 +6173,8 @@ function verReload(){
 }
 const ROOT = @@ROOT@@;   // the project folder; stripped from paths so lines stay short
 const TOOLICON = {pwsh:"💻", powershell:"💻", bash:"💻", shell:"💻", read:"📖", edit:"✏️", write:"📝",
-  grep:"🔍", glob:"🗂️", ls:"🗂️", list:"🗂️", fetch:"🌐", web:"🌐", task:"🧩", todo:"📋"};
+  grep:"🔍", glob:"🗂️", ls:"🗂️", list:"🗂️", fetch:"🌐", web:"🌐", task:"🧩", todo:"📋",
+  subagent:"🧩", subagent_fork:"🧩", wait_agent:"🧩", list_agents:"🧩"};
 // Ghidra and REA in a reverse engineering project get their own mark. The worker reaches Ghidra through
 // tools\ghidra.py and REA through its finished overview, so both would otherwise look like any pwsh or read.
 function reTool(name, txt){
@@ -6161,6 +6189,9 @@ function kind(t){
   let m, re;
   if ((m = t.match(/^▸\s*([\w.-]+):\s?([\s\S]*)$/)))
     return (re = reTool(m[1], m[2])) ? {i: re.i, c: "k-tool mono", tag: re.tag, t: re.t} : {i: TOOLICON[m[1].toLowerCase()] || "🔧", c: "k-tool mono", tag: m[1], t: m[2]};
+  // a subagent: its start and answer, or one of its own tool calls ("🧩 subagent agent-1 ▸ read: a.py")
+  if ((m = t.match(/^🧩\s*subagent (\S+) ▸ ([\w.-]+): ?([\s\S]*)$/u))) return {i:"", c:"k-agent k-astep mono", who:m[1], tag:m[2], t:m[3]};
+  if ((m = t.match(/^🧩\s*(?:subagent (\S+?)(:?) )?([\s\S]*)$/u))) return {i:"🧩", c:"k-agent", who:m[1], t:m[3]};
   if ((m = t.match(/^»\s*RESULTAT:\s?(.*)$/))) return {i:"🏁", c:"k-say k-res", t:resText(m[1])};
   const sym = [["»","💬","k-say"],["☁","☁️","k-cloud"],["◆","🔬","k-cloud"],["⇄","🔁","k-bridge"],["▶","▶️","k-task"],
     ["✔","✅","k-ok"],["✘","❌","k-err"],["⚠","⚠️","k-warn"],["❗","❗","k-warn"],["·","•","k-fix"],
@@ -6225,7 +6256,7 @@ function logRow(line){
   const hm = tm.slice(0, 5), beat = /worker arbejder|mellem modelkald/.test(body), again = hm && hm === logMin;
   if (hm && !beat) logMin = hm;   // a heartbeat row is replaced later, so it must not carry the minute alone
   return `<div class="lr ${k.c}${extra}${tm ? "" : " cont"}"><span class="tm${again ? " rep" : ""}">${hm}<i>${tm.slice(5)}</i></span><span class="ic">${k.i}</span>` +
-    `<span class="tx"${pad}>${k.tag ? `<span class="tag ${toolCls(k.tag)}">${esc(k.tag)}</span><span class="tt">${html}</span>` : html}${ctx}</span></div>`;
+    `<span class="tx"${pad}>${k.who ? `<span class="who">${esc(k.who)}</span>` : ""}${k.tag ? `<span class="tag ${toolCls(k.tag)}">${esc(k.tag)}</span><span class="tt">${html}</span>` : html}${ctx}</span></div>`;
 }
 // Start-up blocks and review reports are folded into cards; everything else is a row.
 let logGrp = null, curSec = null, logCnt = {w: 0, e: 0};

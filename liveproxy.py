@@ -10,6 +10,10 @@ model goes round in circles in it. Requests are passed on unchanged, except
 that a message from the user (the web page's 📝 tip, via `inject`) is added to the end of
 a chat request, and that the thinking level (`extra`) is put in it; if anything about that fails, the
 original request goes through.
+
+dsh's subagents talk to the model through the same proxy, but dsh's own events only tell that one was started. The
+proxy sees the worker start it and knows its calls again by their first message, so it can name them in the live
+file and tell the log what the subagent does (`on_agent`). Calls that overlap are written one after the other.
 """
 import http.client, json, queue, re, socket, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -46,10 +50,34 @@ def fix_tool_names(chunk):
     return _TOOL_ALIAS.sub(b'"name":"pwsh"', chunk) if b'"name"' in chunk else chunk
 
 
+SUBAGENT_TOOLS = ("subagent", "subagent_fork")
+AGENT_TITLE_MAX, AGENT_ANSWER_MAX = 90, 300
+_ARG_KEYS = ("command", "path", "file_path", "pattern", "query", "url", "description")   # what a tool call is about
+
+
 def new_call(n=0, q=None):
     """What is kept for one model call. fixed: it can no longer be asked again. text, checked and warned: the
-    repetition check."""
-    return {"n": n, "queue": q, "fixed": False, "text": "", "checked": 0, "warned": False}
+    repetition check. agent: the subagent that makes the call, or None. tools: its tool calls, [name, arguments, id].
+    phase, tokens, usage, start, first and last: its own numbers, since calls may overlap. head, held and said: its
+    place in the live file (_out)."""
+    return {"n": n, "queue": q, "fixed": False, "text": "", "checked": 0, "warned": False,
+            "agent": None, "tools": [], "answer": "", "phase": None, "tokens": 0, "usage": None,
+            "start": None, "first": None, "last": None, "head": "", "held": [], "said": False}
+
+
+def one_line(text, limit):
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def user_texts(messages):
+    """The text of each message from the user in a chat request."""
+    for m in messages if isinstance(messages, list) else []:
+        if isinstance(m, dict) and m.get("role") == "user":
+            c = m.get("content")
+            if isinstance(c, list):
+                c = "".join(str(x.get("text") or "") for x in c if isinstance(x, dict))
+            yield str(c or "").strip()
 
 
 class LiveProxy:
@@ -62,6 +90,7 @@ class LiveProxy:
         self.log_path = None
         self.events = []          # short notices for the orchestrator (aborted calls etc.)
         self.inject = None        # callable -> text to add to the next chat request, or None
+        self.on_agent = None      # callable(text): what a subagent does, for the orchestrator's log
         self.extra = None         # fields for the worker's own chat requests (the thinking level), or None
         self.running = {}         # call number -> its new_call(); the worker's side calls may overlap its own
         self.reset()
@@ -116,6 +145,10 @@ class LiveProxy:
             self.tail = ""
             self.events = []
             self.keepalives = 0
+            self.agents = []         # the subagents the worker has started in this attempt
+            self.holder = None       # the call that writes to the live file now; the others wait in line
+            self.line = []
+            self.speaker = ""        # who the newest output came from: "" = the worker itself
 
     def _write(self, text):
         if not self.log_path:
@@ -126,6 +159,112 @@ class LiveProxy:
         except OSError:
             pass
 
+    def _out(self, me, text, head=False):
+        """Write a call's text to the live file; called with the lock held. Calls may overlap (the worker and its
+        subagents, a title), and mixed text cannot be read: one call writes, and the others wait until it is done. A
+        call that has only its header so far gives way to one that the model is answering, and starts over with its
+        header when its own turn comes."""
+        if head:
+            me["head"] = text
+        cur = self.holder
+        if cur is not None and cur is not me and not cur["said"] and me["said"]:
+            self.line.insert(0, cur)
+            cur["held"] = [cur["head"]]
+            cur = self.holder = None
+        if cur is None:
+            self.holder = me
+            if me in self.line:
+                self.line.remove(me)
+            self._write("".join(me["held"]) + text)
+            me["held"] = []
+        elif cur is me:
+            self._write(text)
+        else:
+            me["held"].append(text)
+            if me not in self.line:
+                self.line.append(me)
+
+    def _done(self, me):
+        """The call is over (lock held): the next in line writes what it has. Finished ones pass it on at once."""
+        if self.holder is not me:
+            return
+        self.holder = None
+        while self.line and self.holder is None:
+            nxt = self.line.pop(0)
+            self._write("".join(nxt["held"]))
+            nxt["held"] = []
+            if nxt["n"] in self.running:
+                self.holder = nxt
+
+    # ------------------------------------------------------------ subagents
+    def _agent_of(self, body):
+        """The subagent a chat request comes from, or None. dsh puts the task the worker wrote for it first in a
+        message from the user; in the worker's own requests that text is only in its tool call."""
+        with self.lock:
+            agents = list(self.agents)
+        if not agents:
+            return None
+        try:
+            texts = list(user_texts(json.loads(body).get("messages")))
+        except (ValueError, AttributeError):
+            return None
+        hits = [a for a in agents if any(t.startswith(a["prompt"]) for t in texts)]
+        return max(hits, key=lambda a: len(a["prompt"]), default=None)
+
+    def _note_agents(self, me):
+        """The worker's answer is whole: remember the subagents it starts, before their first request comes."""
+        for name, args, _ in me["tools"]:
+            if name not in SUBAGENT_TOOLS or me["agent"]:
+                continue
+            try:
+                a = json.loads(args)
+                prompt = str(a.get("prompt") or "").strip()
+            except (ValueError, AttributeError):
+                continue
+            with self.lock:
+                if prompt and not any(x["prompt"] == prompt for x in self.agents):
+                    self.agents.append({"prompt": prompt, "wish": str(a.get("name") or ""), "name": "", "t0": 0.0, "calls": 0,
+                                        "tools": 0, "tokens": 0, "done": False,
+                                        "title": one_line(a.get("description") or prompt, AGENT_TITLE_MAX)})
+
+    def _tell(self, text):
+        try:
+            if self.on_agent and text:
+                self.on_agent(text)
+        except Exception:
+            pass   # the log line is extra; the model call must go on
+
+    def _agent_starts(self, a):
+        """A subagent makes a model call. Returns the log line for its first one. It gets its name here, as in dsh:
+        the one the worker chose, else the first free agent-N. One that dsh refused to start never gets this far."""
+        with self.lock:
+            a["calls"] += 1
+            if not a["name"]:
+                used, k = {x["name"] for x in self.agents} | {x["wish"] for x in self.agents if x is not a}, 1
+                while f"agent-{k}" in used:
+                    k += 1
+                a["name"], a["t0"] = a["wish"] or f"agent-{k}", time.time()
+                return f"subagent {a['name']} startet: {a['title']}"
+            again, a["done"] = a["done"], False
+        return f"subagent {a['name']} fortsætter" if again else ""
+
+    def _agent_step(self, me, toks, failed):
+        """The log lines when a subagent's model call is over: its tool calls, or its answer when it is done."""
+        a = me["agent"]
+        with self.lock:
+            a["tokens"] += toks
+            a["tools"] += len(me["tools"])
+            who = f"subagent {a['name']}"
+            if failed:
+                return [f"{who}: modelkaldet blev afbrudt"]
+            if me["tools"]:
+                return [f"{who} ▸ {name}: {tool_about(args)}" for name, args, _ in me["tools"]]
+            a["done"] = True
+            secs = round(time.time() - a["t0"])
+            tokens = f"{a['tokens']:,}".replace(",", ".")
+        return [f"{who} færdig ({secs // 60}:{secs % 60:02d} min, {a['calls']} modelkald, {a['tools']} værktøjskald, "
+                f"{tokens} tokens): {one_line(me['answer'], AGENT_ANSWER_MAX) or 'intet svar'}"]
+
     def _piece(self, kind, text, me=None):
         if not text:
             return
@@ -134,9 +273,11 @@ class LiveProxy:
             now = time.time()
             if self.first_token is None:
                 self.first_token = now
-            if not self.tokens and self.call_start:
-                self.waits.append(now - self.call_start)
-            self.last_token = self.last_activity = now
+            if not (me["tokens"] if me["start"] else self.tokens) and (me["start"] or self.call_start):
+                self.waits.append(now - (me["start"] or self.call_start))
+            self.last_token = self.last_activity = me["last"] = now
+            me["first"] = me["first"] or now
+            self.speaker = f"🧩 subagent {me['agent']['name']} · " if me["agent"] else ""
             # One streamed piece is not one token: cloud APIs (NVIDIA, DeepSeek) often send
             # several tokens per piece, and tool-call arguments in big bursts. Counting pieces
             # made tok/s far too low there. About 4 characters per token, at least 1 per piece
@@ -144,10 +285,15 @@ class LiveProxy:
             est = max(1, len(text) // 4)
             self.tokens += est
             self.total_tokens += est
-            if kind != self.phase:
-                self.phase = kind
-                self._write(f"\n\n--- {PHASE_NAMES.get(kind, kind)} ---\n")
-            self._write(text)
+            me["tokens"] += est
+            me["said"] = True
+            self.phase = kind
+            if kind != me["phase"]:
+                me["phase"] = kind
+                self._out(me, f"\n\n--- {PHASE_NAMES.get(kind, kind)} ---\n")
+            self._out(me, text)
+            if kind == "content":
+                me["answer"] += text
             self.tail = (self.tail + text)[-300:]
             me["text"] += text
             if len(me["text"]) - me["checked"] >= LOOP_EVERY and not me["warned"]:
@@ -165,7 +311,7 @@ class LiveProxy:
             msg = (f"modelkald #{me['n'] or self.calls}: modellen gentager sig (de sidste {LOOP_WINDOW} tegn "
                    f"er skrevet {hits} gange før i samme kald)")
             self.events.append("LOOP: " + msg)
-            self._write(f"\n\n⚠ [proxy] {msg}\n")
+            self._out(me, f"\n\n⚠ [proxy] {msg}\n")
 
     def status(self):
         """One short line for the orchestrator's heartbeat, or '' when idle."""
@@ -185,9 +331,9 @@ class LiveProxy:
             if quiet > 90:
                 what = ("modellen skriver et værktøjskald (fx en hel fil); det kommer samlet til sidst"
                         if self.phase == "tool" else "intet nyt fra modellen")
-                return (f"{PHASE_NAMES.get(self.phase, '?')} · {self.tokens:,} tokens · stille i "
+                return (f"{self.speaker}{PHASE_NAMES.get(self.phase, '?')} · {self.tokens:,} tokens · stille i "
                         f"{quiet/60:.0f} min: {what}").replace(",", ".")
-            return (f"{PHASE_NAMES.get(self.phase, '?')} · {self.tokens:,} tokens"
+            return (f"{self.speaker}{PHASE_NAMES.get(self.phase, '?')} · {self.tokens:,} tokens"
                     + (f" ({rate:.0f} tok/s)" if rate else "")
                     ).replace(",", ".") + (f' · "…{tail}"' if tail else "")
 
@@ -227,7 +373,7 @@ class LiveProxy:
                 usage = ev.get("usage")
                 if isinstance(usage, dict) and usage.get("completion_tokens"):
                     with self.lock:
-                        self.usage_tokens = int(usage["completion_tokens"])
+                        self.usage_tokens = me["usage"] = int(usage["completion_tokens"])
                 for ch in ev.get("choices") or []:
                     d = ch.get("delta") or {}
                     if d.get("tool_calls") or ch.get("finish_reason"):
@@ -236,9 +382,12 @@ class LiveProxy:
                     self._piece("content", d.get("content") or "", me)
                     for tc in d.get("tool_calls") or []:
                         fn = tc.get("function") or {}
+                        add_tool_call(me["tools"], tc, fn)
                         if fn.get("name"):
                             self._piece("tool", f"\n[{fn['name']}] ", me)
                         self._piece("tool", fn.get("arguments") or "", me)
+                    if ch.get("finish_reason"):
+                        self._note_agents(me)
             except (ValueError, AttributeError, TypeError):
                 pass
         return buf
@@ -252,9 +401,10 @@ class LiveProxy:
         if extra:
             new = add_fields(body, extra)
             extra, body = (extra, new) if new else (None, body)
+        agent = self._agent_of(body) if is_chat and body else None
         plain = body   # without a tip: a restart adds the newest one
         note = None
-        if is_chat and body and self.inject:
+        if is_chat and body and self.inject and not agent:   # the tips are for the worker itself
             note = self._tip()
             new = add_note(body, note) if note else None
             if new:
@@ -264,9 +414,11 @@ class LiveProxy:
         q = queue.Queue()
         me = new_call(q=q)
         if is_chat:
+            started = self._agent_starts(agent) if agent else ""
             with self.lock:
                 self.calls += 1
                 n = me["n"] = self.calls
+                me["agent"], me["start"] = agent, time.time()
                 self.running[n] = me
                 self.active = True
                 self.phase = None
@@ -274,10 +426,11 @@ class LiveProxy:
                 self.usage_tokens = None
                 self.call_start = time.time()
                 self.first_token = self.last_token = None
-            self._write(f"\n\n===== modelkald #{n} kl. {time.strftime('%H:%M:%S')} "
-                        f"(prompt {len(body or b'')//1024} KB) =====\n")
-            if note:
-                self._write(f"📝 [besked fra brugeren sendt med til modellen]\n")
+                who = f"🧩 subagent {agent['name']}: {agent['title'].replace('=====', '')} · " if agent else ""
+                self._out(me, f"\n\n===== modelkald #{n} kl. {time.strftime('%H:%M:%S')} "
+                              f"({who}prompt {len(body or b'')//1024} KB) =====\n"
+                              + ("📝 [besked fra brugeren sendt med til modellen]\n" if note else ""), head=True)
+            self._tell(started)
         # Ask for an uncompressed body: the proxy reads the stream to show the text
         # (Ollama never compresses; DeepSeek's API does when the client allows it).
         headers = {k: v for k, v in headers.items() if k.lower() not in ("host", "accept-encoding")}
@@ -335,16 +488,16 @@ class LiveProxy:
                     with self.lock:
                         new = add_note(plain, note) if note and not me["fixed"] else None
                         if new:
-                            me.update(text="", checked=0, warned=False)
+                            me.update(text="", checked=0, warned=False, answer="", phase=None)
                     if new:
                         cut.add(src)
                         # Closed in its own thread: close() waits for the read that is under way.
                         threading.Thread(target=hang_up, args=(up,), daemon=True).start()
                         src += 1
                         buf = b""
-                        self._write(f"\n\n===== modelkald #{n} afbrudt af vagten og startet igen med dens tip =====\n")
                         up = ask(new, src)
                         with self.lock:
+                            self._out(me, f"\n\n===== modelkald #{n} afbrudt af vagten og startet igen med dens tip =====\n")
                             self.events.append(f"RESTART: modelkald #{n}")
                 try:
                     kind, val, *of = q.get(timeout=KEEPALIVE_S)
@@ -412,7 +565,9 @@ class LiveProxy:
                     break
                 else:   # "err"
                     if is_chat:
-                        self._write(f"\n[proxy: forbindelsen til {self.name} fejlede: {val}]\n")
+                        err_status = err_status or 502
+                        with self.lock:
+                            self._out(me, f"\n[proxy: forbindelsen til {self.name} fejlede: {val}]\n")
                     try:
                         if headers_sent:
                             ev = json.dumps({"error": {"message": f"proxy: {self.name}-forbindelsen fejlede: {val}"}})
@@ -429,21 +584,49 @@ class LiveProxy:
                 with self.lock:
                     self.running.pop(n, None)
                     self.active = bool(self.running)
-                    dur = time.time() - (self.call_start or time.time())
-                    toks = self.tokens
-                    if self.usage_tokens:   # the model's own count beats the estimate
-                        self.total_tokens += self.usage_tokens - self.tokens
-                        toks = self.tokens = self.usage_tokens
-                    gen = (self.last_token or 0) - (self.first_token or 0)   # generation time, from first to last token
+                    dur = time.time() - me["start"]
+                    toks = me["tokens"]
+                    if me["usage"]:   # the model's own count beats the estimate
+                        self.total_tokens += me["usage"] - toks
+                        toks = me["usage"]
+                    if n == self.calls:
+                        self.tokens = toks
+                    gen = (me["last"] or 0) - (me["first"] or 0)   # generation time, from first to last token
                     rate = toks / gen if toks > 1 and gen >= MIN_RATE_S else 0
                     if rate:
                         self.rate_tokens += toks
                         self.rate_secs += gen
                     if aborted:
-                        self.events.append(f"modelkald #{self.calls} blev afbrudt af dsh efter "
+                        self.events.append(f"modelkald #{n} blev afbrudt af dsh efter "
                                            f"{dur/60:.1f} min ({toks} tokens)")
-                self._write(f"\n===== {'AFBRUDT af dsh' if aborted else 'slut'}: {toks} tokens "
-                            f"på {dur/60:.1f} min" + (f" ({rate:.0f} tok/s)" if rate else "") + " =====\n")
+                    self._out(me, f"\n===== {'AFBRUDT af dsh' if aborted else 'slut'}: {toks} tokens "
+                                  f"på {dur/60:.1f} min" + (f" ({rate:.0f} tok/s)" if rate else "") + " =====\n")
+                    self._done(me)
+                if agent:
+                    for text in self._agent_step(me, toks, aborted or err_status):
+                        self._tell(text)
+
+
+def add_tool_call(calls, tc, fn):
+    """Collect a streamed tool call in `calls`: a name with a new id starts one, and pieces of arguments belong to
+    the call with the same index. Ollama sends each call whole, sometimes all with index 0."""
+    slot, name, ident = tc.get("index"), fn.get("name"), tc.get("id")
+    cur = next((c for c in reversed(calls) if c[2][0] == slot), None)
+    if name and (cur is None or ident and ident != cur[2][1] or not ident and cur[1].rstrip().endswith("}")):
+        cur = [name, "", (slot, ident)]
+        calls.append(cur)
+    if cur is not None:
+        cur[1] += fn.get("arguments") or ""
+
+
+def tool_about(args):
+    """What a tool call is about, on one line: the command, file or pattern in its arguments."""
+    try:
+        a = json.loads(args)
+        args = next((a[k] for k in _ARG_KEYS if a.get(k)), args)
+    except (ValueError, AttributeError, TypeError):
+        pass
+    return one_line(args, 200)
 
 
 def hang_up(up):
