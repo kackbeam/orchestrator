@@ -598,7 +598,7 @@ tager Google penge for kaldene; se forbruget i Google AI Studio.
 | `milestone_restart.py` | Starter en milepæl forfra fra Plan-fanen og ruller projektet en eller flere milepæle tilbage. |
 | `project_delete.py` | Fjerner et projekt fra listen og lægger dets mappe i Papirkurven, hvis du beder om det. |
 | `docfiles.py` | Viser og læser dokumentationsfilerne bag Dokumentation-fanen. |
-| `liveproxy.py` | Proxy mellem worker og Ollama, så live-visningen kan se modellen skrive. |
+| `liveproxy.py` | Proxy mellem worker og den lokale modelserver (Ollama eller Strata), så live-visningen kan se modellen skrive. |
 | `strata_server.py` | Starter Strata, når workeren skal bruge den, og får Strata og Ollama til at skiftes til grafikkortet. |
 | `kontekst.mjs` | Viser, hvor meget kontekst workeren har brugt. |
 | `bench.py` / `bench_cases.py` | Modeltesten og dens faste testopgaver. |

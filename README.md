@@ -604,7 +604,7 @@ key's project, Google charges for the calls; see the usage page in Google AI Stu
 | `milestone_restart.py` | Starts a milestone over from the Plan tab, and rolls the project back one or more milestones. |
 | `project_delete.py` | Removes a project from the list, and moves its folder to the Recycle Bin if you ask for it. |
 | `docfiles.py` | Lists and reads the documentation files behind the Dokumentation tab. |
-| `liveproxy.py` | Proxy between worker and Ollama, so the live view can watch the model write. |
+| `liveproxy.py` | Proxy between worker and the local model server (Ollama or Strata), so the live view can watch the model write. |
 | `strata_server.py` | Starts Strata when the worker needs it, and makes Strata and Ollama take turns on the graphics card. |
 | `kontekst.mjs` | Shows how much context the worker has used. |
 | `bench.py` / `bench_cases.py` | The model test and its fixed test tasks. |
