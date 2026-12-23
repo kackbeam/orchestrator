@@ -304,7 +304,9 @@ running and shows all projects. The interface is in Danish.
   with the thinking levels it allows, and for the worker its average
   score across all projects with the number of milestones (⭐ 7,5 (4)). The worker pill also shows
   the worker's speed on its last model call, e.g. ⚡ 42 tok/s – with ≈ in front when it is
-  approximate or comes from the speed test. Next to the pills is a **☁ Kun sky** (cloud only)
+  approximate or comes from the speed test. If you choose another worker or model while a run
+  is going, a ⏳ badge below the pill shows the chosen one until the run uses it from the next
+  task. Next to the pills is a **☁ Kun sky** (cloud only)
   switch, when Claude is not the worker: it sends every task to the cloud, or back to the
   local model, and the choice is used from the next task. On the
   right of the card are five rings that fill like a gauge: the filled part runs green →

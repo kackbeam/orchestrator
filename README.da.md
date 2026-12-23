@@ -301,7 +301,9 @@ viser alle projekter.
   tænkeniveauer, den tillader, og for workeren dens gennemsnitskarakter
   på tværs af alle projekter med antal milepæle (⭐ 7,5 (4)). Worker-mærket viser også
   workerens hastighed på det seneste modelkald, fx ⚡ 42 tok/s – med ≈ foran, når den er
-  omtrentlig eller kommer fra hastighedstesten. Ved siden af mærkerne står en **☁ Kun sky**-kontakt, når Claude ikke er workeren: den
+  omtrentlig eller kommer fra hastighedstesten. Vælger du en anden worker eller model, mens
+  en kørsel er i gang, viser et ⏳-mærke under knappen den valgte, indtil kørslen tager den i
+  brug fra næste opgave. Ved siden af mærkerne står en **☁ Kun sky**-kontakt, når Claude ikke er workeren: den
   sender alle opgaver til skyen eller tilbage til den lokale model, og valget bruges fra
   næste opgave. I højre side af kortet
   sidder fem ringe, der fyldes som en måler: den udfyldte del skifter grøn → gul → rød langs
