@@ -320,7 +320,8 @@ viser alle projekter.
   mærker, og svar i JSON (fx reviews og planer) vises som dæmpet kode med fremhævede feltnavne.
   På telefonen har 📋 To-do sin egen fane, Live viser kun 🛠 Handlinger, og 💭 Overvejelser vises ikke.
   Hver tankerunde er et kort, der kan foldes sammen; foldet viser overskriften begyndelsen af
-  den første tanke.
+  den første tanke. Hvert handlingskorts overskrift bliver stående øverst og viser rundens nyeste
+  værktøjskald, så det ses uden at rulle.
 - **Plan:** et træ med milepæle og opgaver til venstre og et stort infovindue til højre. Vælg
   en milepæl, og læs i almindelige ord, hvordan den gik, hvorfor den blev lavet, hvad hver
   opgave gav, og tid, forsøg og pris; vælg en opgave for at se dens mål, resultat og tekniske

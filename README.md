@@ -324,7 +324,8 @@ running and shows all projects. The interface is in Danish.
   a JSON answer (e.g. a review or a plan) is shown as quiet code with the field names
   highlighted. On the phone 📋 To-do has a tab of its own, Live shows 🛠 Handlinger only, and
   💭 Overvejelser is not shown. Each thinking round is a card that folds; folded, its header shows the start
-  of the first thought.
+  of the first thought. Each action card's header stays at the top and shows the round's newest tool
+  call, so it is seen without scrolling.
 - **Plan:** a tree of milestones and tasks on the left and a large info window on the right.
   Choose a milestone to read in plain words how it went, why it was made, what each task gave,
   and the time, attempts and price; choose a task for its goal, result and technical details.
