@@ -609,6 +609,13 @@ def cloud_price(model, tin, tcache, tout, provider="deepseek"):
     return (tcache * hit + tin * miss + tout * out) / 1e6
 
 
+def price_text(usd, provider):
+    """The price of one cloud attempt for the log. Only DeepSeek's prices are known (cloud_price)."""
+    if provider == "deepseek":
+        return f"ca. ${usd:.3f}"
+    return "gratis" if provider == "nvidia" else "pris ukendt"
+
+
 def start_reviews():
     global REVIEWER
     if REVIEW_MILESTONE or REVIEW_TESTS or REVIEW_REPORTS:
@@ -3274,7 +3281,7 @@ class CloudReviewer(DeepSeekPlanner):
         out = u.get("completion_tokens") or 0
         usd = cloud_price(self.model, miss, hit, out)
         spend(usd, CURRENT_TASK if CURRENT_TASK and CURRENT_TASK.get("id", "?") in what else None)
-        say(f"    review kostede ca. ${usd:.4f} (i alt i denne kørsel ca. ${CLOUD_SPENT['usd']:.3f})")
+        say(f"    review kostede ca. ${usd:.4f} (DeepSeek i alt i denne kørsel ca. ${CLOUD_SPENT['usd']:.3f})")
         with open(st.logs / "cloud-usage.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps({"time": datetime.datetime.now().isoformat(timespec="seconds"),
                                 "task": f"review:{what}", "model": self.model, "in": miss,
@@ -3850,7 +3857,7 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
                 CLOUD_SPENT[k] += v
             spend(usd, task)
             say(f"    ☁ {CLOUD_LABEL}: {ti + tc:,} input-tokens ({tc:,} fra cache), {to:,} output-tokens, "
-                f"ca. ${usd:.3f} (i alt i denne kørsel ca. ${CLOUD_SPENT['usd']:.3f})".replace(",", "."))
+                f"{price_text(usd, CLOUD_PROVIDER)} (DeepSeek i alt i denne kørsel ca. ${CLOUD_SPENT['usd']:.3f})".replace(",", "."))
             if cloud_pool():   # the pool learns from this attempt: an error pauses the model, speed is kept
                 if final.get("error"):
                     mark_cloud_down(st, CLOUD_PROVIDER, CLOUD_MODEL, final["error"])

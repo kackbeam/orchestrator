@@ -607,7 +607,8 @@ With DeepSeek it's cheap:
 
 A whole milestone with every task in the cloud typically costs between $0.20 and $1.
 The cost is shown after every call and logged in `.orch/logs/cloud-usage.jsonl`. With NVIDIA
-NIM or Gemini as the cloud worker no cost is shown (it is unknown). If billing is set up for the Gemini
+NIM as the cloud worker the log says gratis (free), and with Gemini pris ukendt (price
+unknown); the running total in the log is DeepSeek's alone. If billing is set up for the Gemini
 key's project, Google charges for the calls; see the usage page in Google AI Studio.
 
 ## Limitations

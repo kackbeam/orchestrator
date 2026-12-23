@@ -601,8 +601,9 @@ Med DeepSeek er det billigt:
 - en cloud-opgave få cent
 
 En hel milepæl, hvor alle opgaver kører i skyen, koster typisk mellem $0,20 og $1.
-Prisen vises efter hvert kald og logges i `.orch/logs/cloud-usage.jsonl`. Med NVIDIA NIM eller
-Gemini som cloud-worker vises ingen pris (den er ukendt). Er der sat betaling op for Gemini-nøglens projekt,
+Prisen vises efter hvert kald og logges i `.orch/logs/cloud-usage.jsonl`. Med NVIDIA NIM
+som cloud-worker står der gratis i loggen, og med Gemini pris ukendt; totalen i loggen tæller
+kun DeepSeek. Er der sat betaling op for Gemini-nøglens projekt,
 tager Google penge for kaldene; se forbruget i Google AI Studio.
 
 ## Begrænsninger

@@ -55,6 +55,11 @@ class Quota(unittest.TestCase):
             with mock.patch.object(webview.time, "time", return_value=4e9):
                 self.assertEqual(webview.recent_notices(Path(d)), [])
 
+    def test_the_log_shows_no_price_that_is_not_known(self):
+        self.assertEqual(o.price_text(0.0, "nvidia"), "gratis")
+        self.assertEqual(o.price_text(0.0, "gemini"), "pris ukendt")
+        self.assertEqual(o.price_text(0.1234, "deepseek"), "ca. $0.123")
+
     def test_the_pool_is_used_before_deepseek(self):
         moved, down, back = self.move([1], ("gemini", "other", "why"), True)
         self.assertTrue(moved)
