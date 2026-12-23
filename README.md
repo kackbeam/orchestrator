@@ -144,6 +144,7 @@ left off.
 | 👆 **Answer from the push** | The question's choices (e.g. Yes / Commit) are buttons in the push, with one-time codes. |
 | 🧪 **Model test** | Give planner and worker models the same test tasks, score them and compare them on a leaderboard. A table compares every tested model, and **Brug de bedste** (use the best) sets the best as planner and worker. While a test runs, the model's output and reasoning are shown in a big, auto-scrolling window. During a test it warns (log, push and a short explanation) if a worker model is quiet for 3 minutes or the log shows errors. |
 | 📟 **Model status** | At the top of the page: the worker's latest tool call – the file and ± lines, or the command – with the same chips as in Live, or what it is doing in plain words, and a bar with a clock while it waits on a job. On the right of the card, five rings: the worker's context, the graphics card's load, temperature and memory (VRAM and RAM). On the phone, two rings: the worker's context and the planner's context in its latest call. |
+| 🖥 **Right now and the big picture** | On a computer: two info panels beside the page. **📍 Lige nu** (right now) shows what the current task is doing, what is done, what is missing and what the worker is struggling with; **🗺️ Det store billede** (the big picture) shows what you can do when the milestone is done, the latest events and the next tasks – and whether you need to do anything. The chosen planner explains it in plain Danish, and is asked again when something has happened. |
 | 🗑 **Delete a project** | **🗑 Slet** in the project picker removes a stopped project from the list, or also moves its folder to the Recycle Bin. |
 | 🔬 **Reverse engineering** | Pick a program (exe, dll, msi, apk, jar, zip, adf …) in the project picker or at the top of the Orchestrator tab and write what you want to know. Pick several files with Ctrl+click (up to 20) to have them analysed together in one project; they must be of the same kind. You can also pick a whole folder: its programs are found for you (up to 8, the main program first), and you can edit the list. The file type picks the tool: 7-Zip unpacks, ILSpy or jadx decompiles, Ghidra analyses machine code. Amiga disks (.adf) work too: their programs are found on the disk and analysed together. You choose the working folder, and each analysis gets its own subfolder in it. You also choose the planner that starts the analysis and the worker that does the tasks: DeepSeek, Claude, NVIDIA or a local model (you pick which local model). You can add your own rules for the worker. Browse works from the phone too, and you can send one or more files from the phone's own storage, one after another, in pieces of 4 MB with a progress bar and Cancel. The programs are only read, never started or installed, and missing tools are fetched with a click. Details in [Reverse Engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering). |
 | 🎤 **Speak instead of typing** | Every free text field on the page has a microphone: press it, speak Danish, and press again to stop. It uses the browser's own speech recognition (Chrome, Edge or Safari, over https or localhost), which may send the sound to the browser's maker. |
@@ -365,7 +366,10 @@ running and shows all projects. The interface is in Danish.
 
 The page follows along while the model works, and reloads itself when `webview.py` changes.
 It is built phone-first but also works on a big screen. On a wide screen all tabs share one
-centred column, and Live shows its three panes side by side.
+centred column, and Live shows its three panes side by side. On a computer, two info panels
+sit beside the column on a very wide screen and fold into one bar under the header on a
+narrower one: **📍 Lige nu** and **🗺️ Det store billede**, explained in plain Danish by the
+planner, and whether you need to do anything.
 
 | Plan | Live | Settings |
 |---|---|---|
@@ -534,6 +538,7 @@ In each project:
     ├── QUESTION.json    # question waiting for an answer (not in git)
     ├── WISHES.json      # feature wishes from you (not in git)
     ├── USER_NOTE.txt    # standing instructions for the planner (not in git)
+    ├── INFO.json        # the info panels' explanation (not in git)
     └── logs/            # prompts, replies, tests, reviews, costs (not in git)
 ```
 
@@ -618,6 +623,7 @@ key's project, Google charges for the calls; see the usage page in Google AI Stu
 | `craft_proxy.py` | Filter between the worker and Craft Anything: only reading tools, only files in the project folder. |
 | `amiga.py` | Amiga disks and programs for reverse engineering: reads files from an .adf disk image and rewrites Amiga programs as ELF for Ghidra. |
 | `webview.py` | The web view (one Python module with HTML, CSS and JS built in). |
+| `infopanel.py` | The two info panels on a computer: reads status, attempts, the next tasks and whether the user must act from the project's files; the planner writes the explanation in plain Danish. |
 | `milestone_restart.py` | Starts a milestone over from the Plan tab, and rolls the project back one or more milestones. |
 | `project_delete.py` | Removes a project from the list, and moves its folder to the Recycle Bin if you ask for it. |
 | `docfiles.py` | Lists and reads the documentation files behind the Dokumentation tab. |

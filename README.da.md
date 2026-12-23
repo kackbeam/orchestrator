@@ -143,6 +143,7 @@ hvor du slap.
 | 👆 **Svar fra push** | Spørgsmålets valg (fx Ja / Commit) er knapper i push-beskeden, med engangskoder. |
 | 🧪 **Modeltest** | Giv planlægger- og worker-modeller de samme testopgaver, få point og sammenlign dem på en resultattavle. En tabel sammenligner alle testede modeller, og **Brug de bedste** sætter de bedste som planlægger og worker. Mens en test kører, vises modellens output og reasoning i et stort, automatisk rullende vindue. Undervejs advarer den (log, push og en kort forklaring), hvis en worker-model er stille i 3 min., eller loggen viser fejl. |
 | 📟 **Modelstatus** | Øverst på siden: workerens seneste værktøjskald – filen og ± linjer, eller kommandoen – med samme mærker som i Live, eller hvad den laver i almindeligt sprog, og en bjælke med ur, når den venter på et job. Til højre i kortet fem ringe: workerens kontekst, grafikkortets belastning, temperatur og hukommelse (VRAM og RAM). På telefonen to ringe: workerens kontekst og planlæggerens kontekst i dens seneste kald. |
+| 🖥 **Lige nu og det store billede** | På en computer: to info-ruder ved siden af siden. **📍 Lige nu** viser, hvad den aktuelle opgave laver, hvad der er gjort, hvad der mangler, og hvad workeren døjer med; **🗺️ Det store billede** viser, hvad du kan, når milepælen er færdig, de seneste hændelser og de næste opgaver – og om du skal gøre noget. Den valgte planlægger forklarer det i almindeligt dansk og bliver spurgt igen, når noget er sket. |
 | 🗑 **Slet et projekt** | **🗑 Slet** i projektvælgeren fjerner et stoppet projekt fra listen eller lægger også dets mappe i Papirkurven. |
 | 🔬 **Reverse engineering** | Vælg et program (exe, dll, msi, apk, jar, zip, adf …) i projektvælgeren eller øverst på Orchestrator-fanen, og skriv, hvad du vil vide. Vælg flere filer med Ctrl+klik (op til 20) for at få dem analyseret sammen i ét projekt; de skal være af samme slags. Du kan også vælge en hel mappe: programmerne i den findes for dig (op til 8, hovedprogrammet først), og du kan rette listen. Filtypen vælger værktøjet: 7-Zip pakker ud, ILSpy eller jadx oversætter til kildekode, Ghidra analyserer maskinkode. Amiga-disketter (.adf) virker også: programmerne findes på disketten og analyseres sammen. Du vælger selv arbejdsmappen, og hver analyse får sin egen undermappe i den. Du vælger også, hvilken planlægger der starter analysen, og hvilken worker der løser opgaverne: DeepSeek, Claude, NVIDIA eller en lokal model (du vælger selv hvilken lokal model). Du kan skrive dine egne regler til workeren. Browse virker også fra telefonen, og du kan sende én eller flere filer fra telefonens eget lager, én efter én, i stykker på 4 MB med statuslinje og Annuller. Programmerne bliver kun læst, aldrig startet eller installeret, og manglende værktøjer hentes med et klik. Mere i [Reverse engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering-da). |
 | 🎤 **Tal i stedet for at skrive** | Alle felter til fri tekst på siden har en mikrofon: tryk på den, tal dansk, og tryk igen for at stoppe. Den bruger browserens egen talegenkendelse (Chrome, Edge eller Safari, via https eller localhost), som kan sende lyden til browserens producent. |
@@ -359,7 +360,10 @@ viser alle projekter.
 
 Siden følger med, mens modellen arbejder, og opdaterer sig selv, når `webview.py` ændres.
 Den er bygget til telefonen først, men fungerer også på en stor skærm. På en bred skærm står
-alle faner i én fælles kolonne på midten, og Live viser sine tre vinduer side om side.
+alle faner i én fælles kolonne på midten, og Live viser sine tre vinduer side om side. På en
+computer står to info-ruder ved siden af kolonnen på en meget bred skærm og folder sammen til
+én bjælke under overskriften på en smallere: **📍 Lige nu** og **🗺️ Det store billede**,
+forklaret i almindeligt dansk af planlæggeren, plus om du skal gøre noget.
 
 | Plan | Live | Indstillinger |
 |---|---|---|
@@ -530,6 +534,7 @@ I hvert projekt:
     ├── QUESTION.json    # spørgsmål, der venter på svar (ikke i git)
     ├── WISHES.json      # ønsker om nye funktioner (ikke i git)
     ├── USER_NOTE.txt    # stående instrukser til planlæggeren (ikke i git)
+    ├── INFO.json        # info-rudernes forklaring (ikke i git)
     └── logs/            # prompts, svar, tests, reviews, priser (ikke i git)
 ```
 
@@ -611,6 +616,7 @@ tager Google penge for kaldene; se forbruget i Google AI Studio.
 | `craft_proxy.py` | Filter mellem workeren og Craft Anything: kun læseværktøjer, kun filer i projektmappen. |
 | `amiga.py` | Amiga-disketter og -programmer til reverse engineering: læser filer fra et .adf-diskbillede og skriver Amiga-programmer om til ELF til Ghidra. |
 | `webview.py` | Websiden (ét Python-modul med HTML, CSS og JS indbygget). |
+| `infopanel.py` | De to info-ruder på en computer: læser status, forsøg, de næste opgaver og om brugeren skal gøre noget fra projektets filer; planlæggeren skriver forklaringen i almindeligt dansk. |
 | `milestone_restart.py` | Starter en milepæl forfra fra Plan-fanen og ruller projektet en eller flere milepæle tilbage. |
 | `project_delete.py` | Fjerner et projekt fra listen og lægger dets mappe i Papirkurven, hvis du beder om det. |
 | `docfiles.py` | Viser og læser dokumentationsfilerne bag Dokumentation-fanen. |
