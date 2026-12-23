@@ -241,10 +241,11 @@ def review_prompt(model, tasks, mine, fixed):
             + f"\n\n# RULES THE USER REJECTED\n{have('rejected')}\n\n# FIXED RULES EVERY WORKER HAS\n{fixed}\n\n# YOUR ANSWER\nThe kinds of fault, each with its tasks and one rule.")
 
 
-def suggest(model, plans, judges, fixed="", say=print, logs=(), use=("reviews", "scores")):
+def suggest(model, plans, judges, fixed="", say=print, logs=(), use=("reviews", "scores"), unanswered=None):
     """Ask for a new rule against a recurring weakness: first against what the test reviews sent its tasks back for,
     else against the weak points in its milestone reviews. judges: [(name, ask(system, user, schema))], tried in
-    order. Returns the new suggestions; they wait for the user."""
+    order. Returns the new suggestions; they wait for the user. unanswered: a list that gets a True for each
+    question no judge could answer (not logged in, no credit, no network), so the caller can ask again."""
     name = family(model)
     mine = [r for r in load() if r["model"] == name]
     count = lambda st: sum(r.get("status") == st for r in mine)
@@ -254,18 +255,19 @@ def suggest(model, plans, judges, fixed="", say=print, logs=(), use=("reviews", 
         tasks = [t for t in task_history(name, plans, logs) if t["problems"]][-HISTORY_TASKS:]
         if len(tasks) >= MIN_TASKS and len({t["m"] for t in tasks}) >= MIN_MILESTONES:
             holds = lambda seen: len(seen) >= MIN_TASKS and len({tasks[n - 1]["m"] for n in seen}) >= MIN_MILESTONES
-            new = _suggest(name, judges, REVIEW_SYSTEM, review_prompt(name, tasks, mine, fixed), REVIEW_SCHEMA, "tasks", tasks, holds, fixed, say)
+            new = _suggest(name, judges, REVIEW_SYSTEM, review_prompt(name, tasks, mine, fixed), REVIEW_SCHEMA, "tasks", tasks, holds, fixed, say,
+                           unanswered)
             if new:
                 return new
     if "scores" in use:
         hist = [h for h in history(name, plans) if h["bad"]][-HISTORY:]
         if len(hist) >= MIN_MILESTONES:
             return _suggest(name, judges, SYSTEM, prompt(name, hist, mine, fixed), SCHEMA, "milestones", hist,
-                            lambda seen: len(seen) >= MIN_MILESTONES, "", say)
+                            lambda seen: len(seen) >= MIN_MILESTONES, "", say, unanswered)
     return []
 
 
-def _suggest(name, judges, system, user, schema, numbers, shown, holds, fixed, say):
+def _suggest(name, judges, system, user, schema, numbers, shown, holds, fixed, say, unanswered=None):
     """One question to the first judge that answers. numbers: the answer's field with the numbers of the cases in
     shown it builds on; holds(them) tells if they are enough."""
     for judge, ask in judges:
@@ -295,6 +297,8 @@ def _suggest(name, judges, system, user, schema, numbers, shown, holds, fixed, s
                 rules.append(new)
             return [new]
         return []
+    if judges and unanswered is not None:     # without judges there is nobody to ask again
+        unanswered.append(True)
     return []
 
 

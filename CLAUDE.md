@@ -40,7 +40,7 @@ runs the task's test, reviews the result and commits it. A web page shows it all
 | `speed_test.py` | Tokens-per-second test; results in `bench\speed_results.jsonl`. |
 | `watch.py` | Watcher during a model test (warns on silence / error lines, push to phone). |
 | `check.py` | Syntax, page JavaScript and all tests in parallel (~15 s). `--install` makes it the pre-commit hook. |
-| `docs_sync.py` | Post-commit hook: writes README/README.da/wiki updates and pushes "Docs:" commits by itself. |
+| `docs_sync.py` | Post-commit and post-merge hooks in the main folder (nothing in a worktree): writes README/README.da/wiki updates and pushes "Docs:" commits by itself. |
 | `CHANGELOG.md` | "What's new in x.y" per release. Releases are git tags `Version_1.0`, `Version_1.1`, `Version_1.2`, `Version_1.3`, `Version_1.4`, `Version_1.5`, `Version_1.6`, `Version_1.7`. |
 | `tests\` | `python -m unittest discover tests` |
 

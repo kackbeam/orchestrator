@@ -48,6 +48,36 @@ class LoopAbortTest(unittest.TestCase):
         self.assertNotIn("loop_pushed", final)          # and the user gets no push about it
         self.assertIn("loop_abort", self.run_events([wait] * 40))   # a job that never ends
 
+    def test_two_calls_taking_turns(self):
+        self.assertNotIn("loop_abort", self.run_events([call("a"), call("b")] * 7 + [call("a")]))
+        final = self.run_events([call("a"), call("b")] * 8)
+        text, rep = final["loop_abort"]
+        self.assertEqual((rep, final["loop_pair"]), (8, True))
+        self.assertIn("a", text)
+        self.assertIn(" og ", text)
+
+    def test_two_rounds_are_ordinary_work(self):
+        final = self.run_events([call("a"), call("b"), call("a"), call("b"), call("c"), call("a"), call("b")])
+        self.assertNotIn("loop_pushed", final)
+
+    def test_three_rounds_warn_once(self):
+        final = {}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(orchestrator, "say"), mock.patch.object(orchestrator, "notify"), \
+                mock.patch.object(orchestrator, "loop_help", return_value=False) as helper:
+            orchestrator.follow_events(iter([call("a"), call("b")] * 3 + [call("a")]), os.path.join(d, "ev.jsonl"), final)
+        helper.assert_called_once()
+        self.assertIn("to kald", helper.call_args[0][1])
+
+    def test_edits_between_the_runs_are_not_a_loop(self):
+        lines = [x for i in range(20) for x in (call(f"edit {i}"), call("test"))]
+        final = self.run_events(lines)
+        self.assertNotIn("loop_pushed", final)
+
+    def test_checking_on_a_job_between_waits_is_not_a_loop(self):
+        wait = json.dumps({"type": "tool_call", "tool": "job_output", "input": {"job_id": "x"}}) + "\n"
+        final = self.run_events([wait, call("status")] * 20)
+        self.assertNotIn("loop_pushed", final)
+
     def test_zero_turns_it_off(self):
         self.assertNotIn("loop_abort", self.run_events([call("a")] * 30, limit="0"))
 

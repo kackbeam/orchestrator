@@ -1,13 +1,14 @@
 """Keep README.md, README.da.md and the GitHub wiki in step with the code.
 
-Runs after every commit in this repo (git post-commit hook, see --install). It waits a minute so a
+Runs after every commit, merge and pull in the main folder (git post-commit and post-merge hooks, see
+--install); in a git worktree it does nothing, the work is documented when it reaches the main folder. It waits a minute so a
 burst of commits is handled in one go, reads the new commits, and asks DeepSeek which parts of the
 docs they change. The edits are small find/replace changes; README edits become a "Docs:" commit,
 wiki edits a commit in the wiki. Both are pushed.
 
-  python docs_sync.py --install   put the post-commit hook in .git/hooks
-  python docs_sync.py --uninstall remove it again
-  python docs_sync.py             sync now (what the hook runs, in the background)
+  python docs_sync.py --install   put the hooks in .git/hooks
+  python docs_sync.py --uninstall remove them again
+  python docs_sync.py             sync now (what the hooks run, in the background)
   python docs_sync.py --dry-run   show the edits without writing anything
 
 Turn it off for one commit with ORCH_DOCS_SYNC=0, or for good with an empty file .docs-sync-off.
@@ -26,12 +27,12 @@ WIKI_URL = "https://github.com/kackbeam/orchestrator.wiki.git"
 READMES = ["README.md", "README.da.md"]
 DOC_ONLY = re.compile(r"^(README(\.da)?\.md|BRUG\.md|docs/|examples/|\.gitignore$|.*\.md$)")
 DIFF_MAX = 90_000
+HOOK_NAMES = ("post-commit", "post-merge")
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 HOOK = """#!/bin/sh
 # docs_sync: keep README and wiki in step with the code (python docs_sync.py --uninstall removes it)
 [ "$ORCH_DOCS_SYNC" = "0" ] && exit 0
-case "$(git log -1 --format=%s)" in Docs:*) exit 0;; esac
 cd "$(git rev-parse --show-toplevel)" || exit 0
 [ -f .docs-sync-off ] && exit 0
 python docs_sync.py --spawn >/dev/null 2>&1
@@ -277,17 +278,27 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--wait", type=int, default=60, help="seconds to wait for more commits first")
     a = ap.parse_args()
-    hook = GITDIR / "hooks" / "post-commit"
+    if not GITDIR.is_dir():     # a worktree: .git is a file, and the branch is not what the docs describe
+        if a.install or a.uninstall:
+            print("Kør kommandoen i hovedmappen, ikke i et worktree.")
+        return
+    hooks = [GITDIR / "hooks" / name for name in HOOK_NAMES]
     if a.install:
-        hook.write_text(HOOK, encoding="utf-8", newline="\n")
+        for hook in hooks:
+            if hook.exists() and "docs_sync" not in hook.read_text(encoding="utf-8", errors="replace"):
+                print(f"Der ligger allerede en anden hook: {hook}")
+                continue
+            hook.write_text(HOOK, encoding="utf-8", newline="\n")
+            hook.chmod(0o755)
+            print(f"Hook installeret: {hook}")
         if not LAST.exists():
             LAST.write_text(git("rev-parse", "HEAD"), encoding="utf-8")
-        print(f"Hook installeret: {hook}")
         return
     if a.uninstall:
-        if hook.exists() and "docs_sync" in hook.read_text(encoding="utf-8"):
-            hook.unlink()
-        print("Hook fjernet.")
+        for hook in hooks:
+            if hook.exists() and "docs_sync" in hook.read_text(encoding="utf-8", errors="replace"):
+                hook.unlink()
+        print("Hooks fjernet.")
         return
     if a.spawn:
         flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | NOWIN

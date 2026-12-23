@@ -266,6 +266,23 @@ class ReviewLessonsTest(unittest.TestCase):
                         ({"review_notes": [{**note, "about": "documentation"}, {**note, "severity": "minor"}]}, False)):
             self.assertEqual(ws.sent_back(t), back, t)
 
+    def test_asked_again_when_no_judge_answered(self):
+        a = self.project("a", [("m-64k", 1, True), ("m-64k", 2, True)], [("m-64k", 3, True)])
+        logs = self.dir / "p" / ".orch" / "logs"      # where the run looks for a project's logs
+        logs.parent.mkdir(parents=True)
+        a[1].rename(logs)
+        st = SimpleNamespace(dir=self.dir, logs=logs, data={}, save=mock.Mock())
+        web = SimpleNamespace(projects=lambda d: [("id", self.dir / "p")], read_plan=lambda d: a[0])
+        judge = mock.Mock(side_effect=RuntimeError("ikke logget ind"))
+        with mock.patch.multiple(orchestrator, _webview=lambda: web, score_judges=lambda *x: [("J", judge)], say=mock.Mock()), \
+                mock.patch.dict(orchestrator.os.environ, {"ORCH_WORKER_LESSONS": ""}):
+            orchestrator.suggest_lessons(st, None, a[0]["milestones"][0])
+            self.assertEqual(st.data["lessons_retry"], {"m": ["reviews"]})
+            judge.side_effect = None
+            judge.return_value = {"rules": []}      # an empty answer is an answer
+            orchestrator.suggest_lessons(st, None, None)
+        self.assertEqual(st.data["lessons_retry"], {})
+
     def test_the_run_asks_once_per_milestone(self):
         a = self.project("a", [("m-64k", 1, True), ("other", 2, False)])
         st, m = SimpleNamespace(dir=self.dir, logs=a[1], save=mock.Mock()), a[0]["milestones"][0]

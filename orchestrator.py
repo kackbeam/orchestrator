@@ -1749,23 +1749,37 @@ def suggest_lessons(st, scored, m=None):
         return
     try:
         import worker_lessons
-        models = {}
+        data = getattr(st, "data", None)
+        waiting = dict((data or {}).get("lessons_retry") or {})     # {model: use}: no judge answered last time
+        models = {name: list(use) for name, use in waiting.items()}
         if m and not m.get("lessons_asked"):
             for name in sorted(worker_lessons.sent_back_models(st.logs, m)):
-                models[name] = ["reviews"]
+                if "reviews" not in models.setdefault(name, []):
+                    models[name].append("reviews")
             m["lessons_asked"] = True   # not again when a stopped run comes back to this milestone
             st.save()
         for w in (scored or {}).get("workers") or []:
             if w.get("bad"):
-                models.setdefault(worker_lessons.family(w["model"]), []).append("scores")
+                use = models.setdefault(worker_lessons.family(w["model"]), [])
+                if "scores" not in use:
+                    use.append("scores")
         if not models:
             return
         web = _webview()
         dirs = [d / ".orch" for _, d in web.projects(st.dir)]
         plans, logs = [web.read_plan(d) for d in dirs], [d / "logs" for d in dirs]
+        again = {}
         for name, use in models.items():
-            for r in worker_lessons.suggest(name, plans, score_judges(st, "regler til workeren"), WORKER_RULES, say, logs, use):
+            unanswered = []
+            for r in worker_lessons.suggest(name, plans, score_judges(st, "regler til workeren"), WORKER_RULES, say, logs, use,
+                                            unanswered=unanswered):
                 say(f"🎓 Forslag til en regel for {r['model']}: {r['text']} (godkend den på fanen Orchestrator)")
+            if unanswered:
+                again[name] = use
+                say(f"  ingen kunne foreslå en regel til {name} nu: prøver igen efter næste milepæl")
+        if data is not None and again != waiting:
+            data["lessons_retry"] = again
+            st.save()
     except Exception as e:   # extra information only
         say(f"  forslag til regler sprunget over: {e}")
 
@@ -2118,6 +2132,28 @@ def _loop_review(st, task, final, what, path):
         say(f"    vagtens review sprunget over: {e}")
     finally:
         final["loop_pending"] = False
+
+
+def loop_count(final, name, sig, text):
+    """How many times in a row the worker has done the same thing: one call again and again, or two calls taking
+    turns (A B A B), counted in rounds. Calls that wait for a job are no part of a round: waiting is not a loop.
+    Keeps final["_rep"] and, for two calls, final["_pair"] (what the two are)."""
+    calls = final.get("_calls") or []          # the two newest calls: (sig, name, text)
+    last, before = (calls[-1] if calls else None), (calls[-2] if len(calls) > 1 else None)
+    same = bool(last) and sig == last[0]
+    final["_row"] = final.get("_row", 0) + 1 if same else 1
+    if same or name in WAIT_TOOLS or (last and last[1] in WAIT_TOOLS):
+        final["_alt"] = 1                       # the length of the tail where two calls take turns
+    elif before and sig == before[0]:
+        final["_alt"] = final.get("_alt", 1) + 1
+    else:
+        final["_alt"] = 2 if last else 1
+    final["_calls"] = (calls + [(sig, name, text)])[-2:]
+    rounds = final["_alt"] // 2
+    two = rounds > 1 and rounds > final["_row"]
+    final["_pair"] = f"{last[2]} og {text}" if two else ""
+    final["_rep"] = rounds if two else final["_row"]
+    return final["_rep"]
 
 
 def loop_should_abort(final, limit):
@@ -3705,8 +3741,9 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
         result += f"\n(worker-fejl: {final['error']})"
     if final.get("loop_abort"):
         call, rep = final["loop_abort"]
-        result += (f"\n(Forsøget blev stoppet: workeren kaldte det samme værktøj med de samme "
-                   f"argumenter {rep} gange i træk: {call}. Kør ikke samme kommando igen og igen; "
+        did = (f"skiftede frem og tilbage mellem de samme to kald {rep} gange i træk" if final.get("loop_pair")
+               else f"kaldte det samme værktøj med de samme argumenter {rep} gange i træk")
+        result += (f"\n(Forsøget blev stoppet: workeren {did}: {call}. Kør ikke samme kommando igen og igen; "
                    f"brug resultatet du fik, eller prøv en anden fremgangsmåde.)")
         if final.get("loop_review"):
             result += f"\n(Vagtens review: {final['loop_review']})"
@@ -4004,9 +4041,10 @@ def _drive_worker(cmd, prompt, live, final, log, st):
                 if final.get("loop_abort"):
                     kill_tree(p.pid)
                     call, rep = final["loop_abort"]
-                    say(f"  ⛔ worker stoppet: samme værktøjskald {rep} gange i træk ({_short(call, 120)})")
+                    what = "runder med de samme to kald" if final.get("loop_pair") else "ens værktøjskald"
+                    say(f"  ⛔ worker stoppet: {rep} {what} i træk ({_short(call, 120)})")
                     notify(f"{CURRENT_TASK['id'] if CURRENT_TASK else '?'}: worker stoppet efter "
-                           f"{rep} ens værktøjskald i træk", 3, "loop")
+                           f"{rep} {what} i træk", 3, "loop")
                     break
                 if LIVE:
                     for e in LIVE.pop_events():
@@ -4220,22 +4258,28 @@ def follow_events(stream, path, final):
                 args = ev.get("input", ev.get("arguments", ""))
                 say(f"    ▸ {name}: {_args_summary(args)}{ctx}")
                 sig = json.dumps([name, args], sort_keys=True, default=str)
-                final["_rep"] = final.get("_rep", 0) + 1 if sig == final.get("_last_sig") else 1
-                final["_last_sig"] = sig
-                if final["_rep"] == 1 and final.get("guard_tip"):
+                before = final.get("_rep", 0)
+                rep = loop_count(final, name, sig, f"{name} {_args_summary(args)[:160]}")
+                if rep == 1 and final.get("guard_tip"):
                     final["guard_other"] = final.get("guard_other", 0) + 1
                     if final["guard_other"] >= 3 and not final.get("loop_pending"):
                         final.pop("guard_tip", None)   # it moved on: the tip has done its job
                 waits = name in WAIT_TOOLS
-                if final["_rep"] == 3 and not waits:
-                    what = f"du har kaldt {name} med præcis de samme argumenter 3 gange i træk ({_args_summary(args)[:200]})"
+                pair = final["_pair"]
+                if rep == 3 and before != 3 and not waits:     # a round of two calls stays at 3 for one call more
+                    if pair:
+                        what = f"du har skiftet frem og tilbage mellem de samme to kald 3 gange i træk ({pair[:300]})"
+                        short = "workeren skifter frem og tilbage mellem de samme to kald"
+                    else:
+                        what = f"du har kaldt {name} med præcis de samme argumenter 3 gange i træk ({_args_summary(args)[:200]})"
+                        short = f"workeren har kaldt {name} med præcis de samme argumenter 3 gange i træk"
                     helped = loop_help(final, what, path)
-                    loop_alert(final, f"workeren har kaldt {name} med præcis de samme argumenter "
-                                      "3 gange i træk", helped)
+                    loop_alert(final, short, helped)
                 if not final.get("loop_abort") and loop_should_abort(final, loop_abort_after() * (WAIT_LIMIT_X if waits else 1)):
                     # _drive_worker sees this and stops the worker (it would otherwise run
                     # in circles until the timeout).
-                    final["loop_abort"] = (f"{name} {_args_summary(args)[:160]}", final["_rep"])
+                    final["loop_abort"] = (pair or f"{name} {_args_summary(args)[:160]}", rep)
+                    final["loop_pair"] = bool(pair)
             elif t == "tool_result":
                 bad = ev.get("error") or ev.get("status") not in (None, "completed")
                 if bad:

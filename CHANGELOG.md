@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **The loop guard also sees two calls taking turns** (A, B, A, B), not only one call again and again. The worker gets the tip
+  after three rounds and is stopped after eight.
+- **A rule suggestion is not lost when the judge cannot answer** (not logged in, no credit, no network): it is asked again after
+  the next milestone.
+- **The documentation sync works with git worktrees:** it does nothing there, and runs when the work is merged or pulled into the
+  main folder. Run `python docs_sync.py --install` once to get the new hook.
+
 ## What's new in 1.7
 
 - **The cheat guard now works for file names with æ, ø or å.** Git wrote such names as codes, so the guard did not find the
