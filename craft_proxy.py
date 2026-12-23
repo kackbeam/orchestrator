@@ -52,7 +52,10 @@ def outside(value, root, key=""):
         return next((bad for v in value if (bad := outside(v, root, key))), None)
     if not isinstance(value, str) or not value:
         return None
-    if key != "path" and not Path(value).is_absolute():
+    path_key = any(w in str(key).lower() for w in ("path", "file", "dir", "folder"))
+    searched = str(key).lower() in ("pattern", "query", "text")     # "../" can be what is searched for
+    climbs = not searched and ".." in value.replace("\\", "/").split("/")
+    if not (path_key or climbs or Path(value).is_absolute()):
         return None     # a search text, an address or an id
     try:
         return None if (root / value).resolve().is_relative_to(root) else value

@@ -3291,6 +3291,8 @@ def _route_post(self):
             body = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
             return self._send(400, {"error": "ugyldig json"})
+        if not isinstance(body, dict):     # a list or a number would break the handlers below
+            body = {}
         if u.path in ("/api/bench-start", "/api/bench-stop", "/api/bench-delete", "/api/bench-queue-add", "/api/bench-queue-clear"):
             b = body if isinstance(body, dict) else {}
             code, msg = (bench_start(b) if u.path == "/api/bench-start" else

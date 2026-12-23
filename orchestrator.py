@@ -335,7 +335,9 @@ def read(p, limit=None):
 
 
 def git(proj, *args, check=True):
-    r = subprocess.run(["git", "-C", str(proj), *args], capture_output=True,
+    # quotepath off: git otherwise writes "m\303\245l.py" for mål.py, and then the guard, the test
+    # reuse and the file lists do not find the file
+    r = subprocess.run(["git", "-C", str(proj), "-c", "core.quotepath=off", *args], capture_output=True,
                        text=True, encoding="utf-8", errors="replace")
     if check and r.returncode:
         raise RuntimeError(f"git {' '.join(args)}: {r.stderr.strip()}")
@@ -1050,10 +1052,12 @@ def foreign_commits_note(st, base, task=None):
     return "HEAD"
 
 
-def checks_gone(st, base, path):
-    """Could this test script fail before the change, and has nothing left in it that can?"""
+def checks_gone(st, base, path, old=None):
+    """Could this test script fail before the change, and has nothing left in it that can? old: its name
+    before, when it was renamed."""
     path = path.strip().strip('"')
-    before, now = (git(st.proj, "show", f"{ref}:{path}", check=False) for ref in (base, ""))
+    before = git(st.proj, "show", f"{base}:{(old or path).strip().strip(chr(34))}", check=False)
+    now = git(st.proj, "show", f":{path}", check=False)
     code = lambda text: "\n".join(l for l in text.splitlines() if not l.lstrip().startswith(("#", "//")))
     return bool(CHECK_RE.search(code(before)) and not CHECK_RE.search(code(now)))
 
@@ -1075,7 +1079,14 @@ def guard_check(st, task, base):
         if p.startswith(".orch/") or p in outside:
             continue
         a_test = p in referenced or (is_test(path) and not REPORT_DIR_RE.search(p))
-        if status[0] == "M" and a_test and CODE_RE.search(p) and checks_gone(st, base, path):
+        old = parts[1] if status[0] == "R" else None
+        if old and not a_test:
+            o = norm_path(old)
+            if o in referenced or (is_test(old) and not REPORT_DIR_RE.search(o)):   # renamed away: as good as deleted
+                what = "testfil i opgavens filer er omdøbt væk" if o in declared else "testfil slettet (omdøbt væk)"
+                found.append(f"{what}: {old} -> {path}")
+                continue
+        if status[0] in "MR" and a_test and CODE_RE.search(p) and checks_gone(st, base, path, old):
             found.append(f"{path}: {GUARD_WEAK}: alle dens tjek er fjernet")
         if p in declared:
             if status[0] == "D" and a_test:   # the task may ask for it, so the judge may approve it
@@ -1558,7 +1569,7 @@ def ask_test_review(st, task, files, base, staged):
     for f in files:
         body.append(f"## {f} (hele filen)\n```\n{read(st.proj / f, 60000)}\n```")
         d = git(st.proj, "diff", *(["--cached"] if staged else []), "--no-color", base, "--", f, check=False)
-        if d and not d.startswith("diff --git a/dev/null"):
+        if d and "\nnew file mode " not in d[:500]:   # a new file is already there as a whole
             body.append(f"## Ændringer i {f} i denne opgave\n```diff\n{d[:30000]}\n```")
     user = (f"# OPGAVE {task['id']}: {task['title']}\n{task['prompt'][:8000]}\n\n"
             f"# FÆRDIG NÅR\n{task['done_when']}\n\n# TESTKOMMANDO\n{task['test']}\n\n"

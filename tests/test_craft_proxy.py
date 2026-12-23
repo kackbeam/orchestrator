@@ -47,6 +47,12 @@ class FilterTest(unittest.TestCase):
         # an absolute path is refused whatever the parameter is called
         self.assertIsNotNone(c.refusal(call("core_overview_show", document="C:\\Windows\\notepad.exe"), self.root))
 
+    def test_a_relative_path_under_another_name(self):
+        for key, value in (("file", "..\\a.exe"), ("target", "../../a.exe"), ("output_dir", "\\Windows\\a.exe")):
+            self.assertIsNotNone(c.refusal(call("core_overview_show", **{key: value}), self.root), key)
+        for key, value in (("file", "work/a.exe"), ("pattern", "../"), ("query", "/api/users"), ("address", "0x401000")):
+            self.assertIsNone(c.refusal(call("core_overview_show", **{key: value}), self.root), key)
+
     def test_relative_paths_become_absolute(self):
         msg = c.absolute_path(call("core_target_open", path="work/a.exe"), self.root)
         self.assertEqual(msg["params"]["arguments"]["path"], str(self.root / "work" / "a.exe"))

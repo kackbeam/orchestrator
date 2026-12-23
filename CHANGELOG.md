@@ -1,7 +1,16 @@
 # Changelog
 
-## Unreleased
+## What's new in 1.7
 
+- **The cheat guard now works for file names with æ, ø or å.** Git wrote such names as codes, so the guard did not find the
+  file: a test that was turned off or emptied there went through unnoticed.
+- **A change to such a file after a passed test is tested again.** The earlier test result could be reused, and the change was
+  committed without having been tested.
+- **A test renamed to something that is not a test is caught,** and counts as a deleted test: you decide. A renamed test
+  that lost all its checks is caught too.
+- **Craft Anything:** a relative path out of the project folder is refused whatever the parameter is called.
+- **The test review gets a new test file once,** not twice (the file and then every line again as a diff), which saves tokens.
+- **A web request with an unexpected body** no longer breaks off without an answer.
 - **Only one project runs at a time.** The choice **Kør samtidig** (run side by side) is gone. Press ▶ Start while another project
   runs, and you can pause the other one first; the new one then starts by itself. The project queue works as before.
   `python orchestrator.py run` in a terminal is refused while another project runs.

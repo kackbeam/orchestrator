@@ -150,6 +150,42 @@ class GuardCheckTest(unittest.TestCase):
             self.write("tests/test_app.py", text)
             self.assertEqual(self.found(), [], text)
 
+    def test_a_file_name_with_danish_letters(self):
+        self.write("tests/test_måling.py", self.TEST)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "more")
+        self.write("tests/test_måling.py", "import pytest\n\ndef test_f():\n    pytest.skip('x')\n")
+        found = self.found(["tests/test_måling.py"])
+        self.assertIn('tests/test_måling.py: ' + o.GUARD_WEAK + ': "pytest.skip(\'x\')"', found)
+        self.assertFalse([f for f in found if "\\" in f], found)
+
+    def test_a_file_with_danish_letters_changed_after_the_test_passed(self):
+        st = SimpleNamespace(proj=self.root)
+        self.write("mål.py", "x = 1\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "more")
+        self.write("mål.py", "x = 2\n")
+        passed = o.tree_fingerprint(st)
+        self.write("mål.py", "x = 3\n")
+        self.assertNotEqual(o.tree_fingerprint(st), passed)     # else the old test result would be reused
+
+    def test_a_test_renamed_away(self):
+        (self.root / "tests/test_app.py").rename(self.root / "old_app.py")
+        found = self.found(["app.py"])
+        self.assertEqual(found, ["testfil slettet (omdøbt væk): tests/test_app.py -> old_app.py"])
+        ana = {"trusted": True, "verdict": "commit", "confidence": "høj", "cut": False, "by": "J", "message_to_worker": ""}
+        self.assertTrue(o.guard_doubt({}, found, ana))      # the user decides, as for a deleted test
+        self.assertEqual(self.found(), ["testfil i opgavens filer er omdøbt væk: tests/test_app.py -> old_app.py"])
+
+    def test_a_renamed_test_that_lost_its_checks(self):
+        body = "".join(f"# line {i}\n" for i in range(20))
+        self.write("tests/test_app.py", body + self.TEST)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "more")
+        (self.root / "tests/test_app.py").unlink()
+        self.write("tests/test_new.py", body + "from app import f\n\ndef test_f():\n    f(1)\n")
+        self.assertIn(f"tests/test_new.py: {o.GUARD_WEAK}: alle dens tjek er fjernet", self.found(["tests/test_app.py", "tests/test_new.py"]))
+
     def test_words(self):
         for line in ("use_mock = True", "x = useMock()", "fake_data = 1", "class MockSensor: pass", "# temporary debug hack", "tmp_debug = 1",
                      "# temp fix", "# debug, temporary", "# midlertidig debugkode"):
