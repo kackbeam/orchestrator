@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Hermes as worker stays on the local model.** Without a chosen model it ran on Hermes' own default, which can be a cloud
+  model; now it is `qwen4-35b-64k` through Ollama, and Hermes is told to use Ollama. The prompts also give the context of
+  Hermes' model, not of the model chosen for dsh.
 - **The Live tab shows the tool call in the card's header.** Each model call's card shows its newest tool call under the title,
   and the header stays in view while a long answer scrolls past it.
 - **Qwen4 35B reads images, and now videos too.** The worker's image tool uses `qwen4-35b` in place of `qwen2.5vl:7b`; a video

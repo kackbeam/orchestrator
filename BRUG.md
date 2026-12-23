@@ -88,7 +88,7 @@ python orchestrator.py web <projekt>
 | `ORCH_WORKER_TIMEOUT_MIN` | 150 (dsh, claude) / 90 (hermes) | Maks. minutter pr. worker-forsøg. En dsh-worker, der er ved at skrive, får en tredjedel mere (mindst 10 min) én gang |
 | `ORCH_SLOW_WAIT_S` | 60 | Venter en cloud-model så mange sekunder med sit første output fire kald i træk, flyttes opgaven til en anden model (gratis cloud, lokal Strata, til sidst DeepSeek), og forsøget tæller ikke med. `0` = aldrig |
 | `ORCH_CLAUDE_WORKER_MODEL` | `opus` | Model til `--worker claude`: `opus` eller `haiku` |
-| `ORCH_WORKER_CONTEXT_K` | 256 (dsh) / 64 (hermes) / 200 (claude) | Workerens kontekst i k tokens, som prompterne oplyser |
+| `ORCH_WORKER_CONTEXT_K` | den valgte models egen, ellers 256 (dsh) / 64 (hermes) / 200 (claude) | Workerens kontekst i k tokens, som prompterne oplyser |
 | `ORCH_DSH_MODEL_TIMEOUT_MIN` | 60 | Maks. minutter pr. modelkald fra dsh til Ollama (via live-proxyen) |
 | `ORCH_BRIDGE_MAX_RUNS` | 20 | Maks. testkørsler uden sandkasse pr. worker-forsøg |
 | `ORCH_BRIDGE_WAIT_S` | 540 | Sekunder hjælperen venter på en testkørsel |
@@ -96,7 +96,8 @@ python orchestrator.py web <projekt>
 | `ORCH_DEEPSEEK_MODEL` | `deepseek-flash` | Model til `--planner deepseek` |
 | `ORCH_LOCAL_MODEL` | `qwen4-35b-64k:latest` | Model til `--planner local` |
 | `ORCH_CONTEXT_MAX` | fra Ollama | Kontekstvinduets størrelse i live-visningen |
-| `ORCH_HERMES_MODEL` | Hermes' standardmodel | Model til `--worker hermes` (fx `qwen4-35b-64k`) |
+| `ORCH_HERMES_MODEL` | `qwen4-35b-64k:latest` | Model til `--worker hermes` |
+| `ORCH_HERMES_PROVIDER` | Ollama i Hermes' `config.yaml` | Udbyderen, Hermes skal bruge til modellen, med navnet fra `config.yaml` |
 | `DSH_CMD` | dsh.cmd i DeepSeek Harness | Sti til dsh |
 
 ## Bemærk
@@ -109,8 +110,8 @@ python orchestrator.py web <projekt>
   hele budgettet, og kompakteringen fejlede med "no text summary content".
 - Har du rettet i `orchestrator.py`, skal en kørende orchestrator genstartes: Python
   læser scriptet ved start. Alt ligger i `.orch\plan.json`, så den fortsætter, hvor den slap.
-- Hermes-workeren bruger Hermes' egen konfiguration (`~\AppData\Local\hermes\config.yaml`,
-  model `qwen4-35b-64k` via Ollama). I `-z`-tilstand godkender Hermes selv alle
+- Hermes-workeren bruger Hermes' egen konfiguration (`~\AppData\Local\hermes\config.yaml`), men
+  modellen vælges her: `qwen4-35b-64k` via Ollama, uanset hvilken model Hermes selv står til. I `-z`-tilstand godkender Hermes selv alle
   kommandoer. Tokenforbrug pr. opgave skrives til `.orch\logs\*.usage.json`.
 - DeepSeek-kontoen (login) virker ikke i headless. Det er en begrænsning i dsh.
 - Kør ikke en dsh-chat på den samme lokale model samtidig. Ollama sætter

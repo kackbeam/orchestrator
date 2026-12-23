@@ -7979,7 +7979,7 @@ const SET = [
   ["claude_worker_model", "🟠", "Claude-model som worker", "seg", [["opus","Opus"],["haiku","Haiku"]], "Kun med worker = Claude. Opus er stærkest, Haiku er hurtigst og bruger mindst af abonnementet. Standard: Opus."],
   ["cloud", "☁️", "Cloud-worker", "seg", [["auto","Til"],["off","Fra"],["only","Kun sky"]], "Til: svære opgaver og efter 2 fejl. Koster API-kredit. Med Claude som worker bruges skyen kun til reviews."],
   ["🤖", "Modeller"],
-  ["hermes_model", "🪶", "Lokal model til Hermes", "ollama", null, ""],
+  ["hermes_model", "🪶", "Lokal model til Hermes", "ollama", null, "Kun med worker = Hermes. Standard: Qwen4 35B · 64k."],
   ["deepseek_model", "🧠", "Planlægger-model (DeepSeek)", "deepseek", null, "Standard: DeepSeek Flash."],
   ["nvidia_planner_model", "🧠", "Planlægger-model (NVIDIA)", "nvm", null, "Kun med planlægger = NVIDIA. Standard: Nemotron 3.5 Super."],
   ["gemini_planner_model", "🧠", "Planlægger-model (Gemini)", "gmm", null, "Kun med planlægger = Gemini. Standard: Gemini 3.8 Flash. Kræver GEMINI_API_KEY."],
@@ -8851,7 +8851,7 @@ function mDefault(k){
   if (k === "cloud_model") return {nvidia: "nvidia/nemotron-3.5-super-vl-120b-a12b", gemini: "gemini-3.8-flash"}[cloudProvider()] || "deepseek-flash";
   return {dsh_model: o.dsh_default, deepseek_model: "deepseek-flash", nvidia_planner_model: "nvidia/nemotron-3.5-super-vl-120b-a12b", gemini_planner_model: "gemini-3.8-flash", test_review_gemini_model: "gemini-3.8-flash",
           test_review_nvidia_model: "nvidia/nemotron-3.5-super-vl-120b-a12b", test_review_local_model: "qwen4-35b-64k",
-          local_model: "qwen4-35b-64k"}[k] || "";
+          local_model: "qwen4-35b-64k", hermes_model: "qwen4-35b-64k"}[k] || "";
 }
 function pickHTML(k, kind, v){
   const d = mDefault(k);
@@ -8997,7 +8997,7 @@ function statChips(v, o, run){   // planner, worker and cloud as saved: [picker,
   const plm = pl === "deepseek" ? (v.deepseek_model || "deepseek-flash") : pl === "nvidia" ? (v.nvidia_planner_model || "nvidia/nemotron-3.5-super-vl-120b-a12b") : pl === "gemini" ? (v.gemini_planner_model || "gemini-3.8-flash") : pl === "local" ? (v.local_model || "qwen4-35b-64k") : pl === "claude" ? (v.claude_model || "") : "";
   const cl = v.cloud || (run.cloud_only ? "only" : run.no_cloud ? "off" : "auto");
   // with "kun sky" the local model is not used, so the worker is the cloud model
-  const wm = wk === "claude" ? "claude-" + (v.claude_worker_model || "opus") : cl === "only" ? cloudModelOf(v) : wk === "hermes" ? (v.hermes_model || "") : (v.dsh_model || o.dsh_default || "");
+  const wm = wk === "claude" ? "claude-" + (v.claude_worker_model || "opus") : cl === "only" ? cloudModelOf(v) : wk === "hermes" ? (v.hermes_model || "qwen4-35b-64k") : (v.dsh_model || o.dsh_default || "");
   const mb = x => ` · <b class="mdl">${esc(mDisp(x))}</b>`;
   return [["planner", `🧠 ${esc(PLN[pl] || pl)}${plm ? mb(plm) : ""}`], ["worker", `🛠 ${esc(wk)}${wm ? mb(wm) : ""}`],
     ["cloud", wk === "claude" ? (cl === "off" ? "☁ fra" : "☁ kun til reviews") :

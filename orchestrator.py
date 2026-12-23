@@ -113,8 +113,6 @@ def _apply_settings():
         os.environ["ORCH_CLOUD_ONLY"] = "1"
     elif s.get("cloud") in ("auto", "off"):
         os.environ.pop("ORCH_CLOUD_ONLY", None)
-    if s.get("dsh_model") and s.get("worker") != "claude" and not os.environ.get("ORCH_WORKER_CONTEXT_K"):
-        os.environ["ORCH_WORKER_CONTEXT_K"] = str(dsh_model_context_k(s["dsh_model"]))
     return s
 
 
@@ -151,9 +149,11 @@ MAX_ATTEMPTS = 2
 WORKER = "dsh"  # or "hermes" or "claude"; set from --worker
 # After this many failed attempts at one task, the next attempt runs on Claude Code (claude -p,
 # the user's subscription) instead of dsh. 0 = never.
-# Context window of the worker model in k tokens: dsh headless runs qwen4-35b-256k,
-# Hermes runs qwen4-35b-64k. Override with ORCH_WORKER_CONTEXT_K.
+# Context window of the worker model in k tokens, when no model is chosen: dsh headless runs qwen4-35b-256k,
+# Hermes HERMES_MODEL. A chosen model has its own (worker_ctx_k). Override with ORCH_WORKER_CONTEXT_K.
 WORKER_CONTEXT_K = {"dsh": 256, "hermes": 64, "claude": 200}
+# Always named to Hermes: its own default is whatever the user last chose there, and that can be a cloud model.
+HERMES_MODEL = "qwen4-35b-64k:latest"
 # Task size the planner aims for, per worker: (tool calls, files, timeout in minutes).
 # Bigger tasks on the 256k model also need more time; ORCH_WORKER_TIMEOUT_MIN overrides.
 TASK_SIZE = {"dsh": (30, 5, 150), "hermes": (15, 3, 90), "claude": (30, 5, 150)}
@@ -282,7 +282,7 @@ def worker_model_name():
     if WORKER == "claude":
         return claude_worker_label()
     if WORKER == "hermes":
-        return os.environ.get("ORCH_HERMES_MODEL") or "standard"
+        return os.environ.get("ORCH_HERMES_MODEL") or HERMES_MODEL
     if os.environ.get("ORCH_DSH_MODEL"):
         return os.environ["ORCH_DSH_MODEL"]
     home = Path(os.environ.get("DSH_HOME") or Path.home() / ".dsh")
@@ -299,7 +299,42 @@ def worker_model_name():
 
 
 def worker_ctx_k():
-    return int(os.environ.get("ORCH_WORKER_CONTEXT_K") or WORKER_CONTEXT_K.get(WORKER, 64))
+    """Context window (k) of the worker that is in use: the model chosen for dsh says nothing about Hermes or Claude."""
+    if os.environ.get("ORCH_WORKER_CONTEXT_K"):
+        return int(os.environ["ORCH_WORKER_CONTEXT_K"])
+    if WORKER == "hermes":
+        return dsh_model_context_k(worker_model_name())
+    if WORKER == "dsh" and SETTINGS.get("dsh_model"):
+        return dsh_model_context_k(SETTINGS["dsh_model"])
+    return WORKER_CONTEXT_K.get(WORKER, 64)
+
+
+def hermes_provider():
+    """The name Hermes' own config.yaml gives Ollama, or "". Without it Hermes sends a model it does not know to
+    its default provider, which can be in the cloud. ORCH_HERMES_PROVIDER names another one."""
+    if os.environ.get("ORCH_HERMES_PROVIDER"):
+        return os.environ["ORCH_HERMES_PROVIDER"]
+    home = os.environ.get("HERMES_HOME") or (Path(os.environ["LOCALAPPDATA"]) / "hermes" if os.environ.get("LOCALAPPDATA")
+                                             else Path.home() / ".hermes")
+    try:
+        lines = (Path(home) / "config.yaml").read_text(encoding="utf-8-sig").splitlines()
+    except (OSError, ValueError):
+        return ""
+    inside, depth, name = False, None, ""
+    for l in lines:
+        m = re.match(r"( *)([^\s#][^:]*):(?:\s+(.*))?$", l)
+        if not m:
+            continue
+        ind, key, val = len(m[1]), m[2].strip("'\" "), m[3] or ""
+        if ind == 0:
+            inside, depth = key == "providers", None
+        elif inside:
+            depth = depth or ind   # the first name under providers: sets the indentation of the others
+            if ind == depth:
+                name = key
+            elif key in ("api", "base_url", "url") and re.search(r"//(?:localhost|127\.0\.0\.1):11434\b", val):
+                return name
+    return ""
 
 
 def with_ctx(text):
@@ -3976,12 +4011,16 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
     if WORKER == "hermes":
         # One-shot mode: prints only the final answer; approvals are bypassed.
         cmd = ["hermes", "-z", prompt, "--in", str(st.proj),
-               "--usage-file", str(log(".usage.json"))]
-        if os.environ.get("ORCH_HERMES_MODEL"):
-            cmd += ["-m", os.environ["ORCH_HERMES_MODEL"]]
-            level = local_level() if worker_effort() else None
-            if level:
-                cmd += ["--reasoning", level]
+               "--usage-file", str(log(".usage.json")), "-m", worker_model_name()]
+        provider = hermes_provider()
+        if provider:
+            cmd += ["--provider", provider]
+        else:
+            say("    ⚠ Ollama står ikke i Hermes' config.yaml, så Hermes vælger selv, hvor modellen kører. "
+                "Det kan være i skyen. Sæt ORCH_HERMES_PROVIDER for at vælge.")
+        level = local_level() if worker_effort() else None
+        if level:
+            cmd += ["--reasoning", level]
     else:
         # --json: stdout becomes an NDJSON event stream (session, status, text,
         # thinking, tool_call, tool_result, final/error) that we show live.
