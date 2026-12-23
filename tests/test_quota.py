@@ -36,11 +36,24 @@ class Quota(unittest.TestCase):
 
     def move(self, pool, pick, fallback, **env):
         with mock.patch.object(o, "cloud_pool", return_value=pool), mock.patch.object(o, "mark_cloud_down") as down, \
+             mock.patch.object(o, "notify"), \
              mock.patch.object(o, "pick_cloud", return_value=(pick, [])), mock.patch.dict(os.environ, env), \
              mock.patch.object(o, "cloud_fallback", return_value=fallback) as back:
             if not env:
                 os.environ.pop("ORCH_NO_FALLBACK", None)
             return o.leave_quota_cloud(SimpleNamespace(), QUOTA), down, back
+
+    def test_important_messages_are_kept_for_the_web_page(self):
+        import webview
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(o, "SPENT_FILE", Path(d) / "spent.json"), \
+             mock.patch.object(o, "notify_target", return_value=None):
+            o.notify("skiftede model", 3, "error")
+            o.notify("milepæl færdig", 3, "done")
+            o.notify("skiftede model", 3, "error")
+            o.notify("budget brugt", 4, "budget")
+            self.assertEqual([n["msg"] for n in webview.recent_notices(Path(d))], ["budget brugt", "skiftede model"])
+            with mock.patch.object(webview.time, "time", return_value=4e9):
+                self.assertEqual(webview.recent_notices(Path(d)), [])
 
     def test_the_pool_is_used_before_deepseek(self):
         moved, down, back = self.move([1], ("gemini", "other", "why"), True)

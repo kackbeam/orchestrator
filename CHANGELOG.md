@@ -6,6 +6,8 @@
   and the header stays in view while a long answer scrolls past it.
 - **Qwen4 35B reads images, and now videos too.** The worker's image tool uses `qwen4-35b` in place of `qwen2.5vl:7b`; a video
   is read as 8 frames, without sound. An already loaded Qwen4 is used as it is, and Strata frees the graphics card meanwhile.
+- **Important messages in the bottom bar.** A model switched because of its quota, a provider that is down, the used-up budget
+  and loops are shown large for 12 hours, or until you tap them away.
 - **A quieter bottom bar.** It shows the milestone's passed tasks and estimated time left, and the task's time and attempt; planner and worker, context, speed and cost are gone from it.
 - **A used-up quota (429) now moves the task to another model.** The error was missed when the worker had already answered or
   changed files, and the attempt counted against the task. It now goes to another model of the pool, else to DeepSeek.

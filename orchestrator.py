@@ -445,9 +445,31 @@ def _send_push(msg, priority, cat, actions=None):
         return False
 
 
+NOTICE_CATS = {"error", "budget", "loop", "long"}   # also shown large in the web page's bottom bar
+
+
+def keep_notice(msg):
+    """Remember an important message in .orch/NOTICES.json for the web page, which shows it for some hours."""
+    if not SPENT_FILE:
+        return
+    f = SPENT_FILE.parent / "NOTICES.json"
+    try:
+        old = json.loads(f.read_text(encoding="utf-8")) if f.exists() else []
+    except (OSError, ValueError):
+        old = []
+    kept = [n for n in old if isinstance(n, dict) and n.get("msg") != msg[:200]]
+    try:
+        f.write_text(json.dumps((kept + [{"at": round(time.time()), "msg": msg[:200]}])[-10:], ensure_ascii=False),
+                     encoding="utf-8")
+    except OSError:
+        pass
+
+
 def notify(msg, priority=4, cat="info", actions=None):
     """Send a short push message, as the web page's push choices allow. Never raises:
     a failed push must not stop the run. cat: question, error, done, long, loop, budget, test."""
+    if cat in NOTICE_CATS:   # the web page shows these whether or not push is set up
+        keep_notice(msg)
     if not notify_target():
         return False
     p = push_prefs()
@@ -736,8 +758,10 @@ def cloud_fallback(st, why):
     if CLOUD_PROVIDER != "deepseek":
         return False
     CLOUD_FELL_BACK = True
+    quota = QUOTA_RE.search(why or "")
     say(f"  🔀 {old} svarer ikke ({_short(why, 140)}): cloud-workeren kører på DeepSeek resten af kørslen")
-    notify(f"🔀 {old} er nede ({_short(why, 90)}). Skiftede til DeepSeek resten af kørslen.", 4, "error")
+    notify(f"🔀 {old} løb tør for kvote. Skiftede til DeepSeek (koster penge) resten af kørslen." if quota else
+           f"🔀 {old} er nede ({_short(why, 90)}). Skiftede til DeepSeek resten af kørslen.", 4, "error")
     return True
 
 
@@ -839,6 +863,8 @@ def choose_cloud(st):
             if err is None and not use_cloud(st, provider, model):
                 err = "kunne ikke starte"
             if err is not None:
+                if QUOTA_RE.search(err):
+                    notify(f"🔀 {model} er løbet tør for kvote. Bruger en anden model fra puljen.", 3, "error")
                 mark_cloud_down(st, provider, model, err)
                 say(f"  ☁ {model} kan ikke bruges nu ({_short(err, 120)}), prøver den næste")
                 continue
@@ -5227,9 +5253,14 @@ def leave_quota_cloud(st, why):
         return False
     if cloud_pool():
         mark_cloud_down(st, CLOUD_PROVIDER, CLOUD_MODEL, why)
-        if pick_cloud((CLOUD_PROVIDER, CLOUD_MODEL))[0]:
+        pick = pick_cloud((CLOUD_PROVIDER, CLOUD_MODEL))[0]
+        if pick:
+            notify(f"🔀 {CLOUD_MODEL} løb tør for kvote. Skiftede til {pick[1]}.", 3, "error")
             return True
-    return cloud_fallback(st, why)
+    if cloud_fallback(st, why):
+        return True
+    notify(f"⛔ {CLOUD_MODEL} er løbet tør for kvote, og der er ingen anden model at skifte til.", 4, "error")
+    return False
 
 
 CLOUD_INFRA_STREAK = 0   # cloud attempts in a row that never got going

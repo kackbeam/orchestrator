@@ -498,6 +498,7 @@ def project_state(orch):
         "goal": str(plan.get("goal") or "")[:20000],
         "user_note": user_note(orch).strip(),
         "cloud_usd": spent.get("usd"),
+        "notices": recent_notices(orch),
         "planner_context": read_json(orch / "logs" / "planner-context.json") or None,
         "task_spent": {"id": spent.get("task_id"), "usd": spent.get("task_usd")},
         "timeout_min": _timeout_min(orch, run),
@@ -588,6 +589,17 @@ def vision_info():
     except Exception:
         have = None
     return {"chosen": vision_choice(), "models": [{"name": m, "missing": have is not None and m not in have} for m in VISION_MODELS]}
+
+
+NOTICE_HOURS = 12
+
+
+def recent_notices(orch):
+    """The important messages of the last hours (orchestrator.keep_notice), newest first."""
+    data = read_json(orch / "NOTICES.json")
+    limit = time.time() - NOTICE_HOURS * 3600
+    return [n for n in reversed(data if isinstance(data, list) else [])
+            if isinstance(n, dict) and isinstance(n.get("msg"), str) and (n.get("at") or 0) > limit]
 
 
 def orch_info(orch):
@@ -4470,6 +4482,9 @@ details.ti li::marker{color:#5d6470}
 footer{display:flex;gap:8px;align-items:center;padding:8px 12px;padding-bottom:max(8px,env(safe-area-inset-bottom));
   border-top:1px solid var(--line);background:var(--panel);font-size:12.5px;color:var(--dim)}
 footer .sp{flex:1}
+#note{flex:0 1 auto;min-width:0;text-align:left;font:600 15px/1.35 system-ui,sans-serif;color:#ffe08a;background:#3d3418;
+  border:1px solid #7a6520;border-radius:10px;padding:7px 12px;cursor:pointer}
+#note[hidden]{display:none} #note small{margin-left:8px;font-weight:400;font-size:12px;color:#c9b56a;white-space:nowrap}
 #foot{display:flex;flex-wrap:wrap;gap:5px;min-width:0}
 footer #pause{white-space:nowrap;flex:none}
 /* phone: the few chips may take two rows beside the buttons, so none of them is hidden */
@@ -4477,6 +4492,7 @@ footer #pause{white-space:nowrap;flex:none}
   footer{padding:6px 8px;padding-bottom:max(6px,env(safe-area-inset-bottom));gap:6px}
   footer .sp{display:none}
   #foot{flex:1;gap:3px 5px}
+  footer{flex-wrap:wrap} #note{order:-1;flex:0 0 100%;font-size:14px}
   footer #pause{padding:8px 11px;font-size:13.5px}
 }
 /* wide screens: keep reading width sane instead of stretching cards across the monitor */
@@ -5168,7 +5184,7 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
       <button class="pri" id="setsave" disabled>Gem</button></div></div></div>
   <button id="jump">↓ nyeste</button>
 </main>
-<footer><div id="foot">–</div><span class="sp"></span><button id="wishb" title="Ønsk en ny funktion: planlæggeren tager den med i næste milepæl">💡 Ønske</button><button id="tipb" title="Send en besked til workeren">📝 Tip</button><button class="warn" id="pause">⏸ Pause</button><button class="warn" id="kill" style="display:none">⛔ Nødstop</button></footer>
+<footer><div id="foot">–</div><button id="note" type="button" hidden></button><span class="sp"></span><button id="wishb" title="Ønsk en ny funktion: planlæggeren tager den med i næste milepæl">💡 Ønske</button><button id="tipb" title="Send en besked til workeren">📝 Tip</button><button class="warn" id="pause">⏸ Pause</button><button class="warn" id="kill" style="display:none">⛔ Nødstop</button></footer>
 <div id="toast"></div>
 <div id="mback"></div>
 <div id="gsheet"><span class="qgrab"></span><div class="mh"><b id="gtitle"></b><button id="gclose">✕</button></div><div id="gbody"></div></div>
@@ -6734,7 +6750,19 @@ function renderFoot(s){
   lstat = {ctx, tps};
   if (s.live && s.running && s.live.age > 120) chip(`📡 ${ago(s.live.age)}`, "hi", "intet nyt fra modellen i et stykke tid");
   $("#foot").innerHTML = c.join("") || "–";
+  renderNotice(s);
 }
+let noticeAt = 0;   // the shown message's time; a tap hides it and everything older
+function renderNotice(s){
+  const seen = +localStorage.orchNoticeSeen || 0, list = (s.notices || []).filter(n => n.at > seen), e = $("#note");
+  e.hidden = !list.length;
+  if (!list.length) return;
+  if ($("#foot").textContent === "–") $("#foot").textContent = "";   // no dash beside a message
+  noticeAt = list[0].at;
+  e.innerHTML = `${esc(list[0].msg)}<small>kl. ${hhmm(list[0].at)}${list.length > 1 ? ` · ${list.length - 1} mere` : ""} · ✕</small>`;
+  e.title = "Tryk for at skjule";
+}
+$("#note").onclick = () => { localStorage.orchNoticeSeen = noticeAt; if (state) renderNotice(state); };
 
 const MSTAT = {approved: "i gang", proposed: "venter på godkendelse", done: "færdig", review: "review"};
 function shortTitle(t, n){ return String(t || "").replace(new RegExp("^M" + n + "\\s*[–—:-]\\s*"), ""); }
