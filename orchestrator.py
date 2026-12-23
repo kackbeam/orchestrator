@@ -54,6 +54,16 @@ def settings_file():
     return Path(p).resolve() / ".orch" / "settings.json" if p else None
 
 
+def picked_settings():
+    """The saved settings this run starts with, so the web page can tell that another model has been chosen since."""
+    f = settings_file()
+    try:
+        data = json.loads(f.read_text(encoding="utf-8")) if f else {}
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def settings_sig():
     import hashlib
     f = settings_file()
@@ -2579,7 +2589,7 @@ def start_log_copy(st, args):
             old.unlink()
         info = {"pid": os.getpid(), "started": time.time(), "worker": args.worker,
                 "planner": args.planner, "cloud_only": bool(args.cloud_only or CLOUD_ONLY),
-                "no_cloud": bool(args.no_cloud), "settings": SETTINGS_SIG}
+                "no_cloud": bool(args.no_cloud), "settings": SETTINGS_SIG, "picked": picked_settings()}
         tmp = st.dir / "RUN.tmp"
         tmp.write_text(json.dumps(info), encoding="utf-8")
         os.replace(tmp, st.dir / "RUN.json")

@@ -91,7 +91,7 @@ flowchart TD
    instructions (**🧭 Stående instrukser** under ⚙ › Kørsel, saved in `.orch/USER_NOTE.txt`) are
    included every time.
 2. **Approval.** You answer yes, stop, or write corrections, and it plans again.
-3. **Execution.** Each task runs in a new worker session with an empty context.
+3. **Execution.** Each task runs in a new worker session with an empty context. With the dsh worker, the worker can send a helper subagent with its own empty context to look something up in many files; its model calls show in Log and Live with 🧩, and at most one runs at a time locally (up to three in the cloud).
 4. **Test.** The orchestrator runs the test itself. If it passes, the changes are reviewed
    and committed.
 5. **Failure.** The worker gets a new attempt with the test failure. If it fails again, a
@@ -117,11 +117,11 @@ left off.
 |---|---|
 | 🧭 **Milestone by milestone** | The planner only plans the next step and uses what actually happened. |
 | 🧪 **The test decides** | A task is only done when the orchestrator's own run of the test passes. If the worker just passed it via the test bridge and nothing changed since, that run is reused. |
-| 🔁 **Retries and escalation** | After 2 local failures, the cloud worker can take over and build on the changes. If Claude Code is installed, Claude can also take over (default after 3 failures, chosen under ⚙). |
+| 🔁 **Retries and escalation** | After 2 local failures, the cloud worker can take over and build on the changes. If Claude Code is installed, Claude can also take over (default after 3 failures, chosen under ⚙). A new attempt gets a handover made from the previous attempt's log (files changed and read, last commands, last words and what is uncommitted), without a model call. |
 | ☁️ **Local, cloud or mixed** | Ollama or [Strata](#strata-as-local-worker) model locally, DeepSeek in the cloud, NVIDIA NIM or Google Gemini as cloud worker or planner, or cloud only (`--cloud-only`). If NVIDIA or Gemini is down, the cloud worker switches to DeepSeek for the rest of the run. If a cloud model makes the worker wait a minute or more several calls in a row, the task moves to another free cloud model, then local Strata, and only then paid DeepSeek. A cloud model whose quota is used up (HTTP 429) likewise moves the task to another model from the pool, else DeepSeek, and the attempt does not count. |
 | 🟠 **Claude Code as worker** | Choose Claude (Opus or Haiku) as the worker for every task: it runs on your Claude subscription, with no API cost. DeepSeek is then only used for reviews. If the subscription limit is reached, the run waits; if Claude isn't signed in, it asks you. |
 | 🕵️ **Cheat guard** | Stops if test files are changed without permission, a test is deleted (also one the task lists) or renamed away, turned off or loses all its checks, or diagnostic/mock code shows up. A judge (the planner, or Claude when the planner is local) settles the clear cases itself: it commits or sends the change back without waiting for you, and asks you in doubt. |
-| 🔍 **Review** | New tests are reviewed as soon as they pass, while the worker still has the task in mind, by DeepSeek, NVIDIA, Gemini or a local model. In reverse engineering projects the analysis reports are reviewed against the code too (on in new projects). A cloud model also reviews every finished milestone and a worker that goes in circles. |
+| 🔍 **Review** | New tests are reviewed as soon as they pass, while the worker still has the task in mind, by DeepSeek, NVIDIA, Gemini or a local model. In reverse engineering projects the analysis reports are reviewed against the code too (on in new projects). A cloud model also reviews every finished milestone and a worker that goes in circles. A finding only counts as important if it says when the problem happens; the milestone review also gets the changed files in full, as far as there is room. |
 | 🔧 **New work or repairs** | The Plan tab shows how much of the time went to new work and how much to repairing earlier work. After two repair milestones in a row the planner is told to move the goal forward, and you are warned if it doesn't. |
 | ⭐ **Worker score** | After each milestone the worker model gets a short review and a 1–10 score, shown in the Plan tab with the counted facts behind it, in the question when the milestone is done, and under ⚙ (models in practice) with each milestone's score and review in a foldable list. Claude grades it by default (`ORCH_WORKER_SCORE`, or under ⚙); a project that keeps everything local gets a score calculated from the numbers. The judge sees the worker's whole summary and is told when nobody reviewed the work; scores from unreviewed milestones are kept apart from reviewed ones in the average, and a calculated score only counts for a model no judge has graded. The model's average across all projects is shown next to it in the worker lists. The **⭐ Reviews** tab lists every model's scores with every review across all projects, newest first, filtered by model, project or scores under 6. |
 | 🎓 **Learned rules** | When the test review, or the report review in reverse engineering projects, keeps sending the worker model's tasks back for the same kind of fault (at least three tasks from two milestones), or the same weakness shows up in the model's review in at least two milestones, a short rule against it is suggested. A rule may sharpen one of the worker's fixed rules, but never loosen one; a rule that names a file, an identifier or a milestone from a single project is refused. A rule is only used after you approve it under 🎓 Lærte regler on the Orchestrator tab, then follows the model into every project, regardless of context size. A rule from the test reviews shows how many tasks were sent back before and after it; the other kind shows the model's average score before and after, comparing only milestones of the same kind (with or without a review). Turned off under ⚙ → Kontrol; the model test never uses them. |
@@ -304,7 +304,9 @@ running and shows all projects. The interface is in Danish.
   with the thinking levels it allows, and for the worker its average
   score across all projects with the number of milestones (⭐ 7,5 (4)). The worker pill also shows
   the worker's speed on its last model call, e.g. ⚡ 42 tok/s – with ≈ in front when it is
-  approximate or comes from the speed test. Next to the pills is a **☁ Kun sky** (cloud only)
+  approximate or comes from the speed test. If you choose another worker or model while a run
+  is going, a ⏳ badge below the pill shows the chosen one until the run uses it from the next
+  task. Next to the pills is a **☁ Kun sky** (cloud only)
   switch, when Claude is not the worker: it sends every task to the cloud, or back to the
   local model, and the choice is used from the next task. On the
   right of the card are five rings that fill like a gauge: the filled part runs green →
@@ -629,6 +631,7 @@ key's project, Google charges for the calls; see the usage page in Google AI Stu
 | `orchestrator.py` | The orchestrator itself: commands, planning, worker, test, guard, review and commit. |
 | `report_review.py` | Review of the analysis reports in reverse engineering projects: compares the conclusions with the methods they name. |
 | `craft_proxy.py` | Filter between the worker and Craft Anything: only reading tools, only files in the project folder. |
+| `attempt_notes.py` | The handover to a task's next attempt: what the previous attempt changed, read, ran and wrote, read from its log. |
 | `amiga.py` | Amiga disks and programs for reverse engineering: reads files from an .adf disk image and rewrites Amiga programs as ELF for Ghidra. |
 | `webview.py` | The web view (one Python module with HTML, CSS and JS built in). |
 | `infopanel.py` | The two info panels on a computer: reads status, attempts, the next tasks and whether the user must act from the project's files; the planner writes the explanation in plain Danish. |

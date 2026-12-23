@@ -60,6 +60,15 @@ class Quota(unittest.TestCase):
         self.assertEqual(o.price_text(0.0, "gemini"), "pris ukendt")
         self.assertEqual(o.price_text(0.1234, "deepseek"), "ca. $0.123")
 
+    def test_a_worker_chosen_during_a_run_is_reported_until_the_run_uses_it(self):
+        import json, webview
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "settings.json").write_text(json.dumps({"dsh_model": "b", "review_tests": "0"}), encoding="utf-8")
+            self.assertIsNone(webview.worker_next(Path(d), {}))
+            self.assertIsNone(webview.worker_next(Path(d), {"picked": {"dsh_model": "b"}}))
+            n = webview.worker_next(Path(d), {"picked": {"dsh_model": "a"}})
+            self.assertEqual((n["changed"], n["dsh_model"]), (["dsh_model"], "b"))
+
     def test_the_pool_is_used_before_deepseek(self):
         moved, down, back = self.move([1], ("gemini", "other", "why"), True)
         self.assertTrue(moved)

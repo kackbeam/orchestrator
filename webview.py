@@ -515,6 +515,7 @@ def project_state(orch):
         "timeout_min": _timeout_min(orch, run),
         "settings_pending": bool(running and run.get("settings", "") != settings_sig(orch)),
         "sky_only": sky_only(orch, run if running else {}),
+        "worker_next": worker_next(orch, run) if running else None,
         "now": time.time(),
     }
 
@@ -1197,6 +1198,19 @@ def sky_only(orch, run):
     if (s.get("worker") or run.get("worker")) == "claude":
         return None
     return s["cloud"] == "only" if s.get("cloud") else bool(run.get("cloud_only"))
+
+
+WORKER_KEYS = ("worker", "cloud", "cloud_provider", "cloud_model", "dsh_model", "claude_worker_model")
+
+
+def worker_next(orch, run):
+    """The worker choice saved since the run started: {changed: [keys], and the saved values}; None if the same."""
+    then = run.get("picked")
+    if not isinstance(then, dict):
+        return None
+    now = read_json(orch / "settings.json") or {}
+    changed = [k for k in WORKER_KEYS if str(now.get(k) or "") != str(then.get(k) or "")]
+    return {"changed": changed, **{k: str(now.get(k) or "") for k in WORKER_KEYS}} if changed else None
 
 
 def settings_sig(orch):
@@ -3762,6 +3776,10 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #hpw .sky u::after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:#dfe5ec;transition:left .15s}
 #hpw .sky.on u{background:#3b82c4} #hpw .sky.on u::after{left:14px}
 #hpw .pw i{font-style:normal;font-size:10px;color:#6b7380}
+#hpw .pwc{display:inline-flex;flex-direction:column;align-items:flex-end;gap:3px;min-width:0}
+#hpw:has(.pnext){align-items:flex-start} #hpw .pwc>button.pw{max-width:100%}
+#hpw button.pw.pnext{display:block;max-width:100%;box-sizing:border-box;text-overflow:ellipsis;padding:1px 8px;font-size:11px;text-align:center;white-space:nowrap;color:#ffe08a;
+  background:#3d3418;border-color:#7a6520}
 #hpw .pw .tps{margin-left:4px;padding-left:7px;border-left:1px solid #3a404c;color:#f2c84b;font-weight:600;font-variant-numeric:tabular-nums}
 #qpick{position:fixed;inset:0;z-index:60;display:none;background:#0008;align-items:flex-start;justify-content:center;padding-top:70px}
 #qpick.on{display:flex}
@@ -3778,6 +3796,9 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 @media (max-width:640px){ #qpick .qr{gap:7px} #qpick .qo em{min-width:78px} #qpick .qo small{max-width:88px;text-align:right} }
 #qpick .qo em{font-style:normal;font-size:12px;font-weight:600;min-width:86px;text-align:right;color:var(--green);font-variant-numeric:tabular-nums} #qpick .qo em.slow{color:var(--amber)} #qpick .qo em.bad{color:#ff9b9b;font-weight:400}
 @media (max-width:640px){ #hpw{font-size:11.5px;gap:3px} #hpw .pw,#hpw button.pw{padding:2px 7px} #hpw .lb{display:none} }
+/* phone: the squeezed worker button is too narrow for the chosen model's name, so it gets the whole row below */
+@media (max-width:640px){ #hpw:has(.pnext){position:relative;padding-bottom:22px;margin-bottom:-12px}
+  #hpw button.pw.pnext{position:absolute;left:5px;right:5px;top:29px;max-width:none} }
 #pj{position:fixed;left:0;right:0;top:0;z-index:41;max-height:85vh;overflow:auto;background:var(--panel);
   border-bottom:1px solid var(--line);border-radius:0 0 16px 16px;padding:12px 12px 14px;
   padding-top:max(12px,env(safe-area-inset-top));transform:translateY(-105%);visibility:hidden;
@@ -6629,18 +6650,35 @@ async function infoPoll(){
 setInterval(infoPoll, 5000);
 INFO_PC.addEventListener("change", infoPoll);
 infoPoll();
+// The worker chosen but not yet in use, as a short name; "" when the choice has not changed.
+function nextWorker(n){
+  if (!n) return "";
+  const has = k => n.changed.includes(k);
+  if (n.worker === "claude") return has("worker") || has("claude_worker_model") ? "🟠 " + niceModel(n.claude_worker_model || "claude") : "";
+  const cloud = () => "☁ " + (n.cloud_model ? niceModel(n.cloud_model) : hcap(n.cloud_provider || "deepseek"));
+  const local = () => "🖥 " + (n.dsh_model ? niceModel(n.dsh_model) : "Lokal");
+  if (n.cloud === "only") return has("cloud") || has("cloud_model") || has("cloud_provider") || has("worker") ? cloud() : "";
+  if (has("dsh_model") || has("worker") || has("cloud")) return local();
+  return has("cloud_model") || has("cloud_provider") ? cloud() : "";
+}
+function fitNext(h){   // at least as wide as the tok/s part of the button above it, wider when the name needs it
+  const n = h.querySelector(".pnext"), t = h.querySelector(".pwc .tps");
+  if (n && t) n.style.minWidth = Math.max(0, Math.round(t.parentNode.getBoundingClientRect().right - t.getBoundingClientRect().left)) + "px";
+}
 function render(s){
   lastRun = s.run || lastRun;
-  { const h = $("#hpw");   // "Planner DeepSeek → Worker Qwen4" in the header
+  { const h = $("#hpw"), nx = s.running && s.run ? nextWorker(s.worker_next) : "";   // "Planner DeepSeek → Worker Qwen4" in the header
     if (h) { const sky = s.sky_only == null ? "" :
         `<button class="pw sky${s.sky_only ? " on" : ""}" role="switch" aria-checked="${!!s.sky_only}" title="${s.sky_only ? "Alle opgaver går til skyen, og den lokale model bruges ikke. Tryk for kun lokal." : "Opgaverne laves lokalt. Tryk for at sende alle til skyen (kan koste penge)."}">☁ Kun sky <u></u></button>`;
       if (s.running && s.run) {
         const pl = PLN[s.run.planner] || hcap(s.run.planner || "");
         const wk = curWorker || (s.run.worker === "claude" ? "🟠 Claude" : s.run.cloud_only ? "☁ Sky" : "🖥 " + niceModel(s.run.worker || ""));
         h.innerHTML = `<button class="pw" data-qp="planner" title="Skift planlægger (gælder fra næste opgave)">🧠 <span class="lb">Planner</span> <b>${esc(pl)}</b> <i>▾</i></button><span class="ar">→</span>` +
-          `<button class="pw" data-qp="worker" title="Skift worker (gælder fra næste opgave)">🛠 <span class="lb">Worker</span> <b>${esc(wk)}</b>${(() => { spdLoad(); const x = workerSpeed(lstat && lstat.tps, liveTps, curModel, spdRes);
-          return x ? `<span class="tps" title="${esc(x.tip)}">⚡ ${x.about ? "≈" : ""}${Math.round(x.v)} tok/s</span>` : ""; })()} <i>▾</i></button>` + sky;
-      } else h.innerHTML = sky; } }
+          `<span class="pwc"><button class="pw" data-qp="worker" title="Skift worker (gælder fra næste opgave)">🛠 <span class="lb">Worker</span> <b>${esc(wk)}</b>${(() => { spdLoad(); const x = workerSpeed(lstat && lstat.tps, liveTps, curModel, spdRes);
+          return x ? `<span class="tps" title="${esc(x.tip)}">⚡ ${x.about ? "≈" : ""}${Math.round(x.v)} tok/s</span>` : ""; })()} <i>▾</i></button>` +
+          (nx && nx !== wk ? `<button class="pw pnext" data-qp="worker" title="Valgt: ${esc(nx)}. Den tages i brug fra næste opgave.">⏳ ${esc(nx)}</button>` : "") + `</span>` + sky;
+      } else h.innerHTML = sky;
+      fitNext(h); } }
   state = s;
   const pill = $("#pill");
   if (!s.running) { pill.className="pill off"; pill.textContent="stoppet"; }

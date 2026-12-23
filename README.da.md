@@ -90,7 +90,7 @@ flowchart TD
    instrukser (**🧭 Stående instrukser** under ⚙ › Kørsel, gemt i `.orch/USER_NOTE.txt`) kommer
    med hver gang.
 2. **Godkendelse.** Du svarer ja, stop eller skriver rettelser, og så planlægger den igen.
-3. **Udførelse.** Hver opgave kører i en ny worker-session med tom kontekst.
+3. **Udførelse.** Hver opgave kører i en ny worker-session med tom kontekst. Med dsh-workeren kan workeren sende en hjælper-subagent af sted med sin egen, tomme kontekst til at lede i mange filer; dens kald vises i Log og Live med 🧩, og der kører højst én ad gangen lokalt (op til tre i skyen).
 4. **Test.** Orchestratoren kører selv testen. Består den, bliver ændringerne gennemgået og
    committet.
 5. **Fejl.** Workeren får et nyt forsøg med testfejlen. Fejler den igen, kan en stærkere
@@ -116,11 +116,11 @@ hvor du slap.
 |---|---|
 | 🧭 **Milepæl for milepæl** | Planlæggeren planlægger kun næste skridt og bruger det, der faktisk skete. |
 | 🧪 **Testen afgør** | En opgave er først færdig, når orchestratorens egen kørsel af testen består. Har workeren lige bestået den via test-broen, og er intet ændret siden, genbruges kørslen. |
-| 🔁 **Nye forsøg og eskalering** | Efter 2 lokale fejl kan cloud-workeren tage over og bygge videre på ændringerne. Er Claude Code installeret, kan Claude også tage over (standard efter 3 fejl, vælges under ⚙). |
+| 🔁 **Nye forsøg og eskalering** | Efter 2 lokale fejl kan cloud-workeren tage over og bygge videre på ændringerne. Er Claude Code installeret, kan Claude også tage over (standard efter 3 fejl, vælges under ⚙). Et nyt forsøg får en overlevering lavet ud fra det forrige forsøgs log (filer rettet og læst, sidste kommandoer, sidste ord og hvad der ligger ucommittet), uden et modelkald. |
 | ☁️ **Lokal, sky eller blandet** | Model i Ollama eller [Strata](#strata-som-lokal-worker) lokalt, DeepSeek i skyen, NVIDIA NIM eller Google Gemini som cloud-worker eller planlægger, eller kun sky (`--cloud-only`). Er NVIDIA eller Gemini nede, skifter cloud-workeren selv til DeepSeek resten af kørslen. Lader en cloud-model workeren vente et minut eller mere flere kald i træk, flyttes opgaven til en anden gratis cloud-model, derefter lokal Strata og først til sidst betalt DeepSeek. Er en cloud-models kvote brugt op (HTTP 429), flyttes opgaven på samme måde til en anden model fra puljen, ellers DeepSeek, og forsøget tæller ikke med. |
 | 🟠 **Claude Code som worker** | Vælg Claude (Opus eller Haiku) som worker til alle opgaver: den kører på dit Claude-abonnement uden API-pris. DeepSeek bruges så kun til reviews. Er abonnementets grænse nået, venter kørslen; mangler login, spørger den. |
 | 🕵️ **Snyd-vagt** | Stopper, hvis testfiler ændres uden lov, en test slettes (også en, opgaven selv nævner) eller omdøbes væk, slås fra eller mister alle sine tjek, eller der dukker diagnose- og mock-kode op. En dommer (planlæggeren, eller Claude når planlæggeren er lokal) afgør selv de klare sager: den committer eller sender ændringen tilbage uden at vente på dig og spørger dig ved tvivl. |
-| 🔍 **Review** | Nye tests gennemgås, så snart de består, mens workeren stadig har opgaven i hovedet, af DeepSeek, NVIDIA, Gemini eller en lokal model. I reverse engineering-projekter gennemgås analyserapporterne også mod koden (til i nye projekter). En cloud-model gennemgår også hver færdig milepæl og en worker, der går i ring. |
+| 🔍 **Review** | Nye tests gennemgås, så snart de består, mens workeren stadig har opgaven i hovedet, af DeepSeek, NVIDIA, Gemini eller en lokal model. I reverse engineering-projekter gennemgås analyserapporterne også mod koden (til i nye projekter). En cloud-model gennemgår også hver færdig milepæl og en worker, der går i ring. Et fund tæller kun som vigtigt, hvis det beskriver, hvornår fejlen sker; milepæls-reviewet får også de ændrede filer i fuld længde, så vidt der er plads. |
 | 🔧 **Nyt arbejde eller reparation** | Plan-fanen viser, hvor meget af tiden der gik til nyt arbejde, og hvor meget til at reparere tidligere arbejde. Efter to reparationsmilepæle i træk får planlæggeren besked på at flytte målet fremad, og du bliver advaret, hvis den ikke gør det. |
 | ⭐ **Worker-karakter** | Efter hver milepæl får worker-modellen et kort review og en karakter fra 1 til 10, vist på Plan-fanen med tallene bag, i spørgsmålet når milepælen er færdig, og under ⚙ (modeller i praksis) med hver milepæls karakter og review i en liste, der kan foldes ud. Claude bedømmer som standard (`ORCH_WORKER_SCORE`, eller under ⚙); et projekt, der kun kører lokalt, får en karakter regnet ud fra tallene. Dommeren ser hele workerens resumé og får at vide, når ingen har reviewet arbejdet; karakterer uden review holdes adskilt fra dem med i gennemsnittet, og en beregnet karakter tæller kun for en model, ingen dommer har bedømt. Modellens gennemsnit på tværs af alle projekter vises ved den i worker-listerne. Fanen **⭐ Reviews** viser hver models karakterer med hvert review på tværs af alle projekter, nyeste først, filtreret efter model, projekt eller karakterer under 6. |
 | 🎓 **Lærte regler** | Når test-reviewet, eller rapport-reviewet i reverse engineering-projekter, bliver ved med at sende worker-modellens opgaver tilbage for den samme slags fejl (mindst tre opgaver fra to milepæle), eller den samme svaghed går igen i modellens review i mindst to milepæle, foreslås en kort regel mod det. En regel må skærpe en af workerens faste regler, men aldrig lempe en; en regel, der nævner en fil, et navn eller en milepæl fra et enkelt projekt, afvises. Reglen bruges først, når du godkender den under 🎓 Lærte regler på Orchestrator-fanen, og følger så modellen i alle projekter, uanset kontekststørrelse. En regel fra test-reviewene viser, hvor mange opgaver der blev sendt tilbage før og efter den; den anden slags viser modellens gennemsnitskarakter før og efter, kun blandt milepæle af samme slags (med eller uden review). Slås fra under ⚙ → Kontrol; modeltesten bruger dem aldrig. |
@@ -301,7 +301,9 @@ viser alle projekter.
   tænkeniveauer, den tillader, og for workeren dens gennemsnitskarakter
   på tværs af alle projekter med antal milepæle (⭐ 7,5 (4)). Worker-mærket viser også
   workerens hastighed på det seneste modelkald, fx ⚡ 42 tok/s – med ≈ foran, når den er
-  omtrentlig eller kommer fra hastighedstesten. Ved siden af mærkerne står en **☁ Kun sky**-kontakt, når Claude ikke er workeren: den
+  omtrentlig eller kommer fra hastighedstesten. Vælger du en anden worker eller model, mens
+  en kørsel er i gang, viser et ⏳-mærke under knappen den valgte, indtil kørslen tager den i
+  brug fra næste opgave. Ved siden af mærkerne står en **☁ Kun sky**-kontakt, når Claude ikke er workeren: den
   sender alle opgaver til skyen eller tilbage til den lokale model, og valget bruges fra
   næste opgave. I højre side af kortet
   sidder fem ringe, der fyldes som en måler: den udfyldte del skifter grøn → gul → rød langs
@@ -622,6 +624,7 @@ tager Google penge for kaldene; se forbruget i Google AI Studio.
 | `orchestrator.py` | Selve orchestratoren: kommandoer, planlægning, worker, test, vagt, review og commit. |
 | `report_review.py` | Review af analyserapporterne i reverse engineering-projekter: sammenligner konklusionerne med de metoder, de nævner. |
 | `craft_proxy.py` | Filter mellem workeren og Craft Anything: kun læseværktøjer, kun filer i projektmappen. |
+| `attempt_notes.py` | Overleveringen til en opgaves næste forsøg: hvad det forrige forsøg rettede, læste, kørte og skrev, læst ud fra dets log. |
 | `amiga.py` | Amiga-disketter og -programmer til reverse engineering: læser filer fra et .adf-diskbillede og skriver Amiga-programmer om til ELF til Ghidra. |
 | `webview.py` | Websiden (ét Python-modul med HTML, CSS og JS indbygget). |
 | `infopanel.py` | De to info-ruder på en computer: læser status, forsøg, de næste opgaver og om brugeren skal gøre noget fra projektets filer; planlæggeren skriver forklaringen i almindeligt dansk. |
