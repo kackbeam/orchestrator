@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A cloud model left over from another provider no longer breaks the cloud worker.** After switching from Gemini to NVIDIA the run
+  asked NVIDIA for the Gemini model, got a 404 and moved to DeepSeek, which costs money. The provider's default model is used now.
 - **Change planner, worker and cloud from the top of ⚙.** The three fields are now buttons that open the model picker. The cloud
   button chooses when the cloud is used and which cloud model. With "kun sky" the worker button shows the cloud model that does
   the work, not the unused local one. The planner picker now lists every local model.

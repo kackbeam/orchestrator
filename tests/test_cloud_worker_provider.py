@@ -61,6 +61,16 @@ class CloudConfigTest(unittest.TestCase):
             cfg = common.cloud_config("nvidia")
         self.assertEqual(cfg["cloud_model"], "nvidia/nemotron-3.5-super-vl-120b-a12b")
 
+    def test_the_run_drops_a_model_from_another_provider(self):
+        import orchestrator
+        for provider, model, left in (("nvidia", "gemini-helium", ""), ("gemini", "gemini-helium", "gemini-helium"),
+                                      ("nvidia", "z-ai/glm-5.3-flash", "z-ai/glm-5.3-flash"), ("nvidia", "ny/model", "ny/model")):
+            cfg = {"label": provider, "provider": provider, "key": "", "key_env": "K"}   # no key: stops right after the check
+            with mock.patch.multiple(orchestrator, WORKER="dsh", CLOUD_MODEL=model, CLOUD_LABEL="", CLOUD_PROVIDER="",
+                                     cloud_config=lambda: cfg, say=mock.Mock()):
+                orchestrator.start_cloud(None, True)
+                self.assertEqual(orchestrator.CLOUD_MODEL, left)
+
     def test_glm_can_be_chosen_for_nvidia(self):
         with env(NVIDIA_API_KEY="nvapi-x", ORCH_CLOUD_MODEL="z-ai/glm-5.3-flash"):
             cfg = common.cloud_config("nvidia")

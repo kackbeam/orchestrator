@@ -17,7 +17,7 @@ import base64, argparse, datetime, json, os, re, shutil, subprocess, sys, tempfi
 from pathlib import Path
 import urllib.parse
 import craft_proxy, report_review
-from orch_common import cloud_config, CLOUD_PRESETS, FREE_PROVIDERS, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
+from orch_common import cloud_config, model_provider, CLOUD_PRESETS, FREE_PROVIDERS, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
 
 # ---------------------------------------------------------------- settings from the web page
 # The phone page's ⚙ tab saves <project>/.orch/settings.json. The `run` child reads it here,
@@ -613,6 +613,9 @@ def start_cloud(st, enabled):
         return
     cfg = cloud_config()
     CLOUD_LABEL, CLOUD_PROVIDER = cfg["label"], cfg["provider"]
+    if CLOUD_PROVIDER in CLOUD_PRESETS and model_provider(CLOUD_MODEL) not in ("", CLOUD_PROVIDER):
+        say(f"⚠ {CLOUD_MODEL} findes ikke hos {CLOUD_LABEL}, så udbyderens standardmodel bruges. Vælg model under ⚙.")
+        CLOUD_MODEL = ""   # left over in the settings from another provider
     key = cfg["key"]
     if not key:
         say(f"Cloud-worker: slået fra ({cfg['key_env'] or 'API-nøglen'} mangler)")
