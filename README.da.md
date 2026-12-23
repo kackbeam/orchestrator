@@ -137,7 +137,7 @@ hvor du slap.
 | 💡 **Ønske** | Bed om en ny funktion fra websiden eller med `ønske`. Planlæggeren tager den med i næste milepæl med kode, test og dokumentation; et planlagt ønske skrives ind i målet. **✨ Gør ønsket mere præcist** lader først planlæggeren skrive et kort ønske om til en præcis bestilling, som du kan rette, før du sender den. |
 | 🌅 **Morgenrapport** | Push og et sammenklappeligt kort på websiden med nattens resultat: bestået, fejlet, pris og om noget venter. |
 | 🧾 **Opgavedetaljer og tidslinje** | Commit-diff, testoutput, review og vagtens afgørelser pr. opgave, en tidslinje over forsøgene og en over milepælene i Plan. |
-| 📜 **Orchestrator-fane** | Viser workerens faste regler, de seneste worker-prompts med worker og model pr. forsøg (og om modellen er skiftet) og worker-modellens lærte regler (godkend, ret eller afvis et forslag), lader dig tilføje egne regler til hvert worker-forsøg fra det næste, og sætte worker-timeout, dagsbudget for DeepSeek, milepæls-, test- og rapport-review, karakter til workeren, lærte regler, højst antal ☁-opgaver pr. milepæl, cloud-worker, cloud-tænkning, en cloud-modelpulje at vælge fra pr. cloud-opgave og hvornår Claude tager over som worker efter fejl. |
+| 📜 **Orchestrator-fane** | Viser workerens faste regler, de seneste worker-prompts med worker og model pr. forsøg (og om modellen er skiftet) og worker-modellens lærte regler (godkend, ret eller afvis et forslag), lader dig tilføje egne regler til hvert worker-forsøg fra det næste, og sætte worker-timeout, dagsbudget for DeepSeek, milepæls-, test- og rapport-review, karakter til workeren, lærte regler, højst antal ☁-opgaver pr. milepæl, cloud-worker, worker-tænkning, en cloud-modelpulje at vælge fra pr. cloud-opgave og hvornår Claude tager over som worker efter fejl. |
 | 📄 **Dokumentation** | Fanen **Dokumentation** viser et filtræ over projektets og orchestratorens dokumentfiler og wiki-kopier og læser hver enkelt: Markdown vist, links mellem dokumenter og billeder virker, og et filter finder filer. Kun dokumentfiler kan læses. |
 | ⏭️ **Projektkø** | Flere projekter i kø, der starter af sig selv, når det kørende stopper. |
 | 👆 **Svar fra push** | Spørgsmålets valg (fx Ja / Commit) er knapper i push-beskeden, med engangskoder. |
@@ -281,8 +281,8 @@ viser alle projekter.
   projektnavnet viser to små mærker planlæggeren og den worker, der kører den aktuelle opgave,
   fx 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B. Tryk på et mærke for at skifte planlægger eller
   worker; valget gemmes med det samme og bruges fra næste opgave, og listen viser hver models
-  kontekstvindue og fart fra den seneste hastighedstest, for planlægger-modeller et 💭-mærke med de
-  tænkeniveauer, de tillader, og for workeren dens gennemsnitskarakter
+  kontekstvindue og fart fra den seneste hastighedstest, for hver model et 💭-mærke med de
+  tænkeniveauer, den tillader, og for workeren dens gennemsnitskarakter
   på tværs af alle projekter med antal milepæle (⭐ 7,5 (4)). Worker-mærket viser også
   workerens hastighed på det seneste modelkald, fx ⚡ 42 tok/s – med ≈ foran, når den er
   omtrentlig eller kommer fra hastighedstesten. I højre side af kortet
@@ -317,12 +317,12 @@ viser alle projekter.
   kan fjernes med **🗑 Slet opgave**. Mål-kortet har **✏️ Ret eller tilføj** til at ændre målet,
   mens projektet er stoppet; ændringen gælder fra den næste milepæl, der planlægges. Se
   [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#plan).
-- **Orchestrator:** workerens faste regler som de står, dine egne ekstra regler (gemmes med indstillingerne og føjes til hver worker-prompt fra næste forsøg), de lærte regler pr. worker-model (et forslag venter, til du godkender det med **✔ Brug**; du kan rette eller afvise det), worker-timeout, dagsbudget for DeepSeek, milepæls-, test- og rapport-review til/fra, højst antal ☁-opgaver pr. milepæl, cloud-worker (Til / Fra / Kun sky), cloud-tænkning, hvornår Claude tager over som worker efter fejlede forsøg, en cloud-modelpulje, som orchestratoren vælger model fra pr. cloud-opgave, og prompten, som hvert worker-forsøg fik.
+- **Orchestrator:** workerens faste regler som de står, dine egne ekstra regler (gemmes med indstillingerne og føjes til hver worker-prompt fra næste forsøg), de lærte regler pr. worker-model (et forslag venter, til du godkender det med **✔ Brug**; du kan rette eller afvise det), worker-timeout, dagsbudget for DeepSeek, milepæls-, test- og rapport-review til/fra, højst antal ☁-opgaver pr. milepæl, cloud-worker (Til / Fra / Kun sky), worker-tænkning, hvornår Claude tager over som worker efter fejlede forsøg, en cloud-modelpulje, som orchestratoren vælger model fra pr. cloud-opgave, og prompten, som hvert worker-forsøg fik.
 - **Dokumentation:** et filtræ over projektets og orchestratorens Markdown-dokumentation og wiki-kopier med en læsevisning til hver fil (se [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#dokumentation)).
-- **⚙ Indstillinger:** cloud-worker, planlægger (DeepSeek, Claude, NVIDIA, Gemini eller lokal), Claude-model til planlæggeren, worker (dsh, Hermes eller Claude med Opus eller Haiku), modeller, planlæggerens tænkeniveau, reviews, karakteren til workeren, timeouts og dagsbudget. Planlæggeren og
+- **⚙ Indstillinger:** cloud-worker, planlægger (DeepSeek, Claude, NVIDIA, Gemini eller lokal), Claude-model til planlæggeren, worker (dsh, Hermes eller Claude med Opus eller Haiku), modeller, planlæggerens og workerens tænkeniveau, reviews, karakteren til workeren, timeouts og dagsbudget. Planlæggeren og
   workeren kan også vælges med de to knapper øverst, mens et projekt kører, og med de tre knapper
   øverst på ⚙ (planlægger, worker og sky), som åbner samme vælger; ugemte ændringer i formularen
-  bliver stående. Forvalgene (Kun lokalt, Standard, Maks kvalitet) sætter også planlæggeren; Maks kvalitet sætter også Planlægger-tænkning til Maks. Fanerne øverst deler dem i ⚙ Kørsel, 🧪 Modeller og test og 🖥 System (eller Alle). Ændringer
+  bliver stående. Forvalgene (Kun lokalt, Standard, Maks kvalitet) sætter også planlæggeren; Maks kvalitet sætter også Planlægger-tænkning og Worker-tænkning til Maks. Fanerne øverst deler dem i ⚙ Kørsel, 🧪 Modeller og test og 🖥 System (eller Alle). Ændringer
   slår igennem fra næste opgave. Her ligger også **🧪 Modeltest** (se nedenfor) og **⚡ Hastighedstest**.
   Under **⚡ Hvor hurtig er modellen nu?** måler **⚡ Test nu** én valgt model lige nu (3 kørsler, tokens pr. sekund), siger om den er hurtigere eller langsommere end normalt og viser resultatet pr. dag.
   Et flueben samme sted (slået fra fra start) tester alle de gratis NVIDIA-modeller hver 8. time, mens websiden kører.

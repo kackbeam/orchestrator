@@ -138,7 +138,7 @@ left off.
 | 💡 **Feature wish** | Ask for a new feature from the web view or with `ønske`. The planner takes it into the next milestone with code, test and documentation; a planned wish is written into the goal. **✨ Gør ønsket mere præcist** lets the planner turn a short wish into a precise order first, which you can change before you send it. |
 | 🌅 **Morning report** | Push and a foldable card on the web view with the night's result: passed, failed, cost and whether anything is waiting. |
 | 🧾 **Task details and timeline** | Commit diff, test output, review and guard decisions per task, a timeline of the attempts and one of the milestones in Plan. |
-| 📜 **Orchestrator tab** | Shows the worker's fixed rules, the latest worker prompts with the worker and model each attempt got (and whether the model changed) and the worker model's learned rules (approve, edit or reject a suggested rule), lets you add your own rules to every worker attempt from the next one, and set the worker timeout, daily DeepSeek budget, milestone, test and report review, the worker score, learned rules, max ☁ tasks per milestone, cloud worker, cloud thinking, a cloud model pool to pick from per cloud task and when Claude takes over as worker after failures. |
+| 📜 **Orchestrator tab** | Shows the worker's fixed rules, the latest worker prompts with the worker and model each attempt got (and whether the model changed) and the worker model's learned rules (approve, edit or reject a suggested rule), lets you add your own rules to every worker attempt from the next one, and set the worker timeout, daily DeepSeek budget, milestone, test and report review, the worker score, learned rules, max ☁ tasks per milestone, cloud worker, worker thinking, a cloud model pool to pick from per cloud task and when Claude takes over as worker after failures. |
 | 📄 **Documentation** | The **Dokumentation** tab shows a file tree of the project's and the orchestrator's doc files and wiki copies and reads each one: Markdown rendered, links between docs and pictures working, and a filter to find files. Only doc files can be read. |
 | ⏭️ **Project queue** | Several projects in a queue that start by themselves when the running one stops. |
 | 👆 **Answer from the push** | The question's choices (e.g. Yes / Commit) are buttons in the push, with one-time codes. |
@@ -284,8 +284,8 @@ running and shows all projects. The interface is in Danish.
   top, next to the project name, two small pills show the planner and the worker on the current
   task, e.g. 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B. Tap a pill to switch planner or
   worker; the choice is saved at once and used from the next task, and the list shows each
-  model's context window and speed from the latest speed test, for planner models a 💭 badge
-  with the thinking levels they allow, and for the worker its average
+  model's context window and speed from the latest speed test, for each model a 💭 badge
+  with the thinking levels it allows, and for the worker its average
   score across all projects with the number of milestones (⭐ 7,5 (4)). The worker pill also shows
   the worker's speed on its last model call, e.g. ⚡ 42 tok/s – with ≈ in front when it is
   approximate or comes from the speed test. On the
@@ -322,12 +322,12 @@ running and shows all projects. The interface is in Danish.
   or add) to change the goal while the project is stopped; the change applies from the next
   milestone planned. See
   [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#plan).
-- **Orchestrator:** the worker's fixed rules as they are written, your own extra rules (saved with the settings and added to every worker prompt from the next attempt), the learned rules per worker model (a suggested rule waits until you approve it with **✔ Brug**; you can edit or reject it), the worker timeout, daily DeepSeek budget, milestone, test and report review on/off, max ☁ tasks per milestone, the cloud worker (on / off / cloud only), the cloud thinking level, when Claude takes over as worker after failed attempts, a cloud model pool the orchestrator picks from per cloud task, and the prompt each worker attempt got.
+- **Orchestrator:** the worker's fixed rules as they are written, your own extra rules (saved with the settings and added to every worker prompt from the next attempt), the learned rules per worker model (a suggested rule waits until you approve it with **✔ Brug**; you can edit or reject it), the worker timeout, daily DeepSeek budget, milestone, test and report review on/off, max ☁ tasks per milestone, the cloud worker (on / off / cloud only), the worker thinking level, when Claude takes over as worker after failed attempts, a cloud model pool the orchestrator picks from per cloud task, and the prompt each worker attempt got.
 - **Dokumentation:** a file tree of the project's and the orchestrator's Markdown documentation and wiki copies, with a reader for each file (see [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#dokumentation)).
-- **⚙ Settings:** cloud worker, planner (DeepSeek, Claude, NVIDIA, Gemini or local), Claude model for the planner, worker (dsh, Hermes or Claude with Opus or Haiku), models, the planner thinking level, reviews, the worker score, timeouts and daily budget. The planner and
+- **⚙ Settings:** cloud worker, planner (DeepSeek, Claude, NVIDIA, Gemini or local), Claude model for the planner, worker (dsh, Hermes or Claude with Opus or Haiku), models, the planner and worker thinking levels, reviews, the worker score, timeouts and daily budget. The planner and
   the worker can also be chosen with the two pills at the top while a project runs, and with the
   three buttons at the top of ⚙ (planner, worker and cloud), which open the same picker; unsaved
-  changes in the form stay. The presets (Kun lokalt, Standard, Maks kvalitet) set the planner too; Maks kvalitet also sets the planner thinking to max. The tabs at the top split them into
+  changes in the form stay. The presets (Kun lokalt, Standard, Maks kvalitet) set the planner too; Maks kvalitet also sets the planner and worker thinking to max. The tabs at the top split them into
   ⚙ Kørsel, 🧪 Modeller og test and 🖥 System (or Alle). Changes take
   effect from the next task. The **🧪 Model test** and **⚡ Speed test** live here too (see below).
   Under **⚡ Hvor hurtig er modellen nu?**, **⚡ Test nu** measures one chosen model right now (3 runs, tokens per second), says whether it is faster or slower than usual and shows the result per day.
