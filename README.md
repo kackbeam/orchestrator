@@ -271,7 +271,7 @@ running and shows all projects. The interface is in Danish.
   model's context window and speed from the latest speed test, and for the worker its average
   score across all projects with the number of milestones (⭐ 7,5 (4)). The worker pill also shows
   the worker's speed on its last model call, e.g. ⚡ 42 tok/s – with ≈ in front when it is
-  approximate. On the
+  approximate or comes from the speed test. On the
   right of the card are five rings that fill like a gauge: the filled part runs green →
   yellow → red along the ring. That goes for the worker's context (faded out when no model
   is running), the graphics card's load, its memory (VRAM), system RAM and the graphics

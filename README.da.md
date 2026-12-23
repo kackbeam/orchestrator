@@ -268,7 +268,7 @@ viser alle projekter.
   kontekstvindue og fart fra den seneste hastighedstest, og for workeren dens gennemsnitskarakter
   på tværs af alle projekter med antal milepæle (⭐ 7,5 (4)). Worker-mærket viser også
   workerens hastighed på det seneste modelkald, fx ⚡ 42 tok/s – med ≈ foran, når den er
-  omtrentlig. I højre side af kortet
+  omtrentlig eller kommer fra hastighedstesten. I højre side af kortet
   sidder fem ringe, der fyldes som en måler: den udfyldte del skifter grøn → gul → rød langs
   ringen. Det gælder workerens kontekst (dæmpet når ingen model kører), grafikkortets
   belastning, hukommelsen (VRAM), systemets RAM og grafikkortets temperatur (hele ringen ved
