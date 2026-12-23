@@ -771,7 +771,7 @@ def start_cloud(st, enabled):
             return
         st.logs.mkdir(parents=True, exist_ok=True)
         CLOUD_PATCH = st.logs / "dsh-cloud.patch.yml"
-        CLOUD_PATCH.write_text(text.rstrip("\n") + subagent_patch(True), encoding="utf-8")
+        CLOUD_PATCH.write_text(text.rstrip("\n") + subagent_patch(True) + tools_off_patch(), encoding="utf-8")
         CLOUD = True
         start_reviews()
         say(f"Cloud-worker: {CLOUD_MODEL} (tænkning: {THINK_NAMES.get(pick_think(levels, want), 'modellens standard')}) via {CLOUD_LABEL} API (højst {CLOUD_MAX} ☁-opgaver pr. "
@@ -3903,6 +3903,16 @@ def subagent_patch(cloud):
             f"    maxActiveSubagents: {SUBAGENTS_CLOUD if cloud else SUBAGENTS_LOCAL}\n")
 
 
+# Parts of dsh the worker does without: their tools were as good as never used, but their descriptions went with every
+# model call (about 2,600 tokens). dsh ignores an id the profile does not have.
+DSH_OFF = ("tool-workflow", "tool-subagent-fork", "mcp-browser")
+
+
+def tools_off_patch():
+    """dsh --patch entries that switch DSH_OFF off for the worker only; the user's own profile is not changed."""
+    return "".join(f"\n- id: {i}\n  disabled: true\n" for i in DSH_OFF)
+
+
 def craft_on():
     """Craft Anything's reading tools for the worker (craft_proxy.py): dsh and Claude Code only."""
     return os.environ.get("ORCH_CRAFT_ANYTHING", "0") == "1" and WORKER != "hermes" and bool(craft_proxy.find_cli())
@@ -4485,7 +4495,7 @@ def start_live(st, standin=False):
             patch += ("- id: agent-default-model\n  name: \"@deepseek-ai/dsh-agent-default-model\"\n"
                       f"  config:\n    provider: ollama\n    model: {m}\n")
             say(f"dsh-worker bruger model {m} ({worker_ctx_k()}k kontekst)")
-        LIVE_PATCH.write_text(patch.rstrip("\n") + subagent_patch(False), encoding="utf-8")
+        LIVE_PATCH.write_text(patch.rstrip("\n") + subagent_patch(False) + tools_off_patch(), encoding="utf-8")
         if not LIVE:
             return
         say(f"Live-visning: {LIVE.url} -> {server} (modelkald må vare {tmo:.0f} min). "

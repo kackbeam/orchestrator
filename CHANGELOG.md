@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Fewer tools for the dsh worker.** `workflow`, `subagent_fork` and the browser (an MCP server called `mcp-browser`) are off
+  for the worker: in 661 attempts the first two were never used and the browser once. That is about 2,600 tokens less in
+  every model call. Your own dsh profile is not changed.
 - **Hermes as worker stays on the local model.** Without a chosen model it ran on Hermes' own default, which can be a cloud
   model; now it is `qwen4-35b-64k` through Ollama, and Hermes is told to use Ollama. The prompts also give the context of
   Hermes' model, not of the model chosen for dsh.

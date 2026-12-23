@@ -147,6 +147,12 @@ class Setup(unittest.TestCase):
     def test_overlay(self):
         self.assertEqual(o.subagent_patch(False), "\n- id: subagent\n  config:\n    maxActiveSubagents: 1\n")
 
+    def test_unused_tools_are_off_but_the_subagent_is_not(self):
+        text = o.tools_off_patch()
+        for i in ("tool-workflow", "tool-subagent-fork", "mcp-browser"):
+            self.assertIn(f"\n- id: {i}\n  disabled: true\n", text)
+        self.assertNotIn("- id: tool-subagent\n", text)   # the prompt tells the worker to use it
+
     def test_log_line_shows_what_it_is_for(self):
         self.assertEqual(o._args_summary({"prompt": "lang " * 200, "description": "Find X"}), "Find X")
         self.assertEqual(o._args_summary({"timeout_ms": 600000}), "op til 600 s")

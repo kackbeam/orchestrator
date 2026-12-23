@@ -148,6 +148,7 @@ class Start(unittest.TestCase):
             proxy, text, _ = self.cloud("deepseek", "deepseek-flash", level)
             self.assertEqual(proxy.extra, {"reasoning_effort": "none"} if level == "off" else None)   # dsh cannot say "off"
             self.assertIn(line, text) if line else self.assertNotIn("reasoningEffort", text)
+            self.assertTrue(text.endswith(o.tools_off_patch()))
 
     def test_nvidia_and_gemini_get_it_from_the_proxy(self):
         for provider, model, level, extra in (

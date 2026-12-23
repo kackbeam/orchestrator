@@ -239,6 +239,7 @@ class Worker(Base):
         self.assertEqual(text.count("- id: compaction-basic"), 1)
         self.assertIn(f"        model: {M}\n        headroomTokens", text)
         self.assertIn("        model: qwen4-35b-64k:latest", text)            # the other policies are kept
+        self.assertTrue(text.endswith(o.tools_off_patch()))
 
     def test_the_live_view_asks_strata(self):
         text = self.overlay(ORCH_NO_LIVE="")
