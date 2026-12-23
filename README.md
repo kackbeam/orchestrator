@@ -133,7 +133,7 @@ left off.
 | 👁️ **Image tool** | The worker can get a screenshot described by a small vision model. |
 | ⏸️ **Pause and resume** | Stop after the task, after the milestone or at a set time. `run` continues where it left off. |
 | 💰 **Cost overview and budget cap** | Tokens and cost after every cloud call. With a daily budget, the rest of the day runs locally once it is spent. |
-| 📝 **Tips to the worker** | Send a message from the web view; it goes into the worker's next model call and later attempts. You can also ask the planner for one tip about the project, and send it to the worker from the same sheet. |
+| 📝 **Tips to the worker** | Send a message from the web view; it goes into the worker's next model call and later attempts. You can also ask the planner for one tip about the project. It is sent to the worker as soon as it is ready; a tip that is not about the coding is only shown to you. |
 | 🧭 **Ask the planner what to answer** | When the run waits for you, a button sends the question to the planner. It explains what happened, recommends an answer and marks that button. You still answer yourself. |
 | 💡 **Feature wish** | Ask for a new feature from the web view or with `ønske`. The planner takes it into the next milestone with code, test and documentation; a planned wish is written into the goal. **✨ Gør ønsket mere præcist** lets the planner turn a short wish into a precise order first, which you can change before you send it. |
 | 🌅 **Morning report** | Push and a foldable card on the web view with the night's result: passed, failed, cost and whether anything is waiting. |

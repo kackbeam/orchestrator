@@ -73,11 +73,11 @@ class PlannerTipWorking(unittest.TestCase):
         webview.planner_tip_stop(self.dir)
         self.assertEqual(webview.planner_tip_state(self.dir)["tip"], "færdigt tip")
 
-    def tip(self, tip_id, during=lambda: None):
+    def tip(self, tip_id, during=lambda: None, message="m"):
         """Run the tip command itself with a planner that answers; during() happens while it thinks."""
         def answer(*a, **k):
             during()
-            return {"tip": "nyt tip", "why": "w", "worker_message": "m"}
+            return {"tip": "nyt tip", "why": "w", "worker_message": message}
         st = SimpleNamespace(dir=self.dir, logs=self.dir)
         with mock.patch.multiple(orchestrator, DeepSeekPlanner=mock.Mock(), pcall=mock.Mock(side_effect=answer), say=mock.Mock(),
                                  project_context=mock.Mock(return_value="")), mock.patch.dict(os.environ, {"ORCH_TIP_ID": tip_id}):
@@ -95,6 +95,40 @@ class PlannerTipWorking(unittest.TestCase):
         old, new = webview.planner_tip_working(self.dir, "a"), webview.planner_tip_working(self.dir, "b")
         self.tip(old)
         self.assertEqual((webview.planner_tip_state(self.dir)["id"], webview.planner_tip_state(self.dir)["status"]), (new, "working"))
+
+    def sent(self):
+        return [(t["text"], t["task"]) for t in webview.read_json(self.dir / "TIPS.json") or []]
+
+    def test_a_ready_tip_goes_to_the_worker_by_itself(self):
+        with mock.patch.object(webview, "running_task", return_value="M1.T2"):
+            self.tip(webview.planner_tip_working(self.dir, ""), message="brug  den\ngamle log")
+        self.assertEqual(self.sent(), [("brug den gamle log", "M1.T2")])
+        t = webview.planner_tip_state(self.dir)
+        self.assertTrue(t["sent"])                                    # so the sheet has no send button
+        webview.tip_add(self.dir, "", remove=webview.read_json(self.dir / "TIPS.json")[0]["id"])
+        self.assertFalse(webview.planner_tip_state(self.dir)["sent"])   # taken back: it can be edited and sent again
+
+    def test_with_no_task_running_the_next_task_gets_the_tip(self):
+        self.tip(webview.planner_tip_working(self.dir, ""))
+        self.assertEqual(self.sent(), [("m", None)])
+
+    def test_a_tip_that_is_not_for_the_worker_is_only_shown(self):
+        self.tip(webview.planner_tip_working(self.dir, ""), message=" ")
+        t = webview.planner_tip_state(self.dir)
+        self.assertEqual((self.sent(), t["sent"], t["kept"], t["tip"]), ([], None, "no_message", "nyt tip"))
+
+    def test_a_tip_for_a_task_that_ended_meanwhile_is_not_sent(self):
+        with mock.patch.object(webview, "running_task", side_effect=["M1.T2", "M1.T3"]):
+            self.tip(webview.planner_tip_working(self.dir, ""))
+        self.assertEqual((self.sent(), webview.planner_tip_state(self.dir)["kept"]), ([], "other_task"))
+
+    def test_a_stopped_tip_is_not_sent(self):
+        self.tip(webview.planner_tip_working(self.dir, ""), during=lambda: webview.planner_tip_stop(self.dir))
+        self.assertEqual(self.sent(), [])
+
+    def test_a_tip_from_the_command_line_is_only_shown(self):
+        self.tip("")
+        self.assertEqual((self.sent(), webview.planner_tip_state(self.dir)["tip"]), ([], "nyt tip"))
 
 
 if __name__ == "__main__":

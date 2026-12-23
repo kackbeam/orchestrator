@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The planner's tip goes straight to the worker.** Ask for a tip on the page, and it is sent as soon as it is ready, also when the
+  sheet is closed. You can take it back until the worker has seen it. A tip that is not about the coding is only shown to you.
 - **Strata as local worker.** [Strata](https://github.com/Niko1221/Strata) runs Qwen4 35B about twice as fast as Ollama on a 16 GB
   graphics card. When it is installed, **Strata Qwen4 35B · 128k** can be chosen as worker on ⚙ and in the model test. The
   orchestrator starts it by itself and makes Strata and Ollama take turns on the graphics card.

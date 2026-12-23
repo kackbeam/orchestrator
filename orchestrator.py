@@ -4470,7 +4470,8 @@ def tip_write(st, data):
 
 def cmd_tip(st, planner_name, question):
     """Ask the planner for one concrete tip about the project and how the orchestrator runs.
-    The answer is written to PLANNER_TIP.json; the web page shows it in the tip sheet."""
+    The answer is written to PLANNER_TIP.json; the web page shows it in the tip sheet. A tip asked for on
+    the page is also sent to the worker at once, unless it is not about the coding or the task has changed."""
     tip_id = os.environ.get("ORCH_TIP_ID", "")   # from the web page, which has written the file already
 
     def current():
@@ -4487,6 +4488,8 @@ def cmd_tip(st, planner_name, question):
     started = (current().get("started") if tip_id else 0) or time.time()
     base = {"id": tip_id, "started": started, "planner": planner_name, "question": question}
     tip_write(st, {**base, "status": "working"})
+    import webview
+    task = webview.running_task(st.dir) if tip_id else None
     planner = {"claude": ClaudePlanner, "deepseek": DeepSeekPlanner, "local": LocalPlanner,
                "nvidia": NvidiaPlanner, "gemini": GeminiPlanner}[planner_name]()
     log_path = st.logs / "orchestrator.log"
@@ -4495,7 +4498,8 @@ def cmd_tip(st, planner_name, question):
               "til projektet eller til måden orchestratoren kører på, ud fra projektets nuværende tilstand. "
               "tip: tippet på almindeligt dansk (højst fire sætninger). why: hvorfor det er værd at gøre nu. "
               "worker_message: en kort besked til workeren, der gør tippet handlingsklart, eller tom hvis tippet "
-              "ikke handler om kodningen. Foreslå aldrig at svække, springe over eller mocke en test. "
+              "ikke handler om kodningen. Beskeden sendes direkte til workeren, uden at brugeren læser den først, så den "
+              "skal passe til den opgave, der er i gang. Foreslå aldrig at svække, springe over eller mocke en test. "
               "Brug ikke firkantede parenteser.")
     user = (f"{project_context(st, 20000)}\n\n# BRUGERENS SPØRGSMÅL\n"
             f"{question or '(intet spørgsmål; giv det vigtigste tip nu)'}\n\n"
@@ -4506,10 +4510,21 @@ def cmd_tip(st, planner_name, question):
             raise RuntimeError("planlæggeren gav intet brugbart svar")
         if dropped():
             return
+        msg, sent, kept = " ".join(str(r.get("worker_message") or "").split())[:1500], None, ""
+        if tip_id:
+            if not msg:
+                kept = "no_message"
+            elif task and webview.running_task(st.dir) != task:
+                kept = "other_task"
+            else:
+                try:
+                    sent = webview.tip_add(st.dir, msg)
+                except OSError as e:   # the tip is still shown, with its send button
+                    say(f"⚠ Tippet kunne ikke sendes til workeren: {str(e)[:120]}")
         tip_write(st, {**base, "status": "done", "at": time.time(),
                        "tip": str(r.get("tip", "")), "why": str(r.get("why", "")),
-                       "worker_message": str(r.get("worker_message", ""))})
-        say(f"💡 Tip fra {planner_name}: {str(r.get('tip', ''))[:200]}")
+                       "worker_message": msg, "sent": sent, "kept": kept})
+        say(f"💡 Tip fra {planner_name}{' (sendt til workeren)' if sent else ''}: {str(r.get('tip', ''))[:200]}")
     except Exception as e:
         if dropped():
             return
