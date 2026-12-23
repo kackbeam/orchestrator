@@ -11,6 +11,7 @@ import strata_server as s
 import webview
 
 M = "strata-qwen4-35b-128k"
+GLIMMER = "strata-glimmer-1.5-abliterated-128k"
 PROFILE = """- id: llm-pi-ai
   name: "@deepseek-ai/dsh-llm-pi-ai"
   config:
@@ -41,6 +42,7 @@ class Fake:
     """Strata og Ollama på samme port: de har ingen stier til fælles."""
 
     def __init__(self):
+        self.model = s.MODELS[M]["serves"]
         self.service, self.loaded, self.in_flight, self.last, self.ollama, self.calls = "strata", True, 0, 0, [], []
         me = self
 
@@ -57,7 +59,7 @@ class Fake:
 
             def do_GET(self):
                 if self.path == "/v1/status":
-                    return self.out({"service": me.service, "loaded": me.loaded,
+                    return self.out({"service": me.service, "model": me.model, "loaded": me.loaded,
                                      "activity": {"in_flight": me.in_flight, "last_request_at": me.last}})
                 self.out({"models": [{"name": n, "size_vram": v} for n, v in me.ollama]})
 
@@ -142,12 +144,53 @@ class Card(Base):
         for part in ("STRATA_Q4S_PCIE_TIER=0", f"idle-unload={s.IDLE_S}", f"--port {s.PORT}", "--access local", "--context 128k"):
             self.assertIn(part, cmd)
 
+    def test_another_strata_model_starts_the_server_again(self):
+        def launch(model, restart=False):
+            self.f.model, self.f.loaded = s.MODELS[model]["serves"], True
+            self.launched = (model, restart)
+        for was_loaded in (True, False):
+            self.f.model, self.f.loaded = s.MODELS[M]["serves"], was_loaded
+            with mock.patch.object(s, "installed", return_value=[M, GLIMMER]), mock.patch.object(s, "_launch", launch):
+                self.assertIsNone(s.start(self.said.append, GLIMMER))
+            self.assertEqual(self.launched, (GLIMMER, True))
+            self.assertEqual(s.name_of(s.status()), GLIMMER)
+        self.assertNotIn("/v1/load", self.f.paths())     # it would load the old model again
+
+    def test_a_model_another_worker_uses_is_not_thrown_out(self):
+        self.f.in_flight = 1
+        with mock.patch.object(s, "installed", return_value=[M, GLIMMER]), mock.patch.object(s, "_launch") as launch:
+            self.assertIn(f"i brug med {M}", s.start(self.said.append, GLIMMER))
+        launch.assert_not_called()
+
+    def test_restart_is_only_asked_for_when_a_server_is_up(self):
+        for restart in (True, False):
+            with mock.patch.object(s, "program", return_value="strata.cmd"), mock.patch.object(s.subprocess, "Popen") as run:
+                run.return_value.wait.return_value = 0
+                s._launch(GLIMMER, restart)
+            self.assertEqual("--restart" in run.call_args[0][0], restart)
+
     def test_a_failed_launch_says_why(self):
         def run(cmd, stdout=None, **k):
             stdout.write("Henter\nIkke plads på kortet\n".encode())
             return mock.Mock(wait=lambda timeout: 3)
         with mock.patch.object(s, "program", return_value="strata.cmd"), mock.patch.object(s.subprocess, "Popen", run):
             self.assertIn("Ikke plads på kortet", s._launch(M))
+
+
+class Installed(unittest.TestCase):
+    def test_the_plain_glimmer_is_not_listed_as_the_abliterated(self):
+        c = s.MODELS[GLIMMER]
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(s, "_home", return_value=Path(d)), \
+                mock.patch.object(s, "program", return_value="strata.cmd"):
+            f, cfg = Path(d) / "Strata-data" / c["done"], Path(d) / "install" / c["config"][0]
+            f.parent.mkdir(parents=True)
+            cfg.parent.mkdir()
+            f.write_text("x")
+            self.assertEqual(s.installed(), [])
+            cfg.write_text(json.dumps({"args": ["--model", "C:\\\\x\\\\Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS.gguf"]}))
+            self.assertEqual(s.installed(), [])
+            cfg.write_text(json.dumps({"args": ["--model", str(f)]}))
+            self.assertEqual(s.installed(), [GLIMMER])
 
 
 class Questions(Base):

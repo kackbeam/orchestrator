@@ -1794,7 +1794,8 @@ def system_info():
     except Exception:
         out["ollama"] = None   # Ollama is not running
     own = strata_server.installed()
-    out["strata"] = {"name": own[0], "loaded": strata_server.loaded()} if own else None
+    st = strata_server.status() if own else None
+    out["strata"] = {"name": strata_server.name_of(st) or own[0], "loaded": bool((st or {}).get("loaded"))} if own else None
     for k, w in list(_WARM.items()):   # forget finished warm-ups after a while
         if w["state"] != "loading" and now - w["t"] > 120:
             _WARM.pop(k, None)
@@ -2221,8 +2222,9 @@ def settings_options():
     strata = strata_server.installed()
     for m in strata:
         info[m] = {k: strata_server.MODELS[m][k] for k in ("gb", "params")}
-    if strata and strata_server.loaded():
-        loaded.append(strata[0])
+    st = strata_server.status() if strata else None
+    if st and st.get("loaded"):
+        loaded.append(strata_server.name_of(st))
     ds = _deepseek_ids()
     return {"ollama": ollama, "strata": strata, "dsh": dsh, "dsh_default": dsh_default, "deepseek": ds,
             "contexts": model_contexts(),

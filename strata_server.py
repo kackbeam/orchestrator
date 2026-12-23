@@ -5,6 +5,7 @@ to kan ikke have en stor model på grafikkortet samtidig. Dette modul starter St
 den, og sørger for, at den ene slipper kortet, før den anden tager det:
 
   start()    før en opgave på Strata: Ollamas modeller frigives, og Strata startes eller henter modellen igen.
+             Serveren har én model ad gangen, så en anden model kræver, at den starter forfra.
   release()  før Ollama skal bruge kortet: Strata slipper modellen (ca. 4 s), men serveren bliver stående.
   ask()      et spørgsmål med JSON-svar, når Ollama ikke kan få kortet, fordi workeren bruger Strata.
 
@@ -20,13 +21,21 @@ OLLAMA = "http://127.0.0.1:11434"
 IDLE_S = 600
 START_S = 900     # første start tjekker hele modelfilen, og det kan tage flere minutter
 FREE_S = 60       # så længe må Ollama være om at slippe kortet (den skriver et igangværende svar færdigt)
+GLIMMER_ABL = "Muse-Glimmer-1.5-30B-GSQ-RCO-CHiPS-Abliterated-IQ3_XXS.gguf"
 # STRATA_Q4S_PCIE_TIER=0: uden den låser Strata 13 GB RAM mere, og en pc med 48 GB har næsten intet tilbage.
+# "serves" er modellens navn i serverens status. "done" (og "config") skal findes, før modellen kan vælges.
 MODELS = {
     "strata-qwen4-35b-128k": {
         "launch": ["--family", "qwen4-35b-a3b", "--model", "balanced", "--context", "128k", "--vision", "off",
                    "--tune", "skip", "--set", "STRATA_Q4S_PCIE_TIER=0"],
         "done": "models/qwen4-35b-a3b/Qwen4-35B-A3B-Balanced.strata.done",   # Strata lægger den, når filen er tjekket
-        "context": 131072, "max_tokens": 32768, "params": "35B-A3B", "gb": 36.8},
+        "serves": "qwen4-35b-a3b-balanced", "context": 131072, "max_tokens": 32768, "params": "35B-A3B", "gb": 36.8},
+    "strata-glimmer-1.5-abliterated-128k": {
+        "launch": ["--family", "glimmer", "--model", "GSQ-RCO-IQ3_XXS", "--context", "128k", "--vision", "off", "--tune", "skip"],
+        "done": f"models/glimmer-abliterated/{GLIMMER_ABL}",
+        # Strata kalder den det samme som den almindelige Glimmer. Opsætningen viser, hvilken fil den bruger.
+        "config": ("strata-glimmer-gsq-rco-iq3_xxs.json", GLIMMER_ABL),
+        "serves": "glimmer-gsq-rco-iq3_xxs", "context": 131072, "max_tokens": 32768, "params": "30B", "gb": 14.3},
 }
 _START = threading.Lock()
 
@@ -49,7 +58,17 @@ def installed():
     """De modeller, der er hentet og klar til brug."""
     if not program():
         return []
-    return [m for m, c in MODELS.items() if (_home() / "Strata-data" / c["done"]).is_file()]
+    return [m for m, c in MODELS.items() if (_home() / "Strata-data" / c["done"]).is_file() and _configured(c)]
+
+
+def _configured(c):
+    if "config" not in c:
+        return True
+    name, part = c["config"]
+    try:
+        return part in (_home() / "install" / name).read_text(encoding="utf-8")
+    except OSError:
+        return False
 
 
 def _post(url, body=None, timeout=30):
@@ -72,6 +91,12 @@ def status():
 
 def loaded():
     return bool((status() or {}).get("loaded"))
+
+
+def name_of(st):
+    """Vores navn for den model, serveren er startet med, ellers serverens eget."""
+    own = (st or {}).get("model")
+    return next((m for m, c in MODELS.items() if c["serves"] == own), own)
 
 
 def in_use(within=0):
@@ -126,10 +151,13 @@ def start(say, model="strata-qwen4-35b-128k"):
     with _START:
         free_ollama(say)
         st = status()
-        if st and st.get("loaded"):
+        same = name_of(st) == model
+        if st and not same and in_use():
+            return f"Strata er i brug med {name_of(st)}"
+        if st and same and st.get("loaded"):
             return None
         t0 = time.time()
-        if st:
+        if st and same:
             try:
                 _post(URL + "/v1/load", timeout=300)
             except (OSError, ValueError) as e:
@@ -137,8 +165,8 @@ def start(say, model="strata-qwen4-35b-128k"):
         else:
             if model not in installed():
                 return "Strata eller dens model er ikke hentet på denne pc (se README)"
-            say("  ⚡ starter Strata (tager omkring et minut) ...")
-            err = _launch(model)
+            say(f"  ⚡ Strata skifter fra {name_of(st)} til {model} ..." if st else "  ⚡ starter Strata (tager omkring et minut) ...")
+            err = _launch(model, restart=bool(st))
             if err:
                 return err
         if not loaded():
@@ -147,9 +175,9 @@ def start(say, model="strata-qwen4-35b-128k"):
         return None
 
 
-def _launch(model):
+def _launch(model, restart=False):
     cmd = [program(), "launch", *MODELS[model]["launch"], "--set", f"idle-unload={IDLE_S}", "--access", "local",
-           "--port", str(PORT), "--yes", "--no-tui"]
+           "--port", str(PORT), "--yes", "--no-tui", *(["--restart"] if restart else [])]
     # Til en fil og ikke et rør: serveren lever videre og ville holde røret åbent.
     with tempfile.TemporaryFile() as out:
         try:
