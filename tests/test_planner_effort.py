@@ -22,7 +22,7 @@ class Levels(unittest.TestCase):
         for provider, model, want, sent in (
                 ("deepseek", "deepseek-flash", "max", "max"), ("deepseek", "deepseek-v4-pro", "off", "none"),
                 ("claude", "opus", "max", "max"), ("gemini", "gemini-helium", "max", "xhigh"),
-                ("gemini", "gemini-helium", "off", "minimal"), ("nvidia", "z-ai/glm-5.3-flash", "max", "max"),
+                ("gemini", "gemini-helium", "off", "minimal"), ("nvidia", "thinkingmachines/inkling-2-mini", "max", "max"),
                 ("nvidia", "qwen/qwen4-35b-a3b", "off", {"chat_template_kwargs": {"enable_thinking": False}})):
             self.assertEqual(self.value(provider, model, want)[0], sent, (model, want))
 
@@ -150,7 +150,7 @@ class Page(unittest.TestCase):
         self.assertEqual(t["gemini-3.8-flash"], {"levels": ["low", "medium", "high"], "std": "medium"})
         self.assertIn("a", t); self.assertNotIn("b", t); self.assertIn("opus", t)
         missing = [m for ms in common.CLOUD_MODELS.values() for m in ms if m not in t]
-        self.assertEqual(missing, ["moonshotai/kimi-k3.1-pro"])
+        self.assertEqual(missing, [])
 
     @unittest.skipUnless(shutil.which("node"), "node mangler")
     def test_badge(self):

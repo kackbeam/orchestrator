@@ -125,7 +125,7 @@ class SettingsTest(unittest.TestCase):
         models = webview.CLOUD_MODELS
         self.assertIn("nvidia/nemotron-3.5-super-vl-120b-a12b", models["nvidia"])
         self.assertNotIn("minimaxai/minimax-m3.1-flash", models["nvidia"])
-        self.assertIn("z-ai/glm-5.3-flash", models["nvidia"])
+        self.assertIn("qwen/qwen4-35b-a3b", models["nvidia"])
         self.assertIn("deepseek-flash", models["deepseek"])
 
 

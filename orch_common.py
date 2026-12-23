@@ -37,13 +37,15 @@ FREE_PROVIDERS = ("nvidia", "gemini")
 # models with a free tier, December 2026; the Pro-class models have none).
 CLOUD_MODELS = {
     "deepseek": ["deepseek-flash", "deepseek-v4-pro"],
-    "nvidia": ["z-ai/glm-5.3-flash", "nvidia/nemotron-3.5-super-vl-120b-a12b",
-              "nvidia/nemotron-3-ultra-550b-a55b", "poolside/laguna-xs-2.1",
-              "moonshotai/kimi-k3.1-pro", "qwen/qwen4-35b-a3b", "stepfun-ai/step-5-preview",
-              "thinkingmachines/inkling-2-mini", "thinkingmachines/inkling-2-small"],
+    "nvidia": ["nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3-ultra-550b-a55b",
+               "qwen/qwen4-35b-a3b", "thinkingmachines/inkling-2-mini"],
     "gemini": ["gemini-3.8-flash", "gemini-helium", "gemini-4-hydrogen", "gemini-3.6-flash",
                "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
 }
+
+
+# Installed in Ollama, but not offered as planner or worker: the vision model only describes screenshots.
+HIDDEN_LOCAL_MODELS = ("qwen2.5vl:7b",)
 
 
 def model_provider(model):
@@ -60,10 +62,8 @@ def model_provider(model):
 # (December 2026). The cloud worker itself runs with ORCH_CLOUD_CONTEXT_K (256k).
 MODEL_CONTEXT_K = {
     "opus": 1024, "sonnet": 1024, "haiku": 1024, "deepseek-flash": 1024,
-    "z-ai/glm-5.3-flash": 1024, "nvidia/nemotron-3.5-super-vl-120b-a12b": 1024,
-    "nvidia/nemotron-3-ultra-550b-a55b": 256, "poolside/laguna-xs-2.1": 256,
-    "moonshotai/kimi-k3.1-pro": 1024, "qwen/qwen4-35b-a3b": 1024, "stepfun-ai/step-5-preview": 1024,
-    "thinkingmachines/inkling-2-mini": 1024, "thinkingmachines/inkling-2-small": 1024,
+    "nvidia/nemotron-3.5-super-vl-120b-a12b": 1024, "nvidia/nemotron-3-ultra-550b-a55b": 256,
+    "qwen/qwen4-35b-a3b": 1024, "thinkingmachines/inkling-2-mini": 1024,
     **{m: 1024 for m in CLOUD_MODELS["gemini"]},
 }
 
@@ -83,15 +83,11 @@ _THINK = {
     "deepseek": {"*": ({"off": "none", "low": "low", "high": "high", "max": "max"}, "high")},
     "claude": {"*": ({**_EFFORT, "max": "max"}, "medium")},   # Claude Code's --effort
     "nvidia": {
-        "z-ai/glm-5.3-flash": ({"low": "low", "high": "high", "max": "max"}, "max"),
         "nvidia/nemotron-3.5-super-vl-120b-a12b": ({"off": "none", "low": "low", "high": "high"}, "high"),
         "nvidia/nemotron-3-ultra-550b-a55b": ({"off": "none", "medium": "medium", "high": "high"}, "high"),
-        "poolside/laguna-xs-2.1": ({"off": "none", "on": "high"}, ""),
         "qwen/qwen4-35b-a3b": (_NIM_SWITCH, "on"),
-        "stepfun-ai/step-5-preview": ({}, "on"),
         # "none" is accepted, but the model thinks anyway
         "thinkingmachines/inkling-2-mini": ({**_EFFORT, "max": "max"}, "high"),
-        "thinkingmachines/inkling-2-small": ({**_EFFORT, "max": "max"}, "high"),
     },
     "strata": {"strata-qwen4-35b-128k": ({"off": "none", "low": "low", "high": "high", "max": "xhigh"}, "high"),
                "strata-glimmer-1.5-abliterated-128k": ({"low": "low", "medium": "medium", "high": "high", "max": "xhigh"}, "max")},

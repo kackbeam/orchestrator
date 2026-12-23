@@ -18,7 +18,7 @@ import orch_common
 import strata_server
 if "_LOADED_MTIME" in globals():   # hot reload of the page: take the shared rules and model lists along
     __import__("importlib").reload(orch_common)
-from orch_common import think_info, ollama_think_levels, migrate_settings, CLOUD_MODELS, FREE_PROVIDERS, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
+from orch_common import think_info, ollama_think_levels, migrate_settings, CLOUD_MODELS, FREE_PROVIDERS, HIDDEN_LOCAL_MODELS, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
 
 HERE = Path(__file__).resolve().parent
 TOKEN_FILE = HERE / "web-token.txt"
@@ -2210,7 +2210,7 @@ def model_contexts():
 
 def worker_models():
     """The local models the worker can be set to: Strata's, when it is installed, and Ollama's."""
-    return strata_server.installed() + _dsh_models()[0]
+    return strata_server.installed() + [m for m in _dsh_models()[0] if m not in HIDDEN_LOCAL_MODELS]
 
 
 def _dsh_models():
@@ -2253,7 +2253,7 @@ def settings_options():
     info, loaded, tags = {}, [], []
     try:
         tags = _http_json("http://127.0.0.1:11434/api/tags").get("models", [])
-        ollama = sorted(m["name"] for m in tags)
+        ollama = sorted(m["name"] for m in tags if m["name"] not in HIDDEN_LOCAL_MODELS)
         for m in tags:
             d = m.get("details") or {}
             info[m["name"]] = {"gb": round((m.get("size") or 0) / 1e9, 1), "params": d.get("parameter_size") or "",
@@ -8555,7 +8555,6 @@ const PRESETS = [
     review_milestone: "1", review_tests: "1", review_reports: "1"}],
 ];
 const MDESC = {"deepseek-flash": "hurtig og billig", "deepseek-v4-pro": "stærkest · dyrere",
-  "z-ai/glm-5.3-flash": "NVIDIA · gratis endpoint · multimodal",
   "gemini-3.8-flash": "Google · gratis kvote · nyeste stabile Flash"};
 const PLN = {deepseek: "DeepSeek", nvidia: "NVIDIA", gemini: "Gemini", claude: "Claude", local: "Lokal"};
 function mName(v){ return String(v || "").replace(/:latest$/, ""); }
