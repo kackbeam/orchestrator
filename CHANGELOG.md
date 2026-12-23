@@ -6,6 +6,8 @@
   and the header stays in view while a long answer scrolls past it.
 - **Qwen4 35B reads images, and now videos too.** The worker's image tool uses `qwen4-35b` in place of `qwen2.5vl:7b`; a video
   is read as 8 frames, without sound. An already loaded Qwen4 is used as it is, and Strata frees the graphics card meanwhile.
+- **A chosen worker shows until it is in use.** A small yellow button under the worker's tok/s names the model you picked,
+  until the run takes it at its next task.
 - **Important messages in the bottom bar.** A model switched because of its quota, a provider that is down, the used-up budget
   and loops are shown large for 12 hours, or until you tap them away.
 - **A quieter bottom bar.** It shows the milestone's passed tasks and estimated time left, and the task's time and attempt; planner and worker, context, speed and cost are gone from it.
