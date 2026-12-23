@@ -2704,6 +2704,7 @@ def launch_run(proj):
     flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
     subprocess.Popen([_python_console(), str(Path(__file__).resolve().with_name("orchestrator.py")), "run", str(proj)],
                      cwd=str(proj), env=env, creationflags=flags, close_fds=True)
+    _LAUNCHED[project_id(proj)] = time.time()
 
 
 def kill_run(orch, reason, wait=False):
@@ -2793,10 +2794,56 @@ def delete_task(orch, body):
     return 200, {"ok": True, "later": False}
 
 
+GOAL_MAX = 100_000
+LAUNCH_WAIT = 20    # seconds a new run may take to write RUN.json; it has read the plan before that
+_LAUNCHED = {}      # project id -> when this page started a run there
+
+
+def goal_sig(text):
+    import hashlib
+    return hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def goal_info(orch):
+    """The whole goal for the editor (the status poll cuts a very long one)."""
+    text = str(read_plan(orch).get("goal") or "")
+    return {"goal": text, "sig": goal_sig(text), "max": GOAL_MAX}
+
+
+def goal_save(orch, body):
+    """Change the goal in plan.json. Returns (code, answer). `sig` is the version the user edited. Refused
+    while the project runs: the run has the plan in memory and would write the old goal back."""
+    text = str(body.get("text") or "").replace("\r\n", "\n").strip()
+    if not text:
+        return 400, {"error": "Målet kan ikke være tomt"}
+    if len(text) > GOAL_MAX:
+        return 400, {"error": f"Målet er for langt (højst {GOAL_MAX} tegn)"}
+    with _PROJ_LOCK:      # the project queue must not start it meanwhile
+        if project_running(orch.parent) or time.time() - _LAUNCHED.get(project_id(orch.parent), 0) < LAUNCH_WAIT:
+            return 409, {"error": "Projektet kører. Stop det først, eller skriv et 💡 ønske"}
+        plan = read_json(orch / "plan.json")     # a copy of its own: read_plan() is shared
+        if not isinstance(plan, dict):
+            return 409, {"error": "plan.json kan ikke læses"}
+        if body.get("sig") != goal_sig(str(plan.get("goal") or "")):
+            return 409, {"error": "Målet er ændret et andet sted imens", "changed": True}
+        plan["goal"] = text
+        try:
+            _write_json(orch / "plan.json", plan)
+        except OSError as e:
+            return 500, {"error": str(e)}
+    return 200, {"ok": True, "goal": text, "sig": goal_sig(text)}
+
+
 def _write_json(f, data):
     tmp = f.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, f)
+    for i in range(20):
+        try:
+            return os.replace(tmp, f)
+        except PermissionError:     # Windows refuses the swap while a status poll reads the file
+            if i == 19:
+                raise
+            time.sleep(0.05)
 
 
 def remove_project(handler, pid, files):
@@ -3108,6 +3155,8 @@ def _route_get(self):
                 return self._send(200, mr.info(self.orch.parent, (q.get("n") or [None])[0]))
             except (mr.RestartError, subprocess.TimeoutExpired, OSError) as e:
                 return self._send(409, {"error": str(e)})
+        if u.path == "/api/goal":
+            return self._send(200, goal_info(self.orch))
         if u.path == "/api/todo":
             live = newest_live(self.orch / "logs")
             return self._send(200, live_todo(live) if live else {"name": None})
@@ -3220,7 +3269,7 @@ def _route_post(self):
                 return None
             return self._send(*(reverse_folder_pick(data) if u.path.endswith("-pick") else reverse_upload(parse_qs(u.query), data)))
         try:
-            n = min(int(self.headers.get("Content-Length") or 0), 20000)
+            n = min(int(self.headers.get("Content-Length") or 0), 8 * GOAL_MAX if u.path == "/api/goal" else 20000)
             body = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
             return self._send(400, {"error": "ugyldig json"})
@@ -3280,6 +3329,8 @@ def _route_post(self):
         if u.path == "/api/task-delete":
             code, out = delete_task(orch, body if isinstance(body, dict) else {})
             return self._send(code, out)
+        if u.path == "/api/goal":
+            return self._send(*goal_save(orch, body if isinstance(body, dict) else {}))
         if u.path == "/api/planner_tip":
             if isinstance(body, dict) and body.get("stop"):
                 planner_tip_stop(orch)
@@ -4468,6 +4519,7 @@ footer #wishb .bd{position:absolute;top:-5px;right:-5px;min-width:17px;height:17
 @media (max-width:480px){footer #wishb .wl{display:none}}
 .wishr .ts.plan{color:#8cc4ff} .wishr .ts.done{color:var(--green)} .wishr .ts.def{color:#ffb38a}
 #wisht{min-height:104px}
+#goalt{width:100%;box-sizing:border-box;height:min(56vh,560px);font:inherit;font-size:15px;line-height:1.55;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text);resize:vertical} #goals:disabled{opacity:.45}
 .wbtns{display:flex;gap:8px;flex-wrap:wrap} .wbtns .gbtn{flex:1 1 220px;width:auto}
 .gbtn.ask{background:#2b2740;color:#d9ccff;border:1px solid #4a4270} .gbtn.ask:disabled{opacity:.6}
 #wishd .wd{margin:10px 0 4px;padding:11px 12px;border-radius:12px;background:#1b1927;border:1px solid #433b66}
@@ -6598,14 +6650,14 @@ function planOverview(s){
   const ms = s.milestones || [], L = ms.filter(x => x.work > 0), max = Math.max(1, ...L.map(x => x.work)), m = s.milestone;
   const work = L.reduce((a, x) => a + x.work, 0), usd = ms.reduce((a, x) => a + (x.usd || 0), 0), tasks = ms.flatMap(x => x.list || []);
   const ok = tasks.filter(t => t.status === "done").length, bad = tasks.filter(t => t.status === "failed").length;
-  const lead = !ms.length ? "Projektet har ingen milepæle endnu. " + (s.running ? "Planlæggeren er i gang med den første." : "Tryk ▶ Start, så laver planlæggeren den første.") : `${s.milestones_done} af ${cnt(ms.length, "milepæl", "milepæle")} er færdige, og ${ok} af ${cnt(tasks.length, "opgave", "opgaver")} er bestået.` +
+  const lead = !ms.length ? "Projektet har ingen milepæle endnu. " + (s.running ? "Planlæggeren er i gang med den første." : "Læs målet igennem, og ret det eller tilføj noget, hvis der mangler noget. Tryk så ▶ Start, og planlæggeren laver den første.") : `${s.milestones_done} af ${cnt(ms.length, "milepæl", "milepæle")} er færdige, og ${ok} af ${cnt(tasks.length, "opgave", "opgaver")} er bestået.` +
     (m && m.status !== "done" ? ` ${s.running ? "Lige nu arbejdes der på" : "Næste skridt er"} M${m.number}: ${shortTitle(m.title, m.number)}.` : "");
   const rows = L.map(x => { const per = x.tasks ? x.attempts / x.tasks : 0;
     return `<button class="tlr" data-m="${x.number}"><span class="tln">M${x.number}</span><span class="tlt">${esc(shortTitle(x.title, x.number))}</span><span class="tlb"><i class="${per >= 2.5 ? "max" : per >= 1.5 ? "hi" : ""}" style="width:${Math.max(2, x.work / max * 100).toFixed(1)}%"></i></span>` +
       `<span class="tlv">${dur(x.work)}${x.usd ? " · " + usdTxt(x.usd) : ""}${x.failed ? " · ⚠ " + x.failed : ""}</span></button>`; }).join("");
   return `<h2>${esc(s.project || "Projektet")}</h2><p class="plead">${esc(lead)}</p><div class="tiles">` + pTile(`${s.milestones_done}/${ms.length}`, "🏁 milepæle færdige") +
     pTile(`${ok}/${tasks.length}`, "✅ opgaver bestået") + pTile(work ? dur(work) : "–", "⏱ arbejdstid i alt") + pTile(usdTxt(usd), "💰 betalt til skyen", "usd") + (bad ? pTile(bad, "❌ opgaver fejlet", "warn") : "") + `</div>` +
-    pCard("🎯", "Projektets mål", s.goal ? `<details class="pmore" data-k="goal"${s.goal.length < 700 ? " open" : ""}><summary>${esc(firstSentence(s.goal.replace(/^#+\s*/gm, ""), 220))}</summary><div class="ptx">${esc(s.goal)}</div></details>` : "") +
+    pCard("🎯", `Projektets mål<button class="mredo" data-goal="1">✏️ Ret eller tilføj</button>`, s.goal ? `<details class="pmore" data-k="goal"${s.goal.length < 700 ? " open" : ""}><summary>${esc(firstSentence(s.goal.replace(/^#+\s*/gm, ""), 220))}</summary><div class="ptx">${esc(s.goal)}</div></details>` : `<div class="ptx sm">Der er ikke skrevet noget mål endnu.</div>`) +
     pCard("🔧", "Nyt eller reparation?", pRepair(s, L, work)) +
     pCard("📈", "Milepælene side om side", rows && `<div class="phint">Jo længere bjælke, jo længere tid tog den. Gul og rød betyder mange forsøg pr. opgave.</div>${rows}`);
 }
@@ -6758,7 +6810,7 @@ $("#qpill").onclick = () => qMinimize(false);
 })();
 // 🎤 dictate into any text field: the browser's own speech recognition (Chrome, Edge, Safari). It needs
 // https or localhost, and the browser may send the sound to its maker to turn it into text.
-const MIC_FIELDS = "#rvq,#rvname,#rvrules,#tipt,#ptipq,#wisht,#notet,#oxtra,#lq,#pfind,#dfilter,#msearch,.fbf input";
+const MIC_FIELDS = "#rvq,#rvname,#rvrules,#tipt,#ptipq,#wisht,#goalt,#notet,#oxtra,#lq,#pfind,#dfilter,#msearch,.fbf input";
 (() => {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) return;
@@ -8599,6 +8651,33 @@ async function redoMenu(num){
     } catch (e) { closeG(); toast("Fejl: " + e.message); }
     setTimeout(poll, 800);
   });
+}
+// ---------------------------------------------------------------- ✏️ change the goal, or add to it
+$("#plan").addEventListener("click", e => { if (e.target.closest("[data-goal]")) goalEdit(); });
+let goalDraft = null;   // {pid, sig, text}: not saved yet, kept when the sheet is closed by accident
+async function goalEdit(){
+  if (state.running) return toast("Målet kan rettes, når projektet er stoppet. Skriv et 💡 ønske, hvis noget skal med nu");
+  const pid = state.pid;
+  let d; try { const r = await fetch("/api/goal", {cache: "no-store"}); d = await r.json(); if (!r.ok) throw new Error(d.error || r.status); }
+  catch (e) { return toast("Fejl: " + e.message); }
+  const draft = goalDraft && goalDraft.pid === pid && goalDraft.text.trim() !== d.goal.trim() ? goalDraft : null, sig = draft ? draft.sig : d.sig;
+  openG("goal", "✏️ Projektets mål", `<div class="gnote">${(state.milestones || []).length ? "Rettelsen gælder fra den næste milepæl, der bliver planlagt. Milepæle, der allerede er i planen, ændres ikke."
+      : "Planlæggeren læser målet, når du trykker ▶ Start."} Nye punkter kan du skrive nederst.</div>` +
+    (draft ? `<div class="gnote">📝 Dette er din rettelse fra før. Den er ikke gemt endnu.${sig !== d.sig ? " <b>Målet er ændret et andet sted siden.</b> Kopiér din tekst, og tryk Fortryd for at se det nye." : ""}</div>` : "") +
+    `<textarea id="goalt" maxlength="${+d.max}"></textarea><div class="wbtns" style="margin-top:8px"><button class="gbtn" id="goalx">Fortryd</button><button class="pri gbtn" id="goals">Gem målet</button></div>`);
+  const ta = $("#goalt"), save = $("#goals");
+  const chk = () => { const t = ta.value.trim(); save.disabled = !t || t === d.goal.trim(); };
+  ta.value = draft ? draft.text : d.goal; chk();
+  ta.addEventListener("input", () => { goalDraft = {pid, sig, text: ta.value}; chk(); });
+  $("#goalx").onclick = () => { goalDraft = null; closeG(); };
+  save.onclick = async () => {
+    save.disabled = true;
+    try {
+      const r = await post("/api/goal", {text: ta.value, sig});
+      goalDraft = null; closeG(); toast("🎯 Målet er gemt");
+      if (state && state.pid === pid) { state.goal = planPart.goal = r.goal; renderPlan(state); }
+    } catch (e) { toast("Ikke gemt: " + e.message); chk(); }
+  };
 }
 // ---------------------------------------------------------------- 🗑 take a task out of the plan
 $("#plan").addEventListener("click", e => {
