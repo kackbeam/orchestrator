@@ -281,7 +281,8 @@ viser alle projekter.
   projektnavnet viser to små mærker planlæggeren og den worker, der kører den aktuelle opgave,
   fx 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B. Tryk på et mærke for at skifte planlægger eller
   worker; valget gemmes med det samme og bruges fra næste opgave, og listen viser hver models
-  kontekstvindue og fart fra den seneste hastighedstest, og for workeren dens gennemsnitskarakter
+  kontekstvindue og fart fra den seneste hastighedstest, for planlægger-modeller et 💭-mærke med de
+  tænkeniveauer, de tillader, og for workeren dens gennemsnitskarakter
   på tværs af alle projekter med antal milepæle (⭐ 7,5 (4)). Worker-mærket viser også
   workerens hastighed på det seneste modelkald, fx ⚡ 42 tok/s – med ≈ foran, når den er
   omtrentlig eller kommer fra hastighedstesten. I højre side af kortet
@@ -313,14 +314,15 @@ viser alle projekter.
   På en ældre milepæl bringer **⏪ Rul tilbage hertil** projektet tilbage til før den.
   Milepælene efter den går ud af planen, og den valgte køres igen eller planlægges på ny. Det gamle
   arbejde bliver i git, og en kopi af planen gemmes i `.orch/logs/`. En opgave, der ikke er begyndt,
-  kan fjernes med **🗑 Slet opgave**. Se
+  kan fjernes med **🗑 Slet opgave**. Mål-kortet har **✏️ Ret eller tilføj** til at ændre målet,
+  mens projektet er stoppet; ændringen gælder fra den næste milepæl, der planlægges. Se
   [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#plan).
 - **Orchestrator:** workerens faste regler som de står, dine egne ekstra regler (gemmes med indstillingerne og føjes til hver worker-prompt fra næste forsøg), de lærte regler pr. worker-model (et forslag venter, til du godkender det med **✔ Brug**; du kan rette eller afvise det), worker-timeout, dagsbudget for DeepSeek, milepæls-, test- og rapport-review til/fra, højst antal ☁-opgaver pr. milepæl, cloud-worker (Til / Fra / Kun sky), cloud-tænkning, hvornår Claude tager over som worker efter fejlede forsøg, en cloud-modelpulje, som orchestratoren vælger model fra pr. cloud-opgave, og prompten, som hvert worker-forsøg fik.
 - **Dokumentation:** et filtræ over projektets og orchestratorens Markdown-dokumentation og wiki-kopier med en læsevisning til hver fil (se [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#dokumentation)).
-- **⚙ Indstillinger:** cloud-worker, planlægger (DeepSeek, Claude, NVIDIA, Gemini eller lokal), Claude-model til planlæggeren, worker (dsh, Hermes eller Claude med Opus eller Haiku), modeller, reviews, karakteren til workeren, timeouts og dagsbudget. Planlæggeren og
+- **⚙ Indstillinger:** cloud-worker, planlægger (DeepSeek, Claude, NVIDIA, Gemini eller lokal), Claude-model til planlæggeren, worker (dsh, Hermes eller Claude med Opus eller Haiku), modeller, planlæggerens tænkeniveau, reviews, karakteren til workeren, timeouts og dagsbudget. Planlæggeren og
   workeren kan også vælges med de to knapper øverst, mens et projekt kører, og med de tre knapper
   øverst på ⚙ (planlægger, worker og sky), som åbner samme vælger; ugemte ændringer i formularen
-  bliver stående. Forvalgene (Kun lokalt, Standard, Maks kvalitet) sætter også planlæggeren. Fanerne øverst deler dem i ⚙ Kørsel, 🧪 Modeller og test og 🖥 System (eller Alle). Ændringer
+  bliver stående. Forvalgene (Kun lokalt, Standard, Maks kvalitet) sætter også planlæggeren; Maks kvalitet sætter også Planlægger-tænkning til Maks. Fanerne øverst deler dem i ⚙ Kørsel, 🧪 Modeller og test og 🖥 System (eller Alle). Ændringer
   slår igennem fra næste opgave. Her ligger også **🧪 Modeltest** (se nedenfor) og **⚡ Hastighedstest**.
   Under **⚡ Hvor hurtig er modellen nu?** måler **⚡ Test nu** én valgt model lige nu (3 kørsler, tokens pr. sekund), siger om den er hurtigere eller langsommere end normalt og viser resultatet pr. dag.
   Et flueben samme sted (slået fra fra start) tester alle de gratis NVIDIA-modeller hver 8. time, mens websiden kører.
@@ -541,7 +543,7 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_CLOUD_ONLY` | | `1`: alle opgaver i skyen |
 | `ORCH_CLOUD_MAX` | 4 | ☁-opgaver pr. milepæl |
 | `ORCH_CLOUD_EFFORT` | `high` | Tænkeniveau: `off`, `low`, `high`, `max` |
-| `ORCH_PLANNER_EFFORT` | | Hvor meget planlæggeren tænker, når den planlægger en milepæl: `off`, `low`, `medium`, `high`, `max` (⚙ → Planlægger-tænkning). Virker med DeepSeek, Claude, NVIDIA, Gemini og lokale modeller. En model uden niveauet bruger sit nærmeste; 💭-mærket på modellisten viser, hvad hver model kan sættes til. Tom = modellens egen standard |
+| `ORCH_PLANNER_EFFORT` | | Hvor meget planlæggeren tænker, når den planlægger en milepæl: `off`, `low`, `medium`, `high`, `max` (⚙ → Planlægger-tænkning). Virker med DeepSeek, Claude, NVIDIA, Gemini og lokale modeller. En model uden niveauet bruger sit nærmeste, og afviser udbyderen det, planlægges der med modellens egen standard; 💭-mærket på modellisten viser, hvad hver model kan sættes til. Tom = modellens egen standard |
 | `ORCH_WORKER_TIMEOUT_MIN` | 150 / 90 | Maks. minutter pr. worker-forsøg (dsh/hermes) |
 | `ORCH_LOOP_ABORT` | 8 | Stopper workeren, når den kalder det samme værktøj med de samme argumenter så mange gange i træk. Et tip fra vagten får først nogle kald til at virke; det dobbelte af grænsen stopper altid, og gentagen venten på et baggrundsjob (`job_output`, `wait_agent`) stopper først ved fem gange grænsen. `0` = aldrig |
 | `ORCH_LOOP_REVIEWS` | 2 | Reviews fra DeepSeek, når workeren går i ring, pr. forsøg |
