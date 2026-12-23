@@ -2048,13 +2048,17 @@ At most 5 findings, most likely first. Write summary, problem and fix in Danish.
 
 
 def work_diff(st, base, limit=60000):
-    """Current changes since base (tracked diff plus small untracked files)."""
+    """Current changes since base (tracked diff plus the first 20 small untracked files worth reading)."""
     d = git(st.proj, "diff", "--no-color", "-U3", base, "--", ".", ":(exclude).orch", check=False)
     d = "\n".join(l if len(l) <= 400 else l[:300] + " …[linje afkortet]" for l in d.splitlines())
-    for f in git(st.proj, "ls-files", "--others", "--exclude-standard", check=False).splitlines()[:20]:
+    n = 0
+    for f in git(st.proj, "ls-files", "--others", "--exclude-standard", check=False).splitlines():
         pth = st.proj / f
         if not SKIP_REVIEW_RE.search(norm_path(f)) and pth.is_file() and pth.stat().st_size < 40000:
             d += f"\n\n## ny fil {f}\n" + read(pth)
+            n += 1
+            if n == 20:
+                break
     return d[:limit]
 
 
@@ -2305,6 +2309,22 @@ def _stdin_reader(q):
             return
 
 
+def drop_old_input():
+    """Forget what was typed before the question was asked. The end of the input (None) stays: the reader is
+    gone by then, so without it ask() would wait forever."""
+    if _STDIN_Q is None:   # nobody has read the keyboard yet: the keys wait in the console itself
+        if sys.stdin and sys.stdin.isatty():
+            import msvcrt
+            while msvcrt.kbhit():
+                msvcrt.getwch()
+        return
+    ended = False
+    while not _STDIN_Q.empty():   # ask() is the only one that takes from the queue
+        ended = _STDIN_Q.get_nowait() is None or ended
+    if ended:
+        _STDIN_Q.put(None)
+
+
 # Answer buttons in the push: the question's [x] choices become ntfy "http" actions that POST
 # to the web page (/api/act) with a one-time code, so a tap answers without opening the page.
 # The codes live only in .orch/QUESTION.json and die with the question. Anyone who can read
@@ -2356,6 +2376,7 @@ def ask(prompt, push=None):
         except OSError:
             acts, codes = [], {}
     notify(push or prompt.split("[")[0].strip(" :"), 4, "question", actions=acts)
+    drop_old_input()   # after the push, which can take seconds
     print(prompt, end="", flush=True)
     if _STDIN_Q is None:
         import queue
