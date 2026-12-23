@@ -79,6 +79,7 @@ They map to `ORCH_*` environment variables (`SETTINGS_ENV` in `orchestrator.py`)
 - Gemini signs its tool calls and refuses the next request without the signature; dsh sends it back by itself. Google rejects standard keys without a restriction, so an old key may have to be limited to the Gemini API in AI Studio.
 - NVIDIA can also be up but very slow (over a minute before the first word of each call, nothing from the cache), which looks like a task that is too big. `slow_cloud()` moves the task to another model; the log line starts with 🐢.
 - dsh's own events say that a subagent was started and what it answered, but not what it does. Only the live proxy sees its calls. How many may work at a time is set in the overlay (`subagent_patch`): one on the local model, three in the cloud.
+- dsh from npm is not the same as dsh in the desktop app: the app carries DeepSeek's own patch of the model adapter (pi-ai), npm does not. Without it Gemini's signatures are not sent back, so do not point `DSH_CMD` at an npm install. Tried with 0.3.0-rc.5 on 2026-12-23; with the patch, everything the orchestrator uses worked.
 - A test run by the worker that passed is reused by the final check when nothing changed (`ORCH_TEST_REUSE=0` turns it off).
 
 ## The user
