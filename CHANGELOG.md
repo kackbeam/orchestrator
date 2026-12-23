@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Change planner, worker and cloud from the top of ⚙.** The three fields are now buttons that open the model picker. The cloud
+  button chooses when the cloud is used and which cloud model. With "kun sky" the worker button shows the cloud model that does
+  the work, not the unused local one. The planner picker now lists every local model.
 - **The worker's tokens per second are shown again for fast models with short answers.** Only calls that write for at least 3
   seconds are timed, which Gemini Flash Lite hardly ever does. The header now keeps the last measurement across attempts with the
   same model, and otherwise shows the model's newest speed test, marked ≈.

@@ -3604,10 +3604,10 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #hpw:empty{display:none} #hpw{padding:4px 5px 10px;margin:-4px -5px -10px}   /* room for the buttons' shadow, which overflow:hidden would cut */
 #hpw .pw{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:99px;background:#1c2028;border:1px solid var(--line);overflow:hidden;text-overflow:ellipsis}
 #hpw .pw b{color:var(--text);font-weight:600} #hpw .ar{color:#5c6370}
-#hpw button.pw{font:inherit;color:inherit;cursor:pointer;padding:4px 12px;border-color:#434c5a;background:linear-gradient(180deg,#363e4a,#232932);
+#hpw button.pw,#setstat button.sb{font:inherit;color:inherit;cursor:pointer;padding:4px 12px;border:1px solid #434c5a;background:linear-gradient(180deg,#363e4a,#232932);
   box-shadow:0 3px 8px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.14),inset 0 -2px 3px rgba(0,0,0,.25);transition:background .15s,box-shadow .15s,transform .1s}
-#hpw button.pw:hover{border-color:#5b6b80;background:linear-gradient(180deg,#414b59,#2a313c)}
-#hpw button.pw:active{transform:translateY(1px);box-shadow:0 1px 3px rgba(0,0,0,.5),inset 0 2px 4px rgba(0,0,0,.35)}
+#hpw button.pw:hover,#setstat button.sb:hover{border-color:#5b6b80;background:linear-gradient(180deg,#414b59,#2a313c)}
+#hpw button.pw:active,#setstat button.sb:active{transform:translateY(1px);box-shadow:0 1px 3px rgba(0,0,0,.5),inset 0 2px 4px rgba(0,0,0,.35)}
 #hpw .pw i{font-style:normal;font-size:10px;color:#6b7380}
 #hpw .pw .tps{margin-left:4px;padding-left:7px;border-left:1px solid #3a404c;color:#f2c84b;font-weight:600;font-variant-numeric:tabular-nums}
 #qpick{position:fixed;inset:0;z-index:60;display:none;background:#0008;align-items:flex-start;justify-content:center;padding-top:70px}
@@ -4629,8 +4629,8 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 #setstat .si{font-size:20px;line-height:1}
 #setstat.pend{background:#2b2612;border-color:#5a4b1c;color:var(--amber)} #setstat.ok{border-color:#2d5a3c}
 #setstat{display:block} #setstat .sr{display:flex;gap:10px;align-items:flex-start}
-#setstat .sx{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0 30px}
-#setstat .sx span{font-size:12.5px;padding:3px 9px;border-radius:99px;background:#262a31;color:#d0d7e0}
+#setstat .sx{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0 30px}
+#setstat button.sb{font-size:12.5px;padding:6px 13px;border-radius:99px;color:#d0d7e0;text-align:left} #setstat .sb i{font-style:normal;font-size:10px;color:#8a93a1;margin-left:3px}
 .presets{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
 .mmeta span.fg{background:#1f3a29;color:var(--green)} .mmeta span.fy{background:#3d3418;color:var(--amber)}
 .mmeta span.fr{background:#3a2222;color:#ff9b9b} .mmeta span.moe{background:#2c2440;color:#cdb8ff}
@@ -6204,7 +6204,26 @@ async function qpOpen(kind){
     g("Google Gemini (gratis kvote)");
     for (const m of gm) add("☁ " + niceModel(m), {planner: "gemini", gemini_planner_model: m}, p === "gemini" && (st.gemini_planner_model || "") === m);
     g("Lokal");
-    add("🖥 Lokal model", {planner: "local"}, p === "local", st.local_model ? niceModel(st.local_model) : "");
+    const lm = (o.ollama || []).filter(m => !/embed/i.test(m)), base = m => String(m || "").replace(/:latest$/, ""), lcur = base(st.local_model || "qwen4-35b-64k");
+    for (const m of lm) add("🖥 " + niceModel(m), {planner: "local", local_model: m}, p === "local" && base(m) === lcur);
+    if (!lm.length) add("🖥 Lokal model", {planner: "local"}, p === "local", st.local_model ? niceModel(st.local_model) : "");   // Ollama does not answer
+  } else if (kind === "cloud") {
+    const claude = (st.worker || (lastRun && lastRun.worker)) === "claude";
+    const cl = st.cloud || (lastRun && lastRun.cloud_only ? "only" : lastRun && lastRun.no_cloud ? "off" : "auto"), pr = st.cloud_provider || "deepseek", cm = cloudModelOf(st);
+    g("Hvornår skyen bruges");
+    if (claude) {
+      add("☁ Til reviews", {cloud: "auto"}, cl !== "off", "Claude laver opgaverne");
+      add("🚫 Slet ikke", {cloud: "off"}, cl === "off");
+    } else {
+      add("☁ Til alle opgaver", {cloud: "only"}, cl === "only", "kun sky");
+      add("🖥 Når den lokale model fejler", {cloud: "auto"}, cl === "auto", "lokal først");
+      add("🚫 Slet ikke", {cloud: "off"}, cl === "off", "kun lokal");
+      const on = cl === "off" ? {cloud: "auto"} : {};   // choosing a cloud model turns the cloud on
+      for (const [k, n] of [["deepseek", "DeepSeek"], ["nvidia", "NVIDIA"], ["gemini", "Google Gemini (gratis kvote)"]]) {
+        const ms = (o.cloud_models || {})[k] || []; if (ms.length) g("Sky-model · " + n);
+        for (const m of ms) add("☁ " + niceModel(m), {...on, cloud_provider: k, cloud_model: m}, pr === k && cm === m);
+      }
+    }
   } else {
     const onC = (st.worker || (lastRun && lastRun.worker)) === "claude";
     const cl = onC ? "claude" : st.cloud || (lastRun && lastRun.cloud_only ? "only" : "auto"), pr = st.cloud_provider || "deepseek";
@@ -6213,8 +6232,8 @@ async function qpOpen(kind){
       add("🟠 Claude · " + n, {worker: "claude", claude_worker_model: k}, onC && (st.claude_worker_model || "opus") === k, t);
     g("Sky (alle opgaver)");
     add("☁ DeepSeek Flash", {worker: "dsh", cloud: "only", cloud_provider: "deepseek", cloud_model: ""}, cl === "only" && pr === "deepseek");
-    for (const m of nv) add("☁ " + niceModel(m), {worker: "dsh", cloud: "only", cloud_provider: "nvidia", cloud_model: m}, cl === "only" && pr === "nvidia" && st.cloud_model === m, "NVIDIA");
-    for (const m of gm) add("☁ " + niceModel(m), {worker: "dsh", cloud: "only", cloud_provider: "gemini", cloud_model: m}, cl === "only" && pr === "gemini" && st.cloud_model === m, "gratis kvote");
+    for (const m of nv) add("☁ " + niceModel(m), {worker: "dsh", cloud: "only", cloud_provider: "nvidia", cloud_model: m}, cl === "only" && pr === "nvidia" && cloudModelOf(st) === m, "NVIDIA");
+    for (const m of gm) add("☁ " + niceModel(m), {worker: "dsh", cloud: "only", cloud_provider: "gemini", cloud_model: m}, cl === "only" && pr === "gemini" && cloudModelOf(st) === m, "gratis kvote");
     g("Lokal (dit grafikkort)");
     for (const m of (o.dsh || [])) add("🖥 " + niceModel(m), {cloud: "off", worker: "dsh", dsh_model: m}, cl === "off" && st.dsh_model === m);
     for (const m of (o.dsh || []).slice(0, 3)) add("🖥 " + niceModel(m) + " + sky ved fejl", {cloud: "auto", worker: "dsh", dsh_model: m}, cl === "auto" && st.dsh_model === m, "skyen tager over");
@@ -6223,31 +6242,38 @@ async function qpOpen(kind){
   let wsc = {}; if (kind === "worker") try { const r = await fetch("/api/worker-scores", {cache: "no-store"}); if (r.ok) wsc = await r.json(); } catch (e) {}
   const starOf = ch => { const m = ch.claude_worker_model ? "claude-" + ch.claude_worker_model : modelOf(ch), t = scoreTxt(wsc, m), x = wsc[String(m).replace(/:latest$/, "")];
     return t ? ` <span class="st" title="Gennemsnit af ${cnt(x.n, "milepæl", "milepæle")} i alle projekter${!x.judged ? ", regnet ud fra tallene" : x.reviewed ? "" : ", uden reviews at bygge på"}">${t}</span>` : ""; };
-  const modelOf = ch => ch.nvidia_planner_model || ch.gemini_planner_model || ch.dsh_model || ch.cloud_model || ch.claude_model || ch.claude_worker_model || (ch.planner === "deepseek" ? st.deepseek_model || "deepseek-flash" : ch.planner === "local" ? st.local_model : ch.cloud_provider === "deepseek" ? "deepseek-flash" : "");
+  const modelOf = ch => ch.local_model || ch.nvidia_planner_model || ch.gemini_planner_model || ch.dsh_model || ch.cloud_model || ch.claude_model || ch.claude_worker_model || (ch.planner === "deepseek" ? st.deepseek_model || "deepseek-flash" : ch.planner === "local" ? st.local_model : ch.cloud_provider === "deepseek" ? "deepseek-flash" : "");
   const ctxOf = ch => {   // context window; a local planner always runs with 64k
     const m = modelOf(ch), k = ch.planner === "local" ? 64 : (o.contexts || {})[m] || +(/-(\d+)k\b/.exec(m || "") || [])[1];
-    return `<b class="cx">${ctxTxt(k)}</b>`;
+    return m || ch.planner ? `<b class="cx">${ctxTxt(k)}</b>` : "";
   };
   const tag = ch => {   // the model's newest speed test
     const m = modelOf(ch), x = m && sp.find(v => v.model === m), n = x && x.now; if (!n || !n.time) return "";
     const tip = `Hastighedstest ${n.time.slice(0, 16)}` + (n.error ? `: ${n.error}` : "") + (x.usual ? `. Normalt ${Math.round(x.usual)} tok/s` : "");
     return `<em class="${!n.tps ? "bad" : n.tps < 15 ? "slow" : ""}" title="${esc(tip)}">${speedTxt(n)}</em>`;
   };
-  $("#qpb").innerHTML = `<h3>${kind === "planner" ? "🧠 Vælg planlægger" : "🛠 Vælg worker"}</h3>` +
-    `<div class="qn">Gemmes nu og bruges fra næste opgave. Den opgave, der kører, gøres færdig først. 256k eller 1M er, hvor mange tokens modellen kan rumme${kind === "worker" ? " (orchestratoren bruger højst 256k af dem hos sky-modellerne)" : ""}.${sp.length ? " ⚡ er farten i den seneste hastighedstest." : ""}${Object.keys(wsc).length ? " ⭐ er workerens gennemsnitskarakter (antal milepæle i parentes)." : ""}</div>` +
+  $("#qpb").innerHTML = `<h3>${{planner: "🧠 Vælg planlægger", cloud: "☁ Vælg, hvordan skyen bruges"}[kind] || "🛠 Vælg worker"}</h3>` +
+    `<div class="qn">${state && state.running ? "Gemmes nu og bruges fra næste opgave. Den opgave, der kører, gøres færdig først." : "Gemmes nu og bruges, næste gang orchestratoren startes."} 256k eller 1M er, hvor mange tokens modellen kan rumme${kind !== "planner" ? " (orchestratoren bruger højst 256k af dem hos sky-modellerne)" : ""}.${sp.length ? " ⚡ er farten i den seneste hastighedstest." : ""}${Object.keys(wsc).length ? " ⭐ er workerens gennemsnitskarakter (antal milepæle i parentes)." : ""}</div>` +
     items.map((x, i) => x.g ? `<div class="qg">${esc(x.g)}</div>` :
       `<button class="qo${x.cur ? " cur" : ""}" data-i="${i}"><span class="nm">${esc(x.label.replace(/ · \d+k\b/, ""))}${x.cur ? " ✓" : ""}${starOf(x.ch)}</span><span class="qr">${x.note ? `<small>${esc(x.note)}</small>` : ""}${ctxOf(x.ch)}${tag(x.ch) || "<em></em>"}</span></button>`).join("");
   $("#qpb").querySelectorAll(".qo").forEach(b => b.onclick = async () => {
     const x = items[+b.dataset.i];
-    try { await post("/api/settings", {changes: x.ch}); setData = null; setLoaded = false;
-      toast(`✔ ${x.label.replace(/^\S+\s/, "")} bruges fra næste opgave`); }
+    try {
+      const j = await post("/api/settings", {changes: x.ch});
+      if (setLoaded && setData) {   // the ⚙ tab is built: show the choice there, and keep what the user has changed but not saved
+        const kept = setChanges(); for (const k in x.ch) delete kept[k];
+        setData.settings = j.settings; setData.saved = Date.now() / 1000;
+        if (state) state.settings_pending = !!state.running;
+        buildSettings({...j.settings, ...kept});
+      } else setData = null;
+      toast(`✔ ${x.label.replace(/^\S+\s/, "")}: gemt, bruges ${state && state.running ? "fra næste opgave" : "ved næste start"}`); }
     catch (e) { toast("Fejl: " + e.message); }
     $("#qpick").classList.remove("on");
   });
   $("#qpick").classList.add("on");
 }
 document.addEventListener("click", e => {
-  const b = e.target.closest("#hpw button.pw"); if (b) { qpOpen(b.dataset.qp); return; }
+  const b = e.target.closest("#hpw button.pw, #setstat button.sb"); if (b) { qpOpen(b.dataset.qp); return; }
   if (e.target.id === "qpick") $("#qpick").classList.remove("on");
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape") $("#qpick").classList.remove("on"); });
@@ -7495,7 +7521,7 @@ async function loadSettings(force){
     const r = await fetch("/api/settings", {cache:"no-store"});
     if (!r.ok) throw new Error(r.status);
     setData = await r.json(); setLoaded = true; buildSettings();
-  } catch (e) { $("#setstat").innerHTML = `<span class="si">⚠️</span><span>Kunne ikke hente indstillinger: ${esc(e.message)}</span>`; }
+  } catch (e) { $("#setstat").innerHTML = `<span class="si">⚠️</span><span>Kunne ikke hente indstillinger: ${esc(e.message)}</span>`; $("#setstat")._html = ""; }
 }
 let sysData = null, statData = null, spendData = null, spendSel = null, pushData = null, pushT = null, pushMsg = "";
 const PEV = [["question", "❓", "Spørgsmål", "Når orchestratoren venter på dit svar"],
@@ -8418,6 +8444,22 @@ function renderNote(){
     } catch (err) { toast("Ikke gemt: " + err.message); }
   };
 }
+function cloudModelOf(v){   // the model the cloud worker really gets: as cloud_config() in orch_common.py, a model from another provider is ignored
+  const p = v.cloud_provider || "deepseek", of = m => /^deepseek/i.test(m) ? "deepseek" : /^gemini/i.test(m) ? "gemini" : m.includes("/") ? "nvidia" : p;
+  return [v.cloud_model, p === "deepseek" && v.deepseek_model].find(m => m && of(m) === p) || {nvidia: "nvidia/nemotron-3.5-super-vl-120b-a12b", gemini: "gemini-3.8-flash"}[p] || "deepseek-flash";
+}
+function statChips(v, o, run){   // planner, worker and cloud as saved: [picker, text] for the buttons at the top of ⚙
+  const pl = v.planner || run.planner || "deepseek", wk = v.worker || run.worker || "dsh";
+  const PLN = {deepseek: "DeepSeek", nvidia: "NVIDIA", gemini: "Gemini", claude: "Claude", local: "Lokal"};
+  const plm = pl === "deepseek" ? (v.deepseek_model || "deepseek-flash") : pl === "nvidia" ? (v.nvidia_planner_model || "nvidia/nemotron-3.5-super-vl-120b-a12b") : pl === "gemini" ? (v.gemini_planner_model || "gemini-3.8-flash") : pl === "local" ? (v.local_model || "qwen4-35b-64k") : pl === "claude" ? (v.claude_model || "") : "";
+  const cl = v.cloud || (run.cloud_only ? "only" : run.no_cloud ? "off" : "auto");
+  // with "kun sky" the local model is not used, so the worker is the cloud model
+  const wm = wk === "claude" ? "claude-" + (v.claude_worker_model || "opus") : cl === "only" ? cloudModelOf(v) : wk === "hermes" ? (v.hermes_model || "") : (v.dsh_model || o.dsh_default || "");
+  const mb = x => ` · <b class="mdl">${esc(mDisp(x))}</b>`;
+  return [["planner", `🧠 ${esc(PLN[pl] || pl)}${plm ? mb(plm) : ""}`], ["worker", `🛠 ${esc(wk)}${wm ? mb(wm) : ""}`],
+    ["cloud", wk === "claude" ? (cl === "off" ? "☁ fra" : "☁ kun til reviews") :
+      `☁ ${esc({auto: "ved fejl", off: "fra", only: "kun sky"}[cl] || cl)}${cl === "auto" ? mb(cloudModelOf(v)) : ""}${cl !== "off" ? " · maks " + esc(String(v.cloud_max || 4)) : ""}`]];
+}
 function setStat(){
   const e = $("#setstat"); if (!e || !setLoaded) return;
   const any = Object.keys(setData.settings||{}).length;
@@ -8427,20 +8469,14 @@ function setStat(){
   else if (state && state.running) { ic = "✅"; cls = "ok";
     txt = any ? "Indstillingerne er i brug." : "Alt står på standard (som orchestratoren blev startet)."; }
   const v = setData.settings || {}, o = setData.options || {}, run = (state && state.run) || {};
-  const pl = v.planner || run.planner || "deepseek", wk = v.worker || run.worker || "dsh";
-  const PLN = {deepseek: "DeepSeek", nvidia: "NVIDIA", gemini: "Gemini", claude: "Claude", local: "Lokal"};
-  const plm = pl === "deepseek" ? (v.deepseek_model || "deepseek-flash") : pl === "nvidia" ? (v.nvidia_planner_model || "nvidia/nemotron-3.5-super-vl-120b-a12b") : pl === "gemini" ? (v.gemini_planner_model || "gemini-3.8-flash") : pl === "local" ? (v.local_model || "qwen4-35b-64k") : pl === "claude" ? (v.claude_model || "") : "";
-  const wm = wk === "claude" ? "claude-" + (v.claude_worker_model || "opus") : wk === "hermes" ? (v.hermes_model || "") : (v.dsh_model || o.dsh_default || "");
-  const cl = v.cloud || (run.cloud_only ? "only" : run.no_cloud ? "off" : "auto");
-  const mb = x => ` · <b class="mdl">${esc(mDisp(x))}</b>`;
-  const sx = [`🧠 ${esc(PLN[pl] || pl)}${plm ? mb(plm) : ""}`, `🛠 ${esc(wk)}${wm ? mb(wm) : ""}`,
-    wk === "claude" ? (cl === "off" ? "☁ fra" : "☁ kun til reviews") :
-    esc(`☁ ${{auto: "til", off: "fra", only: "kun sky"}[cl] || cl}${cl !== "off" ? " · maks " + (v.cloud_max || 4) : ""}`)];
+  const TIP = {planner: "Skift planlægger", worker: "Skift worker", cloud: "Vælg, hvornår skyen bruges, og hvilken model"};
   const sv = setData.saved ? new Date(setData.saved * 1000) : null;
-  e.className = cls; e.innerHTML = `<div class="sr"><span class="si">${ic}</span><span>${esc(txt)}</span></div>` +
-    `<div class="sx">${sx.map(x => `<span>${x}</span>`).join("")}</div>` +
+  const html = `<div class="sr"><span class="si">${ic}</span><span>${esc(txt)}</span></div>` +
+    `<div class="sx">${statChips(v, o, run).map(([k, x]) => `<button class="sb" data-qp="${k}" title="${TIP[k]}">${x} <i>▾</i></button>`).join("")}</div>` +
     (sv && any ? `<div class="saved">💾 Sidst gemt ${sv.toDateString() === new Date().toDateString() ? "i dag" : sv.toLocaleDateString("da-DK")} kl. ` +
       `${String(sv.getHours()).padStart(2, "0")}:${String(sv.getMinutes()).padStart(2, "0")}</div>` : "");
+  e.className = cls;
+  if (e._html !== html) e.innerHTML = e._html = html;   // drawn again only when it changes, so a click is never lost
 }
 async function saveSettings(body){
   try { const j = await post("/api/settings", body); setData.settings = j.settings; setData.saved = Date.now() / 1000; buildSettings();
