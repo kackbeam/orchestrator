@@ -3806,9 +3806,10 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
   -webkit-background-clip:text;background-clip:text;color:transparent;animation:hshim 2.6s linear infinite}
 #hnow .hwhim.plain{animation:none;background:none;color:var(--dim)}
 #hnow .hwt{display:flex;align-items:center;gap:10px;margin-top:8px}
-#setgrp{position:sticky;top:0;z-index:5;display:flex;gap:4px;padding:6px;margin:0 0 10px;border-radius:12px;
-  background:var(--card,#1d2026);border:1px solid var(--line);overflow-x:auto}
-#setgrp button{flex:1;white-space:nowrap;padding:7px 10px;border-radius:9px;border:1px solid transparent;background:none;color:var(--dim);font-size:14px;cursor:pointer}
+#setgrp{position:sticky;top:0;z-index:5;display:flex;gap:6px;padding:7px;margin:14px 0 16px;border-radius:14px;
+  background:linear-gradient(180deg,#22344a,#1a2838);border:1px solid #4a7199;box-shadow:0 6px 18px rgba(0,0,0,.5),0 0 16px rgba(124,196,255,.12);overflow-x:auto}   /* tinted, so it stands out from the cards */
+#setgrp button{flex:1;white-space:nowrap;padding:8px 10px;border-radius:9px;border:1px solid #34506b;background:#16212e;color:#c4d3e3;font-size:14px;cursor:pointer}
+@media (max-width:480px){ #setgrp{gap:4px;padding:5px} #setgrp button{padding:8px 5px;font-size:13px} }
 #set[data-g="run"]>[data-g="test"],#set[data-g="run"]>[data-g="sys"],
 #set[data-g="test"]>[data-g="run"],#set[data-g="test"]>[data-g="sys"],
 #set[data-g="sys"]>[data-g="run"],#set[data-g="sys"]>[data-g="test"]{display:none!important}
@@ -3964,10 +3965,11 @@ button.warn{background:#4a3a14;color:var(--amber)}
 nav{display:flex;gap:4px;padding:5px 6px 7px;border-bottom:1px solid var(--line);margin-top:8px}
 nav button{flex:1;border-radius:10px;background:none;color:var(--dim);padding:8px 0;border:1px solid transparent}
 nav button,#setgrp button{transition:background .15s,color .15s,box-shadow .15s}
-/* the active tab, the same on the main tabs and under ⚙: a raised, blue-tinted key */
+/* the active tab: a raised, blue-tinted key; brighter under ⚙, where the bar itself is tinted */
 nav button.on,#setgrp button.on{color:#fff;font-weight:600;background:linear-gradient(180deg,#34506f,#263a52);border-color:#4f7ba6;
   box-shadow:0 3px 10px rgba(0,0,0,.45),0 0 12px rgba(124,196,255,.16),inset 0 1px 0 rgba(255,255,255,.14)}
 @media (hover:hover){ nav button:not(.on):hover,#setgrp button:not(.on):hover{color:var(--text);background:#22272f} }
+#setgrp button.on{background:linear-gradient(180deg,#4577a8,#325a82);border-color:#7cb2e0} @media (hover:hover){ #setgrp button:not(.on):hover{background:#22344a} }
 main{flex:1;min-height:0;position:relative}
 .pane{position:absolute;inset:0;overflow:auto;display:none;-webkit-overflow-scrolling:touch}
 .pane.on{display:block}
