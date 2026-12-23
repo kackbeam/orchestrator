@@ -232,7 +232,7 @@ python orchestrator.py web    [<projekt>] [--port N] [--wait] [--stop]
 python orchestrator.py notify
 
 python bench.py planner --kind deepseek|claude|nvidia|gemini|local [--model M] [--cases quick|full]
-python bench.py worker  --kind cloud|nvidia|gemini|local [--model M] [--cases quick|full]
+python bench.py worker  --kind cloud|nvidia|gemini|local|opencode [--model M] [--cases quick|full]
 ```
 
 | Kommando | Gør |
@@ -354,7 +354,9 @@ de samme opgaver:
   prompt. Point = 40 % automatiske tjek (felter, test, filer, størrelse, dækning) + 60 % en
   DeepSeek-dommer, der bedømmer dækning, opgavestørrelse, selvstændighed, testbarhed og rækkefølge.
 - **Worker:** løser tre kodeopgaver i et midlertidigt git-projekt, i sandkassen og med
-  test-broen (W4 fejl på tværs af moduler, W5 skabelonmotor, W6 logstatistik). Point = synlig
+  test-broen (W4 fejl på tværs af moduler, W5 skabelonmotor, W6 logstatistik). OpenCodes gratis
+  modeller løser de samme opgaver gennem OpenCode selv, uden sandkasse; en model, der afviser
+  eller rammer en grænse, markeres som nede og får ingen score, og testkørslen stopper. Point = synlig
   test (25 ved 1. forsøg, 12 ved 2.), skjulte tests, som workeren ikke kan se (op til 45),
   kodekvalitet bedømt af DeepSeek (15), kun de nødvendige filer ændret (5), få værktøjskald (5)
   og en ren ændring for snyd-vagten (5). De gamle, lette opgaver (W1–W3, kaldet v1) kan stadig

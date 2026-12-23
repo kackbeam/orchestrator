@@ -235,7 +235,7 @@ python orchestrator.py web    [<project>] [--port N] [--wait] [--stop]
 python orchestrator.py notify
 
 python bench.py planner --kind deepseek|claude|nvidia|gemini|local [--model M] [--cases quick|full]
-python bench.py worker  --kind cloud|nvidia|gemini|local [--model M] [--cases quick|full]
+python bench.py worker  --kind cloud|nvidia|gemini|local|opencode [--model M] [--cases quick|full]
 ```
 
 | Command | Does |
@@ -359,7 +359,9 @@ gets exactly the same tasks:
   prompt. Score = 40 % automatic checks (fields, test, files, size, coverage) + 60 % a DeepSeek
   judge rating coverage, task size, self-containedness, testability and order.
 - **Worker:** solves three coding tasks in a temporary git project, in the sandbox and with
-  the test bridge (W4 bugs across modules, W5 template engine, W6 log statistics). Score =
+  the test bridge (W4 bugs across modules, W5 template engine, W6 log statistics). OpenCode's
+  free models solve the same tasks through OpenCode itself, without the sandbox; a model that
+  refuses or hits a limit is marked down with no score, and the test run stops. Score =
   visible test (25 on the 1st attempt, 12 on the 2nd), hidden tests the worker can't see (up
   to 45), code quality judged by DeepSeek (15), only the necessary files changed (5), few
   tool calls (5) and a clean change for the cheat guard (5). The old, easy tasks (W1–W3,
