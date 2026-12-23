@@ -70,14 +70,19 @@ def one_line(text, limit):
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
+AGENT_LEAD = re.compile(r"Agent \S+ sent a message:\s*")   # dsh 0.3 puts this before a subagent's task
+
+
 def user_texts(messages):
-    """The text of each message from the user in a chat request."""
+    """The text of each message from the user in a chat request, without what dsh puts before a subagent's task."""
     for m in messages if isinstance(messages, list) else []:
         if isinstance(m, dict) and m.get("role") == "user":
             c = m.get("content")
             if isinstance(c, list):
                 c = "".join(str(x.get("text") or "") for x in c if isinstance(x, dict))
-            yield str(c or "").strip()
+            c = str(c or "").strip()
+            lead = AGENT_LEAD.match(c)
+            yield c[lead.end():] if lead else c
 
 
 class LiveProxy:

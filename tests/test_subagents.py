@@ -36,6 +36,7 @@ class Model(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
         last = body["messages"][-1]["content"]
+        last = last if isinstance(last, str) else "".join(x["text"] for x in last)
         if last == "start":
             self.wfile.write(chunk(tool_calls=[tool("subagent", {"prompt": "Find X i koden", "description": "Find X"}),
                                                tool("subagent", {"prompt": "Læs log", "description": "Log", "name": "kigger"}, 1, "c2")]))
@@ -89,6 +90,12 @@ class Proxy(unittest.TestCase):
         self.assertRegex(self.text(), r"===== modelkald #2 kl\. [\d:]+ \(🧩 subagent agent-1: Find X · prompt \d+ KB\) =====")
         self.ask("Læs log", "…", "mere")
         self.assertEqual(self.log[3], "subagent kigger startet: Log")
+
+    def test_known_in_dsh_0_3(self):
+        """0.3 sends the text in parts and puts a line before the task."""
+        self.ask("start")
+        self.ask([{"type": "text", "text": t} for t in ("Agent lead sent a message: ", "Læs log", "Your final answer is")])
+        self.assertEqual(self.log[0], "subagent kigger startet: Log")
 
     def test_the_workers_own_calls_are_not_a_subagent(self):
         self.ask("start")
