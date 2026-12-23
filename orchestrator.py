@@ -4789,6 +4789,35 @@ WISH_DRAFT_SCHEMA = {
 }
 
 
+def cmd_info_panel(st, planner_name):
+    """Planneren forklarer i almindeligt dansk, hvor opgaven står, til info-ruderne på pc-siden. Siden har sat
+    "working" i .orch/INFO.json; svaret skrives samme sted (se infopanel.py)."""
+    import infopanel
+    import webview
+    info = infopanel.load(st.dir)
+    state = webview.project_state(st.dir)
+    f = infopanel.facts(st.dir, state)
+
+    def keep(**more):
+        infopanel.save(st.dir, {**{k: v for k, v in info.items() if k not in ("working", "error")}, **more})
+
+    if not f["task"]:
+        keep()
+        return
+    if planner_name == "deepseek" and over_budget():
+        keep(error="dagsbudgettet er brugt", tried=time.time())
+        return
+    planner = {"claude": ClaudePlanner, "deepseek": DeepSeekPlanner, "local": LocalPlanner,
+               "nvidia": NvidiaPlanner, "gemini": GeminiPlanner}[planner_name]()
+    try:
+        r = pcall(planner, "info-rude", infopanel.SYSTEM, infopanel.prompt(st.dir, f), infopanel.SCHEMA, effort="low")
+        if not isinstance(r, dict):
+            raise RuntimeError("planlæggeren gav intet brugbart svar")
+        keep(text=infopanel.clean(r), at=time.time(), sig=f["sig"], mark=f["mark"], planner=planner_name)
+    except Exception as e:
+        keep(error=str(e)[:200], tried=time.time())
+
+
 def cmd_wish_draft(st, planner_name):
     """Ask the planner to make the user's wish precise before it is sent. The web page has written the
     wish to WISHES_DRAFT.json (status "working"); the answer goes into the same file. If the user has
@@ -5690,6 +5719,7 @@ def main():
     tp.add_argument("--wish-draft", action="store_true", help=argparse.SUPPRESS)   # used by the web page's 💡 sheet
     tp.add_argument("--question-advice", action="store_true", help=argparse.SUPPRESS)   # used by the question sheet
     tp.add_argument("--outside-review", action="store_true", help=argparse.SUPPRESS)   # used by "Review og vis"
+    tp.add_argument("--info-panel", action="store_true", help=argparse.SUPPRESS)   # used by the info panels
     lv = sub.add_parser("live", help="følg modellens tekst, mens den skriver")
     lv.add_argument("project")
     wb = sub.add_parser("web", help="webside til telefonen (log, live, plan, svar, pause)")
@@ -5768,6 +5798,9 @@ def main():
             return
         if a.outside_review:
             cmd_outside_review(st, planner)
+            return
+        if a.info_panel:
+            cmd_info_panel(st, planner)
             return
         cmd_tip(st, planner, os.environ.get("ORCH_TIP_QUESTION", "").strip()[:1000])
         return

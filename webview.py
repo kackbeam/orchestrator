@@ -957,6 +957,27 @@ def ask_planner(orch, *args, **extra_env):
     return planner
 
 
+def info_panel(orch):
+    """Ruderne »Lige nu« og »Det store billede«. Planneren bedes om en ny forklaring, når infopanel.due() siger det."""
+    import infopanel
+    state = project_state(orch)
+    f = infopanel.facts(orch, state)
+    with _WISH_LOCK:
+        info = infopanel.load(orch)
+        planner = (read_json(orch / "settings.json") or {}).get("planner")
+        # En lokal planner ville tage grafikkortet fra workeren, så længe projektet kører.
+        if not (planner == "local" and state["running"]) and infopanel.due(info, f, time.time()):
+            _exclude(orch.parent, ".orch/INFO*")
+            info = {**{k: v for k, v in info.items() if k != "error"}, "working": time.time()}
+            infopanel.save(orch, info)
+            try:
+                ask_planner(orch, "--info-panel")
+            except OSError as e:
+                info = {**info, "working": None, "error": str(e)[:200], "tried": time.time()}
+                infopanel.save(orch, info)
+    return infopanel.view(info, f)
+
+
 def wish_draft(orch, body):
     """Ask the planner to make a wish precise, or drop the last proposal. Returns an error or None."""
     f = orch / "WISHES_DRAFT.json"
@@ -3150,6 +3171,8 @@ def _route_get(self):
                 return self._send(200, mr.info(self.orch.parent, (q.get("n") or [None])[0]))
             except (mr.RestartError, subprocess.TimeoutExpired, OSError) as e:
                 return self._send(409, {"error": str(e)})
+        if u.path == "/api/info":
+            return self._send(200, info_panel(self.orch))
         if u.path == "/api/goal":
             return self._send(200, goal_info(self.orch))
         if u.path == "/api/todo":
@@ -4987,7 +5010,34 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 #setbar button:disabled{opacity:.45}
 #toast{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);background:#333a44;color:var(--text);
   padding:9px 14px;border-radius:10px;display:none;max-width:90%;font-size:14px}
+/* info panels (computer only): in the two empty margins beside the 1240px column, or folded into one bar */
+#infoL,#infoR,#infobar{display:none}
+.ibox{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.ibox h2{font-size:15px;margin:0 0 6px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.ibox h2 small{font-weight:400;font-size:11.5px;color:var(--dim)}
+.ibox h3{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:11px 0 3px}
+.ibox p{margin:0} .ibox ul{list-style:none;margin:0;padding:0}
+.ibox li{padding:2px 0 2px 22px;position:relative} .ibox li i{position:absolute;left:0;font-style:normal}
+.ibox .ist{display:inline-block;border-radius:99px;padding:3px 11px;font-weight:700;background:#262a31;color:#c9d1db;margin-right:8px}
+.ibox .ist.green{background:#1f3a29;color:var(--green)} .ibox .ist.amber{background:#3d3418;color:var(--amber)}
+.ibox .ist.red{background:#3a2222;color:var(--red)}
+.ibox.ask{background:#2b2612;border-color:#5a4b1c}
+@media (min-width:1860px) and (hover:hover) and (pointer:fine){
+  body.info-on #infoL,body.info-on #infoR{display:flex;position:fixed;top:12px;bottom:70px;width:316px;z-index:5;
+    flex-direction:column;gap:10px;overflow-y:auto}
+  #infoL{left:12px} #infoR{right:12px}
+  /* the page moves in from both sides, so no column ends up under a panel (Log uses the full width itself) */
+  body.info-on{padding-left:340px;padding-right:340px}
+}
+@media (min-width:1000px) and (max-width:1859px) and (hover:hover) and (pointer:fine){
+  body.info-on #infobar{display:block;width:100%;max-width:1240px;margin:0 auto;box-sizing:border-box;flex:none}
+  #infobar summary{cursor:pointer;padding:6px 14px;font-size:13.5px;background:var(--panel);border-bottom:1px solid var(--line);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #infobar .ig{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:10px 14px;max-height:45vh;overflow-y:auto}
+  #infobar .ig>div{display:flex;flex-direction:column;gap:10px}
+}
 </style></head><body>
+<aside id="infoL" aria-label="Det store billede"></aside><aside id="infoR" aria-label="Lige nu"></aside>
 <header>
   <div class="row"><h1 id="pjbtn" title="Skift projekt"><span>@@PROJECT@@</span></h1><span id="pill" class="pill">…</span><span id="hpw"></span><span id="pjq"></span><button id="wake" title="Hold skærmen tændt, mens siden er åben">☀️ Skærm</button></div>
   <div id="hnow"><div class="hn1"><span class="hph" id="hph">Henter status …</span><span class="hc" id="hnt"></span>
@@ -4997,6 +5047,7 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
     <div id="rings"><div class="hring off" id="ctxg" title="Workerens kontekst"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="ctxv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="ctxp">–</b><small><span class="gl-pc">KONTEKST</span><span class="gl-phone">WORKER</span></small></div><div class="hring off" id="planng" title="Planlæggerens kontekst"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="plannp">–</b><small>PLANNER</small></div><div class="hring" id="vramg" title="Grafikkortets hukommelse"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="vramv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="vramp">–</b><small>VRAM</small></div><div class="hring" id="ramg" title="Arbejdshukommelse (RAM)"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="ramv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="ramp">–</b><small>RAM</small></div><div class="hring" id="gpug" title="Grafikkort"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="gpuv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="gpup">–</b><small>GPU</small></div><div class="hring" id="tmpg" title="Grafikkortets temperatur"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="tmpv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="tmpp">–</b><small>TEMP</small></div></div></div>
   <div id="xp" class="none"><div id="xpw"><span id="xpt"></span><div id="xps"></div></div><span id="xpn"></span></div>
 </header>
+<details id="infobar"><summary id="infosum"></summary><div class="ig"><div id="infobR"></div><div id="infobL"></div></div></details>
 <div id="qback"></div>
 <div id="pjback"></div>
 <div id="pj" role="dialog" aria-label="Projekter"><h2>Projekter <button id="pjx" aria-label="Luk">✕</button></h2><button id="revbtn">🔬 Reverse engineer et program</button><div id="pjl">Henter …</div></div>
@@ -6357,6 +6408,45 @@ document.addEventListener("click", e => {
   if (e.target.id === "qpick") $("#qpick").classList.remove("on");
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape") $("#qpick").classList.remove("on"); });
+// ---------------------------------------------------------------- info panels (computer only)
+const INFO_PC = matchMedia("(min-width:1000px) and (hover:hover) and (pointer:fine)");
+let infoLast = "";
+const infoList = (items, icon) => `<ul>${items.map((x, i) => `<li><i>${typeof icon === "function" ? icon(i) : icon}</i>${esc(x)}</li>`).join("")}</ul>`;
+const infoPart = (title, html) => html ? `<h3>${title}</h3>${html}` : "";
+function infoDraw(d){
+  const t = d.text || {}, at = d.at ? new Date(d.at * 1000).toLocaleTimeString("da-DK", {hour: "2-digit", minute: "2-digit"}) : "";
+  const note = at ? "forklaret " + at : d.working ? "planneren skriver …" : d.error ? "planneren svarede ikke" : "";
+  const min = d.seconds == null ? "" : d.seconds < 5400 ? Math.round(d.seconds / 60) + " min" : (d.seconds / 3600).toFixed(1).replace(".", ",") + " t";
+  const vur = d.state !== "red" && d.state !== "off" && t.vurdering ? t.vurdering : d.label;
+  const now = `<div class="ibox"><h2>📍 Lige nu <small title="${esc(d.error || "")}">${note}</small></h2>
+    <p><span class="ist ${d.state}">${esc(vur)}</span>${[d.attempt ? "forsøg " + d.attempt : "", min].filter(Boolean).join(" · ")}</p>
+    ${infoPart("Opgaven" + (d.task ? " (" + esc(d.task) + ")" : ""), d.task ? `<p>${esc(t.opgave || d.title || "")}</p>` : "<p>Ingen opgave i gang.</p>")}
+    ${infoPart("Gjort", (t.gjort || []).length ? infoList(t.gjort, "✅") : "")}
+    ${infoPart("Mangler", (t.mangler || []).length ? infoList(t.mangler, "⬜") : "")}
+    ${infoPart("Døjer med", t.boevler ? `<p>${esc(t.boevler)}</p>` : "")}</div>`;
+  const events = (t.siden_sidst || []).length ? t.siden_sidst : d.events;
+  const big = `<div class="ibox"><h2>🗺️ Det store billede</h2>
+    ${infoPart("Når milepælen er færdig", t.milepael || d.milestone ? `<p>${esc(t.milepael || d.milestone)}</p>` : "")}
+    ${infoPart("Siden sidst", events.length ? infoList(events, "•") : "")}
+    ${infoPart("Bagefter", d.next.length ? infoList(d.next, i => i + 1 + ".") : "")}</div>
+    <div class="ibox${d.state === "red" ? " ask" : ""}"><h2>👤 Skal du gøre noget?</h2><p>${esc(d.action)}</p></div>`;
+  const sum = `📍 ${vur}${d.task ? " · " + d.task + " " + (d.title || "") : ""}`;
+  const all = sum + now + big;
+  if (all === infoLast) return;   // redrawing would throw away the scroll position
+  infoLast = all;
+  $("#infoR").innerHTML = $("#infobR").innerHTML = now;
+  $("#infoL").innerHTML = $("#infobL").innerHTML = big;
+  $("#infosum").textContent = sum;
+  document.body.classList.add("info-on");
+}
+async function infoPoll(){
+  if (!INFO_PC.matches || document.hidden) return;
+  try { const r = await fetch("/api/info", {cache: "no-store"}); if (r.ok) infoDraw(await r.json()); }
+  catch (e) {}   // the page's own status poll shows a lost connection
+}
+setInterval(infoPoll, 5000);
+INFO_PC.addEventListener("change", infoPoll);
+infoPoll();
 function render(s){
   lastRun = s.run || lastRun;
   { const h = $("#hpw");   // "Planner DeepSeek → Worker Qwen4" in the header
