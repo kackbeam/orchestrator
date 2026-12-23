@@ -15,6 +15,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+import bench  # noqa: E402
 import opencode_worker as oc  # noqa: E402
 import orchestrator as o  # noqa: E402
 import reverse  # noqa: E402
@@ -210,6 +211,66 @@ class OneAttempt(unittest.TestCase):
     def test_error_and_silence_are_reported(self):
         self.assertIn("Model unavailable", self.attempt(ERROR, code=1)[1][0])
         self.assertIn("uden svar", self.attempt(code=1)[1][0])
+
+
+class ModelTest(unittest.TestCase):
+    """The free models in the model test (bench.py)."""
+    CASE = {"id": "W9", "title": "Prøve", "level": "let", "suite": "v2", "seed": {"a.py": "x = 1\n"}, "hidden": "print('HIDDEN 2/2')",
+            "task": {"title": "Ret a", "prompt": "Ret a.py", "files": ["a.py"], "test": "python a.py"}}
+
+    def bench(self, down=None):
+        """One test run with two tasks, where the worker and the visible test are played. -> (entries, worker calls)"""
+        run = oc.Follower()
+        run.tokens, run.timed_tokens, run.timed_secs = 500, 300, 6.0
+        calls = []
+
+        def worker(st, task, note):
+            calls.append((o.on_opencode(task), o.OPENCODE))
+            return "svar"
+
+        gpu = mock.Mock()
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d, \
+                mock.patch.multiple(bench, o=o, BENCH=Path(d), RESULTS=Path(d) / "results.jsonl", STATUS=Path(d) / "status.json",
+                                    CLOUD_RUN=False, OC_RUN=False, wait_for_gpu=gpu, say=lambda s: None,
+                                    quality_judge=lambda task, diff: {"total": 80, "comment": "", "scores": {}}), \
+                mock.patch.multiple(o, WORKER="dsh", OPENCODE="", OPENCODE_DOWN=down, OPENCODE_DOWN_UNTIL=0, OPENCODE_RUN=run, CURRENT_TASK=None,
+                                    run_worker=worker, run_test=lambda st, task: (True, "ok"), guard_check=lambda *a: [], say=lambda *a, **k: None):
+            (Path(d) / "runs").mkdir()
+            bench.run_worker_bench(mock.Mock(kind="opencode", model=MODEL), [self.CASE, dict(self.CASE, id="W10")], "r1")
+            rows = [json.loads(x) for x in (Path(d) / "results.jsonl").read_text(encoding="utf-8").splitlines()]
+        gpu.assert_not_called()   # a free cloud model does not wait for the graphics card
+        return rows, calls
+
+    def test_a_result_is_scored_like_the_other_models(self):
+        rows, calls = self.bench()
+        self.assertEqual(calls, [(True, MODEL)] * 2)
+        e = rows[0]
+        self.assertEqual((e["kind"], e["model"], e["passed"], e["hidden"], e["tokens"], e["tps"], e["tps_wait"]),
+                         ("opencode", MODEL, 1, "2/2", 500, 50.0, True))
+        self.assertGreater(e["score"], 80)
+        self.assertNotIn("down", e)
+
+    def test_a_refusal_is_not_a_score_and_ends_the_run(self):
+        rows, calls = self.bench(down=("Free usage exceeded", None))
+        self.assertEqual((len(rows), len(calls)), (1, 1))
+        self.assertEqual((rows[0]["down"], rows[0]["down_reason"]), (True, "Free usage exceeded"))
+        self.assertNotIn("passed", rows[0])
+
+    def test_speed_leaves_out_startup_tools_and_retries(self):
+        f = oc.Follower()
+        at = lambda ev, ms: dict(ev, timestamp=ms)
+        tool = {"type": "tool_use", "part": dict(TOOL["part"], time={"start": 11000, "end": 14000})}
+        for ev in (at(FINISH, 10000), tool, at(FINISH, 15000), retry(5), at(FINISH, 99000), at(FINISH, 100000)):
+            f.convert(ev)
+        self.assertEqual((f.tokens, f.timed_tokens, f.timed_secs), (57 * 4, 57 * 2, 3.0))
+
+    def test_only_free_models_and_only_as_worker(self):
+        with mock.patch.object(webview, "BENCH_DIR", Path("findes-ikke")), mock.patch.object(webview.subprocess, "Popen") as popen:
+            start = lambda typ, model: webview.bench_start({"type": typ, "kind": "opencode", "model": model})[0]
+            self.assertEqual((start("worker", "gpt-5"), start("planner", MODEL)), (400, 400))
+            with mock.patch.object(oc, "find_cli", lambda: None):
+                self.assertEqual(start("worker", MODEL), 503)
+        popen.assert_not_called()
 
 
 class Page(unittest.TestCase):

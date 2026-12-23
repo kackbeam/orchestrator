@@ -6,13 +6,15 @@
   python bench.py worker  --kind local --model qwen4-35b-256k:latest [--cases quick|full]
   python bench.py worker  --kind cloud
   python bench.py worker  --kind nvidia --model nvidia/nemotron-3.5-super-vl-120b-a12b
+  python bench.py worker  --kind opencode --model deepseek-v4.1-flash-free
 
 Planlægger: modellen planlægger første milepæl for et opdigtet projekt (bench_cases.PLANNER_CASES)
 med præcis samme system-prompt og skema som orchestratoren. Point: 40 % automatiske tjek
 (gyldige felter, test, filer, størrelse, dækning) + 60 % en dommer (DeepSeek) med fast skala.
 
 Worker: dsh-workeren løser en kodeopgave (bench_cases.WORKER_CASES = version 2, W4-W6) i et
-midlertidigt git-projekt, i sandkassen og med test-broen, som i et rigtigt projekt. Point (v2):
+midlertidigt git-projekt, i sandkassen og med test-broen, som i et rigtigt projekt. OpenCodes gratis
+modeller løser den gennem OpenCode selv, uden sandkasse. Point (v2):
 synlig test bestået (25 ved 1. forsøg, 12 ved 2.), skjult test (op til 45), kodekvalitet bedømt af
 DeepSeek (op til 15), kun de nødvendige filer ændret (5), få værktøjskald (5) og ren for vagten (5).
 Version 1 (W1-W3, lette; 50/30 + 40 + 10) findes stadig som bench_cases.WORKER_CASES_V1.
@@ -28,7 +30,9 @@ RESULTS = BENCH / "results.jsonl"
 STATUS = BENCH / "status.json"
 sys.path.insert(0, str(HERE))
 import bench_cases as bc   # noqa: E402
+import opencode_worker   # noqa: E402
 import watch   # noqa: E402
+from orch_common import OPENCODE_MODELS   # noqa: E402
 
 o = None   # orchestrator module, imported after the environment is set up
 
@@ -338,6 +342,7 @@ def make_project(case, run_dir):
 
 
 CLOUD_RUN = False
+OC_RUN = False      # the worker is OpenCode with one of its free models
 WORKER_ON = False   # True while run_worker runs; the stall warning is only meaningful then
 TOOL_CALLS = 0   # the worker's tool calls, counted from the "▸ " lines it prints
 
@@ -389,14 +394,19 @@ def score_v2(passed_at, hx, hn, quality, extra_files, steps, par, guard):
     return round(sum(parts.values())), parts
 
 
+class ModelDown(Exception):
+    """OpenCode could not carry out the attempt: a refusal or a limit says nothing about the model's work."""
+
+
 def probe_down(provider, model):
     """The provider's refusal text if the model cannot be used now, else None."""
     return o.probe_cloud(provider, model)
 
 
 def run_worker_bench(args, cases, run_id):
-    global CLOUD_RUN, WORKER_ON
+    global CLOUD_RUN, OC_RUN, WORKER_ON
     CLOUD_RUN = args.kind in ("cloud", *o.FREE_PROVIDERS)
+    OC_RUN = args.kind == "opencode"
     run_dir = BENCH / "runs" / run_id
     for i, case in enumerate(cases, 1):
         label = f"{case['id']} {case['title']} ({case['level']})"
@@ -409,8 +419,11 @@ def run_worker_bench(args, cases, run_id):
             if CLOUD_RUN:
                 o.start_cloud(st, True)
                 if not o.CLOUD:
-                    raise SystemExit("DeepSeek-workeren kunne ikke startes (se linjen ovenfor)")
+                    name = {"nvidia": "NVIDIA", "gemini": "Gemini"}.get(args.kind, "DeepSeek")
+                    raise SystemExit(f"{name}-workeren kunne ikke startes (se linjen ovenfor)")
                 o.CLOUD_ONLY = True
+            elif OC_RUN:
+                o.OPENCODE = args.model
             else:
                 o.start_live(st)
         entry = {"id": uuid.uuid4().hex[:10], "run": run_id, "date": time.strftime("%Y-%m-%d %H:%M"),
@@ -430,7 +443,7 @@ def run_worker_bench(args, cases, run_id):
         waits, rate_tokens, rate_secs = [], 0, 0.0
         try:
             for attempt in (1, 2):
-                if not CLOUD_RUN:
+                if not CLOUD_RUN and not OC_RUN:
                     wait_for_gpu()
                 task["attempts"] = attempt
                 write_status(phase=f"workeren arbejder (forsøg {attempt}) …")
@@ -446,10 +459,16 @@ def run_worker_bench(args, cases, run_id):
                     # cloud: output tokens as the API reported them, a running total; local: the proxy's
                     # count, which run_worker resets at the start of every attempt
                     tok_total += (o.CLOUD_SPENT.get("out", 0) - out0) if CLOUD_RUN else (px.total_tokens if px else 0)
+                    if OC_RUN and o.OPENCODE_RUN:
+                        tok_total += o.OPENCODE_RUN.tokens
+                        rate_tokens += o.OPENCODE_RUN.timed_tokens
+                        rate_secs += o.OPENCODE_RUN.timed_secs
                     if px:
                         waits += px.waits
                         rate_tokens += px.rate_tokens
                         rate_secs += px.rate_secs
+                if OC_RUN and o.OPENCODE_DOWN:
+                    raise ModelDown(str(o.OPENCODE_DOWN[0])[:300])
                 ok, test_out = o.run_test(st, task)
                 say(f"  synlig test: {'bestået' if ok else 'fejlede'}")
                 entry["attempts"] = attempt
@@ -492,6 +511,9 @@ def run_worker_bench(args, cases, run_id):
             entry.update(passed=passed_at, hidden=f"{hx}/{hn}", guard=found, score=score,
                          result=o.tail(result, 15, 2000), test_tail=o.tail(test_out, 15, 1500))
             say(f"  skjult test: {hx}/{hn} · vagt: {'ren' if not found else '; '.join(found)[:200]}")
+        except ModelDown as e:
+            entry.update(down=True, down_reason=str(e), score=0)
+            say(f"  ⛔ modellen kan ikke bruges nu, testen gælder ikke: {e}")
         except Exception as e:
             say(f"  ✘ fejlede: {e}")
             entry.update(error=str(e)[:500], score=0)
@@ -507,6 +529,8 @@ def run_worker_bench(args, cases, run_id):
         entry["tokens"] = tok_total
         entry["speed_v"] = 2   # tps is pure writing speed; before this it included waiting and tools
         entry["tps"] = round(rate_tokens / rate_secs, 1) if rate_secs else None
+        if OC_RUN:
+            entry["tps_wait"] = True   # OpenCode does not tell when the first word came, so the wait is in it
         entry["t_first"] = round(sum(waits) / len(waits), 1) if waits else None
         if CLOUD_RUN:
             entry["usd"] = round(o.CLOUD_SPENT.get("usd", 0) - usd0, 4)
@@ -515,6 +539,8 @@ def run_worker_bench(args, cases, run_id):
         say(f"  ★ score {entry['score']}/100 på " + (f"{t} s" if t < 120 else f"{round(t / 60)} min")
             + (f" · første svar efter {entry['t_first']} s i snit" if waits else "")
             + (f" · skriver {entry['tps']} tok/s" if entry["tps"] else ""))
+        if OC_RUN and entry.get("down"):
+            break   # the next task would only meet the same refusal
 
 
 # ---------------------------------------------------------------- common
@@ -529,12 +555,19 @@ def main():
     global o
     ap = argparse.ArgumentParser()
     ap.add_argument("type", choices=["planner", "worker"])
-    ap.add_argument("--kind", required=True, choices=["local", "deepseek", "claude", "cloud", "nvidia", "gemini"])
+    ap.add_argument("--kind", required=True, choices=["local", "deepseek", "claude", "cloud", "nvidia", "gemini", "opencode"])
     ap.add_argument("--model", default="")
     ap.add_argument("--cases", default="quick", choices=["quick", "full"])
     args = ap.parse_args()
-    if args.type == "worker" and args.kind not in ("local", "cloud", "nvidia", "gemini"):
-        raise SystemExit("worker-test: --kind local, cloud, nvidia eller gemini")
+    if args.type == "worker" and args.kind not in ("local", "cloud", "nvidia", "gemini", "opencode"):
+        raise SystemExit("worker-test: --kind local, cloud, nvidia, gemini eller opencode")
+    if args.kind == "opencode":
+        if args.type != "worker":
+            raise SystemExit("OpenCodes gratis modeller kan kun testes som worker")
+        if args.model not in OPENCODE_MODELS:   # never a paid model
+            raise SystemExit("--kind opencode kræver --model med en af: " + ", ".join(OPENCODE_MODELS))
+        if not opencode_worker.find_cli():
+            raise SystemExit("OpenCode er ikke installeret (opencode-cli.exe blev ikke fundet)")
     free = args.kind in ("nvidia", "gemini")
     if free and not args.model:
         raise SystemExit(f"--kind {args.kind} kræver --model")
@@ -565,6 +598,7 @@ def main():
     # model under test, and the user's extra rules would change the task.
     for name in ("ORCH_CLOUD_POOL", "ORCH_WORKER_EXTRA_RULES"):
         os.environ.pop(name, None)
+    os.environ["ORCH_CLAUDE_ESCALATE_AFTER"] = "0"   # the second attempt must not go to Claude
     os.environ["ORCH_WORKER_LESSONS"] = "0"      # the model itself is tested, and old results stay comparable
     import orchestrator
     o = orchestrator
@@ -612,11 +646,13 @@ def main():
     pool = bc.PLANNER_CASES if args.type == "planner" else bc.WORKER_CASES
     cases = pool[:1] if args.cases == "quick" else pool
     label = {"local": args.model, "deepseek": args.model or "DeepSeek", "claude": "Claude" + (f" {args.model}" if args.model else ""),
-             "cloud": "DeepSeek (sky)", "nvidia": args.model, "gemini": args.model}[args.kind]
+             "cloud": "DeepSeek (sky)", "nvidia": args.model, "gemini": args.model, "opencode": args.model}[args.kind]
     write_status(running=True, pending=None, type=args.type, kind=args.kind, model=label, cases=args.cases, run=run_id,
                  started=time.time(), i=0, n=len(cases), case="", phase="starter …")
     def _activity():   # time of the model's last output (cloud or local proxy), if any
         if not WORKER_ON:   # waiting for the graphics card, testing or judging: the model is not asked
+            return time.time()
+        if OC_RUN:   # its events come only when a step is done; opencode_worker.Follower stops a silent model
             return time.time()
         px = (o.LIVE_CLOUD if CLOUD_RUN else o.LIVE)
         return px.last_activity if px else None

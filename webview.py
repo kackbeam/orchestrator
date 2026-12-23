@@ -1517,7 +1517,7 @@ def bench_start(body):
     """Start bench.py in the background. Returns (http code, message)."""
     typ, kind = str(body.get("type") or ""), str(body.get("kind") or "")
     model, cases = str(body.get("model") or "")[:120], "full" if body.get("cases") == "full" else "quick"
-    if typ not in ("planner", "worker") or kind not in (("local", "deepseek", "claude", *FREE_PROVIDERS) if typ == "planner" else ("local", "cloud", *FREE_PROVIDERS)):
+    if typ not in ("planner", "worker") or kind not in (("local", "deepseek", "claude", *FREE_PROVIDERS) if typ == "planner" else ("local", "cloud", "opencode", *FREE_PROVIDERS)):
         return 400, "ukendt testtype"
     if kind == "local":
         try:
@@ -1531,6 +1531,11 @@ def bench_start(body):
     elif kind in FREE_PROVIDERS:
         if model not in CLOUD_MODELS[kind]:
             return 400, "ukendt NVIDIA-model" if kind == "nvidia" else "ukendt Gemini-model"
+    elif kind == "opencode":
+        if model not in OPENCODE_MODELS:
+            return 400, "ukendt OpenCode-model"
+        if not opencode_worker.find_cli():
+            return 503, "OpenCode er ikke installeret"
     elif kind == "claude":
         if model not in ("", "opus", "sonnet", "haiku"):
             return 400, "ukendt Claude-model"
@@ -1606,7 +1611,7 @@ def bench_stop(reason="stoppet af dig"):
 
 
 BENCH_QUEUE = BENCH_DIR / "queue.json"
-_BQ_MAX = 30
+_BQ_MAX = 60   # all models in the list can be ticked at once
 
 
 def queue_read():
@@ -7775,13 +7780,13 @@ function benchOpts(){
     const g = f && f.gpu != null ? (f.gpu >= 98 ? "🟢 " : f.gpu >= 60 ? "🟡 " : "🔴 ") : "⚪ ";
     const t = !f || f.gpu == null ? "" : f.gpu >= 98 ? " · helt på GPU" : ` · ${f.measured ? "" : "~"}${f.gpu} % på GPU`;
     return [`local:${m}`, `${g}${mDisp(m)}${t}`]; });
-  const cms = (setData.options || {}).cloud_models || {}, nv = cms.nvidia || [], gm = cms.gemini || [];
+  const cms = (setData.options || {}).cloud_models || {}, nv = cms.nvidia || [], gm = cms.gemini || [], oc = (setData.options || {}).opencode || [];
   // every entry says whether it is tested as a planner or as a worker
   const role = benchType === "planner" ? "planlægger" : "worker";
   const tag = (lbl) => `${lbl} · ${role}`;
   const locR = loc.map(([k, l]) => [k, tag(l)]);
   return benchType === "planner" ? [["deepseek:", tag("☁ DeepSeek (sky)")], ...nv.map(m => [`nvidia:${m}`, tag(`☁ NVIDIA · ${mDisp(m)}`)]), ...gm.map(m => [`gemini:${m}`, tag(`☁ ${mDisp(m)}`)]), ["claude:", tag("🟠 Claude · standard")], ["claude:opus", tag("🟠 Claude · Opus")], ["claude:sonnet", tag("🟠 Claude · Sonnet")], ["claude:haiku", tag("🟠 Claude · Haiku")], ...locR]
-                                 : [["cloud:", tag("☁ DeepSeek (sky)")],
+                                 : [["cloud:", tag("☁ DeepSeek (sky)")], ...oc.map(m => [`opencode:${m}`, tag(`🆓 OpenCode · ${ocName(m)}`)]),
                                     ...nv.map(m => [`nvidia:${m}`, tag(`☁ NVIDIA · ${mDisp(m)}`)]), ...gm.map(m => [`gemini:${m}`, tag(`☁ ${mDisp(m)}`)]), ...locR];
 }
 let bsort = localStorage.orchBenchSort || "score", bview = localStorage.orchBenchView || "loc";
@@ -7793,7 +7798,7 @@ function bsortFn(a, b){
 function benchAgg(type){
   const by = {};
   for (const e of (benchData && benchData.results || []).filter(x => x.type === type && (type !== "worker" || suiteOf(x) === bsuite))) {
-    const k = e.kind === "local" ? "🖥 " + mDisp(e.model) : (e.kind === "claude" ? "🟠 Claude" + (e.model && e.model !== "claude" ? " · " + hcap(e.model) : "") : "☁ " + (e.model ? mDisp(e.model) : "DeepSeek"));
+    const k = e.kind === "local" ? "🖥 " + mDisp(e.model) : (e.kind === "claude" ? "🟠 Claude" + (e.model && e.model !== "claude" ? " · " + hcap(e.model) : "") : e.kind === "opencode" ? "🆓 OpenCode · " + ocName(e.model) : "☁ " + (e.model ? mDisp(e.model) : "DeepSeek"));
     (by[k] = by[k] || {name: k, kind: e.kind, all: [], last: {}, stop: {}}).all.push(e);
     if (e.stopped) { by[k].stop[e.case] = e; continue; }   // shown, but never replaces a real result
     by[k].last[e.case] = e;   // the newest result per test task counts
@@ -7805,7 +7810,7 @@ function benchAgg(type){
     const wait = L.filter(e => e.t_first != null).map(e => e.t_first);
     const usd = L.reduce((a, e) => a + (e.usd || 0), 0);
     return Object.assign(m, {avg, n, secs: secs.length ? secs.reduce((a, b) => a + b) / secs.length : 0,
-      tps: tps.length ? tps.reduce((a, b) => a + b) / tps.length : 0, tpsOld: TL.some(e => e.tps_old),
+      tps: tps.length ? tps.reduce((a, b) => a + b) / tps.length : 0, tpsOld: TL.some(e => e.tps_old), tpsWait: TL.some(e => e.tps_wait),
       wait: wait.length ? wait.reduce((a, b) => a + b) / wait.length : null, usd, date: L.map(e => e.date).sort().pop()});
   }).sort((a, b) => (bsortFn(a, b)) || b.n - a.n);
 }
@@ -7833,7 +7838,7 @@ function benchCompareHtml(){
   return `<details class="bq bcmp"><summary>📊 Sammenligning af alle testede modeller</summary>` +
     `<div class="bhint">Point fra modeltesten (nyeste resultat pr. opgave), tok/s fra hastighedstesten hvis den er kørt, ellers fra worker-testen. ★ = bedst i sin kategori.</div>` +
     `<div class="bcmpw"><table><thead><tr><th>Model</th><th>🧠 Planlægger</th><th>🛠 Worker</th><th>⚡ tok/s</th><th>⏱ pr. opgave</th></tr></thead><tbody>` +
-    list.map(r => `<tr><td>${r.kind === "local" || r.kind === "claude" ? "" : "☁ "}${esc(r.name)}${r.p && r.p === bp ? " ★🧠" : ""}${r.w && r.w === bw ? " ★🛠" : ""}</td>` +
+    list.map(r => `<tr><td>${/^(local|claude|opencode)$/.test(r.kind) ? "" : "☁ "}${esc(r.name)}${r.p && r.p === bp ? " ★🧠" : ""}${r.w && r.w === bw ? " ★🛠" : ""}</td>` +
       `<td>${sc(r.p)}</td><td>${sc(r.w)}</td><td>${r.tps || (r.w && r.w.tps) ? Math.round(r.tps || r.w.tps) : "–"}</td><td>${t(r.w)}</td></tr>`).join("") +
     `</tbody></table></div>` +
     (bp || bw ? `<div class="brow"><button type="button" id="bbest">✨ Brug de bedste</button><small>${bp ? "🧠 " + esc(key(bp.name)) : ""}${bp && bw ? " · " : ""}${bw ? "🛠 " + esc(key(bw.name)) : ""}</small></div>` : "") +
@@ -7850,6 +7855,7 @@ function bestChanges(type, m){
   }
   if (k === "nvidia" || k === "gemini") return {worker: "dsh", cloud_provider: k, cloud_model: model};
   if (k === "local") return {worker: "dsh", dsh_model: model};
+  if (k === "opencode") return {worker: "opencode", opencode_model: model};
   if (k === "claude") return {};
   return {worker: "dsh", cloud_provider: "deepseek", cloud_model: model && model !== "deepseek" && model !== "cloud" ? model : ""};
 }
@@ -7882,7 +7888,7 @@ function benchQueueHtml(opts, run){
 }
 function benchCase(e){
   const ch = [];
-  if (e.down) ch.push(`<span title="Modellen svarede ikke, så den blev ikke målt">⛔ nede, ikke målt: ${e.down_reason || 'ingen svar'}</span>`);
+  if (e.down) ch.push(`<span title="Modellen svarede ikke, så den blev ikke målt">⛔ nede, ikke målt: ${esc(e.down_reason || "ingen svar")}</span>`);
   if (e.stopped) ch.push(`<span title="Testen blev stoppet, før den var færdig. Den tæller ikke med i gennemsnittet.">⏹ stoppet: ${esc(e.stop_reason || "")}</span>`);
   else if (e.type === "planner") {
     if (e.auto != null) ch.push(`<span title="Automatisk pointgivning for planen">🤖 automatisk ${e.auto}</span>`);
@@ -7906,7 +7912,7 @@ function benchCase(e){
   }
   if (e.secs) ch.push(`<span title="Hvor lang tid workeren brugte på opgaven">⏱ ${e.secs >= 90 ? dur(e.secs) : Math.round(e.secs) + " s"}</span>`);
   if (e.t_first != null) ch.push(`<span title="Ventetid fra et modelkald starter, til modellen svarer (gennemsnit). Høj ventetid skyldes oftest udbyderen.">⏳ første svar ${e.t_first} s</span>`);
-  if (e.tps) ch.push(`<span title="${e.tps_old ? "Gammel måling: ventetid og værktøjer er regnet med, så tallet er for lavt" : "Skrivehastighed: tokens pr. sekund, mens modellen skriver"}">⚡ ${Math.round(e.tps)} tok/s${e.tps_old ? " (gammel måling)" : ""}</span>`);
+  if (e.tps) ch.push(`<span title="${e.tps_old ? "Gammel måling: ventetid og værktøjer er regnet med, så tallet er for lavt" : e.tps_wait ? "Ventetiden på modellen er regnet med, for OpenCode oplyser den ikke. Tallet er derfor lavere end for de andre modeller" : "Skrivehastighed: tokens pr. sekund, mens modellen skriver"}">⚡ ${Math.round(e.tps)} tok/s${e.tps_old ? " (gammel måling)" : e.tps_wait ? " (med ventetid)" : ""}</span>`);
   if (e.usd) ch.push(`<span title="Omkostning i USD for skykald">💰 $${e.usd.toFixed(3)}</span>`);
   return `<div class="bcase"><div class="h"><b>${esc(e.case)} ${esc(e.case_title || "")}</b><span style="color:var(--dim)" title="Opgavens sværhedsgrad og dato">${esc(e.level || "")} · ${esc(e.date || "")}</span>` +
     `<span class="s sc ${scCls(e.score || 0)}" title="Samlet score for testen (op til 100)">${e.stopped ? "–" : e.score || 0}</span>` +
@@ -7948,6 +7954,7 @@ function renderBench(){
     ? "Modellen planlægger første milepæl for et opdigtet projekt (let, mellem og svær). Point: 40 % automatiske tjek + 60 % en dommer (DeepSeek, ca. 5 øre pr. bedømmelse)."
     : "Workeren løser en kodeopgave i sandkassen, som i et rigtigt projekt: W4 find fejl på tværs af moduler, W5 udvid en skabelonmotor, W6 hurtig og præcis logstatistik. Point: synlig test (25 ved 1. forsøg, 12 ved 2.), skjulte tests den ikke ser (op til 45), kodekvalitet bedømt af DeepSeek (15), kun de nødvendige filer ændret (5), få værktøjskald (5) og ren for vagten (5).";
   hint += local ? (benchType === "planner" ? " Lokalt tager det ca. 2-20 min pr. opgave alt efter model." : " Lokalt tager det ca. 5-30 min pr. opgave.")
+                : cur.startsWith("opencode:") ? ` Modellen er gratis og kører gennem OpenCode uden sandkasse (${OC_DATA[name] || "ukendte vilkår"}). Kun DeepSeeks bedømmelse af koden koster lidt.`
                 : (benchType === "planner" ? " DeepSeek tager 1-3 min pr. opgave." : " DeepSeek tager ca. 2-10 min pr. opgave og koster nogle få øre.");
   if (local) hint += " 🟢 helt på grafikkortet = hurtigst · 🟡 delvist · 🔴 mest i RAM = langsom · ~ = anslået ud fra størrelse og kontekst, uden ~ er målt.";
   if (fit && fit.gpu != null && fit.gpu < 98) hint += ` ⚠️ Den valgte model ligger kun ${fit.gpu} % på grafikkortet (ca. ${fit.est} GB, grafikkortet har ${setData.options.vram} GB), så den bliver langsommere.`;
@@ -7964,8 +7971,8 @@ function renderBench(){
     for (let k = 1; k <= n; k++) bars.push(`<i class="${k < i || (!run && k <= i) ? "d" : k === i && run ? "c" : ""}"></i>`);
     const el = st.started ? Math.max(0, (run ? Date.now() / 1000 : st.ended || Date.now() / 1000) - st.started) : 0;
     const timedOut = !run && /tidsgrænse/.test(st.phase || "");
-    const where = st.kind === "local" ? "🖥 Lokal · " : st.kind === "nvidia" ? "☁ NVIDIA · " : st.kind === "gemini" ? "☁ Google · " : st.kind === "claude" ? "🟠 Claude · " : "☁ ";
-    h += `<div class="brun"><div class="bt">${run ? "⏳" : timedOut ? "⏱" : "✔"} <b>${esc(st.type === "worker" ? "Worker" : "Planlægger")}: ${esc(where)}${esc(/^(deepseek|cloud|claude)$/.test(st.model || "") ? hcap(st.model).replace(/^Deepseek/, "DeepSeek") : mDisp(st.model || ""))}</b>` +
+    const where = st.kind === "local" ? "🖥 Lokal · " : st.kind === "nvidia" ? "☁ NVIDIA · " : st.kind === "gemini" ? "☁ Google · " : st.kind === "opencode" ? "🆓 OpenCode · " : st.kind === "claude" ? "🟠 Claude · " : "☁ ";
+    h += `<div class="brun"><div class="bt">${run ? "⏳" : timedOut ? "⏱" : "✔"} <b>${esc(st.type === "worker" ? "Worker" : "Planlægger")}: ${esc(where)}${esc(/^(deepseek|cloud|claude)$/.test(st.model || "") ? hcap(st.model).replace(/^Deepseek/, "DeepSeek") : st.kind === "opencode" ? ocName(st.model) : mDisp(st.model || ""))}</b>` +
       `<span>${n ? `opgave ${i}/${n}` : ""}</span><span class="el">⏱ ${dur(el)}</span></div>` +
       (n ? `<div class="bp">${bars.join("")}</div>` : "") +
       `<div class="ph">${esc(st.case ? st.case + " · " : "")}${esc(hcap(st.phase || ""))}</div>` +
@@ -7989,7 +7996,7 @@ function renderBench(){
       const ch = BCASES[benchType].map(c => m.last[c] ? `<span class="${scCls(m.last[c].score || 0)}">${c} ${m.last[c].score || 0}</span>` : `<span>${c} ${m.stop[c] ? "⏹" : "–"}</span>`);
       if (m.secs) ch.push(`<span>⏱ ${m.secs >= 90 ? dur(m.secs) : Math.round(m.secs) + " s"} pr. opgave</span>`);
       if (m.wait != null) ch.push(`<span title="Gennemsnitlig ventetid på modellens første svar">⏳ ${m.wait.toFixed(1).replace(".", ",")} s</span>`);
-      if (m.tps) ch.push(`<span title="${m.tpsOld ? "Gammel måling, hvor ventetid er regnet med" : "Tokens pr. sekund"}">⚡ ${Math.round(m.tps)} tok/s${m.tpsOld ? "*" : ""}</span>`);
+      if (m.tps) ch.push(`<span title="${m.tpsOld ? "Gammel måling, hvor ventetid er regnet med" : m.tpsWait ? "Tokens pr. sekund, hvor ventetid er regnet med" : "Tokens pr. sekund"}">⚡ ${Math.round(m.tps)} tok/s${m.tpsOld || m.tpsWait ? "*" : ""}</span>`);
       if (m.usd) ch.push(`<span>💰 $${m.usd.toFixed(3)}</span>`);
       if (rs) ch.unshift(`<span class="bnow">${rs}</span>`);
       const key = benchType + ":" + m.name, top = m === ag[0];

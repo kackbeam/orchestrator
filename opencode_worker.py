@@ -76,6 +76,10 @@ def _message(err):
     return str(err.get("message") or data.get("message") or err.get("type") or err.get("name") or "ukendt fejl")
 
 
+def _number(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
+
+
 class Follower:
     """Reads the events of one attempt. `down` is set to why the model cannot be used (then the normal
     worker takes over), `until` to when OpenCode says it opens again (epoch) or None."""
@@ -83,6 +87,10 @@ class Follower:
     def __init__(self, live_file=None, say=lambda text: None):
         self.down, self.until, self.steps, self.session = None, None, 0, ""
         self.last, self.in_step, self.live_file, self.say = time.time(), False, live_file, say
+        # For the model test: all output tokens, and the steps whose time is known (tokens, seconds with the
+        # wait but without tools). The first step is not timed: OpenCode itself starts up in it.
+        self.tokens, self.timed_tokens, self.timed_secs = 0, 0, 0.0
+        self._step_end, self._tool_secs = None, 0.0
 
     def translate(self, stream):
         """OpenCode's event lines -> dsh's event lines (see follow_events in orchestrator.py)."""
@@ -106,6 +114,8 @@ class Follower:
         elif kind == "tool_use":
             state = part.get("state") if isinstance(part.get("state"), dict) else {}
             bad = state.get("status") == "error"
+            span = part.get("time") if isinstance(part.get("time"), dict) else {}
+            self._tool_secs += max(0, _number(span.get("end")) - _number(span.get("start"))) / 1000
             return [{"type": "tool_call", "tool": part.get("tool") or "værktøj", "input": state.get("input") or {}},
                     {"type": "tool_result", "status": state.get("status") or "completed",
                      "error": str(state.get("error") or "fejl")[:500] if bad else None}]
@@ -118,6 +128,7 @@ class Follower:
             self.steps += 1
             t = part.get("tokens") if isinstance(part.get("tokens"), dict) else {}
             cache = t.get("cache") if isinstance(t.get("cache"), dict) else {}
+            self.measure(_number(ev.get("timestamp")), _number(t.get("output")) + _number(t.get("reasoning")))
             return [{"type": "status", "phase": "step_end", "step": self.steps, "usage": {
                 "inputTokens": t.get("input") or 0, "cacheReadTokens": cache.get("read") or 0,
                 "outputTokens": (t.get("output") or 0) + (t.get("reasoning") or 0)}}]
@@ -128,8 +139,20 @@ class Follower:
             return [{"type": "error", "message": self.down}]
         return []
 
+    def measure(self, at, tokens):
+        """A step ended (epoch in ms, 0 = unknown). Tools that ran at the same time count twice, so a step
+        where that leaves no time for the model is not timed."""
+        self.tokens += tokens
+        if at and self._step_end:
+            secs = (at - self._step_end) / 1000 - self._tool_secs
+            if secs > 0:
+                self.timed_tokens += tokens
+                self.timed_secs += secs
+        self._step_end, self._tool_secs = at or None, 0.0
+
     def retry(self, ev):
         self.in_step = False
+        self._step_end = None   # the wait for a busy model is not its speed
         why = _message(ev.get("error"))
         self.say(f"    ⚠ OpenCode prøver igen (forsøg {ev.get('attempt', '?')}): {' '.join(why.split())[:160]}")
         try:

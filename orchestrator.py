@@ -175,6 +175,7 @@ CLOUD_PATCH = None
 # local/cloud settings until OPENCODE_DOWN_UNTIL. Changed only between attempts (opencode_reopen).
 OPENCODE = ""             # the model, or "" when OpenCode is not the worker
 OPENCODE_DOWN_UNTIL = 0   # epoch; 0 = OpenCode is used
+OPENCODE_RUN = None       # the event reader of the newest attempt on OpenCode (the model test reads its counts)
 OPENCODE_DOWN = None      # set by an attempt that OpenCode could not carry out: (why, until or None)
 LIVE_CLOUD = None
 # Reviews by the cloud model (plain API calls; the reviewer cannot change the project):
@@ -3356,7 +3357,7 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
     else:
         write_worker_context(st, task, n, "dsh", worker_model_name(), worker_ctx_k())
     load_user_env("OLLAMA_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY")
-    global LIVE, CLOUD_ACTIVE, OPENCODE_DOWN
+    global LIVE, CLOUD_ACTIVE, OPENCODE_DOWN, OPENCODE_RUN
     cloud = WORKER == "dsh" and is_cloud(task)
     saved_live = LIVE
     OPENCODE_DOWN = follower = None
@@ -3377,7 +3378,7 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
         env = {**env_without_keys(), "PYTHONIOENCODING": "utf-8",
                "OPENCODE_CONFIG_CONTENT": opencode_worker.config(st.proj, craft_on())}
         log(".live.txt").write_text(f"Live: {task['id']} forsøg {n} 🆓 OpenCode {OPENCODE}\n", encoding="utf-8")
-        follower = opencode_worker.Follower(log(".live.txt"), say)
+        follower = OPENCODE_RUN = opencode_worker.Follower(log(".live.txt"), say)
     else:
         # --json: stdout becomes an NDJSON event stream (session, status, text,
         # thinking, tool_call, tool_result, final/error) that we show live.
