@@ -1,0 +1,31 @@
+# Lessons learned (bugs we hit)
+
+Why the code is as it is. Read this before changing the worker, the cloud calls, the test bridge or the reviews.
+
+- Test commands in a plan must be real PowerShell commands, not prose ("-> OK, eller ..."). Chain with `; if ($LASTEXITCODE -ne 0) { exit 1 }`.
+- `settings.json` must be written without a BOM, or it is silently ignored.
+- When patching `orchestrator.py` by script, check that no class or function ends up defined twice (the last copy wins in Python).
+- `subprocess.run(timeout=…)` with captured output waits for child processes on Windows. Use `run_capped()` for commands that may start other programs.
+- One bad log line must not stop the page's status poll (that showed as "ingen forbindelse").
+- Free NVIDIA endpoints are often slow or down (`DEGRADED`, 404 "Function not found for account", 504). The worker falls back to DeepSeek; the NVIDIA planner has a 5-minute timeout.
+- Gemini signs its tool calls and refuses the next request without the signature; dsh sends it back by itself. Google rejects standard keys without a restriction, so an old key may have to be limited to the Gemini API in AI Studio.
+- NVIDIA can also be up but very slow (over a minute before the first word of each call, nothing from the cache), which looks like a task that is too big. `slow_cloud()` moves the task to another model; the log line starts with 🐢.
+- dsh's own events say that a subagent was started and what it answered, but not what it does. Only the live proxy sees its calls. How many may work at a time is set in the overlay (`subagent_patch`): one on the local model, three in the cloud.
+- dsh from npm is not the same as dsh in the desktop app: the app carries DeepSeek's own patch of the model adapter (pi-ai), npm does not. Without it Gemini's signatures are not sent back, so do not point `DSH_CMD` at an npm install. Tried with 0.3.0-rc.5 on 2026-12-23; with the patch, everything the orchestrator uses worked.
+- A worker model may take a message in a tool result for injected text and refuse it, quite rightly. The prompt therefore tells
+  it a code that is new for each attempt (`TIP_CODE`), and only a message with that code is from the user. The user's messages
+  outrank the task; a planner's automatic tip (`"by": "planner"` in `TIPS.json`) does not. A message that is not followed is
+  reported with "BESKED <nummer> IKKE FULGT:", which gives a push and a red line under 📝 Tip.
+- A cloud call can go silent for ever in the middle of an answer, and neither dsh nor the proxy gave up. After `ORCH_STALL_S`
+  (300 s, 0 = never) the proxy asks again; the second time in a row the task moves to another model. Never for local models:
+  they are silent for minutes while they write a whole file.
+- The test review gives the worker findings at most twice (`REVIEW_ROUNDS`): the second time only those that are still there
+  ("again"). New ones wait for the milestone review.
+- The worker may stop waiting for a test it ordered (`job_kill`), and the bridge used to run it to the end with the next order
+  behind it (7 min once). `koer_test.py` now gives a sign of life (`alive-<id>.txt`); a test nobody waits for is stopped when a new
+  one is ordered, or answers the new order if the files are the same (`TestBridge._dropped`). Without a new order it runs on:
+  the worker may still fetch it with `--vent`.
+- A test run by the worker that passed is reused by the final check when nothing changed, and the worker did not
+  change files while it ran (`worker_acts`; files the test itself writes do not count). `ORCH_TEST_REUSE=0` turns it off.
+- The worker runs without dsh's `workflow`, `subagent_fork` and browser tools (`DSH_OFF`): they were as good as never used, but
+  took about 2,600 tokens of every model call. dsh ignores an id the profile does not have.
