@@ -204,6 +204,20 @@ task needs it (about a minute the first time, 15 seconds after that) and frees O
 Strata lets go of the card after 10 minutes without use, or as soon as a model in Ollama is needed. While the worker runs on
 Strata, local test reviews and tips from a local planner are answered by Strata too. Strata can only be the worker, not the planner.
 
+**Strata Glimmer 1.5 Abliterated · 128k** is a second model you can add: Muse Glimmer 1.5 30B with the refusals removed. It solved
+W4-W6 in 35 minutes with 90-96 points, against 53 minutes in Ollama. Fetch the model and its helper model (14.3 GB), and let Strata
+install them with the engine they need (556 MB):
+
+```powershell
+$m = "$env:LOCALAPPDATA\Strata\Strata-data\models\glimmer-abliterated"
+mkdir $m
+curl.exe -L -o "$m\Muse-Glimmer-1.5-30B-GSQ-RCO-CHiPS-Abliterated-IQ3_XXS.gguf" https://huggingface.co/Kujirachan/Muse-Glimmer-1.5-30B-GSQ-RCO-CHiPS-Abliterated-GGUF/resolve/main/Muse-Glimmer-1.5-30B-GSQ-RCO-CHiPS-Abliterated-IQ3_XXS.gguf
+curl.exe -L -o "$m\dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf" https://huggingface.co/ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF/resolve/main/dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf
+strata install --family glimmer --model GSQ-RCO-IQ3_XXS --gguf-dir "$m\Muse-Glimmer-1.5-30B-GSQ-RCO-CHiPS-Abliterated-IQ3_XXS.gguf" --context 131072 --vision none --port 8090 --yes --no-start
+```
+
+Strata has one model at a time. When the worker needs the other one, the orchestrator starts Strata again with it (about a minute).
+
 ## Getting started
 
 1. **Write a goal file** for your project, e.g. `mål.md` (see [The goal file](#the-goal-file)).

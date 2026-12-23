@@ -203,6 +203,20 @@ opgave skal bruge den (cirka et minut første gang, derefter 15 sekunder), og fr
 Strata slipper kortet efter 10 minutter uden brug, eller så snart en model i Ollama skal bruges. Mens workeren kører på
 Strata, svarer Strata også på lokale test-reviews og på tips fra en lokal planlægger. Strata kan kun være worker, ikke planlægger.
 
+**Strata Glimmer 1.5 Abliterated · 128k** er en model mere, du kan tilføje: Muse Glimmer 1.5 30B, hvor afslagene er fjernet. Den løste
+W4-W6 på 35 minutter med 90-96 point, mod 53 minutter i Ollama. Hent modellen og dens hjælpemodel (14,3 GB), og lad Strata
+installere dem med den motor, de skal bruge (556 MB):
+
+```powershell
+$m = "$env:LOCALAPPDATA\Strata\Strata-data\models\glimmer-abliterated"
+mkdir $m
+curl.exe -L -o "$m\Muse-Glimmer-1.5-30B-GSQ-RCO-CHiPS-Abliterated-IQ3_XXS.gguf" https://huggingface.co/Kujirachan/Muse-Glimmer-1.5-30B-GSQ-RCO-CHiPS-Abliterated-GGUF/resolve/main/Muse-Glimmer-1.5-30B-GSQ-RCO-CHiPS-Abliterated-IQ3_XXS.gguf
+curl.exe -L -o "$m\dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf" https://huggingface.co/ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF/resolve/main/dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf
+strata install --family glimmer --model GSQ-RCO-IQ3_XXS --gguf-dir "$m\Muse-Glimmer-1.5-30B-GSQ-RCO-CHiPS-Abliterated-IQ3_XXS.gguf" --context 131072 --vision none --port 8090 --yes --no-start
+```
+
+Strata har én model ad gangen. Skal workeren bruge den anden, starter orchestratoren Strata igen med den (cirka et minut).
+
 ## Kom i gang
 
 1. **Skriv en målfil** til dit projekt, fx `mål.md` (se [Målfilen](#målfilen)).

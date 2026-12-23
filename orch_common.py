@@ -93,7 +93,8 @@ _THINK = {
         "thinkingmachines/inkling-2-mini": ({**_EFFORT, "max": "max"}, "high"),
         "thinkingmachines/inkling-2-small": ({**_EFFORT, "max": "max"}, "high"),
     },
-    "strata": {"strata-qwen4-35b-128k": ({"off": "none", "low": "low", "high": "high", "max": "xhigh"}, "high")},
+    "strata": {"strata-qwen4-35b-128k": ({"off": "none", "low": "low", "high": "high", "max": "xhigh"}, "high"),
+               "strata-glimmer-1.5-abliterated-128k": ({"low": "low", "medium": "medium", "high": "high", "max": "xhigh"}, "max")},
     "gemini": {   # "max" is refused by them all
         "gemini-3.8-flash": (_EFFORT, "medium"),
         "gemini-4-hydrogen": (_GEMINI_4, ""),

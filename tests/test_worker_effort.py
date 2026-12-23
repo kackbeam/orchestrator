@@ -184,6 +184,8 @@ class Page(unittest.TestCase):
         with mock.patch.object(webview.strata_server, "installed", return_value=["strata-qwen4-35b-128k"]):
             t = webview.think_options([], [])
         self.assertEqual(t["strata-qwen4-35b-128k"], {"levels": ["off", "low", "high", "max"], "std": "high"})
+        for m in webview.strata_server.MODELS:
+            self.assertTrue(common.think_levels("strata", m), m)
         src = Path(webview.__file__).read_text(encoding="utf-8")
         keys = src[src.index("const THINK_KEYS"):].split("\n")[0]
         for k in ("dsh_model", "hermes_model", "cloud_model", "local_model"):
