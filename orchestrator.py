@@ -7,7 +7,7 @@ of context: every planner call starts fresh from the files.
 
 Usage:
   python orchestrator.py init   <project> --goal-file goal.md
-  python orchestrator.py run    <project> [--planner deepseek|claude|local] [--worker dsh|hermes|claude|opencode]
+  python orchestrator.py run    <project> [--planner deepseek|claude|local] [--worker dsh|hermes|claude]
   python orchestrator.py status <project>
   python orchestrator.py live   <project>   # følg modellens tekst, mens den skriver
   python orchestrator.py notify            # opsæt/test push-beskeder til telefonen (ntfy)
@@ -16,7 +16,7 @@ Usage:
 import base64, argparse, datetime, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, urllib.error, urllib.request
 from pathlib import Path
 import urllib.parse
-import craft_proxy, opencode_worker, report_review
+import craft_proxy, report_review
 from orch_common import cloud_config, CLOUD_PRESETS, FREE_PROVIDERS, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
 
 # ---------------------------------------------------------------- settings from the web page
@@ -31,7 +31,7 @@ SETTINGS_ENV = {
     "cloud_provider": "ORCH_CLOUD_PROVIDER", "nvidia_planner_model": "ORCH_NVIDIA_PLANNER_MODEL",
     "gemini_planner_model": "ORCH_GEMINI_PLANNER_MODEL",
     "claude_model": "ORCH_CLAUDE_MODEL", "claude_escalate": "ORCH_CLAUDE_ESCALATE_AFTER",
-    "claude_worker_model": "ORCH_CLAUDE_WORKER_MODEL", "opencode_model": "ORCH_OPENCODE_MODEL",
+    "claude_worker_model": "ORCH_CLAUDE_WORKER_MODEL",
     "cloud_max": "ORCH_CLOUD_MAX", "review_milestone": "ORCH_REVIEW_MILESTONE",
     "review_tests": "ORCH_REVIEW_TESTS", "review_reports": "ORCH_REVIEW_REPORTS", "craft_anything": "ORCH_CRAFT_ANYTHING", "worker_timeout_min": "ORCH_WORKER_TIMEOUT_MIN",
     "notify_hours": "ORCH_NOTIFY_HOURS", "vision_model": "ORCH_VISION_MODEL",
@@ -128,7 +128,7 @@ VISION_MODEL = os.environ.get("ORCH_VISION_MODEL", "qwen2.5vl:7b")
 VISION_MAX = int(os.environ.get("ORCH_VISION_MAX", "15"))            # per attempt
 VISION_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp"}
 MAX_ATTEMPTS = 2
-WORKER = "dsh"  # or "hermes" or "claude"; set from --worker ("opencode" = "dsh" with OPENCODE set)
+WORKER = "dsh"  # or "hermes" or "claude"; set from --worker
 # After this many failed attempts at one task, the next attempt runs on Claude Code (claude -p,
 # the user's subscription) instead of dsh. 0 = never.
 # Context window of the worker model in k tokens: dsh headless runs qwen4-35b-256k,
@@ -170,13 +170,6 @@ CLOUD_EFFORT = os.environ.get("ORCH_CLOUD_EFFORT", "high")   # off | low | high 
 CLOUD_LABEL = "DeepSeek"      # the cloud worker's provider name, set by start_cloud
 CLOUD_PROVIDER = "deepseek"   # deepseek | nvidia | gemini (the cloud worker only; planner and reviews stay on DeepSeek)
 CLOUD_PATCH = None
-# OpenCode's free models in front of the normal worker (--worker opencode): WORKER stays "dsh", and
-# every attempt goes to OpenCode first. When the model refuses, dsh takes over with the project's own
-# local/cloud settings until OPENCODE_DOWN_UNTIL. Changed only between attempts (opencode_reopen).
-OPENCODE = ""             # the model, or "" when OpenCode is not the worker
-OPENCODE_DOWN_UNTIL = 0   # epoch; 0 = OpenCode is used
-OPENCODE_RUN = None       # the event reader of the newest attempt on OpenCode (the model test reads its counts)
-OPENCODE_DOWN = None      # set by an attempt that OpenCode could not carry out: (why, until or None)
 LIVE_CLOUD = None
 # Reviews by the cloud model (plain API calls; the reviewer cannot change the project):
 # the whole milestone's diff before it is documented, and every test a task writes or
@@ -204,7 +197,6 @@ PLANNER_LIVE_DIR = None   # set in main for `run` (st.logs); None = no streaming
 RELOAD_EXIT = 75
 CODE_FILES = [Path(__file__).resolve(), Path(__file__).resolve().parent / "liveproxy.py",
               Path(__file__).resolve().parent / "worker_score.py", Path(__file__).resolve().parent / "worker_lessons.py", Path(__file__).resolve().parent / "orch_common.py",
-              Path(opencode_worker.__file__).resolve(),
               Path(report_review.__file__).resolve(), Path(report_review.check_report.__file__).resolve()]
 CODE_SIG = None      # set at start of the child
 BAD_SIG = None       # new code that did not compile (warned once)
@@ -3285,7 +3277,7 @@ CRAFT ANYTHING: du har også læseværktøjer til færdige programmer (exe, dll,
 
 
 def craft_on():
-    """Craft Anything's reading tools for the worker (craft_proxy.py): dsh, Claude Code and OpenCode."""
+    """Craft Anything's reading tools for the worker (craft_proxy.py): dsh and Claude Code only."""
     return os.environ.get("ORCH_CRAFT_ANYTHING", "0") == "1" and WORKER != "hermes" and bool(craft_proxy.find_cli())
 
 
@@ -3336,7 +3328,6 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
 {worker_extra_rules_block()}"""
     if craft_on():
         prompt += CRAFT_TXT
-    oc = on_opencode(task)
     if on_claude(task):
         write_worker_context(st, task, n, "claude", claude_worker_label(), None)
         prompt += worker_lessons_block(claude_worker_label())
@@ -3344,26 +3335,18 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
     if WORKER == "dsh" and is_cloud(task) and cloud_pool():
         choose_cloud(st)
     # the learned rules belong to the model, so they go in once it is chosen
-    prompt += worker_lessons_block(OPENCODE if oc else CLOUD_MODEL if WORKER == "dsh" and is_cloud(task) else worker_model_name())
-    if oc:
-        prompt += opencode_worker.RULES
+    prompt += worker_lessons_block(CLOUD_MODEL if WORKER == "dsh" and is_cloud(task) else worker_model_name())
     log(".prompt.txt").write_text(prompt, encoding="utf-8")
-    if oc:
-        write_worker_context(st, task, n, "opencode", OPENCODE, MODEL_CONTEXT_K.get(OPENCODE))
-    elif WORKER == "dsh" and is_cloud(task):
+    if WORKER == "dsh" and is_cloud(task):
         write_worker_context(st, task, n, "sky", CLOUD_MODEL, None)
     elif WORKER == "hermes":
         write_worker_context(st, task, n, "hermes", worker_model_name(), worker_ctx_k())
     else:
         write_worker_context(st, task, n, "dsh", worker_model_name(), worker_ctx_k())
     load_user_env("OLLAMA_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY")
-    global LIVE, CLOUD_ACTIVE, OPENCODE_DOWN, OPENCODE_RUN
+    global LIVE, CLOUD_ACTIVE
     cloud = WORKER == "dsh" and is_cloud(task)
     saved_live = LIVE
-    OPENCODE_DOWN = follower = None
-    env = None
-    if oc:
-        LIVE, CLOUD_ACTIVE = None, True   # no proxy in front of OpenCode, and the graphics card is free
     if cloud:
         LIVE, CLOUD_ACTIVE = LIVE_CLOUD, True   # heartbeat/loop checks follow the cloud proxy
     t_cloud = time.time()
@@ -3373,12 +3356,6 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
                "--usage-file", str(log(".usage.json"))]
         if os.environ.get("ORCH_HERMES_MODEL"):
             cmd += ["-m", os.environ["ORCH_HERMES_MODEL"]]
-    elif oc:
-        cmd = opencode_worker.command(opencode_worker.find_cli() or "opencode", OPENCODE, f"{st.proj.name} {task['id']}")
-        env = {**env_without_keys(), "PYTHONIOENCODING": "utf-8",
-               "OPENCODE_CONFIG_CONTENT": opencode_worker.config(st.proj, craft_on())}
-        log(".live.txt").write_text(f"Live: {task['id']} forsøg {n} 🆓 OpenCode {OPENCODE}\n", encoding="utf-8")
-        follower = OPENCODE_RUN = opencode_worker.Follower(log(".live.txt"), say)
     else:
         # --json: stdout becomes an NDJSON event stream (session, status, text,
         # thinking, tool_call, tool_result, final/error) that we show live.
@@ -3399,16 +3376,12 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
             cmd += ["--patch", str(craft_patch)]
         cmd += ["--permission-mode", "workspace-write", "--approval-policy", "never", "--json", "-"]
     live = WORKER == "dsh"
-    final = {"ctx_max": MODEL_CONTEXT_K.get(OPENCODE, 195) * 1024} if oc else {}
+    final = {}
     global LOOP_FINAL, LOOP_STATE
     LOOP_FINAL, LOOP_STATE = final, st
     bridge.start()
     try:
-        _drive_worker(cmd, prompt, live, final, log, st, env, follower)
-    except OSError as e:
-        if not oc:
-            raise
-        follower.down = f"OpenCode kunne ikke startes ({e})"
+        _drive_worker(cmd, prompt, live, final, log, st)
     finally:
         runs = bridge.stop()
         if runs:
@@ -3442,13 +3415,6 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
             pass
     result = read(log(".out.txt"))
     errtxt = read(log(".err.txt"))
-    if oc:
-        if not follower.down and not follower.steps and not final.get("timeout"):
-            follower.down = "sluttede uden svar: " + (tail(errtxt, 2, 200).strip() or "ingen fejltekst")
-        if follower.down:
-            OPENCODE_DOWN = (follower.down, follower.until)
-        elif follower.session:
-            say(f"    🆓 OpenCode-session: {follower.session}")
     if final.get("error"):
         result += f"\n(worker-fejl: {final['error']})"
     if final.get("loop_abort"):
@@ -3481,43 +3447,6 @@ def claude_escalates(task):
     k = claude_escalate_after()
     # attempts is already counted up for the attempt about to run
     return bool(WORKER == "dsh" and k and tries(task) > k and shutil.which("claude"))
-
-
-def on_opencode(task):
-    """Does this attempt run on OpenCode? Not after it was moved on (cloud or Claude), nor while it is down."""
-    return bool(OPENCODE and WORKER == "dsh" and not OPENCODE_DOWN_UNTIL and not task.get("escalated")
-                and not claude_escalates(task))
-
-
-def opencode_start():
-    """--worker opencode: dsh stays behind it as the normal worker."""
-    global OPENCODE
-    OPENCODE = opencode_worker.model()
-    if not opencode_worker.find_cli():
-        say("⚠ OpenCode er ikke installeret (opencode-cli.exe blev ikke fundet): din normale worker løser opgaverne.")
-        OPENCODE = ""
-    else:
-        say(f"OpenCode: {OPENCODE} (gratis) løser opgaverne. Svarer den ikke, tager din normale worker over.")
-
-
-def opencode_reopen():
-    """Between attempts: is it time to try OpenCode again?"""
-    global OPENCODE_DOWN_UNTIL
-    if OPENCODE_DOWN_UNTIL and time.time() >= OPENCODE_DOWN_UNTIL:
-        OPENCODE_DOWN_UNTIL = 0
-        say(f"  🔀 prøver OpenCode igen ({OPENCODE})")
-
-
-def opencode_fallback(task, why, until=None):
-    """OpenCode could not carry out the attempt: the normal worker takes over for a while."""
-    global OPENCODE_DOWN_UNTIL
-    # a wrong clock or a far-away time must not turn OpenCode off for days
-    OPENCODE_DOWN_UNTIL = min(max(until or 0, time.time() + opencode_worker.DOWN_MIN * 60), time.time() + 86400)
-    at = datetime.datetime.fromtimestamp(OPENCODE_DOWN_UNTIL).strftime("%H:%M")
-    normal = f"☁ {CLOUD_MODEL}" if is_cloud(task) else f"🖥 {worker_model_name().removesuffix(':latest')}"
-    say(f"  🔀 OpenCode {OPENCODE} kan ikke bruges nu ({_short(why, 160)}): skifter til din normale worker "
-        f"({normal}) og prøver OpenCode igen efter kl. {at}. Forsøget tæller ikke med.")
-    notify(f"🔀 OpenCode svarer ikke ({_short(why, 90)}). Din normale worker tager over til kl. {at}.", 3, "error")
 
 
 def on_claude(task):
@@ -3707,26 +3636,20 @@ def run_claude_worker(st, task, prompt, log):
     return result
 
 
-def _drive_worker(cmd, prompt, live, final, log, st, env=None, follower=None):
-    """Start the worker, feed the prompt, follow it until it ends or times out.
-    follower: OpenCode's event reader, which also says when the model has stopped answering."""
+def _drive_worker(cmd, prompt, live, final, log, st):
+    """Start the worker, feed the prompt, follow it until it ends or times out."""
     with open(log(".out.txt"), "w", encoding="utf-8") as out, \
          open(log(".err.txt"), "w", encoding="utf-8") as err:
         p = subprocess.Popen(cmd, cwd=st.proj,
                              stdin=subprocess.DEVNULL if WORKER == "hermes" else subprocess.PIPE,
                              stdout=subprocess.PIPE if live else out, stderr=err,
-                             text=True, encoding="utf-8", errors="replace", env=env)
+                             text=True, encoding="utf-8", errors="replace")
         reader = None
         if live:
-            try:
-                p.stdin.write(prompt)
-                p.stdin.close()
-            except OSError:   # it ended before it had read the prompt; OpenCode's events tell why
-                if not follower:
-                    raise
+            p.stdin.write(prompt)
+            p.stdin.close()
             reader = threading.Thread(target=follow_events,
-                                      args=(follower.translate(p.stdout) if follower else p.stdout,
-                                            log(".events.jsonl"), final), daemon=True)
+                                      args=(p.stdout, log(".events.jsonl"), final), daemon=True)
             reader.start()
         t0 = time.time()
         last_beat, waited = t0, review_wait_s()
@@ -3736,11 +3659,7 @@ def _drive_worker(cmd, prompt, live, final, log, st, env=None, follower=None):
                 mins = (time.time() - t0 - (review_wait_s() - waited)) / 60
                 if mins > worker_timeout_min():
                     kill_tree(p.pid)
-                    final["timeout"] = True
                     say(f"  worker stoppet efter {worker_timeout_min()} min (timeout)")
-                    break
-                if follower and follower.stalled():
-                    kill_tree(p.pid)
                     break
                 if final.get("loop_abort"):
                     kill_tree(p.pid)
@@ -3861,7 +3780,7 @@ def _args_summary(args):
 
 def is_cloud(task):
     """Does this task run on the cloud model? (Not when today's budget is used up.)"""
-    return bool(CLOUD) and not on_opencode(task) and (CLOUD_ONLY or (task.get("worker") == "cloud" and not over_budget()))
+    return bool(CLOUD) and (CLOUD_ONLY or (task.get("worker") == "cloud" and not over_budget()))
 
 
 def model_context_size():
@@ -3896,7 +3815,7 @@ def follow_events(stream, path, final):
     Event shapes (dsh headless --json): session, status{phase, usage on step_end},
     thinking{text}, text{text}, tool_call{tool, input}, tool_result{status, error},
     final{sessionId, reason, ...answer}, error{message}."""
-    ctx_max = final.get("ctx_max", 0)
+    ctx_max = 0
     ctx = ""
     with open(path, "w", encoding="utf-8") as f:
         for line in stream:
@@ -4349,15 +4268,6 @@ programs with a window work) and can look at images. It still starts every task 
 context, does no web lookups and never commits. The task size limits above still hold."""
 
 
-def opencode_worker_note():
-    """For the planner: OpenCode works first, but the sandboxed worker may have to take over."""
-    return f"""
-
-OPENCODE WORKER: in this run the tasks are done by a free cloud model through OpenCode ({OPENCODE}),
-without a sandbox. If it goes down, the worker described above takes over, so every task must
-still fit that worker, its sandbox and the task size limits."""
-
-
 def plan_milestone(st, planner, feedback=""):
     say(f"Planlægger næste milepæl med {planner.name} ...")
     user = project_context(st)
@@ -4373,8 +4283,6 @@ def plan_milestone(st, planner, feedback=""):
     system = with_ctx(PLANNER_SYSTEM)
     if WORKER == "claude":
         system += claude_worker_note() + '\nSet "worker": "local" on all tasks.'
-    elif OPENCODE:
-        system += opencode_worker_note() + '\nSet "worker": "local" on all tasks.'
     elif CLOUD and CLOUD_ONLY:
         system += f"""
 
@@ -4399,7 +4307,7 @@ twice are moved to the cloud automatically, so do not mark tasks "cloud" just in
         if CLOUD and CLOUD_ONLY:
             t["worker"] = "cloud"
             continue
-        if t.get("worker") == "cloud" and (not CLOUD or OPENCODE or clouds >= CLOUD_MAX):
+        if t.get("worker") == "cloud" and (not CLOUD or clouds >= CLOUD_MAX):
             t["worker"] = "local"
         clouds += t.get("worker") == "cloud"
     m = {"title": plan["title"], "rationale": plan["rationale"], "tasks": plan["tasks"], "status": "proposed"}
@@ -4420,14 +4328,14 @@ def show_milestone(m):
     print(f"\n=== {m['title']} ===\n{m['rationale']}\n")
     for t in m["tasks"]:
         mark = {"done": "✔", "failed": "✘", "skipped": "-"}.get(t.get("status"), " ")
-        cl = " ☁" if WORKER != "claude" and not on_opencode(t) and (is_cloud(t) or t.get("worker") == "cloud") else ""
+        cl = " ☁" if WORKER != "claude" and (is_cloud(t) or t.get("worker") == "cloud") else ""
         print(f" [{mark}] {t['id']}  {t['title']}{cl}")
         print(f"        færdig når: {t['done_when']}")
     wt = {x["id"]: x["text"] for x in wishes_load()}
     for w in m.get("wishes") or []:
         print(f" 💡 {'med' if w['planned'] else 'udsat'}: {' '.join(str(wt.get(w['id'], w['id'])).split())[:90]}"
               + ("" if w["planned"] else f" ({w['reason'][:120]})"))
-    if WORKER != "claude" and not OPENCODE and not CLOUD_ONLY and any(t.get("worker") == "cloud" for t in m["tasks"]):
+    if WORKER != "claude" and not CLOUD_ONLY and any(t.get("worker") == "cloud" for t in m["tasks"]):
         print(" ☁ = køres af DeepSeek i skyen (koster credits). Skriv fx \"M5.T2 lokalt\" for at ændre.")
     print()
 
@@ -4732,7 +4640,7 @@ def review_failure(st, planner, m, task, result, test_out):
 
 # UNCOMMITTED CHANGES
 {git(st.proj, 'status', '--short', check=False)[:2000]}"""
-    system = with_ctx(REVIEW_SYSTEM) + (claude_worker_note() if WORKER == "claude" else opencode_worker_note() if OPENCODE else "")
+    system = with_ctx(REVIEW_SYSTEM) + (claude_worker_note() if WORKER == "claude" else "")
     return pcall(planner, f"vurdering af fejlet {task['id']}", system, user,
                  REVIEW_SCHEMA, effort="high")
 
@@ -4792,16 +4700,13 @@ def execute_task(st, planner, m, task):
         task["attempts"] = task.get("attempts", 0) + 1
         task["in_progress"] = True
         st.save()
-        opencode_reopen()
-        oc = on_opencode(task)
         on_cloud = is_cloud(task)
         runs = task.setdefault("runs", [])
         claude = claude_worker_label() if on_claude(task) else ""
-        runs.append({"t0": round(time.time()), "cloud": on_cloud and not claude, "claude": claude,
-                     "opencode": OPENCODE if oc else ""})
+        runs.append({"t0": round(time.time()), "cloud": on_cloud and not claude, "claude": claude})
         del runs[:-20]
         say(f"▶ {task['id']} {task['title']} (forsøg {task['attempts']})"
-            + (f" 🟠 {claude}" if claude else f" 🛠 opencode · {OPENCODE}" if oc else
+            + (f" 🟠 {claude}" if claude else
                f" ☁ {CLOUD_MODEL}" if on_cloud else f" 🛠 {WORKER} · {worker_model_name().removesuffix(':latest')}"))
         result = run_worker(st, task, "\n".join(x for x in (note, resume) if x))
         resume = ""
@@ -4828,18 +4733,7 @@ def execute_task(st, planner, m, task):
                 resume = ("Et forsøg blev afbrudt undervejs, fordi grænsen for Claude-abonnementet var nået. "
                           "Dets ucommittede ændringer ligger i projektet (git status/diff): fortsæt derfra.")
             continue
-        if oc and OPENCODE_DOWN:   # not an attempt: the normal worker runs it instead
-            task["attempts"] -= 1
-            task["in_progress"] = False
-            runs[-1]["t1"] = round(time.time())
-            st.save()
-            opencode_fallback(task, *OPENCODE_DOWN)
-            check_reload(st)
-            if has_changes(st, base):
-                resume = ("En anden worker blev afbrudt midt i opgaven, fordi dens model ikke svarede. Dens ucommittede "
-                          "ændringer ligger i projektet (git status/diff): gennemgå dem, og fortsæt derfra.")
-            continue
-        if not oc and INFRA_RE.search(result or "") and not has_changes(st, base) \
+        if INFRA_RE.search(result or "") and not has_changes(st, base) \
                 and task.get("_infra", 0) < INFRA_MAX:
             task["_infra"] = task.get("_infra", 0) + 1
             task["attempts"] -= 1
@@ -4942,13 +4836,12 @@ def execute_task(st, planner, m, task):
         if tries(task) < MAX_ATTEMPTS and not note:
             note = f"Testen fejlede med:\n{test_out}" + review_test_failure(st, task, test_out, "slut-test")
             continue
-        if CLOUD and (oc or (not CLOUD_ONLY and task.get("worker") != "cloud")) and not task.get("escalated") \
+        if CLOUD and not CLOUD_ONLY and task.get("worker") != "cloud" and not task.get("escalated") \
                 and not over_budget():
-            who = "OpenCode" if oc else "den lokale model"
             task["worker"], task["escalated"] = "cloud", True
             st.save()
-            say(f"  ☁ {who} har fejlet {tries(task)} gange: {task['id']} flyttes til {CLOUD_MODEL}")
-            note = (f"{who[0].upper() + who[1:]} har prøvet {tries(task)} gange uden at bestå testen. "
+            say(f"  ☁ den lokale model har fejlet {tries(task)} gange: {task['id']} flyttes til {CLOUD_MODEL}")
+            note = (f"Den lokale model har prøvet {tries(task)} gange uden at bestå testen. "
                     f"Ucommittede ændringer fra de forsøg ligger i projektet (git status/diff); "
                     f"genbrug det, der er godt, og ret resten. Seneste testoutput:\n{test_out}")
             continue
@@ -5362,8 +5255,7 @@ def main():
     r = sub.add_parser("run")
     r.add_argument("project")
     r.add_argument("--planner", choices=["claude", "deepseek", "local", "nvidia", "gemini"], default="deepseek")
-    r.add_argument("--worker", choices=["dsh", "hermes", "claude", "opencode"], default="dsh",
-                   help="opencode: gratis modeller gennem OpenCode, med dsh som reserve")
+    r.add_argument("--worker", choices=["dsh", "hermes", "claude"], default="dsh")
     r.add_argument("--no-cloud", action="store_true",
                    help="kør alle opgaver på den lokale model (ingen DeepSeek-worker)")
     r.add_argument("--cloud-only", action="store_true",
@@ -5484,7 +5376,7 @@ def main():
     ANSWER_DIR = st.dir
     if SETTINGS.get("planner") in ("claude", "deepseek", "local", "nvidia", "gemini"):
         a.planner = SETTINGS["planner"]
-    if SETTINGS.get("worker") in ("dsh", "hermes", "claude", "opencode"):
+    if SETTINGS.get("worker") in ("dsh", "hermes", "claude"):
         a.worker = SETTINGS["worker"]
     if SETTINGS.get("cloud") in ("auto", "off", "only"):
         a.no_cloud, a.cloud_only = SETTINGS["cloud"] == "off", SETTINGS["cloud"] == "only"
@@ -5495,13 +5387,11 @@ def main():
     if SETTINGS:
         shown = {k: v for k, v in SETTINGS.items() if v not in (None, "")}
         say("⚙ Indstillinger fra websiden: " + ", ".join(f"{k}={v}" for k, v in shown.items()))
-    WORKER = "dsh" if a.worker == "opencode" else a.worker
-    say(f"Worker: {a.worker}" + (f" ({claude_worker_label()}, dit abonnement)" if WORKER == "claude" else ""))
+    WORKER = a.worker
+    say(f"Worker: {WORKER}" + (f" ({claude_worker_label()}, dit abonnement)" if WORKER == "claude" else ""))
     if WORKER == "claude" and not shutil.which("claude"):
         say("Claude Code (claude) er ikke installeret, så den kan ikke bruges som worker. Vælg en anden worker. Stopper.")
         sys.exit(1)
-    if a.worker == "opencode":
-        opencode_start()
     say("Push-beskeder: " + (notify_target() and "til" or "slået fra (opsæt med 'notify')"))
     exclude_pause_file(st)
     if os.environ.get("ORCH_RELOADED"):
@@ -5528,7 +5418,7 @@ def main():
         if not CLOUD:
             say("Cloud-only kræver cloud-workeren, men den kunne ikke startes (se linjen ovenfor). Stopper.")
             sys.exit(1)
-        say(f"Cloud-only: {'når OpenCode ikke kan bruges, kører opgaverne' if OPENCODE else 'alle opgaver kører'} på {CLOUD_MODEL}; den lokale model bruges ikke.")
+        say(f"Cloud-only: alle opgaver kører på {CLOUD_MODEL}; den lokale model bruges ikke.")
     planner = {"claude": ClaudePlanner, "deepseek": DeepSeekPlanner, "local": LocalPlanner,
                "nvidia": NvidiaPlanner, "gemini": GeminiPlanner}[a.planner]()
     try:

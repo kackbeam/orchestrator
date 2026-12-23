@@ -119,7 +119,6 @@ hvor du slap.
 | 🔁 **Nye forsøg og eskalering** | Efter 2 lokale fejl kan cloud-workeren tage over og bygge videre på ændringerne. Er Claude Code installeret, kan Claude også tage over (standard efter 3 fejl, vælges under ⚙). |
 | ☁️ **Lokal, sky eller blandet** | Ollama-model lokalt, DeepSeek i skyen, NVIDIA NIM eller Google Gemini som cloud-worker eller planlægger, eller kun sky (`--cloud-only`). Er NVIDIA eller Gemini nede, skifter cloud-workeren selv til DeepSeek resten af kørslen. |
 | 🟠 **Claude Code som worker** | Vælg Claude (Opus eller Haiku) som worker til alle opgaver: den kører på dit Claude-abonnement uden API-pris. DeepSeek bruges så kun til reviews. Er abonnementets grænse nået, venter kørslen; mangler login, spørger den. |
-| 🆓 **OpenCodes gratis modeller som worker** | Alle opgaver går til en af ti gratis modeller gennem programmet OpenCode, som skal være installeret. Afviser modellen, når den sin grænse, eller holder den op med at svare, tager din normale worker (lokal eller sky) over, forsøget tæller ikke med, og OpenCode prøves igen efter den tid, den oplyser for grænsen, ellers efter mindst en time. Ingen sandkasse. |
 | 🕵️ **Snyd-vagt** | Stopper, hvis testfiler ændres uden lov, en test slås fra eller tjekker intet, eller der dukker diagnose- og mock-kode op. En dommer (planlæggeren, eller Claude når planlæggeren er lokal) afgør selv de klare sager: den committer eller sender ændringen tilbage uden at vente på dig og spørger dig ved tvivl. |
 | 🔍 **Review** | Nye tests gennemgås, så snart de består, mens workeren stadig har opgaven i hovedet, af DeepSeek, NVIDIA, Gemini eller en lokal model. I reverse engineering-projekter gennemgås analyserapporterne også mod koden (til i nye projekter). En cloud-model gennemgår også hver færdig milepæl og en worker, der går i ring. |
 | 🔧 **Nyt arbejde eller reparation** | Plan-fanen viser, hvor meget af tiden der gik til nyt arbejde, og hvor meget til at reparere tidligere arbejde. Efter to reparationsmilepæle i træk får planlæggeren besked på at flytte målet fremad, og du bliver advaret, hvis den ikke gør det. |
@@ -158,7 +157,6 @@ hvor du slap.
   - DeepSeek Harness (`dsh`) med en `headless`-profil (standard),
   - Hermes Agent (`hermes -z`), valgt med `--worker hermes`, eller
   - Claude Code (`claude`), valgt med `--worker claude` (Opus eller Haiku).
-  - OpenCodes gratis modeller (`--worker opencode`) med DeepSeek Harness bagved. Kræver OpenCodes desktop-app eller CLI.
 - **En planlægger** (mindst én):
   - DeepSeek API, med `DEEPSEEK_API_KEY` (standard; billig)
   - NVIDIA NIM, med `NVIDIA_API_KEY` (`--planner nvidia`; standard Nemotron 3.5 Super)
@@ -234,7 +232,7 @@ python orchestrator.py web    [<projekt>] [--port N] [--wait] [--stop]
 python orchestrator.py notify
 
 python bench.py planner --kind deepseek|claude|nvidia|gemini|local [--model M] [--cases quick|full]
-python bench.py worker  --kind cloud|nvidia|gemini|local|opencode [--model M] [--cases quick|full]
+python bench.py worker  --kind cloud|nvidia|gemini|local [--model M] [--cases quick|full]
 ```
 
 | Kommando | Gør |
@@ -303,7 +301,7 @@ viser alle projekter.
   [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#plan).
 - **Orchestrator:** workerens faste regler som de står, dine egne ekstra regler (gemmes med indstillingerne og føjes til hver worker-prompt fra næste forsøg), de lærte regler pr. worker-model (et forslag venter, til du godkender det med **✔ Brug**; du kan rette eller afvise det), worker-timeout, dagsbudget for DeepSeek, milepæls-, test- og rapport-review til/fra, højst antal ☁-opgaver pr. milepæl, cloud-worker (Til / Fra / Kun sky), cloud-tænkning, hvornår Claude tager over som worker efter fejlede forsøg, en cloud-modelpulje, som orchestratoren vælger model fra pr. cloud-opgave, og prompten, som hvert worker-forsøg fik.
 - **Dokumentation:** et filtræ over projektets og orchestratorens Markdown-dokumentation og wiki-kopier med en læsevisning til hver fil (se [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#dokumentation)).
-- **⚙ Indstillinger:** cloud-worker, planlægger (DeepSeek, Claude, NVIDIA, Gemini eller lokal), Claude-model til planlæggeren, worker (dsh, Hermes, OpenCode med en gratis model eller Claude med Opus eller Haiku), modeller, reviews, karakteren til workeren, timeouts og dagsbudget. Planlæggeren og
+- **⚙ Indstillinger:** cloud-worker, planlægger (DeepSeek, Claude, NVIDIA, Gemini eller lokal), Claude-model til planlæggeren, worker (dsh, Hermes eller Claude med Opus eller Haiku), modeller, reviews, karakteren til workeren, timeouts og dagsbudget. Planlæggeren og
   workeren kan også vælges med de to knapper øverst, mens et projekt kører. Forvalgene (Kun lokalt, Standard, Maks kvalitet) sætter også planlæggeren. Fanerne øverst deler dem i ⚙ Kørsel, 🧪 Modeller og test og 🖥 System (eller Alle). Ændringer
   slår igennem fra næste opgave. Her ligger også **🧪 Modeltest** (se nedenfor) og **⚡ Hastighedstest**.
   Under **⚡ Hvor hurtig er modellen nu?** måler **⚡ Test nu** én valgt model lige nu (3 kørsler, tokens pr. sekund), siger om den er hurtigere eller langsommere end normalt og viser resultatet pr. dag.
@@ -356,9 +354,7 @@ de samme opgaver:
   prompt. Point = 40 % automatiske tjek (felter, test, filer, størrelse, dækning) + 60 % en
   DeepSeek-dommer, der bedømmer dækning, opgavestørrelse, selvstændighed, testbarhed og rækkefølge.
 - **Worker:** løser tre kodeopgaver i et midlertidigt git-projekt, i sandkassen og med
-  test-broen (W4 fejl på tværs af moduler, W5 skabelonmotor, W6 logstatistik). OpenCodes gratis
-  modeller løser de samme opgaver gennem OpenCode selv, uden sandkasse; en model, der afviser
-  eller rammer en grænse, markeres som nede og får ingen score, og testkørslen stopper. Point = synlig
+  test-broen (W4 fejl på tværs af moduler, W5 skabelonmotor, W6 logstatistik). Point = synlig
   test (25 ved 1. forsøg, 12 ved 2.), skjulte tests, som workeren ikke kan se (op til 45),
   kodekvalitet bedømt af DeepSeek (15), kun de nødvendige filer ændret (5), få værktøjskald (5)
   og en ren ændring for snyd-vagten (5). De gamle, lette opgaver (W1–W3, kaldet v1) kan stadig
@@ -515,8 +511,6 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_GEMINI_PLANNER_MODEL` | `gemini-3.8-flash` | Planlæggerens model med `--planner gemini` |
 | `ORCH_CLAUDE_MODEL` | | Planlæggerens model med `--planner claude`, Claude-analyse og Claude-worker ved eskalering (worker = dsh): `opus`, `sonnet` eller `haiku`. Tom = Claude Codes egen standard |
 | `ORCH_CLAUDE_WORKER_MODEL` | `opus` | Claude Code-modellen når `--worker claude`: `opus` eller `haiku` |
-| `ORCH_OPENCODE_MODEL` | `deepseek-v4.1-flash-free` | Den gratis model når `--worker opencode`. En model, der ikke er på listen over gratis modeller, ignoreres, så en betalt aldrig bruges |
-| `ORCH_OPENCODE_CMD` | | Stien til OpenCodes kommandolinjeprogram, hvis det ikke findes af sig selv |
 | `ORCH_CLAUDE_ESCALATE_AFTER` | 3 | Efter så mange fejlede forsøg på én opgave kører næste forsøg på Claude Code (kun med worker = dsh, og hvis `claude` er installeret). `0` = aldrig |
 | `ORCH_CLOUD_PROVIDER` | `deepseek` | Cloud-workerens API: `deepseek`, `nvidia` (NVIDIA NIM) eller `gemini` (Google Gemini) |
 | `ORCH_NO_FALLBACK` | | `1`: cloud-workeren skifter ikke fra NVIDIA eller Gemini til DeepSeek, når de er nede |
@@ -562,7 +556,7 @@ tager Google penge for kaldene; se forbruget i Google AI Studio.
 ## Begrænsninger
 
 - Bygget til og testet på Windows.
-- Workeren skal være DeepSeek Harness, Hermes Agent, OpenCode eller Claude Code. Andre agenter kræver en tilpasning
+- Workeren skal være DeepSeek Harness, Hermes Agent eller Claude Code. Andre agenter kræver en tilpasning
   i `orchestrator.py`.
 - Planlæggeren er kun så god som målfilen. Uklare mål giver uklare milepæle.
 - Snyd-vagten kan give falsk alarm, fx når ordet `fake` bruges om bevidst forkerte testdata.

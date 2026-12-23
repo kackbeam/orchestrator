@@ -120,7 +120,6 @@ left off.
 | 🔁 **Retries and escalation** | After 2 local failures, the cloud worker can take over and build on the changes. If Claude Code is installed, Claude can also take over (default after 3 failures, chosen under ⚙). |
 | ☁️ **Local, cloud or mixed** | Ollama model locally, DeepSeek in the cloud, NVIDIA NIM or Google Gemini as cloud worker or planner, or cloud only (`--cloud-only`). If NVIDIA or Gemini is down, the cloud worker switches to DeepSeek for the rest of the run. |
 | 🟠 **Claude Code as worker** | Choose Claude (Opus or Haiku) as the worker for every task: it runs on your Claude subscription, with no API cost. DeepSeek is then only used for reviews. If the subscription limit is reached, the run waits; if Claude isn't signed in, it asks you. |
-| 🆓 **OpenCode's free models as worker** | Every task goes to one of ten free models through the OpenCode program, which must be installed. If the model refuses, reaches its limit or stops answering, your normal worker (local or cloud) takes over, the attempt does not count, and OpenCode is tried again after the time it gives for the limit opening, or after at least an hour. No sandbox. |
 | 🕵️ **Cheat guard** | Stops if test files are changed without permission, a test is turned off or checks nothing, or diagnostic/mock code shows up. A judge (the planner, or Claude when the planner is local) settles the clear cases itself: it commits or sends the change back without waiting for you, and asks you in doubt. |
 | 🔍 **Review** | New tests are reviewed as soon as they pass, while the worker still has the task in mind, by DeepSeek, NVIDIA, Gemini or a local model. In reverse engineering projects the analysis reports are reviewed against the code too (on in new projects). A cloud model also reviews every finished milestone and a worker that goes in circles. |
 | 🔧 **New work or repairs** | The Plan tab shows how much of the time went to new work and how much to repairing earlier work. After two repair milestones in a row the planner is told to move the goal forward, and you are warned if it doesn't. |
@@ -159,7 +158,6 @@ left off.
   - DeepSeek Harness (`dsh`) with a `headless` profile (default),
   - Hermes Agent (`hermes -z`), chosen with `--worker hermes`, or
   - Claude Code (`claude`), chosen with `--worker claude` (Opus or Haiku).
-  - OpenCode's free models (`--worker opencode`), with DeepSeek Harness behind them. Needs the OpenCode desktop app or CLI.
 - **A planner** (at least one):
   - DeepSeek API, with `DEEPSEEK_API_KEY` (default; cheap)
   - NVIDIA NIM, with `NVIDIA_API_KEY` (`--planner nvidia`; Nemotron 3.5 Super by default)
@@ -237,7 +235,7 @@ python orchestrator.py web    [<project>] [--port N] [--wait] [--stop]
 python orchestrator.py notify
 
 python bench.py planner --kind deepseek|claude|nvidia|gemini|local [--model M] [--cases quick|full]
-python bench.py worker  --kind cloud|nvidia|gemini|local|opencode [--model M] [--cases quick|full]
+python bench.py worker  --kind cloud|nvidia|gemini|local [--model M] [--cases quick|full]
 ```
 
 | Command | Does |
@@ -307,7 +305,7 @@ running and shows all projects. The interface is in Danish.
   [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#plan).
 - **Orchestrator:** the worker's fixed rules as they are written, your own extra rules (saved with the settings and added to every worker prompt from the next attempt), the learned rules per worker model (a suggested rule waits until you approve it with **✔ Brug**; you can edit or reject it), the worker timeout, daily DeepSeek budget, milestone, test and report review on/off, max ☁ tasks per milestone, the cloud worker (on / off / cloud only), the cloud thinking level, when Claude takes over as worker after failed attempts, a cloud model pool the orchestrator picks from per cloud task, and the prompt each worker attempt got.
 - **Dokumentation:** a file tree of the project's and the orchestrator's Markdown documentation and wiki copies, with a reader for each file (see [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#dokumentation)).
-- **⚙ Settings:** cloud worker, planner (DeepSeek, Claude, NVIDIA, Gemini or local), Claude model for the planner, worker (dsh, Hermes, OpenCode with a free model, or Claude with Opus or Haiku), models, reviews, the worker score, timeouts and daily budget. The planner and
+- **⚙ Settings:** cloud worker, planner (DeepSeek, Claude, NVIDIA, Gemini or local), Claude model for the planner, worker (dsh, Hermes or Claude with Opus or Haiku), models, reviews, the worker score, timeouts and daily budget. The planner and
   the worker can also be chosen with the two pills at the top while a project runs. The presets (Kun lokalt, Standard, Maks kvalitet) set the planner too. The tabs at the top split them into
   ⚙ Kørsel, 🧪 Modeller og test and 🖥 System (or Alle). Changes take
   effect from the next task. The **🧪 Model test** and **⚡ Speed test** live here too (see below).
@@ -361,9 +359,7 @@ gets exactly the same tasks:
   prompt. Score = 40 % automatic checks (fields, test, files, size, coverage) + 60 % a DeepSeek
   judge rating coverage, task size, self-containedness, testability and order.
 - **Worker:** solves three coding tasks in a temporary git project, in the sandbox and with
-  the test bridge (W4 bugs across modules, W5 template engine, W6 log statistics). OpenCode's
-  free models solve the same tasks through OpenCode itself, without the sandbox; a model that
-  refuses or hits a limit is marked down with no score, and the test run stops. Score =
+  the test bridge (W4 bugs across modules, W5 template engine, W6 log statistics). Score =
   visible test (25 on the 1st attempt, 12 on the 2nd), hidden tests the worker can't see (up
   to 45), code quality judged by DeepSeek (15), only the necessary files changed (5), few
   tool calls (5) and a clean change for the cheat guard (5). The old, easy tasks (W1–W3,
@@ -519,8 +515,6 @@ important:
 | `ORCH_GEMINI_PLANNER_MODEL` | `gemini-3.8-flash` | The planner's model with `--planner gemini` |
 | `ORCH_CLAUDE_MODEL` | | The planner's model with `--planner claude`, for Claude analysis and for the Claude worker on escalation (worker = dsh): `opus`, `sonnet` or `haiku`. Empty = Claude Code's own default |
 | `ORCH_CLAUDE_WORKER_MODEL` | `opus` | The Claude Code model when `--worker claude`: `opus` or `haiku` |
-| `ORCH_OPENCODE_MODEL` | `deepseek-v4.1-flash-free` | The free model when `--worker opencode`. A model that is not on the list of free models is ignored, so a paid one is never used |
-| `ORCH_OPENCODE_CMD` | | Path of OpenCode's command line program, if it is not found by itself |
 | `ORCH_CLAUDE_ESCALATE_AFTER` | 3 | After this many failed attempts at one task, the next attempt runs on Claude Code (only with worker = dsh and if `claude` is installed). `0` = never |
 | `ORCH_CLOUD_PROVIDER` | `deepseek` | The cloud worker's API: `deepseek`, `nvidia` (NVIDIA NIM) or `gemini` (Google Gemini) |
 | `ORCH_NO_FALLBACK` | | `1`: the cloud worker does not switch from NVIDIA or Gemini to DeepSeek when they are down |
@@ -566,7 +560,7 @@ key's project, Google charges for the calls; see the usage page in Google AI Stu
 ## Limitations
 
 - Built for and tested on Windows.
-- The worker must be DeepSeek Harness, Hermes Agent, OpenCode or Claude Code. Other agents need an adaptation in
+- The worker must be DeepSeek Harness, Hermes Agent or Claude Code. Other agents need an adaptation in
   `orchestrator.py`.
 - The planner is only as good as the goal file. Vague goals give vague milestones.
 - The cheat guard can raise false alarms, e.g. when the word `fake` is used for deliberately

@@ -2,21 +2,10 @@
 
 ## Unreleased
 
-- **OpenCode's free models as worker.** Choose OpenCode as worker, in the header, under ⚙ or for a new reverse engineering
-  project, and pick one of ten free models; DeepSeek V4.1 Flash is the default. OpenCode must be installed. Every task goes to
-  the free model first. If it refuses, reaches a limit or stops answering, your normal worker (the local model or the cloud, as
-  set in the project) takes over at once, the attempt does not count, and OpenCode is tried again after an hour. After two
-  failed tests the task moves to the cloud worker, when that is on. OpenCode runs without a sandbox: web lookups, its own file
-  tools outside the project folder and the git commands that change history are blocked, but a program it starts is not held
-  back. The page shows what each model does with your data. Paid OpenCode models cannot be chosen.
 - **No window when the planner is asked.** Asking for a tip, a precise wish or advice on a question no longer opens a black
   window on the PC.
-- **OpenCode's own reopening time is used.** When the free limit is reached, OpenCode says when it opens again, and the worker
-  waits that long before it is tried again.
-- **OpenCode's free models in the model test.** Under ⚙ → Modeller og test you can test the ten free models as workers, one at
-  a time or in the queue, with the same tasks and points as the other models. A model that refuses or has reached its limit is
-  marked as down and gets no score. The speed includes the wait for the model, which OpenCode does not tell apart. The model
-  test's second attempt no longer goes to Claude when a project's settings say so.
+- **Model test.** A missing key is now reported with the right provider's name, and the second attempt no longer goes to Claude
+  when a project's settings say so.
 - **Google Gemini as planner, cloud worker and test reviewer.** Set `GEMINI_API_KEY` as a user environment variable and choose
   Gemini where you can choose NVIDIA, also in the model pool, the model test and the speed test. Six models have a free quota;
   Gemini 3.8 Flash is the default. At the limit per minute the planner and the reviewer wait as long as Google asks. When the

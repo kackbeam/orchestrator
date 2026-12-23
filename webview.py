@@ -17,8 +17,7 @@ from urllib.parse import parse_qs, urlparse
 import orch_common
 if "_LOADED_MTIME" in globals():   # hot reload of the page: take the shared rules and model lists along
     __import__("importlib").reload(orch_common)
-import opencode_worker
-from orch_common import CLOUD_MODELS, FREE_PROVIDERS, MODEL_CONTEXT_K, OPENCODE_MODELS, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
+from orch_common import CLOUD_MODELS, FREE_PROVIDERS, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
 
 HERE = Path(__file__).resolve().parent
 TOKEN_FILE = HERE / "web-token.txt"
@@ -401,13 +400,11 @@ def claude_worker_of(orch):
 
 
 def ran_where(t, claude=""):
-    """Where a task ran, or will run: {"cloud": bool, "claude": model name or "", "opencode": the same}. The
-    planner's "cloud" mark does not count when Claude Code or OpenCode took the task. `claude` =
-    claude_worker_of(), for tasks to come."""
+    """Where a task ran, or will run: {"cloud": bool, "claude": model name or ""}. The planner's "cloud"
+    mark does not count when Claude Code took the task. `claude` = claude_worker_of(), for tasks to come."""
     runs = t.get("runs") or []
     c = str(runs[-1].get("claude") or "") if runs else claude if t.get("status") == "pending" else ""
-    o = str(runs[-1].get("opencode") or "") if runs else ""
-    return {"cloud": t.get("worker") == "cloud" and not c and not o, "claude": c, "opencode": o}
+    return {"cloud": t.get("worker") == "cloud" and not c, "claude": c}
 
 
 def task_rows(m, claude=""):
@@ -421,7 +418,7 @@ def task_rows(m, claude=""):
              "started": t.get("started_at") if t.get("in_progress") else None,
              "began": t.get("started_at"), "finished": t.get("finished_at") or t.get("ended_at"),
              "usd": t.get("usd"), "fails": t.get("fails") or 0,
-             "runs": [{k: r.get(k) for k in ("t0", "t1", "cloud", "claude", "opencode", "ok")} for r in (t.get("runs") or [])][-12:],
+             "runs": [{k: r.get(k) for k in ("t0", "t1", "cloud", "claude", "ok")} for r in (t.get("runs") or [])][-12:],
              "notes": _findings(t.get("review_notes"))}
             for i, t in enumerate(ts)]
 
@@ -1075,8 +1072,7 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "nvidia_planner_model": ("model", None), "gemini_planner_model": ("model", None),
     "claude_model": ("choice", ["", "opus", "sonnet", "haiku"]),
     "claude_escalate": ("choice", ["", "0", "2", "3", "4", "5"]),
-    "worker": ("choice", ["", "dsh", "hermes", "claude", "opencode"]),
-    "opencode_model": ("choice", ["", *OPENCODE_MODELS]),   # with worker = opencode; "" = OPENCODE_DEFAULT
+    "worker": ("choice", ["", "dsh", "hermes", "claude"]),
     "claude_worker_model": ("choice", ["", "opus", "haiku"]),   # with worker = claude; "" = opus
     "cloud": ("choice", ["", "auto", "off", "only"]),
     "cloud_provider": ("choice", ["", "deepseek", "nvidia", "gemini"]),
@@ -1518,7 +1514,7 @@ def bench_start(body):
     """Start bench.py in the background. Returns (http code, message)."""
     typ, kind = str(body.get("type") or ""), str(body.get("kind") or "")
     model, cases = str(body.get("model") or "")[:120], "full" if body.get("cases") == "full" else "quick"
-    if typ not in ("planner", "worker") or kind not in (("local", "deepseek", "claude", *FREE_PROVIDERS) if typ == "planner" else ("local", "cloud", "opencode", *FREE_PROVIDERS)):
+    if typ not in ("planner", "worker") or kind not in (("local", "deepseek", "claude", *FREE_PROVIDERS) if typ == "planner" else ("local", "cloud", *FREE_PROVIDERS)):
         return 400, "ukendt testtype"
     if kind == "local":
         try:
@@ -1532,11 +1528,6 @@ def bench_start(body):
     elif kind in FREE_PROVIDERS:
         if model not in CLOUD_MODELS[kind]:
             return 400, "ukendt NVIDIA-model" if kind == "nvidia" else "ukendt Gemini-model"
-    elif kind == "opencode":
-        if model not in OPENCODE_MODELS:
-            return 400, "ukendt OpenCode-model"
-        if not opencode_worker.find_cli():
-            return 503, "OpenCode er ikke installeret"
     elif kind == "claude":
         if model not in ("", "opus", "sonnet", "haiku"):
             return 400, "ukendt Claude-model"
@@ -1612,7 +1603,7 @@ def bench_stop(reason="stoppet af dig"):
 
 
 BENCH_QUEUE = BENCH_DIR / "queue.json"
-_BQ_MAX = 60   # all models in the list can be ticked at once
+_BQ_MAX = 30
 
 
 def queue_read():
@@ -2181,7 +2172,6 @@ def settings_options():
     return {"ollama": ollama, "dsh": dsh, "dsh_default": dsh_default, "deepseek": ds,
             "contexts": model_contexts(),
             "cloud_models": {"deepseek": ds or CLOUD_MODELS["deepseek"], **{p: CLOUD_MODELS[p] for p in FREE_PROVIDERS}},
-            "opencode": OPENCODE_MODELS, "opencode_found": bool(opencode_worker.find_cli()),
             "info": info, "loaded": loaded, "fit": fit, "vram": round(g.get("memt") or 0, 1)}
 
 
@@ -2346,7 +2336,7 @@ def project_load(proj):
     worker = s.get("worker") or run.get("worker") or "dsh"
     cloud = s.get("cloud") or ("only" if run.get("cloud_only") else "auto")
     planner = s.get("planner") or run.get("planner") or "deepseek"
-    return {"local": planner == "local" or worker == "hermes" or (worker in ("dsh", "opencode") and cloud != "only"),
+    return {"local": planner == "local" or worker == "hermes" or (worker == "dsh" and cloud != "only"),
             "claude": worker == "claude"}
 
 
@@ -2535,7 +2525,7 @@ def reverse_info(handler):
     base = str(reverse.HERE.parent)
     roots = [str(d.parent) for _, d in projects() if d.parent.is_dir() and "\\Temp\\" not in str(d)]
     return {"tools": reverse.tools_info(), "job": reverse_job(), "here": on_this_pc(handler),
-            "nvidia": list(CLOUD_MODELS["nvidia"]), "gemini": list(CLOUD_MODELS["gemini"]), "opencode": OPENCODE_MODELS if opencode_worker.find_cli() else [], "dsh": _dsh_models()[0], "contexts": model_contexts(), "scores": worker_scores(handler.orch_default),
+            "nvidia": list(CLOUD_MODELS["nvidia"]), "gemini": list(CLOUD_MODELS["gemini"]), "dsh": _dsh_models()[0], "contexts": model_contexts(), "scores": worker_scores(handler.orch_default),
             "speed": {r["model"]: r["now"] for r in speed_info()["results"]}, "rules": WORKER_RULES, "root": base, "roots": list(dict.fromkeys([base, *roots])),
             "types": reverse.PROGRAMS, "head": reverse.HEAD, "folder_max": reverse.FOLDER_PROGRAMS}
 
@@ -5202,12 +5192,12 @@ function hwhim(ph){
   }
   return hwWord + " …";
 }
-// Claude Code and OpenCode as worker do not run through the live proxy, so its newest step is read from the log.
+// Claude Code as worker does not run through the live proxy, so its newest step is read from the log.
 function cstep(){
   for (let i = logLines.length - 1; i >= 0 && i > logLines.length - 400; i--) {
     const l = logLines[i];
     const m = l.match(/^\[(\d+):(\d+):(\d+)\]\s+(?:▸ ([^:]+)(?:: (.*))?$|▶ )/);
-    if (!m) { if (/^=====|🟠 Claude Code: |🆓 OpenCode-session|🔀 OpenCode |✔ .* bestået|✘ test/.test(l.replace(/^\[[\d:]+\]\s*/, ""))) return null; continue; }   // null: the attempt is over
+    if (!m) { if (/^=====|🟠 Claude Code: |✔ .* bestået|✘ /.test(l)) return null; continue; }   // null: the attempt is over
     const d = new Date(); let el = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds() - (+m[1] * 3600 + +m[2] * 60 + +m[3]);
     if (el < -300) el += 86400;   // past midnight; a small minus is only two clocks that differ
     return {tag: (m[4] || "").trim(), txt: m[5] || "", el: Math.max(0, el)};
@@ -5220,8 +5210,8 @@ function hnow(){
   let ph, label, act = "", actHtml = null, tip = "", fun = true, cs = null;
   if (s.question) { ph = "ask"; label = "❓ venter på dig"; act = $("#qtt") ? $("#qtt").textContent : ""; fun = false; }
   else if (!run) { ph = "stop"; label = "⏹ stoppet"; act = "Orchestratoren kører ikke · " + (s.stop_reason || "ingen årsag registreret"); fun = false; }
-  else if (lphase === "idle" && !xpTest() && !lg && (s.run && s.run.worker === "claude" || t && (t.claude || t.opencode)) && (cs = cstep())) {
-    ph = "tool"; label = t && t.opencode && !t.claude ? "🆓 OpenCode arbejder" : "🟠 Claude arbejder"; tip = cs.txt;
+  else if (lphase === "idle" && !xpTest() && !lg && (s.run && s.run.worker === "claude" || t && t.claude) && (cs = cstep())) {
+    ph = "tool"; label = "🟠 Claude arbejder"; tip = cs.txt;
     act = (cs.tag ? hdoing(cs.tag, cs.txt) : "Læser opgaven") + ` · ${ago(cs.el)} siden ${cs.tag ? "sidste skridt" : "start"}`;
   }
   else if (xpTest()) {   // the worker's or the orchestrator's own sandbox-less test: shown in the header, with elapsed time
@@ -5696,7 +5686,6 @@ function revDraw(d){
   const drawW = () => {   // with "only the local model" the list holds nothing else
     const lo = lc.checked, has = v => [...ws.options].some(o => o.value === v);
     ws.innerHTML = (lo ? "" : opw("deepseek", "☁ DeepSeek Flash") + `<optgroup label="Claude (dit abonnement)">${opw("claude:opus", "🟠 Claude · Opus")}${opw("claude:haiku", "🟠 Claude · Haiku")}</optgroup>` +
-      ((d.opencode || []).length ? `<optgroup label="OpenCode (gratis)">${d.opencode.map(m => opw("opencode:" + m, "🆓 " + ocName(m))).join("")}</optgroup>` : "") +
       `<optgroup label="NVIDIA (gratis)">${d.nvidia.map(m => opw("nvidia:" + m, "☁ " + niceModel(m))).join("")}</optgroup><optgroup label="Google Gemini (gratis kvote)">${d.gemini.map(m => opw("gemini:" + m, "☁ " + niceModel(m))).join("")}</optgroup>`) +
       `<optgroup label="Lokal (dit grafikkort)">${locs.map(l => opw(...l)).join("")}</optgroup>`;
     if (lo) { if (!has(revKeep.workerLocal)) revKeep.workerLocal = has(revKeep.worker) ? revKeep.worker : locs[0][0]; }
@@ -5706,7 +5695,6 @@ function revDraw(d){
   };
   const noteW = () => { const v = ws.value;
     $("#rvwknote").textContent = "Undersøger koden og løser opgaverne i planen. " + (v.startsWith("claude") ? "Bruger dit abonnement, og Claude kører uden sandkasse."
-      : v.startsWith("opencode") ? `Gratis, men uden sandkasse (${OC_DATA[v.slice(9)] || "ukendte vilkår"}). Svarer modellen ikke, tager DeepSeek over, og det koster lidt API-kredit.`
       : v.startsWith("nvidia") ? "Gratis, men modellerne kan være langsomme eller nede." : v.startsWith("gemini") ? "Gratis kvote med loft pr. minut og dag, og Google må bruge indholdet til at forbedre deres produkter." : v.startsWith("local") ? "Kører på dit grafikkort." : "Koster lidt API-kredit."); };
   if (revKeep.worker == null) { try { revKeep.worker = localStorage.orchRevWorker || "deepseek"; } catch (e) { revKeep.worker = "deepseek"; } }
   ws.onchange = () => { revKeep[lc.checked ? "workerLocal" : "worker"] = ws.value; noteW(); };
@@ -6018,7 +6006,7 @@ function logPlace(el, line){
       if (!p.matches(".ok,.fail")) { const again = curSec.id === id; p.classList.add(again ? "retry" : "stop");
         p.querySelector(".tsm .st").textContent = again ? "↻ sendt tilbage" : "⏹ afbrudt";
         if (again) p.querySelector("summary .ic").textContent = "↩️"; } }
-    const wm = body.match(/\s(☁|🛠|🟠)\s*(\S.*)$/), wk = wm ? wm[2].match(/^(dsh|hermes|opencode)\s*·\s*/i) : null;
+    const wm = body.match(/\s(☁|🛠|🟠)\s*(\S.*)$/), wk = wm ? wm[2].match(/^(dsh|hermes)\s*·\s*/i) : null;
     const wnm = niceModel(wk ? wm[2].slice(wk[0].length) : wm ? wm[2] : "");
     const wnh = `<b>${esc(wnm)}</b>`;
     curWorker = wm ? `${wm[1]} ${wnm}` : "";
@@ -6161,11 +6149,6 @@ function scoreTxt(scores, m){   // a worker model's average score over its miles
   const x = (scores || {})[String(m || "").replace(/:latest$/, "")];
   return x ? `⭐ ${String(x.avg).replace(".", ",")} (${x.n})` : "";
 }
-// What OpenCode's free models do with the data, in a few words (opencode.ai/docs/zen, December 2026).
-const OC_DATA = {"deepseek-v4.1-flash-free": "data gemmes ikke", "hy4-flash-free": "data gemmes ikke", "mimo-v2.6-flash-free": "vilkår uklare",
-  "nemotron-3.5-super-vl-free": "logges af NVIDIA", "nemotron-3.5-lightning-free": "logges af NVIDIA", "muse-ember-1.1-free": "gemmes i 30 dage",
-  "subq-savant-1.4-free": "gemmes · dagsgrænse", "big-pickle": "bruges til træning", "flint-v1.1-free": "bruges til træning", "iceman-free": "bruges til træning"};
-const ocName = m => niceModel(String(m).replace(/-free$/, ""));
 async function qpOpen(kind){
   if (!setData) { try { setData = await (await fetch("/api/settings", {cache:"no-store"})).json(); } catch (e) { toast("Kunne ikke hente indstillinger"); return; } }
   const o = setData.options || {}, st = setData.settings || {}, nv = (o.cloud_models || {}).nvidia || [], gm = (o.cloud_models || {}).gemini || [], items = [];
@@ -6183,15 +6166,11 @@ async function qpOpen(kind){
     g("Lokal");
     add("🖥 Lokal model", {planner: "local"}, p === "local", st.local_model ? niceModel(st.local_model) : "");
   } else {
-    const onC = (st.worker || (lastRun && lastRun.worker)) === "claude", onO = (st.worker || (lastRun && lastRun.worker)) === "opencode";
-    const cl = onC ? "claude" : onO ? "opencode" : st.cloud || (lastRun && lastRun.cloud_only ? "only" : "auto"), pr = st.cloud_provider || "deepseek";
+    const onC = (st.worker || (lastRun && lastRun.worker)) === "claude";
+    const cl = onC ? "claude" : st.cloud || (lastRun && lastRun.cloud_only ? "only" : "auto"), pr = st.cloud_provider || "deepseek";
     g("Claude Code (alle opgaver, dit abonnement)");
     for (const [k, n, t] of [["opus", "Opus", "stærkest"], ["haiku", "Haiku", "hurtigst"]])
       add("🟠 Claude · " + n, {worker: "claude", claude_worker_model: k}, onC && (st.claude_worker_model || "opus") === k, t);
-    if (o.opencode_found) {
-      g("OpenCode (gratis; lokal eller sky tager over ved fejl)");
-      for (const m of (o.opencode || [])) add("🆓 " + ocName(m), {worker: "opencode", opencode_model: m}, onO && (st.opencode_model || o.opencode[0]) === m, OC_DATA[m] || "");
-    }
     g("Sky (alle opgaver)");
     add("☁ DeepSeek Flash", {worker: "dsh", cloud: "only", cloud_provider: "deepseek", cloud_model: ""}, cl === "only" && pr === "deepseek");
     for (const m of nv) add("☁ " + niceModel(m), {worker: "dsh", cloud: "only", cloud_provider: "nvidia", cloud_model: m}, cl === "only" && pr === "nvidia" && st.cloud_model === m, "NVIDIA");
@@ -6204,7 +6183,7 @@ async function qpOpen(kind){
   let wsc = {}; if (kind === "worker") try { const r = await fetch("/api/worker-scores", {cache: "no-store"}); if (r.ok) wsc = await r.json(); } catch (e) {}
   const starOf = ch => { const m = ch.claude_worker_model ? "claude-" + ch.claude_worker_model : modelOf(ch), t = scoreTxt(wsc, m), x = wsc[String(m).replace(/:latest$/, "")];
     return t ? ` <span class="st" title="Gennemsnit af ${cnt(x.n, "milepæl", "milepæle")} i alle projekter${!x.judged ? ", regnet ud fra tallene" : x.reviewed ? "" : ", uden reviews at bygge på"}">${t}</span>` : ""; };
-  const modelOf = ch => ch.nvidia_planner_model || ch.gemini_planner_model || ch.dsh_model || ch.cloud_model || ch.claude_model || ch.claude_worker_model || ch.opencode_model || (ch.planner === "deepseek" ? st.deepseek_model || "deepseek-flash" : ch.planner === "local" ? st.local_model : ch.cloud_provider === "deepseek" ? "deepseek-flash" : "");
+  const modelOf = ch => ch.nvidia_planner_model || ch.gemini_planner_model || ch.dsh_model || ch.cloud_model || ch.claude_model || ch.claude_worker_model || (ch.planner === "deepseek" ? st.deepseek_model || "deepseek-flash" : ch.planner === "local" ? st.local_model : ch.cloud_provider === "deepseek" ? "deepseek-flash" : "");
   const ctxOf = ch => {   // context window; a local planner always runs with 64k
     const m = modelOf(ch), k = ch.planner === "local" ? 64 : (o.contexts || {})[m] || +(/-(\d+)k\b/.exec(m || "") || [])[1];
     return `<b class="cx">${ctxTxt(k)}</b>`;
@@ -6237,7 +6216,7 @@ function render(s){
   { const h = $("#hpw");   // "Planner DeepSeek → Worker Qwen4" in the header
     if (h) { if (s.running && s.run) {
         const pl = PLN[s.run.planner] || hcap(s.run.planner || "");
-        const wk = curWorker || (s.run.worker === "claude" ? "🟠 Claude" : s.run.worker === "opencode" ? "🆓 OpenCode" : s.run.cloud_only ? "☁ Sky" : "🖥 " + niceModel(s.run.worker || ""));
+        const wk = curWorker || (s.run.worker === "claude" ? "🟠 Claude" : s.run.cloud_only ? "☁ Sky" : "🖥 " + niceModel(s.run.worker || ""));
         h.innerHTML = `<button class="pw" data-qp="planner" title="Skift planlægger (gælder fra næste opgave)">🧠 <span class="lb">Planner</span> <b>${esc(pl)}</b> <i>▾</i></button><span class="ar">→</span>` +
           `<button class="pw" data-qp="worker" title="Skift worker (gælder fra næste opgave)">🛠 <span class="lb">Worker</span> <b>${esc(wk)}</b>${(() => { const v = (lstat && lstat.tps) ? parseFloat(String(lstat.tps).replace(",", ".")) : liveTps;
           return v ? `<span class="tps" title="Workerens hastighed på det seneste modelkald${v < 0 ? " (omtrentlig)" : ""}">⚡ ${v < 0 ? "≈" : ""}${Math.round(Math.abs(v))} tok/s</span>` : ""; })()} <i>▾</i></button>`;
@@ -6370,7 +6349,7 @@ setInterval(() => { if (state && $("#xp").classList.contains("tst")) renderXP(st
 function renderFoot(s){
   const c = [], t = curTask(s), lines = sinceTask();
   const chip = (txt, cls, tip) => c.push(`<span class="fc ${cls || ""}"${tip ? ` title="${esc(tip)}"` : ""}>${txt}</span>`);
-  if (s.run) chip(`🧠 <b class="mdl">${esc(PLN[s.run.planner] || hcap(s.run.planner || ""))}</b> → ${s.run.worker === "claude" || (t && t.claude) ? `🟠 <b class="mdl">${esc(niceModel((t && t.claude) || "claude"))}</b>` : t && t.opencode ? `🆓 <b class="mdl">${esc(ocName(t.opencode))}</b>` : s.run.cloud_only || (t && t.cloud) ? `☁ <b class="mdl">Sky</b>` : `🖥 <b class="mdl">${esc(s.run.worker || "")}</b>`}`,
+  if (s.run) chip(`🧠 <b class="mdl">${esc(PLN[s.run.planner] || hcap(s.run.planner || ""))}</b> → ${s.run.worker === "claude" || (t && t.claude) ? `🟠 <b class="mdl">${esc(niceModel((t && t.claude) || "claude"))}</b>` : s.run.cloud_only || (t && t.cloud) ? `☁ <b class="mdl">Sky</b>` : `🖥 <b class="mdl">${esc(s.run.worker || "")}</b>`}`,
                   t && t.cloud ? "sky" : "", "planlægger → worker");
   if (s.running && t && t.started) chip(`⏱ ${dur(s.now - t.started)}`, "", "tid på opgaven");
   if (s.running && t && +t.attempts) chip(`🔁 forsøg ${t.attempts}`, +t.attempts > 1 ? "hi" : "", "forsøg på opgaven");
@@ -6558,7 +6537,6 @@ function planMilestone(d, s){
     if (+t.attempts > 1) c.push(`<span class="chip warn">🔁 ${t.attempts} forsøg</span>`);
     if (t.notes.length) c.push(`<span class="chip warn">🔎 ${t.notes.length} fund</span>`);
     if (t.claude) c.push(`<span class="chip">🟠 ${esc(niceModel(t.claude))}</span>`);
-    else if (t.opencode) c.push(`<span class="chip">🆓 ${esc(ocName(t.opencode))}</span>`);
     else if (t.cloud) c.push(`<span class="chip cloud">☁ sky</span>`);
     const res = t.status === "done" ? tResult(t.result) : "", sub = res || t.done_when;
     return `<button class="ptk ${now ? "isnow" : esc(t.status || "")}" data-t="${esc(t.id)}" data-n="${d.number}"><i>${now ? "▶" : T_ICON[t.status] || tShort(t.id).replace("T", "")}</i>` +
@@ -6598,7 +6576,7 @@ function planTask(d, s, sel){
   return `<div class="mtop"><button class="pcrumb" data-m="${sel.n}">M${esc(String(d.milestone))} · ${esc(shortTitle(d.milestone_title, d.milestone))}</button><span class="mstat ${st[1]}">${esc(del ? "slettes" : st[0])}</span>` +
     (d.status === "pending" && !now && !del && sel.n === pCurrent(s) ? `<button class="mredo" data-del="${esc(d.id)}" data-title="${esc(d.title)}">🗑 Slet opgave</button>` : "") + `</div>` +
     `<h2>${esc(d.title)}</h2><p class="plead">${esc(lead)}</p>` + (now ? `<div class="now" id="pnow"></div>` : "") +
-    (tr ? `<div class="tiles">` + pTile(w ? dur(w) : "–", "⏱ arbejdstid") + pTile(tr, "🔁 forsøg", tr > 1 ? "warn" : "") + pTile(d.claude ? "🟠 " + esc(niceModel(d.claude)) : d.opencode ? "🆓 " + esc(ocName(d.opencode)) : d.cloud ? "☁ Sky" : "🖥 Lokal", "model kørte her") + (+d.usd ? pTile(usdTxt(+d.usd), "💰 pris", "usd") : "") + `</div>` : "") +
+    (tr ? `<div class="tiles">` + pTile(w ? dur(w) : "–", "⏱ arbejdstid") + pTile(tr, "🔁 forsøg", tr > 1 ? "warn" : "") + pTile(d.claude ? "🟠 " + esc(niceModel(d.claude)) : d.cloud ? "☁ Sky" : "🖥 Lokal", "model kørte her") + (+d.usd ? pTile(usdTxt(+d.usd), "💰 pris", "usd") : "") + `</div>` : "") +
     pCard("🎯", "Hvad skal opgaven opnå?", d.done_when ? `<div class="ptx">${esc(d.done_when)}</div>` : "") +
     pCard("🏁", "Hvad kom der ud af det?", res ? `<div class="ptx">${esc(res)}</div>` : "") +
     pCard("🔎", "Fund fra gennemgangen", pNotes(d.notes)) +
@@ -6802,7 +6780,7 @@ function buildQuestion(q, s){
     const cs = [];
     if (+ct.attempts) cs.push(`🔁 forsøg ${ct.attempts}`);
     const t0 = +(ct.started || ct.began); if (t0) cs.push(`⏱ ${dur(s.now - t0)}`);
-    if (ct.claude) cs.push("🟠 " + esc(niceModel(ct.claude))); else if (ct.opencode) cs.push("🆓 " + esc(ocName(ct.opencode))); else if (ct.cloud) cs.push("☁ sky");
+    if (ct.claude) cs.push("🟠 " + esc(niceModel(ct.claude))); else if (ct.cloud) cs.push("☁ sky");
     if (ct.test) cs.push(`🧪 ${esc(ct.test.replace(/^python\s+/, "").replace(/^tools[\\\/]/, ""))}`);
     tk.innerHTML = `<span class="id">${esc(ct.id)}</span><div style="min-width:0"><div class="tt2">${esc(ct.title || "")}</div>` +
       (cs.length ? `<div class="cs">${cs.map(c => `<span>${c}</span>`).join("")}</div>` : "") + `</div>`;
@@ -7142,7 +7120,7 @@ $("#dback").onclick = () => $("#docw").classList.remove("read");
 // ---------------------------------------------------------------- Orchestrator tab
 // How the run works: the worker rules as they are written, your own extra rules (saved to the
 // settings, used from the next worker attempt) and the prompt each attempt actually got.
-const ORCH_WORKER_LABEL = {dsh: "dsh", sky: "Sky", hermes: "Hermes", claude: "Claude Code", opencode: "OpenCode"};
+const ORCH_WORKER_LABEL = {dsh: "dsh", sky: "Sky", hermes: "Hermes", claude: "Claude Code"};
 let orchData = null, orchPromptName = "", orchDirty = false, orchRunDirty = false, orchPool = [], orchPoolDirty = false;
 async function loadOrch(){
   try { orchData = await (await fetch("/api/orch", {cache: "no-store"})).json(); }
@@ -7440,9 +7418,8 @@ const SET = [
   ["👥", "Hvem gør arbejdet"],
   ["planner", "🧠", "Planlægger", "seg", [["deepseek","DeepSeek"],["claude","Claude"],["nvidia","NVIDIA"],["gemini","Gemini"],["local","Lokal"]], "Laver milepæle og opgaver. Claude bruger dit abonnement (Claude Code), DeepSeek koster API-kredit, NVIDIA og Lokal er gratis, og Gemini har en gratis kvote. Mens et projekt kører, kan du også vælge planlægger i toppen."],
   ["claude_model", "🟠", "Claude-model som planlægger", "seg", [["opus","Opus"],["sonnet","Sonnet"],["haiku","Haiku"]], "Bruges med planlægger = Claude, og når Claude tager over efter fejl. Standard: den model, Claude Code selv står til."],
-  ["worker", "🛠", "Worker", "seg", [["dsh","dsh"],["hermes","Hermes"],["claude","Claude"],["opencode","OpenCode"]], "dsh: lokal model eller sky. OpenCode: gratis sky-modeller; svarer de ikke, løser dsh opgaverne med dine indstillinger for lokal model og sky. Claude: Claude Code løser alle opgaver på dit abonnement (ingen API-pris). Mens et projekt kører, kan du også vælge worker i toppen."],
+  ["worker", "🛠", "Worker", "seg", [["dsh","dsh"],["hermes","Hermes"],["claude","Claude"]], "dsh: lokal model eller sky. Claude: Claude Code løser alle opgaver på dit abonnement (ingen API-pris). Mens et projekt kører, kan du også vælge worker i toppen."],
   ["claude_worker_model", "🟠", "Claude-model som worker", "seg", [["opus","Opus"],["haiku","Haiku"]], "Kun med worker = Claude. Opus er stærkest, Haiku er hurtigst og bruger mindst af abonnementet. Standard: Opus."],
-  ["opencode_model", "🆓", "OpenCode-model som worker", "ocm", null, "Kun med worker = OpenCode, og OpenCode skal være installeret. Modellerne er gratis i en periode og kan forsvinde. OpenCode kører uden sandkasse. DeepSeek og Hy4 gemmer ikke dine data; Nemotron logges af NVIDIA, SubQ og Muse Ember gemmer data, og Big Pickle, Flint og Iceman bruger dem til træning, så brug dem ikke til private projekter. Standard: DeepSeek V4.1 Flash."],
   ["cloud", "☁️", "Cloud-worker", "seg", [["auto","Til"],["off","Fra"],["only","Kun sky"]], "Til: svære opgaver og efter 2 fejl. Koster API-kredit. Med Claude som worker bruges skyen kun til reviews."],
   ["🤖", "Modeller"],
   ["hermes_model", "🪶", "Lokal model til Hermes", "ollama", null, ""],
@@ -7781,13 +7758,13 @@ function benchOpts(){
     const g = f && f.gpu != null ? (f.gpu >= 98 ? "🟢 " : f.gpu >= 60 ? "🟡 " : "🔴 ") : "⚪ ";
     const t = !f || f.gpu == null ? "" : f.gpu >= 98 ? " · helt på GPU" : ` · ${f.measured ? "" : "~"}${f.gpu} % på GPU`;
     return [`local:${m}`, `${g}${mDisp(m)}${t}`]; });
-  const cms = (setData.options || {}).cloud_models || {}, nv = cms.nvidia || [], gm = cms.gemini || [], oc = (setData.options || {}).opencode || [];
+  const cms = (setData.options || {}).cloud_models || {}, nv = cms.nvidia || [], gm = cms.gemini || [];
   // every entry says whether it is tested as a planner or as a worker
   const role = benchType === "planner" ? "planlægger" : "worker";
   const tag = (lbl) => `${lbl} · ${role}`;
   const locR = loc.map(([k, l]) => [k, tag(l)]);
   return benchType === "planner" ? [["deepseek:", tag("☁ DeepSeek (sky)")], ...nv.map(m => [`nvidia:${m}`, tag(`☁ NVIDIA · ${mDisp(m)}`)]), ...gm.map(m => [`gemini:${m}`, tag(`☁ ${mDisp(m)}`)]), ["claude:", tag("🟠 Claude · standard")], ["claude:opus", tag("🟠 Claude · Opus")], ["claude:sonnet", tag("🟠 Claude · Sonnet")], ["claude:haiku", tag("🟠 Claude · Haiku")], ...locR]
-                                 : [["cloud:", tag("☁ DeepSeek (sky)")], ...oc.map(m => [`opencode:${m}`, tag(`🆓 OpenCode · ${ocName(m)}`)]),
+                                 : [["cloud:", tag("☁ DeepSeek (sky)")],
                                     ...nv.map(m => [`nvidia:${m}`, tag(`☁ NVIDIA · ${mDisp(m)}`)]), ...gm.map(m => [`gemini:${m}`, tag(`☁ ${mDisp(m)}`)]), ...locR];
 }
 let bsort = localStorage.orchBenchSort || "score", bview = localStorage.orchBenchView || "loc";
@@ -7799,7 +7776,7 @@ function bsortFn(a, b){
 function benchAgg(type){
   const by = {};
   for (const e of (benchData && benchData.results || []).filter(x => x.type === type && (type !== "worker" || suiteOf(x) === bsuite))) {
-    const k = e.kind === "local" ? "🖥 " + mDisp(e.model) : (e.kind === "claude" ? "🟠 Claude" + (e.model && e.model !== "claude" ? " · " + hcap(e.model) : "") : e.kind === "opencode" ? "🆓 OpenCode · " + ocName(e.model) : "☁ " + (e.model ? mDisp(e.model) : "DeepSeek"));
+    const k = e.kind === "local" ? "🖥 " + mDisp(e.model) : (e.kind === "claude" ? "🟠 Claude" + (e.model && e.model !== "claude" ? " · " + hcap(e.model) : "") : "☁ " + (e.model ? mDisp(e.model) : "DeepSeek"));
     (by[k] = by[k] || {name: k, kind: e.kind, all: [], last: {}, stop: {}}).all.push(e);
     if (e.stopped) { by[k].stop[e.case] = e; continue; }   // shown, but never replaces a real result
     by[k].last[e.case] = e;   // the newest result per test task counts
@@ -7811,7 +7788,7 @@ function benchAgg(type){
     const wait = L.filter(e => e.t_first != null).map(e => e.t_first);
     const usd = L.reduce((a, e) => a + (e.usd || 0), 0);
     return Object.assign(m, {avg, n, secs: secs.length ? secs.reduce((a, b) => a + b) / secs.length : 0,
-      tps: tps.length ? tps.reduce((a, b) => a + b) / tps.length : 0, tpsOld: TL.some(e => e.tps_old), tpsWait: TL.some(e => e.tps_wait),
+      tps: tps.length ? tps.reduce((a, b) => a + b) / tps.length : 0, tpsOld: TL.some(e => e.tps_old),
       wait: wait.length ? wait.reduce((a, b) => a + b) / wait.length : null, usd, date: L.map(e => e.date).sort().pop()});
   }).sort((a, b) => (bsortFn(a, b)) || b.n - a.n);
 }
@@ -7839,7 +7816,7 @@ function benchCompareHtml(){
   return `<details class="bq bcmp"><summary>📊 Sammenligning af alle testede modeller</summary>` +
     `<div class="bhint">Point fra modeltesten (nyeste resultat pr. opgave), tok/s fra hastighedstesten hvis den er kørt, ellers fra worker-testen. ★ = bedst i sin kategori.</div>` +
     `<div class="bcmpw"><table><thead><tr><th>Model</th><th>🧠 Planlægger</th><th>🛠 Worker</th><th>⚡ tok/s</th><th>⏱ pr. opgave</th></tr></thead><tbody>` +
-    list.map(r => `<tr><td>${/^(local|claude|opencode)$/.test(r.kind) ? "" : "☁ "}${esc(r.name)}${r.p && r.p === bp ? " ★🧠" : ""}${r.w && r.w === bw ? " ★🛠" : ""}</td>` +
+    list.map(r => `<tr><td>${r.kind === "local" || r.kind === "claude" ? "" : "☁ "}${esc(r.name)}${r.p && r.p === bp ? " ★🧠" : ""}${r.w && r.w === bw ? " ★🛠" : ""}</td>` +
       `<td>${sc(r.p)}</td><td>${sc(r.w)}</td><td>${r.tps || (r.w && r.w.tps) ? Math.round(r.tps || r.w.tps) : "–"}</td><td>${t(r.w)}</td></tr>`).join("") +
     `</tbody></table></div>` +
     (bp || bw ? `<div class="brow"><button type="button" id="bbest">✨ Brug de bedste</button><small>${bp ? "🧠 " + esc(key(bp.name)) : ""}${bp && bw ? " · " : ""}${bw ? "🛠 " + esc(key(bw.name)) : ""}</small></div>` : "") +
@@ -7856,7 +7833,6 @@ function bestChanges(type, m){
   }
   if (k === "nvidia" || k === "gemini") return {worker: "dsh", cloud_provider: k, cloud_model: model};
   if (k === "local") return {worker: "dsh", dsh_model: model};
-  if (k === "opencode") return {worker: "opencode", opencode_model: model};
   if (k === "claude") return {};
   return {worker: "dsh", cloud_provider: "deepseek", cloud_model: model && model !== "deepseek" && model !== "cloud" ? model : ""};
 }
@@ -7913,7 +7889,7 @@ function benchCase(e){
   }
   if (e.secs) ch.push(`<span title="Hvor lang tid workeren brugte på opgaven">⏱ ${e.secs >= 90 ? dur(e.secs) : Math.round(e.secs) + " s"}</span>`);
   if (e.t_first != null) ch.push(`<span title="Ventetid fra et modelkald starter, til modellen svarer (gennemsnit). Høj ventetid skyldes oftest udbyderen.">⏳ første svar ${e.t_first} s</span>`);
-  if (e.tps) ch.push(`<span title="${e.tps_old ? "Gammel måling: ventetid og værktøjer er regnet med, så tallet er for lavt" : e.tps_wait ? "Ventetiden på modellen er regnet med, for OpenCode oplyser den ikke. Tallet er derfor lavere end for de andre modeller" : "Skrivehastighed: tokens pr. sekund, mens modellen skriver"}">⚡ ${Math.round(e.tps)} tok/s${e.tps_old ? " (gammel måling)" : e.tps_wait ? " (med ventetid)" : ""}</span>`);
+  if (e.tps) ch.push(`<span title="${e.tps_old ? "Gammel måling: ventetid og værktøjer er regnet med, så tallet er for lavt" : "Skrivehastighed: tokens pr. sekund, mens modellen skriver"}">⚡ ${Math.round(e.tps)} tok/s${e.tps_old ? " (gammel måling)" : ""}</span>`);
   if (e.usd) ch.push(`<span title="Omkostning i USD for skykald">💰 $${e.usd.toFixed(3)}</span>`);
   return `<div class="bcase"><div class="h"><b>${esc(e.case)} ${esc(e.case_title || "")}</b><span style="color:var(--dim)" title="Opgavens sværhedsgrad og dato">${esc(e.level || "")} · ${esc(e.date || "")}</span>` +
     `<span class="s sc ${scCls(e.score || 0)}" title="Samlet score for testen (op til 100)">${e.stopped ? "–" : e.score || 0}</span>` +
@@ -7955,7 +7931,6 @@ function renderBench(){
     ? "Modellen planlægger første milepæl for et opdigtet projekt (let, mellem og svær). Point: 40 % automatiske tjek + 60 % en dommer (DeepSeek, ca. 5 øre pr. bedømmelse)."
     : "Workeren løser en kodeopgave i sandkassen, som i et rigtigt projekt: W4 find fejl på tværs af moduler, W5 udvid en skabelonmotor, W6 hurtig og præcis logstatistik. Point: synlig test (25 ved 1. forsøg, 12 ved 2.), skjulte tests den ikke ser (op til 45), kodekvalitet bedømt af DeepSeek (15), kun de nødvendige filer ændret (5), få værktøjskald (5) og ren for vagten (5).";
   hint += local ? (benchType === "planner" ? " Lokalt tager det ca. 2-20 min pr. opgave alt efter model." : " Lokalt tager det ca. 5-30 min pr. opgave.")
-                : cur.startsWith("opencode:") ? ` Modellen er gratis og kører gennem OpenCode uden sandkasse (${OC_DATA[name] || "ukendte vilkår"}). Kun DeepSeeks bedømmelse af koden koster lidt.`
                 : (benchType === "planner" ? " DeepSeek tager 1-3 min pr. opgave." : " DeepSeek tager ca. 2-10 min pr. opgave og koster nogle få øre.");
   if (local) hint += " 🟢 helt på grafikkortet = hurtigst · 🟡 delvist · 🔴 mest i RAM = langsom · ~ = anslået ud fra størrelse og kontekst, uden ~ er målt.";
   if (fit && fit.gpu != null && fit.gpu < 98) hint += ` ⚠️ Den valgte model ligger kun ${fit.gpu} % på grafikkortet (ca. ${fit.est} GB, grafikkortet har ${setData.options.vram} GB), så den bliver langsommere.`;
@@ -7972,8 +7947,8 @@ function renderBench(){
     for (let k = 1; k <= n; k++) bars.push(`<i class="${k < i || (!run && k <= i) ? "d" : k === i && run ? "c" : ""}"></i>`);
     const el = st.started ? Math.max(0, (run ? Date.now() / 1000 : st.ended || Date.now() / 1000) - st.started) : 0;
     const timedOut = !run && /tidsgrænse/.test(st.phase || "");
-    const where = st.kind === "local" ? "🖥 Lokal · " : st.kind === "nvidia" ? "☁ NVIDIA · " : st.kind === "gemini" ? "☁ Google · " : st.kind === "opencode" ? "🆓 OpenCode · " : st.kind === "claude" ? "🟠 Claude · " : "☁ ";
-    h += `<div class="brun"><div class="bt">${run ? "⏳" : timedOut ? "⏱" : "✔"} <b>${esc(st.type === "worker" ? "Worker" : "Planlægger")}: ${esc(where)}${esc(/^(deepseek|cloud|claude)$/.test(st.model || "") ? hcap(st.model).replace(/^Deepseek/, "DeepSeek") : st.kind === "opencode" ? ocName(st.model) : mDisp(st.model || ""))}</b>` +
+    const where = st.kind === "local" ? "🖥 Lokal · " : st.kind === "nvidia" ? "☁ NVIDIA · " : st.kind === "gemini" ? "☁ Google · " : st.kind === "claude" ? "🟠 Claude · " : "☁ ";
+    h += `<div class="brun"><div class="bt">${run ? "⏳" : timedOut ? "⏱" : "✔"} <b>${esc(st.type === "worker" ? "Worker" : "Planlægger")}: ${esc(where)}${esc(/^(deepseek|cloud|claude)$/.test(st.model || "") ? hcap(st.model).replace(/^Deepseek/, "DeepSeek") : mDisp(st.model || ""))}</b>` +
       `<span>${n ? `opgave ${i}/${n}` : ""}</span><span class="el">⏱ ${dur(el)}</span></div>` +
       (n ? `<div class="bp">${bars.join("")}</div>` : "") +
       `<div class="ph">${esc(st.case ? st.case + " · " : "")}${esc(hcap(st.phase || ""))}</div>` +
@@ -7997,7 +7972,7 @@ function renderBench(){
       const ch = BCASES[benchType].map(c => m.last[c] ? `<span class="${scCls(m.last[c].score || 0)}">${c} ${m.last[c].score || 0}</span>` : `<span>${c} ${m.stop[c] ? "⏹" : "–"}</span>`);
       if (m.secs) ch.push(`<span>⏱ ${m.secs >= 90 ? dur(m.secs) : Math.round(m.secs) + " s"} pr. opgave</span>`);
       if (m.wait != null) ch.push(`<span title="Gennemsnitlig ventetid på modellens første svar">⏳ ${m.wait.toFixed(1).replace(".", ",")} s</span>`);
-      if (m.tps) ch.push(`<span title="${m.tpsOld ? "Gammel måling, hvor ventetid er regnet med" : m.tpsWait ? "Tokens pr. sekund, hvor ventetid er regnet med" : "Tokens pr. sekund"}">⚡ ${Math.round(m.tps)} tok/s${m.tpsOld || m.tpsWait ? "*" : ""}</span>`);
+      if (m.tps) ch.push(`<span title="${m.tpsOld ? "Gammel måling, hvor ventetid er regnet med" : "Tokens pr. sekund"}">⚡ ${Math.round(m.tps)} tok/s${m.tpsOld ? "*" : ""}</span>`);
       if (m.usd) ch.push(`<span>💰 $${m.usd.toFixed(3)}</span>`);
       if (rs) ch.unshift(`<span class="bnow">${rs}</span>`);
       const key = benchType + ":" + m.name, top = m === ag[0];
@@ -8272,7 +8247,7 @@ function mDefault(k){
   if (k === "cloud_model") return {nvidia: "nvidia/nemotron-3.5-super-vl-120b-a12b", gemini: "gemini-3.8-flash"}[cloudProvider()] || "deepseek-flash";
   return {dsh_model: o.dsh_default, deepseek_model: "deepseek-flash", nvidia_planner_model: "nvidia/nemotron-3.5-super-vl-120b-a12b", gemini_planner_model: "gemini-3.8-flash", test_review_gemini_model: "gemini-3.8-flash",
           test_review_nvidia_model: "nvidia/nemotron-3.5-super-vl-120b-a12b", test_review_local_model: "qwen4-35b-64k",
-          local_model: "qwen4-35b-64k", opencode_model: (o.opencode || [])[0]}[k] || "";
+          local_model: "qwen4-35b-64k"}[k] || "";
 }
 function pickHTML(k, kind, v){
   const d = mDefault(k);
@@ -8286,7 +8261,7 @@ function openPick(btn){
   const inp = $("#setform").querySelector(`[data-k="${k}"]`), cur = inp.value;
   let list = kind === "dsh" ? (o.dsh || []) : kind === "deepseek" ? (o.deepseek || []) :
     kind === "cloudm" ? ((o.cloud_models || {})[cloudProvider()] || []) :
-    kind === "ocm" ? (o.opencode || []) : kind === "nvm" ? ((o.cloud_models || {}).nvidia || []) : kind === "gmm" ? ((o.cloud_models || {}).gemini || []) : (o.ollama || []);
+    kind === "nvm" ? ((o.cloud_models || {}).nvidia || []) : kind === "gmm" ? ((o.cloud_models || {}).gemini || []) : (o.ollama || []);
   if (cur && !list.includes(cur)) list = list.concat([cur]);
   pickKey = k;
   $("#mtitle").textContent = btn.closest(".srow").querySelector(".slab span:nth-child(2)").textContent;
@@ -8415,7 +8390,7 @@ function setStat(){
   const pl = v.planner || run.planner || "deepseek", wk = v.worker || run.worker || "dsh";
   const PLN = {deepseek: "DeepSeek", nvidia: "NVIDIA", gemini: "Gemini", claude: "Claude", local: "Lokal"};
   const plm = pl === "deepseek" ? (v.deepseek_model || "deepseek-flash") : pl === "nvidia" ? (v.nvidia_planner_model || "nvidia/nemotron-3.5-super-vl-120b-a12b") : pl === "gemini" ? (v.gemini_planner_model || "gemini-3.8-flash") : pl === "local" ? (v.local_model || "qwen4-35b-64k") : pl === "claude" ? (v.claude_model || "") : "";
-  const wm = wk === "claude" ? "claude-" + (v.claude_worker_model || "opus") : wk === "opencode" ? (v.opencode_model || (o.opencode || [])[0] || "") : wk === "hermes" ? (v.hermes_model || "") : (v.dsh_model || o.dsh_default || "");
+  const wm = wk === "claude" ? "claude-" + (v.claude_worker_model || "opus") : wk === "hermes" ? (v.hermes_model || "") : (v.dsh_model || o.dsh_default || "");
   const cl = v.cloud || (run.cloud_only ? "only" : run.no_cloud ? "off" : "auto");
   const mb = x => ` · <b class="mdl">${esc(mDisp(x))}</b>`;
   const sx = [`🧠 ${esc(PLN[pl] || pl)}${plm ? mb(plm) : ""}`, `🛠 ${esc(wk)}${wm ? mb(wm) : ""}`,
@@ -8703,7 +8678,7 @@ function tdHtml(d, wide){
   if (d.attempts) c.push(`<span>🔁 ${d.attempts} forsøg${d.fails ? ` · ${d.fails} fejlede tests` : ""}</span>`);
   if (+d.began && +d.finished) c.push(`<span>⏱ ${dur(d.finished - d.began)}</span>`);
   else if (+d.began && run && state) c.push(`<span>⏱ ${dur(state.now - d.began)}</span>`);
-  c.push(d.claude ? `<span>🟠 ${esc(niceModel(d.claude))}</span>` : d.opencode ? `<span>🆓 ${esc(ocName(d.opencode))}</span>` : d.cloud ? `<span>☁ sky${d.escalated ? " (eskaleret)" : ""}</span>` : `<span>🖥 lokal</span>`);
+  c.push(d.claude ? `<span>🟠 ${esc(niceModel(d.claude))}</span>` : d.cloud ? `<span>☁ sky${d.escalated ? " (eskaleret)" : ""}</span>` : `<span>🖥 lokal</span>`);
   if (+d.usd) c.push(`<span>💰 $${(+d.usd).toFixed(3)}</span>`);
   if (d.commit) c.push(`<span title="${esc(d.commit.subject)}">🔖 ${esc(d.commit.hash.slice(0, 7))}</span>`);
   const runs = (d.runs || []).length ? `<div class="tdruns" title="forsøg: grøn = lokal, blå = sky, orange = Claude, rød = testen fejlede">` +
@@ -8772,7 +8747,7 @@ function gantt(m, s){
   const now = s.now || Date.now() / 1000, ct = s.running ? curTask(s) : null, cur = ct && m.tasks.find(t => t.id === ct.id);
   const spans = t => {
     if ((t.runs || []).length) return t.runs.map((r, i) => ({a: +r.t0, b: r.t1 != null ? +r.t1 : (t === cur && i === t.runs.length - 1 ? now : +r.t0 + 60),
-      cls: (r.t1 == null && t === cur ? "now" + (r.cloud ? "" : " lo") : r.ok === false ? "bad" : r.claude ? "ca" : r.cloud ? "cl" : ""), tip: `forsøg ${i + 1}${r.claude ? " 🟠" : r.opencode ? " 🆓" : r.cloud ? " ☁" : ""}${r.ok === false ? " · testen fejlede" : r.ok ? " · bestået" : ""}`}));
+      cls: (r.t1 == null && t === cur ? "now" + (r.cloud ? "" : " lo") : r.ok === false ? "bad" : r.claude ? "ca" : r.cloud ? "cl" : ""), tip: `forsøg ${i + 1}${r.claude ? " 🟠" : r.cloud ? " ☁" : ""}${r.ok === false ? " · testen fejlede" : r.ok ? " · bestået" : ""}`}));
     const a = +t.began, b = +t.finished || (t === cur ? now : a + 60);
     return [{a, b, cls: t === cur ? "now" + (t.cloud ? "" : " lo") : t.status === "done" ? (t.cloud ? "cl" : "") : t.status === "skipped" || t.status === "split" ? "skip" : t.status === "failed" ? "bad" : "", tip: ""}];
   };
