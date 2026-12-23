@@ -6724,19 +6724,12 @@ setInterval(() => { if (state && $("#xp").classList.contains("tst")) renderXP(st
 function renderFoot(s){
   const c = [], t = curTask(s), lines = sinceTask();
   const chip = (txt, cls, tip) => c.push(`<span class="fc ${cls || ""}"${tip ? ` title="${esc(tip)}"` : ""}>${txt}</span>`);
-  if (s.run) chip(`🧠 <b class="mdl">${esc(PLN[s.run.planner] || hcap(s.run.planner || ""))}</b> → ${s.run.worker === "claude" || (t && t.claude) ? `🟠 <b class="mdl">${esc(niceModel((t && t.claude) || "claude"))}</b>` : s.run.cloud_only || (t && t.cloud) ? `☁ <b class="mdl">Sky</b>` : `🖥 <b class="mdl">${esc(s.run.worker || "")}</b>`}`,
-                  t && t.cloud ? "sky" : "", "planlægger → worker");
   if (s.running && t && t.started) chip(`⏱ ${dur(s.now - t.started)}`, "", "tid på opgaven");
   if (s.running && t && +t.attempts) chip(`🔁 forsøg ${t.attempts}`, +t.attempts > 1 ? "hi" : "", "forsøg på opgaven");
   let ctx = null, tps = null;
   for (const l of lines) { let mm = l.match(/\[kontekst (\d+)k\/(\d+)k = (\d+)%\]/); if (mm) ctx = mm;
     mm = l.match(/\((\d+(?:[.,]\d+)?) tok\/s\)/); if (mm) tps = mm[1]; }
   lstat = {ctx, tps};
-  if (s.running && ctx) chip(`📏 ${ctx[3]}%`, +ctx[3] >= 85 ? "max" : +ctx[3] >= 70 ? "hi" : "", `kontekst ${ctx[1]}k af ${ctx[2]}k`);
-  if (s.running && tps) chip(`⚡ ${tps} tok/s`, "", "modellens hastighed");
-  const tu = t && s.task_spent && s.task_spent.id === t.id ? s.task_spent.usd : t && t.usd;
-  if (s.running && t) chip(`💰 $${Number(tu || 0).toFixed(3)}`, tu ? "sky" : "", "DeepSeek-pris for denne opgave");
-  if (s.cloud_usd != null) chip(`Σ $${Number(s.cloud_usd).toFixed(2)}`, "", "DeepSeek i alt i denne kørsel");
   if (s.live && s.running && s.live.age > 120) chip(`📡 ${ago(s.live.age)}`, "hi", "intet nyt fra modellen i et stykke tid");
   $("#foot").innerHTML = c.join("") || "–";
 }
