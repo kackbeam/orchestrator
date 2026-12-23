@@ -129,7 +129,7 @@ hvor du slap.
 | 🗂️ **Flere projekter** | Én fælles webside til alle projekter. Start og pause fra telefonen. |
 | 🔍 **Review og vis** | Er et projekt ændret uden om orkestratoren siden sidste kørsel (commits eller filer), er **Vis** og **Start** låst i projektlisten. »Review og vis« lader planlæggeren sammenligne de åbne opgaver og milepælene med ændringerne, og derefter kan projektet startes. Du kan give rettelserne videre til workeren med ét tryk; planen selv ændres ikke. |
 | 🌉 **Test-bro** | Workeren kører i en sandkasse, men kan få opgavens egen test kørt uden for den, fx til browsertests. |
-| 👁️ **Billedværktøj** | Workeren kan få et screenshot beskrevet af en lille billedmodel. |
+| 👁️ **Billedværktøj** | Workeren kan få et screenshot eller en video beskrevet af Qwen4 35B i Ollama; en video sendes som 8 enkeltbilleder. |
 | ⏸️ **Pause og genoptag** | Stop efter opgaven, efter milepælen eller på et klokkeslæt. `run` fortsætter, hvor den slap. |
 | 💰 **Prisoverblik og budgetloft** | Tokens og pris efter hvert cloud-kald. Med et dagsbudget kører resten af døgnet lokalt, når det er brugt. |
 | 📝 **Tip til workeren** | Send en besked fra websiden; den kommer med i workerens næste modelkald og senere forsøg. Du kan også bede planlæggeren om ét tip til projektet. Det bliver sendt til workeren, så snart det er klar; et tip, der ikke handler om kodningen, bliver kun vist til dig. |
@@ -169,6 +169,7 @@ hvor du slap.
   - `GEMINI_API_KEY` hvis de skal køre på Google Gemini (lav nøglen i [Google AI Studio](https://aistudio.google.com/api-keys))
   - Claude Code CLI (`claude`) hvis Claude skal være worker (`--worker claude`) eller tage over ved eskalering
   - [Ollama](https://ollama.com) til lokale worker-modeller og billedmodellen
+  - `opencv-python-headless` (pip), hvis workeren skal kunne se video med billedværktøjet
   - [Strata](https://github.com/Niko1221/Strata) til en hurtigere lokal worker eller planlægger (se [Strata som lokal worker](#strata-som-lokal-worker))
   - [ntfy](https://ntfy.sh) til push-beskeder
   - [Tailscale](https://tailscale.com) til at bruge websiden uden for huset (se [Adgang hjemmefra](#adgang-hjemmefra-tailscale))

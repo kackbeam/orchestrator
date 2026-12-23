@@ -130,7 +130,7 @@ left off.
 | 🗂️ **Multiple projects** | One shared web page for all projects. Start and pause from the phone. |
 | 🔍 **Review and show** | If a project was changed outside the orchestrator since its last run (commits or files), **Vis** (show) and **Start** are locked in the project list. "Review og vis" has the planner compare the open tasks and the milestones with those changes, and then the project can be started. You can pass the corrections on to the worker with one tap; the plan itself is not changed. |
 | 🌉 **Test bridge** | The worker runs in a sandbox but can get the task's own test run outside it, e.g. for browser tests. |
-| 👁️ **Image tool** | The worker can get a screenshot described by a small vision model. |
+| 👁️ **Image tool** | The worker can get a screenshot or a video described by Qwen4 35B in Ollama; a video is sent as 8 single frames. |
 | ⏸️ **Pause and resume** | Stop after the task, after the milestone or at a set time. `run` continues where it left off. |
 | 💰 **Cost overview and budget cap** | Tokens and cost after every cloud call. With a daily budget, the rest of the day runs locally once it is spent. |
 | 📝 **Tips to the worker** | Send a message from the web view; it goes into the worker's next model call and later attempts. You can also ask the planner for one tip about the project. It is sent to the worker as soon as it is ready; a tip that is not about the coding is only shown to you. |
@@ -170,6 +170,7 @@ left off.
   - `GEMINI_API_KEY` if they should run on Google Gemini (make the key in [Google AI Studio](https://aistudio.google.com/api-keys))
   - the Claude Code CLI (`claude`) if Claude should be the worker (`--worker claude`) or take over on escalation
   - [Ollama](https://ollama.com) for local worker models and the vision model
+  - `opencv-python-headless` (`pip install`) if the worker should be able to see video with the image tool
   - [Strata](https://github.com/Niko1221/Strata) for a faster local worker or planner (see [Strata as local worker](#strata-as-local-worker))
   - [ntfy](https://ntfy.sh) for push notifications
   - [Tailscale](https://tailscale.com) to use the web view away from home (see [Remote access](#remote-access-tailscale))
