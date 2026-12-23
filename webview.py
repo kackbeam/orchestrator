@@ -502,6 +502,7 @@ def project_state(orch):
         "task_spent": {"id": spent.get("task_id"), "usd": spent.get("task_usd")},
         "timeout_min": _timeout_min(orch, run),
         "settings_pending": bool(running and run.get("settings", "") != settings_sig(orch)),
+        "sky_only": sky_only(orch, run if running else {}),
         "now": time.time(),
     }
 
@@ -1155,6 +1156,15 @@ def _ms_stats(m):
             "usd": round(sum(float(t.get("usd") or 0) for t in ts), 4),
             "failed": sum(1 for t in ts if t.get("status") in ("failed", "skipped")),
             "repair": repair_share(m)}
+
+
+def sky_only(orch, run):
+    """For the "kun sky" switch in the header: is it on, as saved (else as this run was started)? None = no switch,
+    because Claude does the tasks."""
+    s = migrate_settings(read_json(orch / "settings.json") or {})
+    if (s.get("worker") or run.get("worker")) == "claude":
+        return None
+    return s["cloud"] == "only" if s.get("cloud") else bool(run.get("cloud_only"))
 
 
 def settings_sig(orch):
@@ -3709,6 +3719,10 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
   box-shadow:0 3px 8px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.14),inset 0 -2px 3px rgba(0,0,0,.25);transition:background .15s,box-shadow .15s,transform .1s}
 #hpw button.pw:hover,#setstat button.sb:hover{border-color:#5b6b80;background:linear-gradient(180deg,#414b59,#2a313c)}
 #hpw button.pw:active,#setstat button.sb:active{transform:translateY(1px);box-shadow:0 1px 3px rgba(0,0,0,.5),inset 0 2px 4px rgba(0,0,0,.35)}
+#hpw button.pw.sky{flex:none}
+#hpw .sky u{position:relative;width:26px;height:14px;margin-left:2px;border-radius:99px;background:#4a5260;text-decoration:none}
+#hpw .sky u::after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:#dfe5ec;transition:left .15s}
+#hpw .sky.on u{background:#3b82c4} #hpw .sky.on u::after{left:14px}
 #hpw .pw i{font-style:normal;font-size:10px;color:#6b7380}
 #hpw .pw .tps{margin-left:4px;padding-left:7px;border-left:1px solid #3a404c;color:#f2c84b;font-weight:600;font-variant-numeric:tabular-nums}
 #qpick{position:fixed;inset:0;z-index:60;display:none;background:#0008;align-items:flex-start;justify-content:center;padding-top:70px}
@@ -6439,7 +6453,25 @@ async function qpOpen(kind){
   });
   $("#qpick").classList.add("on");
 }
+// The "kun sky" switch: on = every task goes to the cloud; off = only the local model, which never costs money.
+async function skyToggle(btn){
+  const on = !btn.classList.contains("on");
+  btn.disabled = true;
+  try {
+    const j = await post("/api/settings", {changes: {cloud: on ? "only" : "off"}});
+    if (setLoaded && setData) {   // the ⚙ tab is built: show it there too, and keep what is changed but not saved
+      const kept = setChanges(); delete kept.cloud;
+      setData.settings = j.settings; setData.saved = Date.now() / 1000; buildSettings({...j.settings, ...kept});
+    } else setData = null;
+    btn.classList.toggle("on", on); btn.setAttribute("aria-checked", on);
+    if (state) { state.sky_only = on; state.settings_pending = !!state.running; }
+    toast((on ? "☁ Kun sky er slået til" : "🖥 Kun sky er slået fra: den lokale model laver opgaverne") +
+      (state && state.running ? " fra næste opgave" : ""));
+  } catch (e) { toast("Ikke gemt: " + e.message); }
+  btn.disabled = false;
+}
 document.addEventListener("click", e => {
+  const k = e.target.closest("#hpw button.sky"); if (k) { skyToggle(k); return; }
   const b = e.target.closest("#hpw button.pw, #setstat button.sb"); if (b) { qpOpen(b.dataset.qp); return; }
   if (e.target.id === "qpick") $("#qpick").classList.remove("on");
 });
@@ -6501,13 +6533,15 @@ infoPoll();
 function render(s){
   lastRun = s.run || lastRun;
   { const h = $("#hpw");   // "Planner DeepSeek → Worker Qwen4" in the header
-    if (h) { if (s.running && s.run) {
+    if (h) { const sky = s.sky_only == null ? "" :
+        `<button class="pw sky${s.sky_only ? " on" : ""}" role="switch" aria-checked="${!!s.sky_only}" title="${s.sky_only ? "Alle opgaver går til skyen, og den lokale model bruges ikke. Tryk for kun lokal." : "Opgaverne laves lokalt. Tryk for at sende alle til skyen (kan koste penge)."}">☁ Kun sky <u></u></button>`;
+      if (s.running && s.run) {
         const pl = PLN[s.run.planner] || hcap(s.run.planner || "");
         const wk = curWorker || (s.run.worker === "claude" ? "🟠 Claude" : s.run.cloud_only ? "☁ Sky" : "🖥 " + niceModel(s.run.worker || ""));
         h.innerHTML = `<button class="pw" data-qp="planner" title="Skift planlægger (gælder fra næste opgave)">🧠 <span class="lb">Planner</span> <b>${esc(pl)}</b> <i>▾</i></button><span class="ar">→</span>` +
           `<button class="pw" data-qp="worker" title="Skift worker (gælder fra næste opgave)">🛠 <span class="lb">Worker</span> <b>${esc(wk)}</b>${(() => { spdLoad(); const x = workerSpeed(lstat && lstat.tps, liveTps, curModel, spdRes);
-          return x ? `<span class="tps" title="${esc(x.tip)}">⚡ ${x.about ? "≈" : ""}${Math.round(x.v)} tok/s</span>` : ""; })()} <i>▾</i></button>`;
-      } else h.innerHTML = ""; } }
+          return x ? `<span class="tps" title="${esc(x.tip)}">⚡ ${x.about ? "≈" : ""}${Math.round(x.v)} tok/s</span>` : ""; })()} <i>▾</i></button>` + sky;
+      } else h.innerHTML = sky; } }
   state = s;
   const pill = $("#pill");
   if (!s.running) { pill.className="pill off"; pill.textContent="stoppet"; }

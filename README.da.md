@@ -163,13 +163,13 @@ hvor du slap.
   - NVIDIA NIM, med `NVIDIA_API_KEY` (`--planner nvidia`; standard Nemotron 3.5 Super)
   - Google Gemini, med `GEMINI_API_KEY` (`--planner gemini`; standard Gemini 3.8 Flash). Har en gratis kvote med loft pr. minut og pr. dag
   - Claude: Claude Code CLI (abonnement) først, ellers `ANTHROPIC_API_KEY`
-  - en lokal model i Ollama (`--planner local`; gratis, men svagere)
+  - en lokal model i Ollama eller Strata (`--planner local`; gratis, men svagere)
 - **Valgfrit:**
   - `NVIDIA_API_KEY` hvis cloud-workeren eller planlæggeren skal køre på NVIDIA NIM i stedet for DeepSeek
   - `GEMINI_API_KEY` hvis de skal køre på Google Gemini (lav nøglen i [Google AI Studio](https://aistudio.google.com/api-keys))
   - Claude Code CLI (`claude`) hvis Claude skal være worker (`--worker claude`) eller tage over ved eskalering
   - [Ollama](https://ollama.com) til lokale worker-modeller og billedmodellen
-  - [Strata](https://github.com/Niko1221/Strata) til en hurtigere lokal worker (se [Strata som lokal worker](#strata-som-lokal-worker))
+  - [Strata](https://github.com/Niko1221/Strata) til en hurtigere lokal worker eller planlægger (se [Strata som lokal worker](#strata-som-lokal-worker))
   - [ntfy](https://ntfy.sh) til push-beskeder
   - [Tailscale](https://tailscale.com) til at bruge websiden uden for huset (se [Adgang hjemmefra](#adgang-hjemmefra-tailscale))
   - Node.js til `kontekst.mjs`
@@ -199,10 +199,10 @@ og lad den hente modellen én gang (cirka 37 GB):
 strata launch --family qwen4-35b-a3b --model balanced --context 128k --vision off --port 8090 --set STRATA_Q4S_PCIE_TIER=0
 ```
 
-Så står **Strata Qwen4 35B · 128k** på listen over lokale workere under ⚙ og i modeltesten. Orchestratoren starter Strata, når en
+Så står **Strata Qwen4 35B · 128k** på listen over lokale modeller under ⚙ (som worker og planlægger) og i modeltesten. Orchestratoren starter Strata, når en
 opgave skal bruge den (cirka et minut første gang, derefter 15 sekunder), og frigiver først Ollamas modeller, for der er ikke plads til begge på kortet.
 Strata slipper kortet efter 10 minutter uden brug, eller så snart en model i Ollama skal bruges. Mens workeren kører på
-Strata, svarer Strata også på lokale test-reviews og på tips fra en lokal planlægger. Strata kan kun være worker, ikke planlægger.
+Strata, svarer Strata også på lokale test-reviews og på tips fra en lokal planlægger. Strata kan også være planlægger: den kører så med modellens egen kontekst (128k), og har workeren en anden Strata-model på grafikkortet, svarer den i stedet, og det står i loggen. Grafikkortet har kun én Strata-model ad gangen, så i planlægger-listen står en model, workeren bruger, grå med grunden, og vælger du en anden Strata-model som worker end planlæggerens, skifter planlæggeren med.
 
 **Strata Glimmer 1.5 Abliterated · 128k** er en model mere, du kan tilføje: Muse Glimmer 1.5 30B, hvor afslagene er fjernet. Den løste
 W4-W6 på 35 minutter med 90-96 point, mod 53 minutter i Ollama. Hent modellen og dens hjælpemodel (14,3 GB), og lad Strata
