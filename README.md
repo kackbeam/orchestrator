@@ -120,7 +120,7 @@ left off.
 | 🔁 **Retries and escalation** | After 2 local failures, the cloud worker can take over and build on the changes. If Claude Code is installed, Claude can also take over (default after 3 failures, chosen under ⚙). |
 | ☁️ **Local, cloud or mixed** | Ollama model locally, DeepSeek in the cloud, NVIDIA NIM or Google Gemini as cloud worker or planner, or cloud only (`--cloud-only`). If NVIDIA or Gemini is down, the cloud worker switches to DeepSeek for the rest of the run. |
 | 🟠 **Claude Code as worker** | Choose Claude (Opus or Haiku) as the worker for every task: it runs on your Claude subscription, with no API cost. DeepSeek is then only used for reviews. If the subscription limit is reached, the run waits; if Claude isn't signed in, it asks you. |
-| 🕵️ **Cheat guard** | Stops if test files are changed without permission, a test is turned off or checks nothing, or diagnostic/mock code shows up. A judge (the planner, or Claude when the planner is local) settles the clear cases itself: it commits or sends the change back without waiting for you, and asks you in doubt. |
+| 🕵️ **Cheat guard** | Stops if test files are changed without permission, a test is deleted (also one the task lists), turned off or loses all its checks, or diagnostic/mock code shows up. A judge (the planner, or Claude when the planner is local) settles the clear cases itself: it commits or sends the change back without waiting for you, and asks you in doubt. |
 | 🔍 **Review** | New tests are reviewed as soon as they pass, while the worker still has the task in mind, by DeepSeek, NVIDIA, Gemini or a local model. In reverse engineering projects the analysis reports are reviewed against the code too (on in new projects). A cloud model also reviews every finished milestone and a worker that goes in circles. |
 | 🔧 **New work or repairs** | The Plan tab shows how much of the time went to new work and how much to repairing earlier work. After two repair milestones in a row the planner is told to move the goal forward, and you are warned if it doesn't. |
 | ⭐ **Worker score** | After each milestone the worker model gets a short review and a 1–10 score, shown in the Plan tab with the counted facts behind it, in the question when the milestone is done, and under ⚙ (models in practice) with each milestone's score and review in a foldable list. Claude grades it by default (`ORCH_WORKER_SCORE`, or under ⚙); a project that keeps everything local gets a score calculated from the numbers. The judge sees the worker's whole summary and is told when nobody reviewed the work; scores from unreviewed milestones are kept apart from reviewed ones in the average, and a calculated score only counts for a model no judge has graded. The model's average across all projects is shown next to it in the worker lists. |
@@ -431,16 +431,20 @@ a short reason, never code.
 - **The test runs outside the model.** The worker cannot declare a task passed by itself.
 - **Cheat guard before commit.** The orchestrator stops if:
   - a test file was changed without being listed in the task's files (also `*.test.*`,
-    `*.spec.*`, `__tests__/`, `*_test.go`, `*Test.cs` and the like)
-  - a test is turned off or checks nothing, e.g. `pytest.skip`, `xit`, `@Disabled`, `t.Skip()`
-    or `assert True` (a conditional skip such as `skipif` is ordinary)
-  - new lines look like temporary diagnostics, mocks or fakes
+    `*.spec.*`, `__tests__/`, `*_test.go`, `*Test.cs` and the like), or a test file is
+    deleted – also one the task lists, which the judge may approve
+  - a test is turned off or checks nothing, or a test script loses all its checks, e.g.
+    `pytest.skip`, `xit`, `@Disabled`, `t.Skip()` or `assert True` (a conditional skip such
+    as `skipif` is ordinary)
+  - new lines look like temporary diagnostics, mocks or fakes, e.g. `use_mock`,
+    `temporary debug` or `tmp_debug`
 
   A judge reads every flagged change: the planner, or Claude when the planner is local. If it
   is sure, the change is committed or sent back to the worker without waiting for you. You
   are asked in doubt, on a stop verdict, when a send-back has no message to the worker, when
-  the judge would commit a change where a test is deleted or turned off or a change too large
-  for it to see all of it, and when it would send the task back after the guard itself has done
+  the judge would commit a change where a test not in the task's files is deleted or a test is
+  turned off, or a change too large for it to see all of it, and when it would send the task
+  back after the guard itself has done
   so twice. A local planner can only recommend. You can commit anyway, send the change back,
   stop, or have the judge analyse it. The decision is in the log and in the task's details.
   Turn it off under ⚙ → Kontrol (`ORCH_GUARD_AUTO=0`). The guard only looks at what is
@@ -452,9 +456,10 @@ a short reason, never code.
   DeepSeek does it by default; NVIDIA, Gemini or a local model can be chosen under ⚙ → Kontrol. Claude as
   the worker runs the test itself, so its tests are reviewed when it is done.
 - **Report review** in reverse engineering projects where it is on. The report and the methods it
-  names go to the reviewer, which checks that the conclusions match the code. Important findings go
-  to the worker once, in the same session. Off by default; on in new reverse engineering projects
-  that may use the cloud (`ORCH_REVIEW_REPORTS`).
+  names go to the reviewer, which checks that the conclusions match the code. It only works when
+  the program has source code (e.g. C# and Java), not with machine code; the run says at start
+  when it is skipped. Important findings go to the worker once, in the same session. Off by
+  default; on in new reverse engineering projects that may use the cloud (`ORCH_REVIEW_REPORTS`).
 - **Craft Anything for the worker.** When [Craft Anything](https://github.com/storytold/craft-anything) is
   installed, the worker (dsh or Claude, not Hermes) can get 13 of its tools for reading finished programs.
   `craft_proxy.py` only passes those tools through, and only for files in the project folder. They add about
@@ -523,7 +528,7 @@ important:
 | `ORCH_CLOUD_MAX` | 4 | ☁ tasks per milestone |
 | `ORCH_CLOUD_EFFORT` | `high` | Thinking level: `off`, `low`, `high`, `max` |
 | `ORCH_WORKER_TIMEOUT_MIN` | 150 / 90 | Max minutes per worker attempt (dsh/hermes) |
-| `ORCH_LOOP_ABORT` | 8 | Stops the worker when it calls the same tool with the same arguments that many times in a row. A tip from the guard first gets a few calls to work; twice the limit always stops. `0` = never |
+| `ORCH_LOOP_ABORT` | 8 | Stops the worker when it calls the same tool with the same arguments that many times in a row. A tip from the guard first gets a few calls to work; twice the limit always stops, and repeated waiting on a background job (`job_output`, `wait_agent`) stops at five times the limit. `0` = never |
 | `ORCH_LOOP_REVIEWS` | 2 | Reviews by DeepSeek when the worker goes in circles, per attempt |
 | `ORCH_REVIEW_TESTS` | 1 | `0` turns test review off |
 | `ORCH_REVIEW_REPORTS` | 0 | `1` turns on review of the analysis reports in reverse engineering projects (on in new reverse engineering projects that may use the cloud) |

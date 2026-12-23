@@ -119,7 +119,7 @@ hvor du slap.
 | 🔁 **Nye forsøg og eskalering** | Efter 2 lokale fejl kan cloud-workeren tage over og bygge videre på ændringerne. Er Claude Code installeret, kan Claude også tage over (standard efter 3 fejl, vælges under ⚙). |
 | ☁️ **Lokal, sky eller blandet** | Ollama-model lokalt, DeepSeek i skyen, NVIDIA NIM eller Google Gemini som cloud-worker eller planlægger, eller kun sky (`--cloud-only`). Er NVIDIA eller Gemini nede, skifter cloud-workeren selv til DeepSeek resten af kørslen. |
 | 🟠 **Claude Code som worker** | Vælg Claude (Opus eller Haiku) som worker til alle opgaver: den kører på dit Claude-abonnement uden API-pris. DeepSeek bruges så kun til reviews. Er abonnementets grænse nået, venter kørslen; mangler login, spørger den. |
-| 🕵️ **Snyd-vagt** | Stopper, hvis testfiler ændres uden lov, en test slås fra eller tjekker intet, eller der dukker diagnose- og mock-kode op. En dommer (planlæggeren, eller Claude når planlæggeren er lokal) afgør selv de klare sager: den committer eller sender ændringen tilbage uden at vente på dig og spørger dig ved tvivl. |
+| 🕵️ **Snyd-vagt** | Stopper, hvis testfiler ændres uden lov, en test slettes (også en, opgaven selv nævner), slås fra eller mister alle sine tjek, eller der dukker diagnose- og mock-kode op. En dommer (planlæggeren, eller Claude når planlæggeren er lokal) afgør selv de klare sager: den committer eller sender ændringen tilbage uden at vente på dig og spørger dig ved tvivl. |
 | 🔍 **Review** | Nye tests gennemgås, så snart de består, mens workeren stadig har opgaven i hovedet, af DeepSeek, NVIDIA, Gemini eller en lokal model. I reverse engineering-projekter gennemgås analyserapporterne også mod koden (til i nye projekter). En cloud-model gennemgår også hver færdig milepæl og en worker, der går i ring. |
 | 🔧 **Nyt arbejde eller reparation** | Plan-fanen viser, hvor meget af tiden der gik til nyt arbejde, og hvor meget til at reparere tidligere arbejde. Efter to reparationsmilepæle i træk får planlæggeren besked på at flytte målet fremad, og du bliver advaret, hvis den ikke gør det. |
 | ⭐ **Worker-karakter** | Efter hver milepæl får worker-modellen et kort review og en karakter fra 1 til 10, vist på Plan-fanen med tallene bag, i spørgsmålet når milepælen er færdig, og under ⚙ (modeller i praksis) med hver milepæls karakter og review i en liste, der kan foldes ud. Claude bedømmer som standard (`ORCH_WORKER_SCORE`, eller under ⚙); et projekt, der kun kører lokalt, får en karakter regnet ud fra tallene. Dommeren ser hele workerens resumé og får at vide, når ingen har reviewet arbejdet; karakterer uden review holdes adskilt fra dem med i gennemsnittet, og en beregnet karakter tæller kun for en model, ingen dommer har bedømt. Modellens gennemsnit på tværs af alle projekter vises ved den i worker-listerne. |
@@ -427,16 +427,20 @@ kort grund, aldrig kode.
 - **Testen kører uden for modellen.** Workeren kan ikke selv erklære en opgave bestået.
 - **Snyd-vagt før commit.** Orchestratoren stopper, hvis:
   - en testfil er ændret uden at stå i opgavens filer (også `*.test.*`, `*.spec.*`,
-    `__tests__/`, `*_test.go`, `*Test.cs` og lignende)
-  - en test er slået fra eller intet tjekker, fx `pytest.skip`, `xit`, `@Disabled`, `t.Skip()`
-    eller `assert True` (et betinget skip som `skipif` er almindeligt)
-  - nye linjer ligner midlertidig diagnose, mock eller fake
+    `__tests__/`, `*_test.go`, `*Test.cs` og lignende), eller en testfil er slettet – også en,
+    opgaven selv nævner, som dommeren kan godkende
+  - en test er slået fra eller intet tjekker, eller et testscript mister alle sine tjek, fx
+    `pytest.skip`, `xit`, `@Disabled`, `t.Skip()` eller `assert True` (et betinget skip som
+    `skipif` er almindeligt)
+  - nye linjer ligner midlertidig diagnose, mock eller fake, fx `use_mock`, `temporary debug`
+    eller `tmp_debug`
 
   En dommer læser hver markeret ændring: planlæggeren, eller Claude når planlæggeren er lokal.
   Er den sikker, bliver ændringen committet eller sendt tilbage til workeren uden at vente på
   dig. Du bliver spurgt ved tvivl, ved et stop, når en tilbagesendelse ikke har nogen besked
-  til workeren, når dommeren vil committe en ændring, hvor en test er slettet eller slået fra,
-  eller en ændring for stor til, at den så det hele, og når den vil sende opgaven tilbage,
+  til workeren, når dommeren vil committe en ændring, hvor en test uden for opgavens filer er
+  slettet eller en test er slået fra, eller en ændring for stor til, at den så det hele, og når
+  den vil sende opgaven tilbage,
   efter at vagten selv har gjort det to gange. En lokal planlægger kan kun anbefale. Du kan
   committe alligevel, sende ændringen tilbage, stoppe, eller få dommeren til at analysere den.
   Afgørelsen står i loggen og i opgavens detaljer. Slås fra under ⚙ → Kontrol
@@ -448,9 +452,10 @@ kort grund, aldrig kode.
   standard; NVIDIA, Gemini eller en lokal model kan vælges under ⚙ → Kontrol. Claude som worker kører selv
   testen, så dens tests gennemgås, når den er færdig.
 - **Rapport-review** i reverse engineering-projekter, hvor det er slået til. Rapporten og de
-  metoder, den nævner, går til revieweren, som tjekker, at konklusionerne passer til koden. Vigtige
-  fund går til workeren én gang, i samme session. Fra som standard; til i nye reverse
-  engineering-projekter, der må bruge skyen (`ORCH_REVIEW_REPORTS`).
+  metoder, den nævner, går til revieweren, som tjekker, at konklusionerne passer til koden. Det
+  virker kun, når programmet har kildekode (fx C# og Java), ikke med maskinkode; kørslen siger
+  ved start, når det springes over. Vigtige fund går til workeren én gang, i samme session. Fra
+  som standard; til i nye reverse engineering-projekter, der må bruge skyen (`ORCH_REVIEW_REPORTS`).
 - **Craft Anything til workeren.** Når [Craft Anything](https://github.com/storytold/craft-anything) er
   installeret, kan workeren (dsh eller Claude, ikke Hermes) få 13 af dets værktøjer til at læse færdige programmer.
   `craft_proxy.py` lader kun de værktøjer slippe igennem, og kun for filer i projektmappen. De lægger ca.
@@ -519,7 +524,7 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_CLOUD_MAX` | 4 | ☁-opgaver pr. milepæl |
 | `ORCH_CLOUD_EFFORT` | `high` | Tænkeniveau: `off`, `low`, `high`, `max` |
 | `ORCH_WORKER_TIMEOUT_MIN` | 150 / 90 | Maks. minutter pr. worker-forsøg (dsh/hermes) |
-| `ORCH_LOOP_ABORT` | 8 | Stopper workeren, når den kalder det samme værktøj med de samme argumenter så mange gange i træk. Et tip fra vagten får først nogle kald til at virke; det dobbelte af grænsen stopper altid. `0` = aldrig |
+| `ORCH_LOOP_ABORT` | 8 | Stopper workeren, når den kalder det samme værktøj med de samme argumenter så mange gange i træk. Et tip fra vagten får først nogle kald til at virke; det dobbelte af grænsen stopper altid, og gentagen venten på et baggrundsjob (`job_output`, `wait_agent`) stopper først ved fem gange grænsen. `0` = aldrig |
 | `ORCH_LOOP_REVIEWS` | 2 | Reviews fra DeepSeek, når workeren går i ring, pr. forsøg |
 | `ORCH_REVIEW_TESTS` | 1 | `0` slår test-review fra |
 | `ORCH_REVIEW_REPORTS` | 0 | `1` slår review af analyserapporterne i reverse engineering-projekter til (til i nye reverse engineering-projekter, der må bruge skyen) |
