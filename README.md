@@ -350,10 +350,8 @@ running and shows all projects. The interface is in Danish.
   planner (e.g. "commit after every milestone") that the milestone review must respect too.
 - **Questions:** buttons for approval, a field for corrections and **🧭 Spørg planlæggeren, hvad du skal svare** (ask the planner what to answer), which explains the question and marks the answer it recommends. You still answer yourself.
 - **Project picker:** switch between projects, and start or pause them. When you
-  start one while another runs, you choose to run them side by side or to pause the other first; a
-  project can also be queued. The page warns when both can use a local model or Claude as
-  worker, as they then share the graphics card or the subscription limit, and that both
-  projects' tests run on the same PC. When another project than the one shown is running or waiting
+  start one while another runs, you can pause the other first; a project can also be queued. Only one
+  project runs at a time, also when you start it from a terminal. When another project than the one shown is running or waiting
   for an answer, a bar above the tabs says so, and one tap switches to it. The **🔬 Reverse engineer et program** button in the picker
   turns a program file into an analysis project (see [Reverse Engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering)).
   The same sheet opens from the **🔬 Reverse engineering** card at the top of the Orchestrator tab.

@@ -1917,8 +1917,22 @@ def start_web_service():
         return False
 
 
+def other_project(st):
+    """The name of another project that runs now, or None. Only one project runs at a time."""
+    try:
+        return next((d.name for d in _webview().others_running(st.proj)), None)
+    except Exception as e:   # the check must not keep a project from running
+        say(f"(kunne ikke se, om et andet projekt kører: {e})")
+        return None
+
+
 def supervise(st):
     """`run`: start the real loop as a child; start it again when it exits for a reload."""
+    other = other_project(st)
+    if other:
+        say(f"{other} kører, og kun ét projekt kan køre ad gangen. Sæt {other} på pause først, eller sæt "
+            f"{st.proj.name} i kø på websiden (➕ Kø). Stopper.")
+        sys.exit(1)
     hosting = start_web(st)
     reloaded = False
     while True:

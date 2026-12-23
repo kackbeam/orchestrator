@@ -2398,31 +2398,10 @@ def project_running(proj):
     return run_alive(read_json(Path(proj) / ".orch" / "RUN.json"))
 
 
-def project_load(proj):
-    """What a project's run leans on: {"local": may use a local model, "claude": Claude is the worker}.
-    Saved settings win; a running project's own start options fill the gaps."""
-    orch = Path(proj) / ".orch"
-    s = read_json(orch / "settings.json") or {}
-    run = (read_json(orch / "RUN.json") or {}) if project_running(proj) else {}
-    worker = s.get("worker") or run.get("worker") or "dsh"
-    cloud = s.get("cloud") or ("only" if run.get("cloud_only") else "auto")
-    planner = s.get("planner") or run.get("planner") or "deepseek"
-    return {"local": planner == "local" or worker == "hermes" or (worker == "dsh" and cloud != "only"),
-            "claude": worker == "claude"}
-
-
-def parallel_notes(target, busy):
-    """What the user should know before `target` runs at the same time as the `busy` projects."""
-    mine, others = project_load(target), [project_load(d) for d in busy]
-    notes = []
-    if mine["local"] and any(o["local"] for o in others):
-        notes.append("⚠ Begge kan bruge en lokal model og må deles om grafikkortet. Det kan blive meget langsomt. "
-                     "Vælg »Kun sky« eller Claude som worker i det ene.")
-    if mine["claude"] and any(o["claude"] for o in others):
-        notes.append("Begge bruger Claude som worker og deler abonnementets grænse, så den nås hurtigere.")
-    notes.append("Begge projekters tests kører på pc'en. Åbner de spil, browser eller emulator samtidig, "
-                 "kan de forstyrre hinanden, så en test fejler uden grund.")
-    return notes
+def others_running(proj, extra=None):
+    """The other projects that run now. Only one project runs at a time."""
+    proj = Path(proj).resolve()
+    return [d for _, d in projects(extra) if d != proj and project_running(d)]
 
 
 def pick_orch(handler):
@@ -2764,8 +2743,7 @@ def restart_milestone(orch, body):
                 raise mr.RestartError("En ældre milepæl kan kun startes forfra, når filerne rulles tilbage")
             if body.get("rollback") and not i["can_rollback"]:
                 raise mr.RestartError("Milepælens startpunkt findes ikke i git, så filerne kan ikke rulles tilbage")
-            was_running = project_running(proj)
-            if was_running:
+            if project_running(proj):
                 if (read_json(orch / "RUN.json") or {}).get("pid") == os.getpid():
                     raise mr.RestartError("Kørslen viser selv denne side. Stop den først, og prøv igen")
                 if not kill_run(orch, "Stoppet, fordi milepælen startes forfra", wait=True):
@@ -2774,8 +2752,7 @@ def restart_milestone(orch, body):
             (orch / "DELETE_TASKS.json").unlink(missing_ok=True)
         except (mr.RestartError, subprocess.TimeoutExpired, OSError) as e:
             return 409, {"error": str(e)}
-        # it ran next to the other project already, so it may go on doing that
-        busy = None if was_running else next((d.name for _, d in projects(orch) if d != proj and project_running(d)), None)
+        busy = next((d.name for d in others_running(proj, orch)), None)
         if not busy:
             try:
                 launch_run(proj)
@@ -2921,7 +2898,9 @@ def run_queue(finished=None):
         if target is None:
             QUEUE_FILE.unlink(missing_ok=True)
             return None
-        waiting = after and project_running(after) and not (finished and Path(after).resolve() == Path(finished).resolve())
+        done = Path(finished).resolve() if finished else None
+        waiting = after and project_running(after) and Path(after).resolve() != done
+        waiting = waiting or any(d != done for d in others_running(target))   # or yet another project has started
         if waiting or project_running(target):
             if project_running(target):
                 QUEUE_FILE.unlink(missing_ok=True)
@@ -3498,11 +3477,10 @@ def _route_projects(self, path, body):
     if outside_locked(target, fresh=True):
         return self._send(409, {"error": REVIEW_FIRST, "review": True})
     busy = [d for i, d in lst.items() if i != pid and project_running(d)]
-    if busy and not body.get("parallel"):
+    if busy:
         other = busy[0]
         if not body.get("after_pause"):
-            return self._send(409, {"error": f"{' og '.join(d.name for d in busy)} kører", "busy": other.name,
-                                    "running": [d.name for d in busy], "notes": parallel_notes(target, busy)})
+            return self._send(409, {"error": f"{' og '.join(d.name for d in busy)} kører", "busy": other.name})
         added = not any((other / ".orch").glob("PAUSE*"))
         (other / ".orch" / "PAUSE").write_text("", encoding="utf-8")
         tmp = QUEUE_FILE.with_suffix(".tmp")
@@ -3515,12 +3493,7 @@ def _route_projects(self, path, body):
         launch_run(target)
     except OSError as e:
         return self._send(500, {"error": f"kunne ikke starte: {e}"})
-    q = read_json(QUEUE_FILE) or {}
-    if not busy or q.get("id") == pid:   # next to a running project, another project's place in the queue is kept
-        QUEUE_FILE.unlink(missing_ok=True)
-        if busy and q.get("paused_by_queue") and q.get("after"):   # it no longer waits: undo the pause we added
-            for p in (Path(q["after"]) / ".orch").glob("PAUSE*"):
-                p.unlink(missing_ok=True)
+    QUEUE_FILE.unlink(missing_ok=True)
     if pid in line_read()["ids"]:
         line_edit(pid, "remove")
     return self._send(200, {"ok": True, "started": target.name})
@@ -5581,7 +5554,7 @@ const revKeep = {file: "", note: "", question: "", name: "", local: false, root:
 let revJob = null;   // the job on the sheet
 const revErr = j => j && j.state === "error" && j.at !== revKeep.seenErr ? `<div class="rerr">✘ ${esc(j.message)}</div>` : "";
 function revNewFiles(){ if (revJob && revJob.state === "error") revKeep.seenErr = revJob.at; const e = $("#gbody .rerr"); if (e) e.remove(); }
-// Start a project. Does another one run, the user picks: side by side, or pause the other first. null = regretted.
+// Start a project. Only one runs at a time: does another one run, it can be paused first. null = regretted.
 let startPick = null;
 async function startProject(id, name){
   let d;
@@ -5589,10 +5562,8 @@ async function startProject(id, name){
   catch (e) { d = e.data || {}; if (d.review) { reviewOpen(id, name); return null; } if (!d.busy) throw e; }
   const how = await new Promise(done => {
     const o = (k, ic, b, sub) => `<button class="gopt" data-h="${k}"><span class="gi">${ic}</span><span style="flex:1;min-width:0"><b>${b}</b><small>${sub}</small></span></button>`;
-    openG("start", `▶ Start ${name}`, `<div class="gnote">${esc((d.running || [d.busy]).join(" og "))} kører allerede.</div>` +
-      o("parallel", "⏩", "Kør samtidig", `${esc(name)} starter nu i sit eget vindue, og ${esc(d.busy)} fortsætter`) +
-      o("after_pause", "⏸", `Sæt ${esc(d.busy)} på pause først`, `${esc(name)} starter, når opgaven, der kører nu, er committet`) +
-      (d.notes || []).map(n => `<div class="gnote">${esc(n)}</div>`).join(""));
+    openG("start", `▶ Start ${name}`, `<div class="gnote">${esc(d.busy)} kører, og kun ét projekt kan køre ad gangen.</div>` +
+      o("after_pause", "⏸", `Sæt ${esc(d.busy)} på pause først`, `${esc(name)} starter, når opgaven, der kører nu, er committet`));
     startPick = done;
     $("#gbody").querySelectorAll(".gopt").forEach(b => b.onclick = () => { startPick = null; closeG(); done(b.dataset.h); });
   });

@@ -183,7 +183,7 @@ spørgsmålet frem øverst med knapper ([j] ja, [q] stop ...) og et felt til ret
 Svaret går samme vej som `svar`-kommandoen. **⏸ Pause** gør det samme som `pause`.
 Når orchestratoren er stoppet, bliver knappen til en grøn **▶ Start**, som starter projektet
 igen i et nyt vindue på pc'en med projektets gemte indstillinger. Kører et andet projekt,
-spørger den først, om de skal køre samtidig, eller om det andet skal holde pause. Når den kører, bliver knappen til ⏸ Pause igen.
+spørger den først, om det andet skal holde pause; kun ét projekt kører ad gangen. Når den kører, bliver knappen til ⏸ Pause igen.
 
 - **Live** er delt i to: øverst (ca. 1/3) **💭 Overvejelser**, modellens tænkning; nederst
   (ca. 2/3) **🛠 Gør**: det, den skriver, værktøjskald (filer den læser/skriver, kommandoer)
@@ -226,7 +226,7 @@ Tryk på projektnavnet øverst på websiden ("MitProjekt ▾"). Så kommer liste
 
 - **Status:** 🟢 kører, ❓ venter på dig, ⏸ pause efter opgaven eller ⏹ stoppet, plus milepæl og fremskridt (f.eks. `M11 · 8/10`) og hvornår projektet sidst var aktivt.
 - **👁 Vis:** Websiden viser det projekt i alle faner (Log, Live, Plan og ⚙). Valget huskes i den browser. Indstillinger under ⚙ gælder det projekt, du ser.
-- **▶ Start:** Starter `run` på projektet i et nyt vindue på pc'en. Kører et andet allerede, vælger du **Kør samtidig** eller at sætte det andet på pause først. Kør samtidig passer bedst, når højst ét af projekterne bruger en lokal model. Vælger du pause, lægges en PAUSE i det kørende projekt, og det nye starter af sig selv, når opgaven er committet. Øverst står så "⏳ X starter efter Y", og **✕ Fortryd kø** fjerner både køen og pausen.
+- **▶ Start:** Starter `run` på projektet i et nyt vindue på pc'en. Kun ét projekt kører ad gangen (det gælder også `run` i en terminal). Kører et andet allerede, kan du sætte det på pause først. Så lægges en PAUSE i det kørende projekt, og det nye starter af sig selv, når opgaven er committet. Øverst står så "⏳ X starter efter Y", og **✕ Fortryd kø** fjerner både køen og pausen.
 - **⏸ Pause / ▶ Fortryd pause:** Det samme som `pause`-kommandoen, for det valgte projekt.
 
 Et projekt kommer på listen, når du kører `init` eller `run` på det. Listen ligger i `projects.json` i orchestrator-mappen (den kommer ikke med i git).

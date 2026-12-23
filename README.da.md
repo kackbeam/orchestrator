@@ -344,10 +344,8 @@ viser alle projekter.
   hver milepæl"), som også milepæls-reviewet skal respektere.
 - **Spørgsmål:** knapper til godkendelse, et felt til rettelser og **🧭 Spørg planlæggeren, hvad du skal svare**, som forklarer spørgsmålet og markerer det svar, den anbefaler. Du svarer stadig selv.
 - **Projektvælger:** skift mellem projekter, og start eller sæt dem på pause. Starter du ét,
-  mens et andet kører, vælger du, om de skal køre samtidig, eller om det andet skal på pause først; et
-  projekt kan også sættes i kø. Siden advarer, hvis begge kan bruge en lokal model eller Claude
-  som worker, da de så deles om grafikkortet eller abonnementets grænse, og om at begge
-  projekters tests kører på samme pc. Kører et andet projekt end det viste, eller venter det på
+  mens et andet kører, kan du sætte det andet på pause først; et projekt kan også sættes i kø. Kun ét
+  projekt kører ad gangen, også når du starter det fra en terminal. Kører et andet projekt end det viste, eller venter det på
   svar, står det i en bjælke over fanerne, og ét tryk skifter til det. Knappen **🔬 Reverse engineer et program** i vælgeren
   laver en programfil om til et analyseprojekt (se [Reverse engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering-da)).
   Samme ark åbnes fra kortet **🔬 Reverse engineering** øverst på Orchestrator-fanen.

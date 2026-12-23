@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Only one project runs at a time.** The choice **Kør samtidig** (run side by side) is gone. Press ▶ Start while another project
+  runs, and you can pause the other one first; the new one then starts by itself. The project queue works as before.
+  `python orchestrator.py run` in a terminal is refused while another project runs.
 - **A cloud model that is too slow no longer uses up the task's time.** When the worker waits a minute or more for the model's first
   output four calls in a row, the task moves to another model and the attempt does not count: a free model from the pool first, then
   local Strata, and paid DeepSeek last. You get a push. `ORCH_SLOW_WAIT_S` sets the limit; `ORCH_NO_FALLBACK=1` turns the move off.
