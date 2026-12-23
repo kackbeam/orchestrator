@@ -2401,7 +2401,7 @@ def worker_scores(extra=None, items=False):
                         "review": str(w.get("review") or "")[:600],
                         "good": [str(x)[:200] for x in (w.get("good") or [])][:4],
                         "bad": [str(x)[:200] for x in (w.get("bad") or [])][:4],
-                        "by": sc.get("by") or "", "reviewed": seen})
+                        "by": sc.get("by") or "", "reviewed": seen, "at": sc.get("at") or 0})
     out = {m: {"avg": round(sum(v) / len(v), 1), "n": len(v), "judged": m in judged or m in blind, "reviewed": m in judged}
            for m, v in {**calc, **blind, **judged}.items()}
     if items:
@@ -4685,6 +4685,17 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
   nav{overflow-x:auto;scrollbar-width:none} nav button{flex:1 0 auto;padding-left:9px;padding-right:9px}
 }
 #p-orch{padding:12px 14px}
+/* ---- ⭐ Reviews: the worker's grades, per model and then one by one ---- */
+#p-reviews{padding:12px 14px} #rvw{max-width:900px;margin:0 auto}
+.rvm{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin-bottom:12px}
+.rvm button{display:flex;align-items:baseline;gap:10px;text-align:left;padding:9px 12px;border-radius:10px;background:var(--panel);border:1px solid var(--line);color:var(--text);cursor:pointer;font:14px system-ui}
+.rvm button.on{border-color:var(--blue);background:#1b2a44} .rvm b{font-size:20px;font-variant-numeric:tabular-nums} .rvm span{flex:1;min-width:0;overflow-wrap:anywhere} .rvm small{color:var(--dim);white-space:nowrap}
+.rvm .hi,.rvc .hi{color:var(--green)} .rvm .mid,.rvc .mid{color:var(--amber)} .rvm .lo,.rvc .lo{color:#ff9b9b}
+.rvf{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}
+.rvf select,.rvf button{padding:7px 11px;border-radius:9px;background:#1c222b;color:var(--text);border:1px solid #303744;font:14px system-ui;cursor:pointer}
+.rvf button.on{border-color:var(--blue);background:#1b2a44} .rvf small{margin-left:auto;color:var(--dim);font-size:12.5px}
+.rvc{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 14px;margin-bottom:10px} .rvc .psc{padding:4px 0}
+.rvc .psc strong small{color:var(--dim);font-weight:400}
 .blive{margin:8px 0} .blive .bh{font-size:12.5px;color:var(--dim);margin-bottom:4px}
 #bench .brun .blive pre{height:min(60vh,600px);max-height:none;white-space:pre-wrap;word-break:break-word;font-size:12.5px;line-height:1.45;margin:0}
 .otag{font-size:11.5px;padding:1px 7px;border-radius:99px;background:#262a31;color:#c4ccd6} .otag.warn{background:#3d3418;color:var(--amber)}
@@ -5111,7 +5122,7 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 </div>
 <div id="rep"></div>
 <button id="other"><span></span><b>👁 Vis</b></button>
-<nav><button data-p="log" class="on">Log</button><button data-p="live">Live</button><button data-p="todo">📋 To-do</button><button data-p="plan">Plan</button><button data-p="orch">Orchestrator</button><button data-p="docs">Dokumentation</button><button data-p="set">⚙</button></nav>
+<nav><button data-p="log" class="on">Log</button><button data-p="live">Live</button><button data-p="todo">📋 To-do</button><button data-p="plan">Plan</button><button data-p="orch">Orchestrator</button><button data-p="reviews">⭐ Reviews</button><button data-p="docs">Dokumentation</button><button data-p="set">⚙</button></nav>
 <main>
   <div class="pane on" id="p-log"><div id="logbar"><span class="seg"><button data-f="all">Alle</button><button data-f="imp">Vigtige</button>
     <button data-f="err">Fejl<b class="c" id="lcw" title="Advarsler"></b><b class="c bad" id="lce" title="Fejl"></b></button></span><input id="lq" placeholder="Søg i loggen …" autocomplete="off" enterkeyhint="search">
@@ -5133,6 +5144,7 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
   <div class="pane" id="p-orch">
     <div id="revcard"><i>🔬</i><div><h3>Reverse engineering</h3><p>Vælg et program på pc'en eller telefonen, og skriv, hvad du vil vide om det. Værktøjet vælges automatisk: Ghidra, REA, ILSpy, jadx eller 7-Zip.</p></div><button id="revbtn2">Vælg et program</button></div>
     <div id="orchc"></div></div>
+  <div class="pane" id="p-reviews"><div id="rvw"></div></div>
   <div class="pane" id="p-set"><div id="set"><div id="setstat"><span class="si">⏳</span><span>Henter indstillinger …</span></div>
     <div id="setgrp"><button data-g="run">⚙ Kørsel</button><button data-g="test">🧪 Modeller og test</button><button data-g="sys">🖥 System</button><button data-g="all">Alle</button></div>
     <div id="sysc" data-g="sys"></div><div id="push" data-g="sys"></div><div id="spend" data-g="sys"></div><div id="mstat" data-g="sys"></div><div id="bench" data-g="test"></div><div id="speed1" data-g="test"></div><div id="speed" data-g="test"></div><div class="presets" id="presets" data-g="run"></div><div id="setform" data-g="run"></div><div id="notec" data-g="run"></div><div id="setdiff"></div><button class="sreset" id="setreset">Nulstil alt til standard</button>
@@ -7277,6 +7289,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   if (pane === "live") lscroll();
   if (pane === "orch") loadOrch();
   if (pane === "docs") docsLoad();
+  if (pane === "reviews") loadReviews();
   if (pane === "plan" && state) renderPlan(state);
   if (pane === "live" || pane === "todo") todoLoad(true);
   if (pane === "set") { loadSettings(setLoaded && !Object.keys(setChanges()).length); loadSys(); loadStats(); loadSpend(); loadPush(); loadBench(); renderNote(); }
@@ -7914,6 +7927,38 @@ function renderSpend(){
   $("#schart").onclick = ev => { const b = ev.target.closest(".bc"); if (!b) return; spendSel = +b.dataset.i; renderSpend(); };
 }
 let wScores = {};
+let rvData = null, rvModel = "", rvProj = "", rvLow = false;
+const scoreCls = s => s >= 8 ? "hi" : s >= 5 ? "mid" : "lo";
+async function loadReviews(){
+  try { const r = await fetch("/api/worker-reviews", {cache: "no-store"}); if (r.ok) rvData = await r.json(); } catch (e) {}
+  renderReviews();
+}
+function renderReviews(){   // ⭐ Reviews: the average per model (tap one to see only its reviews), then every review, newest first
+  const box = $("#rvw"), d = rvData;
+  const all = d ? Object.entries(d).flatMap(([model, m]) => (m.items || []).map(it => ({...it, model}))).sort((a, b) => b.at - a.at || b.m - a.m) : [];
+  if (!all.length) { box.innerHTML = `<div class="sub">${d ? "Ingen karakterer endnu. Workeren får en efter hver milepæl (slås til under ⚙)." : "Kunne ikke hente reviews."}</div>`; return; }
+  const projs = [...new Set(all.map(x => x.proj))].sort();
+  if (!d[rvModel]) rvModel = "";
+  if (!projs.includes(rvProj)) rvProj = "";
+  const shown = all.filter(x => (!rvModel || x.model === rvModel) && (!rvProj || x.proj === rvProj) && (!rvLow || x.score < 6));
+  const models = Object.entries(d).filter(([, m]) => m.n).sort((a, b) => b[1].avg - a[1].avg || b[1].n - a[1].n);
+  box.innerHTML = `<div class="rvm">${models.map(([n, m]) => `<button type="button" data-m="${esc(n)}" class="${n === rvModel ? "on" : ""}" aria-pressed="${n === rvModel}">` +
+      `<b class="${scoreCls(m.avg)}">${String(m.avg).replace(".", ",")}</b><span>${esc(niceModel(n))}</span><small>${cnt(m.n, "gang", "gange")}</small></button>`).join("")}</div>` +
+    `<div class="rvf"><select aria-label="Projekt"><option value="">Alle projekter</option>${projs.map(p => `<option value="${esc(p)}"${p === rvProj ? " selected" : ""}>${esc(p)}</option>`).join("")}</select>` +
+    `<button type="button" data-low class="${rvLow ? "on" : ""}" aria-pressed="${rvLow}">Kun under 6</button><small>${cnt(shown.length, "review", "reviews")}</small></div>` + `<div class="sub">Snittet øverst tæller kun modellens bedst underbyggede karakterer: bedømt med review, ellers bedømt, ellers udregnet.</div>` +
+    (shown.map(it => `<div class="rvc"><div class="psc"><b class="${scoreCls(it.score)}">${+it.score}<small>/10</small></b><div><strong>${esc(niceModel(it.model))} <small>· ${esc(it.proj)} · M${it.m}` +
+      `${it.at ? " · " + new Date(it.at * 1000).toLocaleDateString("da-DK", {day: "numeric", month: "short"}) : ""}</small></strong>` +
+      `<div class="ptx">${esc(it.review)}</div><ul>${(it.good || []).map(x => `<li class="g">＋ ${esc(x)}</li>`).join("")}${(it.bad || []).map(x => `<li class="b">－ ${esc(x)}</li>`).join("")}</ul>` +
+      `<small class="sub">${pScoreBy(it)}</small></div></div></div>`).join("") || `<div class="sub">Ingen reviews passer til filteret.</div>`);
+}
+$("#rvw").onclick = e => {
+  const m = e.target.closest("[data-m]");
+  if (m) rvModel = rvModel === m.dataset.m ? "" : m.dataset.m;
+  else if (e.target.closest("[data-low]")) rvLow = !rvLow;
+  else return;
+  renderReviews();
+};
+$("#rvw").onchange = e => { rvProj = e.target.value; renderReviews(); };
 async function loadStats(){
   try {
     const [r, rw] = await Promise.all([fetch("/api/stats", {cache: "no-store"}), fetch("/api/worker-reviews", {cache: "no-store"}).catch(() => null)]);
