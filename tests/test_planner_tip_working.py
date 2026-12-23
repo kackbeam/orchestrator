@@ -4,11 +4,13 @@ The web page writes a "working" PLANNER_TIP.json the moment the user asks, befor
 subprocess has even started. Without it the endpoint returned the previous (done) tip, whose send
 button then sent the old tip instead of the new one.
 """
-import json, sys, tempfile, unittest
+import json, os, subprocess, sys, tempfile, time, unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import orchestrator
 import webview
 
 
@@ -46,6 +48,53 @@ class PlannerTipWorking(unittest.TestCase):
         (self.dir / "settings.json").write_text(json.dumps({"planner": "sludder"}), encoding="utf-8")
         webview.planner_tip_working(self.dir, "")
         self.assertEqual(webview.planner_tip_state(self.dir)["planner"], "deepseek")
+
+    def test_the_waiting_time_is_told(self):
+        webview.planner_tip_working(self.dir, "")
+        self.assertEqual(webview.planner_tip_state(self.dir)["waited"], 0)
+        self.write(status="working", started=time.time() - 75)
+        self.assertIn(webview.planner_tip_state(self.dir)["waited"], (75, 76))
+
+    def write(self, **data):
+        (self.dir / "PLANNER_TIP.json").write_text(json.dumps(data), encoding="utf-8")
+
+    def test_stop_ends_the_process_and_drops_the_tip(self):
+        p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(p.kill)
+        webview.planner_tip_working(self.dir, "")
+        with mock.patch.dict(webview._TIP_PROCS, {str(self.dir): p}, clear=True):
+            webview.planner_tip_stop(self.dir)
+            self.assertIsNotNone(p.wait(10))
+            self.assertEqual(webview._TIP_PROCS, {})
+        self.assertIsNone(webview.planner_tip_state(self.dir))
+
+    def test_stop_keeps_a_tip_that_was_ready_just_before(self):
+        self.write(status="done", tip="færdigt tip")
+        webview.planner_tip_stop(self.dir)
+        self.assertEqual(webview.planner_tip_state(self.dir)["tip"], "færdigt tip")
+
+    def tip(self, tip_id, during=lambda: None):
+        """Run the tip command itself with a planner that answers; during() happens while it thinks."""
+        def answer(*a, **k):
+            during()
+            return {"tip": "nyt tip", "why": "w", "worker_message": "m"}
+        st = SimpleNamespace(dir=self.dir, logs=self.dir)
+        with mock.patch.multiple(orchestrator, DeepSeekPlanner=mock.Mock(), pcall=mock.Mock(side_effect=answer), say=mock.Mock(),
+                                 project_context=mock.Mock(return_value="")), mock.patch.dict(os.environ, {"ORCH_TIP_ID": tip_id}):
+            orchestrator.cmd_tip(st, "deepseek", "")
+            return orchestrator.pcall.call_count
+
+    def test_the_answer_to_a_stopped_tip_is_thrown_away(self):
+        tip_id = webview.planner_tip_working(self.dir, "")
+        self.tip(tip_id)
+        self.assertEqual(webview.planner_tip_state(self.dir)["tip"], "nyt tip")
+        tip_id = webview.planner_tip_working(self.dir, "")
+        self.tip(tip_id, during=lambda: webview.planner_tip_stop(self.dir))
+        self.assertIsNone(webview.planner_tip_state(self.dir))
+        self.assertEqual(self.tip(tip_id), 0)                         # stopped before it began: nothing is asked
+        old, new = webview.planner_tip_working(self.dir, "a"), webview.planner_tip_working(self.dir, "b")
+        self.tip(old)
+        self.assertEqual((webview.planner_tip_state(self.dir)["id"], webview.planner_tip_state(self.dir)["status"]), (new, "working"))
 
 
 if __name__ == "__main__":

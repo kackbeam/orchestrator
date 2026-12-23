@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **The worker's tokens per second are shown again for fast models with short answers.** Only calls that write for at least 3
+  seconds are timed, which Gemini Flash Lite hardly ever does. The header now keeps the last measurement across attempts with the
+  same model, and otherwise shows the model's newest speed test, marked ≈.
+- **See how long a tip has been on its way, and stop it.** The tip sheet shows the waiting time and, with a local planner, why it
+  can take minutes: the local model answers one question at a time. **⏹ Stop tippet** drops the tip and its place in the queue,
+  so you can ask again at once, for example with another planner.
 - **The guard's tip now reaches a model that goes round in circles inside one answer.** The tip only came with the next model
   call, so a model that repeated itself in one long answer never saw it and ran until the time limit. That answer is now cut off
   and asked again with the tip, inside the same attempt (at most twice per answer, and not once a tool call has started). If the

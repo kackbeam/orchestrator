@@ -4426,8 +4426,21 @@ def tip_write(st, data):
 def cmd_tip(st, planner_name, question):
     """Ask the planner for one concrete tip about the project and how the orchestrator runs.
     The answer is written to PLANNER_TIP.json; the web page shows it in the tip sheet."""
-    started = time.time()
-    base = {"started": started, "planner": planner_name, "question": question}
+    tip_id = os.environ.get("ORCH_TIP_ID", "")   # from the web page, which has written the file already
+
+    def current():
+        try:
+            return json.loads((st.dir / "PLANNER_TIP.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def dropped():   # the user has stopped this tip or asked for another
+        return bool(tip_id) and current().get("id") != tip_id
+
+    if dropped():
+        return
+    started = (current().get("started") if tip_id else 0) or time.time()
+    base = {"id": tip_id, "started": started, "planner": planner_name, "question": question}
     tip_write(st, {**base, "status": "working"})
     planner = {"claude": ClaudePlanner, "deepseek": DeepSeekPlanner, "local": LocalPlanner,
                "nvidia": NvidiaPlanner, "gemini": GeminiPlanner}[planner_name]()
@@ -4446,11 +4459,15 @@ def cmd_tip(st, planner_name, question):
         r = pcall(planner, "tip", system, user, TIP_SCHEMA, effort="medium")
         if not isinstance(r, dict):
             raise RuntimeError("planlæggeren gav intet brugbart svar")
+        if dropped():
+            return
         tip_write(st, {**base, "status": "done", "at": time.time(),
                        "tip": str(r.get("tip", "")), "why": str(r.get("why", "")),
                        "worker_message": str(r.get("worker_message", ""))})
         say(f"💡 Tip fra {planner_name}: {str(r.get('tip', ''))[:200]}")
     except Exception as e:
+        if dropped():
+            return
         tip_write(st, {**base, "status": "error", "at": time.time(), "error": str(e)[:300]})
         say(f"⚠ Tip fra {planner_name} mislykkedes: {str(e)[:160]}")
 

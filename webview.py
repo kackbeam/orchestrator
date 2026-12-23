@@ -872,6 +872,8 @@ def planner_tip_state(orch, name="PLANNER_TIP.json"):
         return None
     if t.get("status") == "working" and time.time() - float(t.get("started") or 0) > 900:
         t = {**t, "status": "error", "error": "planlæggeren svarede ikke inden for 15 minutter"}
+    if t.get("status") == "working":   # counted here: the phone's clock may be wrong
+        t = {**t, "waited": max(0, round(time.time() - float(t.get("started") or time.time())))}
     return t
 
 
@@ -904,16 +906,31 @@ def wishes_state(orch):
 
 def planner_tip_working(orch, question):
     """Write a 'working' PLANNER_TIP.json at once, before the planner subprocess has even started,
-    so the previous tip and its send button disappear immediately. The subprocess overwrites this."""
+    so the previous tip and its send button disappear immediately. The subprocess overwrites this, as long as the
+    file still has the id returned here: an answer to a tip that was stopped or asked for again is thrown away."""
     s = read_json(orch / "settings.json") or {}
     planner = s.get("planner") if s.get("planner") in ("claude", "deepseek", "local", "nvidia", "gemini") else "deepseek"
-    data = {"started": time.time(), "planner": planner, "question": question, "status": "working"}
+    data = {"id": secrets.token_hex(4), "started": time.time(), "planner": planner, "question": question, "status": "working"}
     try:
         tmp = orch / "PLANNER_TIP.tmp"
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
         os.replace(tmp, orch / "PLANNER_TIP.json")
     except OSError:
-        pass
+        return ""
+    return data["id"]
+
+
+_TIP_PROCS = {}   # .orch folder -> the process that asks for its tip
+
+
+def planner_tip_stop(orch):
+    """Stop the tip that is on its way, so it no longer holds a place in the queue for the local model."""
+    p = _TIP_PROCS.pop(str(orch), None)
+    if p and p.poll() is None:   # only our own process, and with what it started (Claude Code)
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if (read_json(orch / "PLANNER_TIP.json") or {}).get("status") == "working":
+        (orch / "PLANNER_TIP.json").unlink(missing_ok=True)
 
 
 def ask_planner(orch, *args, **extra_env):
@@ -923,9 +940,11 @@ def ask_planner(orch, *args, **extra_env):
     # ORCH_CHILD makes the child read the project's settings, as a run does.
     env = {**os.environ, "ORCH_CHILD": "1", "PYTHONIOENCODING": "utf-8", **extra_env}
     script = str(Path(__file__).resolve().with_name("orchestrator.py"))
-    subprocess.Popen([_python_console(), script, "tip", str(orch.parent), "--planner", planner, *args],
+    p = subprocess.Popen([_python_console(), script, "tip", str(orch.parent), "--planner", planner, *args],
                      cwd=str(orch.parent), env=env, close_fds=True,
                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))   # the page runs without a console: no window pops up
+    if not args:   # a tip; the other questions have a file of their own
+        _TIP_PROCS[str(orch)] = p
     return planner
 
 
@@ -3226,14 +3245,18 @@ def _route_post(self):
             code, out = delete_task(orch, body if isinstance(body, dict) else {})
             return self._send(code, out)
         if u.path == "/api/planner_tip":
+            if isinstance(body, dict) and body.get("stop"):
+                planner_tip_stop(orch)
+                return self._send(200, {"ok": True, "planner_tip": planner_tip_state(orch)})
             cur = planner_tip_state(orch)
             if cur and cur.get("status") == "working":
-                return self._send(409, {"error": "Planlæggeren arbejder allerede på et tip."})
+                return self._send(409, {"error": "Planlæggeren arbejder allerede på et tip. Stop det først."})
+            planner_tip_stop(orch)   # one that was given up after 15 minutes may still be running
             question = " ".join(str(body.get("question", "")).split())[:1000]
             _exclude(orch.parent, ".orch/PLANNER_TIP*")   # the tip file is never committed
-            planner_tip_working(orch, question)   # the old tip (and its send button) is gone at once
+            tip_id = planner_tip_working(orch, question)   # the old tip (and its send button) is gone at once
             # In an environment variable, so the question cannot be read as a command-line option.
-            ask_planner(orch, ORCH_TIP_QUESTION=question)
+            ask_planner(orch, ORCH_TIP_QUESTION=question, ORCH_TIP_ID=tip_id)
             return self._send(200, {"ok": True, "planner_tip": planner_tip_state(orch)})
         if u.path == "/api/user_note":
             try:
@@ -5976,6 +5999,7 @@ function logRow(line){
 }
 // Start-up blocks and review reports are folded into cards; everything else is a row.
 let logGrp = null, curSec = null, logCnt = {w: 0, e: 0};
+let curModel = "";    // the same worker's model name, as the speed test writes it
 let curWorker = "";   // the current task's worker, from its start line in the log (icon + model)
 function secClose(except){   // fold finished task sections the user has not opened themselves
   document.querySelectorAll("#log .tsec[open]").forEach(d => { if (d !== except && !d.dataset.user && $("#log").className !== "f-err") d.open = false; });
@@ -6009,8 +6033,10 @@ function logPlace(el, line){
     const wm = body.match(/\s(☁|🛠|🟠)\s*(\S.*)$/), wk = wm ? wm[2].match(/^(dsh|hermes)\s*·\s*/i) : null;
     const wnm = niceModel(wk ? wm[2].slice(wk[0].length) : wm ? wm[2] : "");
     const wnh = `<b>${esc(wnm)}</b>`;
+    const was = curWorker;
     curWorker = wm ? `${wm[1]} ${wnm}` : "";
-    liveTps = 0;
+    curModel = wm ? wm[2].slice(wk ? wk[0].length : 0).trim() : "";
+    if (curWorker !== was) liveTps = 0;   // a new attempt with the same model keeps the last measurement
     const wl = wm ? `<span class="wm" title="${esc(wm[2])}">${wm[1]} Worker ${wnh}` +
       `${wk && wk[1].toLowerCase() !== "dsh" ? ` · ${esc(wk[1])}` : ""}</span>` : "";
     logMin = "";
@@ -6138,6 +6164,20 @@ function lastBeat(){
 
 // quick switch of planner or worker from the header; saved now, used from the next task
 let lastRun = null;
+// The worker's speed in the header. The proxy times only calls that write for 3 seconds or more, and a fast model with
+// short answers (Gemini Flash Lite) hardly ever does that; then the model's newest speed test is shown, marked ≈.
+let spdRes = [], spdAt = 0;
+function spdLoad(){
+  if (Date.now() - spdAt < 600000) return;
+  spdAt = Date.now();
+  fetch("/api/speed", {cache: "no-store"}).then(r => r.json()).then(d => { spdRes = d.results || []; }).catch(() => {});
+}
+function workerSpeed(log, live, model, res){   // {v, tip} or null
+  const v = log ? parseFloat(String(log).replace(",", ".")) : live;
+  if (v) return {v: Math.abs(v), about: v < 0, tip: "Workerens senest målte hastighed" + (v < 0 ? " (omtrentlig)" : "")};
+  const id = m => String(m || "").replace(/:latest$/, ""), x = model && (res || []).find(r => id(r.model) === id(model)), n = x && x.now;
+  return n && n.tps ? {v: n.tps, about: true, tip: `Fra hastighedstesten ${String(n.time || "").slice(0, 16)}. Modellens svar er for korte til at måle, mens den arbejder`} : null;
+}
 const ctxTxt = k => !k ? "" : k >= 1000 ? Math.round(k / 1024) + "M" : k + "k";
 function speedTxt(n){   // a model's newest speed test in a few words ("" = never tested)
   if (!n || !n.time) return "";
@@ -6218,8 +6258,8 @@ function render(s){
         const pl = PLN[s.run.planner] || hcap(s.run.planner || "");
         const wk = curWorker || (s.run.worker === "claude" ? "🟠 Claude" : s.run.cloud_only ? "☁ Sky" : "🖥 " + niceModel(s.run.worker || ""));
         h.innerHTML = `<button class="pw" data-qp="planner" title="Skift planlægger (gælder fra næste opgave)">🧠 <span class="lb">Planner</span> <b>${esc(pl)}</b> <i>▾</i></button><span class="ar">→</span>` +
-          `<button class="pw" data-qp="worker" title="Skift worker (gælder fra næste opgave)">🛠 <span class="lb">Worker</span> <b>${esc(wk)}</b>${(() => { const v = (lstat && lstat.tps) ? parseFloat(String(lstat.tps).replace(",", ".")) : liveTps;
-          return v ? `<span class="tps" title="Workerens hastighed på det seneste modelkald${v < 0 ? " (omtrentlig)" : ""}">⚡ ${v < 0 ? "≈" : ""}${Math.round(Math.abs(v))} tok/s</span>` : ""; })()} <i>▾</i></button>`;
+          `<button class="pw" data-qp="worker" title="Skift worker (gælder fra næste opgave)">🛠 <span class="lb">Worker</span> <b>${esc(wk)}</b>${(() => { spdLoad(); const x = workerSpeed(lstat && lstat.tps, liveTps, curModel, spdRes);
+          return x ? `<span class="tps" title="${esc(x.tip)}">⚡ ${x.about ? "≈" : ""}${Math.round(x.v)} tok/s</span>` : ""; })()} <i>▾</i></button>`;
       } else h.innerHTML = ""; } }
   state = s;
   const pill = $("#pill");
@@ -8535,9 +8575,19 @@ function tipList(s){
 function ptipRender(s){
   const e = $("#ptip"); if (!e) return;
   const t = s.planner_tip;
-  if (!t) { e.innerHTML = ""; return; }
+  if (!t) { e.innerHTML = ""; if ($("#ptipask")) $("#ptipask").hidden = false; return; }
   const who = {claude: "Claude", deepseek: "DeepSeek", local: "Den lokale planlægger", nvidia: "NVIDIA", gemini: "Gemini"}[t.planner] || "Planlæggeren";
-  if (t.status === "working") { e.innerHTML = `<div class="gnote">⏳ ${esc(who)} tænker på et tip …</div>`; return; }
+  if ($("#ptipask")) $("#ptipask").hidden = t.status === "working";
+  if (t.status === "working") {
+    const w = t.waited || 0, slow = w >= 20 ? (t.planner === "local" ? " Den lokale model svarer på én ting ad gangen, så tippet kan stå i kø bag workeren, planlæggeren eller et andet program på pc'en. Det kan tage flere minutter." : w >= 90 ? " Det tager længere tid end normalt." : "") : "";
+    e.innerHTML = `<div class="gnote">⏳ ${esc(who)} arbejder på et tip${w >= 5 ? ` · ventet ${w < 60 ? w + " s" : Math.floor(w / 60) + " min " + w % 60 + " s"}` : " …"}.${slow}</div><button class="gbtn" id="ptipstop">⏹ Stop tippet</button>`;
+    $("#ptipstop").onclick = async () => {
+      $("#ptipstop").disabled = true;
+      try { const r = await post("/api/planner_tip", {stop: true}); state.planner_tip = r.planner_tip; ptipRender(state); toast(r.planner_tip ? "Tippet nåede at blive færdigt" : "⏹ Tippet er stoppet"); }
+      catch (err) { toast("Fejl: " + err.message); const b = $("#ptipstop"); if (b) b.disabled = false; }
+    };
+    return;
+  }
   if (t.status === "error") { e.innerHTML = `<div class="gnote">⚠ ${esc(who)} kunne ikke give et tip: ${esc(t.error || "")}</div>`; return; }
   const msg = (t.worker_message || t.tip || "").trim();
   e.innerHTML = `<div class="tipr"><span class="tx3"><b>${esc(t.tip || "")}</b><span class="ts">${esc(t.why || "")}</span></span></div>` +
