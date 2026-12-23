@@ -5410,7 +5410,7 @@ function hlog(){   // what the orchestrator itself is doing, from its newest log
   for (let i = logLines.length - 1; i >= 0 && i > logLines.length - 200; i--) {
     const l = logLines[i];
     if (/worker arbejder \.\.\./.test(l)) continue;   // heartbeats say nothing about what it is doing
-    if (/⇄ testen (bestod|fejlede)|▸ |» |▶ |modelkald|✔ .* bestået/.test(l)) return null;
+    if (/⇄ testen (bestod|fejlede|afbrudt)|▸ |» |▶ |modelkald|✔ .* bestået/.test(l)) return null;
     if (/⇄ worker bad om testkørsel/.test(l)) return ["test", "🧪 tester uden sandkasse", l.replace(/^\[[\d:]+\]\s*⇄\s*/, "")];
     if (/^\[[\d:]+\]\s+test: /.test(l)) return ["test", "🧪 kører testen", l.replace(/^\[[\d:]+\]\s+test:\s*/, "")];
     if (/Dokumenterer milepælen|Planlægger næste milepæl|review af|Milepæls-review/i.test(l)) return ["plan", "🧠 planlægger", l.replace(/^\[[\d:]+\]\s*/, "")];

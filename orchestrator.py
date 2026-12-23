@@ -136,6 +136,7 @@ TEST_TIMEOUT_MIN = 30
 # planner's test command is ever run; the request carries no command.
 BRIDGE_MAX_RUNS = int(os.environ.get("ORCH_BRIDGE_MAX_RUNS", "20"))   # per attempt
 BRIDGE_WAIT_S = int(os.environ.get("ORCH_BRIDGE_WAIT_S", "540"))      # helper waits this long
+BRIDGE_GONE_S = 15   # no sign of life from the helper for this long: the worker no longer waits for that test
 # Image tool: the worker models cannot see images, so the worker may ask the orchestrator
 # to describe one (.orch/logs/bridge/se_billede.py), or a video (as single frames). The model is
 # chosen on the Orchestrator tab. Qwen4 35B is too big to sit beside another model, so an already
@@ -2560,12 +2561,13 @@ def kill_tree(pid):
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
 
 
-def run_capped(cmd, timeout, stdin_text=None, on_line=None, **kw):
+def run_capped(cmd, timeout, stdin_text=None, on_line=None, cancel=None, **kw):
     """Run a command and return (exit code, stdout, stderr); exit code None = timeout. subprocess.run
     stops only the command itself at the timeout and then waits for its child processes, which keep the
     output open, so a test that left a server running could hang the run. Here the output goes to
     files, and a timeout stops the whole process tree.
-    on_line: called with each line of stdout as it comes; an error in it never stops the command."""
+    on_line: called with each line of stdout as it comes; an error in it never stops the command.
+    cancel: asked once a second (without stdin_text); True stops the command like a timeout."""
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE if stdin_text is not None else None,
                              stdout=subprocess.PIPE if on_line else out, stderr=err, **kw)
@@ -2593,7 +2595,16 @@ def run_capped(cmd, timeout, stdin_text=None, on_line=None, **kw):
             if stdin_text is not None:
                 threading.Thread(target=feed, daemon=True).start()
         try:
-            if on_line:
+            if cancel:
+                end = time.monotonic() + timeout
+                while True:
+                    try:
+                        p.wait(timeout=max(0.01, min(1, end - time.monotonic())))
+                        break
+                    except subprocess.TimeoutExpired:
+                        if time.monotonic() >= end or cancel():
+                            raise
+            elif on_line:
                 p.wait(timeout=timeout)
             else:
                 p.communicate(None if stdin_text is None else stdin_text.encode("utf-8"), timeout=timeout)
@@ -4714,8 +4725,9 @@ def run_test(st, task):
     return exec_test(st, task, "test")
 
 
-def exec_test(st, task, tag):
-    """Run the task's test outside the sandbox; logs go to <id>-<n>.<tag>.*"""
+def exec_test(st, task, tag, cancel=None):
+    """Run the task's test outside the sandbox; logs go to <id>-<n>.<tag>.*
+    cancel: asked once a second; True stops the test."""
     # A UTF-8 (BOM) .ps1 file keeps æøå intact; a command-line argument does not.
     base = f"{task['id']}-{task.get('attempts', 0)}.{tag}"
     fixed, dropped = clean_test(task.get("test", ""))
@@ -4731,10 +4743,18 @@ def exec_test(st, task, tag):
     ps1.write_text(test_script(task["test"]), encoding="utf-8-sig")
     # Python scripts in tests then print UTF-8, which we decode as UTF-8; otherwise æøå arrive
     # garbled (cp1252 in a pipe).
+    stopped = []
+
+    def dropped_now():
+        if cancel():
+            stopped.append(True)
+        return bool(stopped)
     rc, sout, serr = run_capped(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps1)],
-                                TEST_TIMEOUT_MIN * 60, cwd=st.proj, env={**env_without_keys(), "PYTHONIOENCODING": "utf-8"})
+                                TEST_TIMEOUT_MIN * 60, cancel=dropped_now if cancel else None, cwd=st.proj, env={**env_without_keys(), "PYTHONIOENCODING": "utf-8"})
     out, ok = sout + serr, rc == 0
-    if rc is None:   # what it printed before it hung shows where it got stuck
+    if stopped:
+        out += "\ntesten blev afbrudt, før den var færdig"
+    elif rc is None:   # what it printed before it hung shows where it got stuck
         out += f"\ntest timeout efter {TEST_TIMEOUT_MIN} min"
     (st.logs / f"{base}.txt").write_text(out, encoding="utf-8")
     return ok, tail(out, 40, 3000)
@@ -4754,10 +4774,18 @@ def say(s):
     print(str(s).translate(_TR).encode("ascii", "replace").decode("ascii"), flush=True)
 D = os.path.dirname(os.path.abspath(__file__))
 WAIT = @@WAIT@@
+def alive():   # a sign of life: the orchestrator sees that someone still waits for this test
+    try:
+        with open(os.path.join(D, "alive-" + rid + ".txt"), "w") as f:
+            f.write("1")
+    except OSError:
+        pass
 if sys.argv[1:2] == ["--vent"] and len(sys.argv) > 2:
     rid = sys.argv[2]
+    alive()
 else:
     rid = uuid.uuid4().hex[:8]
+    alive()
     tmp = os.path.join(D, "request-" + rid + ".tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(rid)
@@ -4769,6 +4797,7 @@ while not os.path.exists(res):
     if time.time() - t0 > WAIT:
         say("Testen koerer stadig. Hent resultatet med: python " + sys.argv[0] + " --vent " + rid)
         sys.exit(3)
+    alive()
     time.sleep(1)
 with open(res, encoding="utf-8") as f:
     text = f.read()
@@ -4933,10 +4962,15 @@ class TestBridge:
 
     The worker runs .orch/logs/bridge/koer_test.py, which drops request-<id>.txt;
     a thread here runs exec_test (the planner's command only) and answers with
-    result-<id>.txt ("<exit code>\\n<output tail>")."""
+    result-<id>.txt ("<exit code>\\n<output tail>").
+
+    The helper gives a sign of life (alive-<id>.txt) while it waits. When the worker has stopped
+    waiting for the running test and orders a new one, the old test is stopped (_dropped)."""
 
     def __init__(self, st, task):
         self.st, self.task = st, task
+        self.ids = []      # the requests the running test answers
+        self.tree = None   # fingerprint of the files when it started
         self.dir = st.logs / "bridge"
         self.helper = self.dir / "koer_test.py"
         self.vision_helper = self.dir / "se_billede.py"
@@ -4960,13 +4994,9 @@ class TestBridge:
 
     def _loop(self):
         while not self.halt.wait(1):
-            for req in sorted(self.dir.glob("request-*.txt")):
-                rid = req.stem[len("request-"):]
-                try:
-                    req.unlink()
-                except OSError:
-                    continue
-                self._answer(rid)
+            for rid in self._requests()[:1]:   # one at a time: the list may have changed when the test is over
+                if self._take(rid):
+                    self._answer(rid)
             for req in sorted(self.dir.glob("vision-*.txt")):
                 rid = req.stem[len("vision-"):]
                 try:
@@ -4989,23 +5019,74 @@ class TestBridge:
         tmp.write_text(f"{0 if ok else 1}\n{out}", encoding="utf-8")
         os.replace(tmp, self.dir / f"vresult-{rid}.txt")
 
+    def _requests(self):
+        """Test requests nobody has taken yet, the oldest first."""
+        found = []
+        for f in self.dir.glob("request-*.txt"):
+            try:
+                found.append((f.stat().st_mtime, f.stem[len("request-"):]))
+            except OSError:
+                pass
+        return [rid for _, rid in sorted(found)]
+
+    def _take(self, rid):
+        try:
+            (self.dir / f"request-{rid}.txt").unlink()
+            return True
+        except OSError:
+            return False
+
+    def _gone(self, rid):
+        """The worker no longer waits for this request: its helper was stopped or gave up waiting."""
+        try:
+            return time.time() - (self.dir / f"alive-{rid}.txt").stat().st_mtime > BRIDGE_GONE_S
+        except OSError:
+            return False   # no sign of life to go by: never stop a test on a guess
+
+    def _dropped(self):
+        """Asked once a second while a test runs: is it to be stopped? Only when nobody waits for it and
+        a new one is ordered. With the same files the new request gets the running test instead."""
+        new = [r for r in self._requests() if not self._gone(r)]
+        if not new or not all(self._gone(r) for r in self.ids):
+            return False
+        if self.tree and tree_fingerprint(self.st) == self.tree:
+            took = [r for r in new if self._take(r)]
+            self.ids += took
+            if took:
+                say("    ⇄ worker bad om testen igen; filerne er de samme, så den får svaret fra den, der kører")
+            return False
+        return True
+
     def _answer(self, rid):
+        self.ids, dropped = [rid], []
+
+        def cancel():
+            try:
+                if self._dropped():
+                    dropped.append(True)
+            except Exception as e:   # the test goes on
+                say(f"    kunne ikke se, om testen stadig skal bruges: {e}")
+            return bool(dropped)
         self.runs += 1
         if self.runs > BRIDGE_MAX_RUNS:
             code, out = 2, (f"Grænsen på {BRIDGE_MAX_RUNS} testkørsler i dette forsøg er nået. "
                             "Afslut opgaven, og skriv i RESULTAT, hvad testen sidst viste.")
         else:
             say(f"    ⇄ worker bad om testkørsel uden sandkasse (#{self.runs})")
+            self.tree = tree_fingerprint(self.st)
             try:
-                ok, out = exec_test(self.st, self.task, f"bridge{self.runs}")
+                ok, out = exec_test(self.st, self.task, f"bridge{self.runs}", cancel)
             except Exception as e:   # never let the bridge thread die silently
                 ok, out = False, f"orchestratoren kunne ikke køre testen: {e}"
             global LAST_BRIDGE_PASS
             LAST_BRIDGE_PASS = ((self.task["id"], self.task.get("attempts", 0), tree_fingerprint(self.st),
                                  f"bridge{self.runs}", out) if ok else None)
             code = 0 if ok else 1
-            say(f"    ⇄ testen {'bestod' if ok else 'fejlede'}")
-            if ok:
+            if dropped:
+                code, out = 2, "Testkørslen blev afbrudt, fordi du bestilte en ny. Brug resultatet af den nye."
+                say("    ⇄ testen afbrudt: workeren ventede ikke længere på den og bestilte en ny")
+            elif ok:
+                say("    ⇄ testen bestod")
                 try:
                     todo = bridge_test_review(self.st, self.task)
                     if todo:
@@ -5013,13 +5094,15 @@ class TestBridge:
                 except Exception as e:   # a review must never break the bridge
                     say(f"    review sprunget over: {e}")
             else:
+                say("    ⇄ testen fejlede")
                 try:
                     out += review_test_failure(self.st, self.task, out, f"testkørsel #{self.runs}")
                 except Exception as e:   # a review must never break the bridge
                     say(f"    fejl-review sprunget over: {e}")
-        tmp = self.dir / f"result-{rid}.tmp"
-        tmp.write_text(f"{code}\n{out}", encoding="utf-8")
-        os.replace(tmp, self.dir / f"result-{rid}.txt")
+        for r in self.ids:
+            tmp = self.dir / f"result-{r}.tmp"
+            tmp.write_text(f"{code}\n{out}", encoding="utf-8")
+            os.replace(tmp, self.dir / f"result-{r}.txt")
 
     def stop(self):
         """Stop watching; wait for a test that is running so it cannot overlap the

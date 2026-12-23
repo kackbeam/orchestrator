@@ -89,6 +89,10 @@ They map to `ORCH_*` environment variables (`SETTINGS_ENV` in `orchestrator.py`)
   they are silent for minutes while they write a whole file.
 - The test review gives the worker findings at most twice (`REVIEW_ROUNDS`): the second time only those that are still there
   ("again"). New ones wait for the milestone review.
+- The worker may stop waiting for a test it ordered (`job_kill`), and the bridge used to run it to the end with the next order
+  behind it (7 min once). `koer_test.py` now gives a sign of life (`alive-<id>.txt`); a test nobody waits for is stopped when a new
+  one is ordered, or answers the new order if the files are the same (`TestBridge._dropped`). Without a new order it runs on:
+  the worker may still fetch it with `--vent`.
 - A test run by the worker that passed is reused by the final check when nothing changed (`ORCH_TEST_REUSE=0` turns it off).
 
 ## The user
