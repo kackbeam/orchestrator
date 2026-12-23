@@ -18,7 +18,7 @@ import orch_common
 import strata_server
 if "_LOADED_MTIME" in globals():   # hot reload of the page: take the shared rules and model lists along
     __import__("importlib").reload(orch_common)
-from orch_common import CLOUD_MODELS, FREE_PROVIDERS, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
+from orch_common import think_info, ollama_think_levels, migrate_settings, CLOUD_MODELS, FREE_PROVIDERS, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
 
 HERE = Path(__file__).resolve().parent
 TOKEN_FILE = HERE / "web-token.txt"
@@ -601,7 +601,7 @@ def orch_info(orch):
             "timeout_min": str(s.get("worker_timeout_min") or ""), "budget_day": str(s.get("budget_day") or ""),
             "review_milestone": str(s.get("review_milestone") or ""), "review_tests": str(s.get("review_tests") or ""),
             "cloud_max": str(s.get("cloud_max") or ""), "cloud": str(s.get("cloud") or ""),
-            "cloud_effort": str(s.get("cloud_effort") or ""), "claude_escalate": str(s.get("claude_escalate") or ""),
+            "worker_effort": str(migrate_settings(s).get("worker_effort") or ""), "claude_escalate": str(s.get("claude_escalate") or ""),
             "pool": pool_status(orch, pool), "cloud_models": CLOUD_MODELS,
             "lessons": lessons_info(orch), "lessons_off": str(s.get("worker_lessons") or "") == "0"}
 
@@ -1099,6 +1099,7 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "planner": ("choice", ["", "deepseek", "claude", "local", "nvidia", "gemini"]),
     "nvidia_planner_model": ("model", None), "gemini_planner_model": ("model", None),
     "claude_model": ("choice", ["", "opus", "sonnet", "haiku"]),
+    "planner_effort": ("choice", ["", "off", "low", "medium", "high", "max"]),   # a model without the level gets the nearest
     "claude_escalate": ("choice", ["", "0", "2", "3", "4", "5"]),
     "worker": ("choice", ["", "dsh", "hermes", "claude"]),
     "claude_worker_model": ("choice", ["", "opus", "haiku"]),   # with worker = claude; "" = opus
@@ -1106,7 +1107,7 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "cloud_provider": ("choice", ["", "deepseek", "nvidia", "gemini"]),
     "dsh_model": ("model", None), "hermes_model": ("model", None), "local_model": ("model", None),
     "deepseek_model": ("model", None), "cloud_model": ("model", None),
-    "cloud_effort": ("choice", ["", "off", "low", "high", "max"]),
+    "worker_effort": ("choice", ["", "off", "low", "medium", "high", "max"]),
     "cloud_max": ("int", (0, 50)),
     "review_milestone": ("choice", ["", "1", "0"]), "review_tests": ("choice", ["", "1", "0"]),
     "review_reports": ("choice", ["", "1", "0"]),   # analysis reports against the code (report_review.py)
@@ -1239,6 +1240,8 @@ def _model_facts(name):
         fam = " ".join((d.get("details") or {}).get("families") or []) + " " + arch
         f = {"ctx": ctx, "kv_gb": ctx * full * kvh * (kl + vl) * _kv_bytes() / 1e9,
              "moe": bool(act) or "moe" in fam.lower() or bool(g("expert_count")), "active": act}
+        levels, std = ollama_think_levels(d)
+        f["think"] = {"levels": list(levels), "std": std}
     except Exception:
         pass
     _SHOW[name] = f
@@ -2204,6 +2207,17 @@ def _dsh_models():
     return out, default
 
 
+def think_options(ollama, deepseek):
+    """What each model's thinking can be set to, for the 💭 badge: {model: {"levels", "std"}}."""
+    out = {m: _model_facts(m)["think"] for m in ollama if "think" in _model_facts(m)}
+    for p, models in {**CLOUD_MODELS, "deepseek": deepseek or CLOUD_MODELS["deepseek"], "claude": ["opus", "sonnet", "haiku"], "strata": strata_server.installed()}.items():
+        for m in models:
+            t = think_info(p, m)
+            if t:
+                out[m] = {"levels": list(t[0]), "std": t[1]}
+    return out
+
+
 def settings_options():
     info, loaded, tags = {}, [], []
     try:
@@ -2227,7 +2241,7 @@ def settings_options():
         loaded.append(strata_server.name_of(st))
     ds = _deepseek_ids()
     return {"ollama": ollama, "strata": strata, "dsh": dsh, "dsh_default": dsh_default, "deepseek": ds,
-            "contexts": model_contexts(),
+            "contexts": model_contexts(), "think": think_options(ollama, ds),
             "cloud_models": {"deepseek": ds or CLOUD_MODELS["deepseek"], **{p: CLOUD_MODELS[p] for p in FREE_PROVIDERS}},
             "info": info, "loaded": loaded, "fit": fit, "vram": round(g.get("memt") or 0, 1)}
 
@@ -2706,6 +2720,7 @@ def launch_run(proj):
     flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
     subprocess.Popen([_python_console(), str(Path(__file__).resolve().with_name("orchestrator.py")), "run", str(proj)],
                      cwd=str(proj), env=env, creationflags=flags, close_fds=True)
+    _LAUNCHED[project_id(proj)] = time.time()
 
 
 def kill_run(orch, reason, wait=False):
@@ -2795,10 +2810,56 @@ def delete_task(orch, body):
     return 200, {"ok": True, "later": False}
 
 
+GOAL_MAX = 100_000
+LAUNCH_WAIT = 20    # seconds a new run may take to write RUN.json; it has read the plan before that
+_LAUNCHED = {}      # project id -> when this page started a run there
+
+
+def goal_sig(text):
+    import hashlib
+    return hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def goal_info(orch):
+    """The whole goal for the editor (the status poll cuts a very long one)."""
+    text = str(read_plan(orch).get("goal") or "")
+    return {"goal": text, "sig": goal_sig(text), "max": GOAL_MAX}
+
+
+def goal_save(orch, body):
+    """Change the goal in plan.json. Returns (code, answer). `sig` is the version the user edited. Refused
+    while the project runs: the run has the plan in memory and would write the old goal back."""
+    text = str(body.get("text") or "").replace("\r\n", "\n").strip()
+    if not text:
+        return 400, {"error": "Målet kan ikke være tomt"}
+    if len(text) > GOAL_MAX:
+        return 400, {"error": f"Målet er for langt (højst {GOAL_MAX} tegn)"}
+    with _PROJ_LOCK:      # the project queue must not start it meanwhile
+        if project_running(orch.parent) or time.time() - _LAUNCHED.get(project_id(orch.parent), 0) < LAUNCH_WAIT:
+            return 409, {"error": "Projektet kører. Stop det først, eller skriv et 💡 ønske"}
+        plan = read_json(orch / "plan.json")     # a copy of its own: read_plan() is shared
+        if not isinstance(plan, dict):
+            return 409, {"error": "plan.json kan ikke læses"}
+        if body.get("sig") != goal_sig(str(plan.get("goal") or "")):
+            return 409, {"error": "Målet er ændret et andet sted imens", "changed": True}
+        plan["goal"] = text
+        try:
+            _write_json(orch / "plan.json", plan)
+        except OSError as e:
+            return 500, {"error": str(e)}
+    return 200, {"ok": True, "goal": text, "sig": goal_sig(text)}
+
+
 def _write_json(f, data):
     tmp = f.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, f)
+    for i in range(20):
+        try:
+            return os.replace(tmp, f)
+        except PermissionError:     # Windows refuses the swap while a status poll reads the file
+            if i == 19:
+                raise
+            time.sleep(0.05)
 
 
 def remove_project(handler, pid, files):
@@ -3110,11 +3171,13 @@ def _route_get(self):
                 return self._send(200, mr.info(self.orch.parent, (q.get("n") or [None])[0]))
             except (mr.RestartError, subprocess.TimeoutExpired, OSError) as e:
                 return self._send(409, {"error": str(e)})
+        if u.path == "/api/goal":
+            return self._send(200, goal_info(self.orch))
         if u.path == "/api/todo":
             live = newest_live(self.orch / "logs")
             return self._send(200, live_todo(live) if live else {"name": None})
         if u.path == "/api/settings":
-            s = read_json(self.orch / "settings.json") or {}
+            s = migrate_settings(read_json(self.orch / "settings.json"))
             try:
                 saved = (self.orch / "settings.json").stat().st_mtime
             except OSError:
@@ -3222,7 +3285,7 @@ def _route_post(self):
                 return None
             return self._send(*(reverse_folder_pick(data) if u.path.endswith("-pick") else reverse_upload(parse_qs(u.query), data)))
         try:
-            n = min(int(self.headers.get("Content-Length") or 0), 20000)
+            n = min(int(self.headers.get("Content-Length") or 0), 8 * GOAL_MAX if u.path == "/api/goal" else 20000)
             body = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
             return self._send(400, {"error": "ugyldig json"})
@@ -3282,6 +3345,8 @@ def _route_post(self):
         if u.path == "/api/task-delete":
             code, out = delete_task(orch, body if isinstance(body, dict) else {})
             return self._send(code, out)
+        if u.path == "/api/goal":
+            return self._send(*goal_save(orch, body if isinstance(body, dict) else {}))
         if u.path == "/api/planner_tip":
             if isinstance(body, dict) and body.get("stop"):
                 planner_tip_stop(orch)
@@ -3370,7 +3435,7 @@ def _route_post(self):
             if isinstance(body.get("changes"), dict):
                 # Only what the user changed on this page is applied to the file as it is
                 # now, so a page opened before someone else saved cannot undo their change.
-                merged = dict(read_json(orch / "settings.json") or {})
+                merged = migrate_settings(read_json(orch / "settings.json"))
                 for k, v in body["changes"].items():
                     if k in SETTINGS_SPEC:
                         if v is None or str(v).strip() == "":
@@ -3655,7 +3720,7 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #qpick .qg{margin:10px 6px 4px;font-size:11.5px;letter-spacing:.05em;color:var(--dim);text-transform:uppercase}
 #qpick .qo{display:flex;width:100%;align-items:center;gap:8px;text-align:left;padding:9px 10px;margin:2px 0;border-radius:10px;border:1px solid transparent;background:none;color:var(--text);font:inherit;font-size:14px;cursor:pointer}
 #qpick .qo:hover{background:#232833} #qpick .qo.cur{border-color:#3b5f8a;background:#1c2634}
-#qpick .qo small{color:var(--dim);font-size:11.5px} #qpick .qr{margin-left:auto;display:flex;align-items:center;gap:10px;flex:none}
+#qpick .qo .tk{display:block;color:#9fc9ff;font-size:11.5px;font-weight:400;margin-top:1px} #qpick .qo small{color:var(--dim);font-size:11.5px} #qpick .qr{margin-left:auto;display:flex;align-items:center;gap:10px;flex:none}
 #qpick .qo .nm{min-width:0} #qpick .qo .st{display:block;margin-top:2px;color:#f2c84b;font-size:12px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
 #qpick .qo .cx{min-width:34px;text-align:right;font-size:12px;font-weight:600;color:#a9c7ee;font-variant-numeric:tabular-nums}
 @media (max-width:640px){ #qpick .qr{gap:7px} #qpick .qo em{min-width:78px} #qpick .qo small{max-width:88px;text-align:right} }
@@ -3757,9 +3822,10 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
   -webkit-background-clip:text;background-clip:text;color:transparent;animation:hshim 2.6s linear infinite}
 #hnow .hwhim.plain{animation:none;background:none;color:var(--dim)}
 #hnow .hwt{display:flex;align-items:center;gap:10px;margin-top:8px}
-#setgrp{position:sticky;top:0;z-index:5;display:flex;gap:4px;padding:6px;margin:0 0 10px;border-radius:12px;
-  background:var(--card,#1d2026);border:1px solid var(--line);overflow-x:auto}
-#setgrp button{flex:1;white-space:nowrap;padding:7px 10px;border-radius:9px;border:1px solid transparent;background:none;color:var(--dim);font-size:14px;cursor:pointer}
+#setgrp{position:sticky;top:0;z-index:5;display:flex;gap:6px;padding:7px;margin:14px 0 16px;border-radius:14px;
+  background:linear-gradient(180deg,#22344a,#1a2838);border:1px solid #4a7199;box-shadow:0 6px 18px rgba(0,0,0,.5),0 0 16px rgba(124,196,255,.12);overflow-x:auto}   /* tinted, so it stands out from the cards */
+#setgrp button{flex:1;white-space:nowrap;padding:8px 10px;border-radius:9px;border:1px solid #34506b;background:#16212e;color:#c4d3e3;font-size:14px;cursor:pointer}
+@media (max-width:480px){ #setgrp{gap:4px;padding:5px} #setgrp button{padding:8px 5px;font-size:13px} }
 #set[data-g="run"]>[data-g="test"],#set[data-g="run"]>[data-g="sys"],
 #set[data-g="test"]>[data-g="run"],#set[data-g="test"]>[data-g="sys"],
 #set[data-g="sys"]>[data-g="run"],#set[data-g="sys"]>[data-g="test"]{display:none!important}
@@ -3915,10 +3981,11 @@ button.warn{background:#4a3a14;color:var(--amber)}
 nav{display:flex;gap:4px;padding:5px 6px 7px;border-bottom:1px solid var(--line);margin-top:8px}
 nav button{flex:1;border-radius:10px;background:none;color:var(--dim);padding:8px 0;border:1px solid transparent}
 nav button,#setgrp button{transition:background .15s,color .15s,box-shadow .15s}
-/* the active tab, the same on the main tabs and under ⚙: a raised, blue-tinted key */
+/* the active tab: a raised, blue-tinted key; brighter under ⚙, where the bar itself is tinted */
 nav button.on,#setgrp button.on{color:#fff;font-weight:600;background:linear-gradient(180deg,#34506f,#263a52);border-color:#4f7ba6;
   box-shadow:0 3px 10px rgba(0,0,0,.45),0 0 12px rgba(124,196,255,.16),inset 0 1px 0 rgba(255,255,255,.14)}
 @media (hover:hover){ nav button:not(.on):hover,#setgrp button:not(.on):hover{color:var(--text);background:#22272f} }
+#setgrp button.on{background:linear-gradient(180deg,#4577a8,#325a82);border-color:#7cb2e0} @media (hover:hover){ #setgrp button:not(.on):hover{background:#22344a} }
 main{flex:1;min-height:0;position:relative}
 .pane{position:absolute;inset:0;overflow:auto;display:none;-webkit-overflow-scrolling:touch}
 .pane.on{display:block}
@@ -4470,6 +4537,7 @@ footer #wishb .bd{position:absolute;top:-5px;right:-5px;min-width:17px;height:17
 @media (max-width:480px){footer #wishb .wl{display:none}}
 .wishr .ts.plan{color:#8cc4ff} .wishr .ts.done{color:var(--green)} .wishr .ts.def{color:#ffb38a}
 #wisht{min-height:104px}
+#goalt{width:100%;box-sizing:border-box;height:min(56vh,560px);font:inherit;font-size:15px;line-height:1.55;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text);resize:vertical} #goals:disabled{opacity:.45}
 .wbtns{display:flex;gap:8px;flex-wrap:wrap} .wbtns .gbtn{flex:1 1 220px;width:auto}
 .gbtn.ask{background:#2b2740;color:#d9ccff;border:1px solid #4a4270} .gbtn.ask:disabled{opacity:.6}
 #wishd .wd{margin:10px 0 4px;padding:11px 12px;border-radius:12px;background:#1b1927;border:1px solid #433b66}
@@ -4900,6 +4968,7 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 .mpick .ar{margin-left:auto;color:var(--dim);flex:none}
 .mmeta{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
 .mmeta span{font-size:11.5px;padding:1px 7px;border-radius:99px;background:#262a31;color:#b9c1cc}
+.mmeta .think{background:#1f2f42;color:#9fc9ff}
 .mmeta .live{background:#1f3a29;color:var(--green)} .mmeta .miss{background:#3a2222;color:#ffb3b3} .mmeta .std{background:#2a2e36;color:var(--dim)}
 #mback{position:fixed;inset:0;z-index:50;background:#000a;opacity:0;pointer-events:none;transition:opacity .25s}
 #mback.show{opacity:1;pointer-events:auto}
@@ -6285,15 +6354,16 @@ async function qpOpen(kind){
     const m = modelOf(ch), k = ch.planner === "local" ? 64 : (o.contexts || {})[m] || +(/-(\d+)k\b/.exec(m || "") || [])[1];
     return m || ch.planner ? `<b class="cx">${ctxTxt(k)}</b>` : "";
   };
+  const thinkOf = ch => { const m = modelOf(ch), t = thinkTxt(m); return t ? `<span class="tk" title="${esc(thinkTip(m))}">${esc(t)}</span>` : ""; };
   const tag = ch => {   // the model's newest speed test
     const m = modelOf(ch), x = m && sp.find(v => v.model === m), n = x && x.now; if (!n || !n.time) return "";
     const tip = `Hastighedstest ${n.time.slice(0, 16)}` + (n.error ? `: ${n.error}` : "") + (x.usual ? `. Normalt ${Math.round(x.usual)} tok/s` : "");
     return `<em class="${!n.tps ? "bad" : n.tps < 15 ? "slow" : ""}" title="${esc(tip)}">${speedTxt(n)}</em>`;
   };
   $("#qpb").innerHTML = `<h3>${{planner: "🧠 Vælg planlægger", cloud: "☁ Vælg, hvordan skyen bruges"}[kind] || "🛠 Vælg worker"}</h3>` +
-    `<div class="qn">${state && state.running ? "Gemmes nu og bruges fra næste opgave. Den opgave, der kører, gøres færdig først." : "Gemmes nu og bruges, næste gang orchestratoren startes."} 256k eller 1M er, hvor mange tokens modellen kan rumme${kind !== "planner" ? " (orchestratoren bruger højst 256k af dem hos sky-modellerne)" : ""}.${sp.length ? " ⚡ er farten i den seneste hastighedstest." : ""}${Object.keys(wsc).length ? " ⭐ er workerens gennemsnitskarakter (antal milepæle i parentes)." : ""}</div>` +
+    `<div class="qn">${state && state.running ? "Gemmes nu og bruges fra næste opgave. Den opgave, der kører, gøres færdig først." : "Gemmes nu og bruges, næste gang orchestratoren startes."} 256k eller 1M er, hvor mange tokens modellen kan rumme${kind !== "planner" ? " (orchestratoren bruger højst 256k af dem hos sky-modellerne)" : ""}. 💭 er, hvad ⚙ → ${kind === "planner" ? "Planlægger" : "Worker"}-tænkning kan sættes til hos modellen.${sp.length ? " ⚡ er farten i den seneste hastighedstest." : ""}${Object.keys(wsc).length ? " ⭐ er workerens gennemsnitskarakter (antal milepæle i parentes)." : ""}</div>` +
     items.map((x, i) => x.g ? `<div class="qg">${esc(x.g)}</div>` :
-      `<button class="qo${x.cur ? " cur" : ""}" data-i="${i}"><span class="nm">${esc(x.label.replace(/ · \d+k\b/, ""))}${x.cur ? " ✓" : ""}${starOf(x.ch)}</span><span class="qr">${x.note ? `<small>${esc(x.note)}</small>` : ""}${ctxOf(x.ch)}${tag(x.ch) || "<em></em>"}</span></button>`).join("");
+      `<button class="qo${x.cur ? " cur" : ""}" data-i="${i}"><span class="nm">${esc(x.label.replace(/ · \d+k\b/, ""))}${x.cur ? " ✓" : ""}${starOf(x.ch)}${thinkOf(x.ch)}</span><span class="qr">${x.note ? `<small>${esc(x.note)}</small>` : ""}${ctxOf(x.ch)}${tag(x.ch) || "<em></em>"}</span></button>`).join("");
   $("#qpb").querySelectorAll(".qo").forEach(b => b.onclick = async () => {
     const x = items[+b.dataset.i];
     try {
@@ -6600,14 +6670,14 @@ function planOverview(s){
   const ms = s.milestones || [], L = ms.filter(x => x.work > 0), max = Math.max(1, ...L.map(x => x.work)), m = s.milestone;
   const work = L.reduce((a, x) => a + x.work, 0), usd = ms.reduce((a, x) => a + (x.usd || 0), 0), tasks = ms.flatMap(x => x.list || []);
   const ok = tasks.filter(t => t.status === "done").length, bad = tasks.filter(t => t.status === "failed").length;
-  const lead = !ms.length ? "Projektet har ingen milepæle endnu. " + (s.running ? "Planlæggeren er i gang med den første." : "Tryk ▶ Start, så laver planlæggeren den første.") : `${s.milestones_done} af ${cnt(ms.length, "milepæl", "milepæle")} er færdige, og ${ok} af ${cnt(tasks.length, "opgave", "opgaver")} er bestået.` +
+  const lead = !ms.length ? "Projektet har ingen milepæle endnu. " + (s.running ? "Planlæggeren er i gang med den første." : "Læs målet igennem, og ret det eller tilføj noget, hvis der mangler noget. Tryk så ▶ Start, og planlæggeren laver den første.") : `${s.milestones_done} af ${cnt(ms.length, "milepæl", "milepæle")} er færdige, og ${ok} af ${cnt(tasks.length, "opgave", "opgaver")} er bestået.` +
     (m && m.status !== "done" ? ` ${s.running ? "Lige nu arbejdes der på" : "Næste skridt er"} M${m.number}: ${shortTitle(m.title, m.number)}.` : "");
   const rows = L.map(x => { const per = x.tasks ? x.attempts / x.tasks : 0;
     return `<button class="tlr" data-m="${x.number}"><span class="tln">M${x.number}</span><span class="tlt">${esc(shortTitle(x.title, x.number))}</span><span class="tlb"><i class="${per >= 2.5 ? "max" : per >= 1.5 ? "hi" : ""}" style="width:${Math.max(2, x.work / max * 100).toFixed(1)}%"></i></span>` +
       `<span class="tlv">${dur(x.work)}${x.usd ? " · " + usdTxt(x.usd) : ""}${x.failed ? " · ⚠ " + x.failed : ""}</span></button>`; }).join("");
   return `<h2>${esc(s.project || "Projektet")}</h2><p class="plead">${esc(lead)}</p><div class="tiles">` + pTile(`${s.milestones_done}/${ms.length}`, "🏁 milepæle færdige") +
     pTile(`${ok}/${tasks.length}`, "✅ opgaver bestået") + pTile(work ? dur(work) : "–", "⏱ arbejdstid i alt") + pTile(usdTxt(usd), "💰 betalt til skyen", "usd") + (bad ? pTile(bad, "❌ opgaver fejlet", "warn") : "") + `</div>` +
-    pCard("🎯", "Projektets mål", s.goal ? `<details class="pmore" data-k="goal"${s.goal.length < 700 ? " open" : ""}><summary>${esc(firstSentence(s.goal.replace(/^#+\s*/gm, ""), 220))}</summary><div class="ptx">${esc(s.goal)}</div></details>` : "") +
+    pCard("🎯", `Projektets mål<button class="mredo" data-goal="1">✏️ Ret eller tilføj</button>`, s.goal ? `<details class="pmore" data-k="goal"${s.goal.length < 700 ? " open" : ""}><summary>${esc(firstSentence(s.goal.replace(/^#+\s*/gm, ""), 220))}</summary><div class="ptx">${esc(s.goal)}</div></details>` : `<div class="ptx sm">Der er ikke skrevet noget mål endnu.</div>`) +
     pCard("🔧", "Nyt eller reparation?", pRepair(s, L, work)) +
     pCard("📈", "Milepælene side om side", rows && `<div class="phint">Jo længere bjælke, jo længere tid tog den. Gul og rød betyder mange forsøg pr. opgave.</div>${rows}`);
 }
@@ -6760,7 +6830,7 @@ $("#qpill").onclick = () => qMinimize(false);
 })();
 // 🎤 dictate into any text field: the browser's own speech recognition (Chrome, Edge, Safari). It needs
 // https or localhost, and the browser may send the sound to its maker to turn it into text.
-const MIC_FIELDS = "#rvq,#rvname,#rvrules,#tipt,#ptipq,#wisht,#notet,#oxtra,#lq,#pfind,#dfilter,#msearch,.fbf input";
+const MIC_FIELDS = "#rvq,#rvname,#rvrules,#tipt,#ptipq,#wisht,#goalt,#notet,#oxtra,#lq,#pfind,#dfilter,#msearch,.fbf input";
 (() => {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) return;
@@ -7253,9 +7323,9 @@ function renderOrch(){
       ${orchSet("otimeout", "Worker-timeout (minutter)", "Så længe må ét forsøg køre. Standard: 150 min (dsh) / 90 min (Hermes).", num(5, 600, 1, "Standard", d.timeout_min))}
       ${orchSet("obudget", "Dagsbudget for DeepSeek ($)", "Når det er brugt, kører resten af døgnet lokalt. Tæller alle projekter. Tom = intet loft.", num(0, 1000, 0.5, "Intet loft", d.budget_day))}
       ${orchSet("oescal", "Claude som worker efter fejl", "Efter så mange fejlede forsøg tager Claude Code over (dit abonnement, ingen API-pris). Standard: 3.", sel(d.claude_escalate, [["", "Standard"], ["0", "Aldrig"], ["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"]]))}
+      ${orchSet("oworkeff", "Worker-tænkning", "Hvor meget workeren tænker. Mindre er hurtigere, mere er grundigere. Standard: modellens eget niveau.", sel(d.worker_effort, [["", "Standard"], ["off", "Fra"], ["low", "Lav"], ["medium", "Mellem"], ["high", "Høj"], ["max", "Maks"]]))}
       <h4>Sky</h4>
       ${orchSet("ocloud", "Cloud-worker", "Til: svære opgaver og efter 2 fejl. Koster API-kredit. Med Claude som worker bruges skyen kun til reviews.", sel(d.cloud, [["", "Standard"], ["auto", "Til"], ["off", "Fra"], ["only", "Kun sky"]]))}
-      ${orchSet("ocloudeff", "Cloud-tænkning", "Hvor meget der tænkes i cloud-modellen. Standard: Høj.", sel(d.cloud_effort, [["", "Standard"], ["off", "Fra"], ["low", "Lav"], ["high", "Høj"], ["max", "Maks"]]))}
       ${orchSet("ocloudmax", "Højst ☁-opgaver pr. milepæl", "Standard: 4.", num(0, 50, 1, "Standard", d.cloud_max))}
       <h4>Review</h4>
       ${orchSet("orevm", "Review af milepæl", "Cloud-review af hele milepælens ændringer. Standard: Til.", sel(d.review_milestone, [["", "Standard"], ["1", "Til"], ["0", "Fra"]]))}
@@ -7338,7 +7408,7 @@ async function openOrchPrompt(name){
 async function saveOrchRun(){
   const changes = {worker_timeout_min: $("#otimeout").value.trim(), budget_day: $("#obudget").value.trim(),
     review_milestone: $("#orevm").value, review_tests: $("#orevt").value, cloud_max: $("#ocloudmax").value.trim(),
-    cloud: $("#ocloud").value, cloud_effort: $("#ocloudeff").value, claude_escalate: $("#oescal").value};
+    cloud: $("#ocloud").value, worker_effort: $("#oworkeff").value, claude_escalate: $("#oescal").value};
   try { await post("/api/settings", {changes}); setData = null; setLoaded = false; orchRunDirty = false;
     toast("✔ Kørsel gemt, bruges fra næste opgave");
     await loadOrch(); }
@@ -7383,7 +7453,7 @@ $("#orchc").addEventListener("click", e => {
   if (e.target.dataset && e.target.dataset.pa) orchPoolAct(e.target.dataset.pa, Number(e.target.dataset.i));
   if (e.target.id === "oksave") saveOrchRun();
 });
-const ORCH_RUN_FIELDS = ["otimeout", "obudget", "orevm", "orevt", "ocloudmax", "ocloud", "ocloudeff", "oescal"];
+const ORCH_RUN_FIELDS = ["otimeout", "obudget", "orevm", "orevt", "ocloudmax", "ocloud", "oworkeff", "oescal"];
 function orchRunChanged(e){ if (ORCH_RUN_FIELDS.includes(e.target.id)) { orchRunDirty = true; $("#oksave").disabled = false; } }
 $("#orchc").addEventListener("change", orchRunChanged);
 $("#orchc").addEventListener("input", e => {
@@ -7530,11 +7600,12 @@ const SET = [
   ["deepseek_model", "🧠", "Planlægger-model (DeepSeek)", "deepseek", null, "Standard: DeepSeek Flash."],
   ["nvidia_planner_model", "🧠", "Planlægger-model (NVIDIA)", "nvm", null, "Kun med planlægger = NVIDIA. Standard: Nemotron 3.5 Super."],
   ["gemini_planner_model", "🧠", "Planlægger-model (Gemini)", "gmm", null, "Kun med planlægger = Gemini. Standard: Gemini 3.8 Flash. Kræver GEMINI_API_KEY."],
+  ["planner_effort", "💭", "Planlægger-tænkning", "seg", [["off","Fra"],["low","Lav"],["medium","Mellem"],["high","Høj"],["max","Maks"]], "Hvor meget planlæggeren tænker, når den planlægger en milepæl. Mere tænkning tager længere tid og bruger flere tokens. 💭 på modellisten viser, hvad hver model kan sættes til; mangler niveauet, bruges det nærmeste. Standard: modellens eget niveau."],
   ["claude_escalate", "🟠", "Claude som worker efter fejl", "seg", [["0","Aldrig"],["2","2"],["3","3"],["4","4"],["5","5"]], "Efter så mange fejlede forsøg på én opgave tager Claude Code over som worker (dit abonnement, ingen API-pris). Bruger den model, du vælger under »Claude-model som planlægger«. Standard: 3."],
   ["local_model", "🏠", "Planlægger-model (lokal)", "ollama", null, "Kun med planlægger = Lokal. Standard: Qwen4 35B · 64k."],
   ["cloud_provider", "☁️", "Cloud-worker-leverandør", "seg", [["deepseek","DeepSeek"],["nvidia","NVIDIA"],["gemini","Gemini"]], "Hvilken API cloud-workeren bruger. Planlæggeren vælges for sig under »Planlægger«; reviews laves af DeepSeek, men test-reviewet kan flyttes under »Kontrol«."],
   ["cloud_model", "☁️", "Cloud-worker-model", "cloudm", null, "Standard: DeepSeek Flash, ved NVIDIA Nemotron 3.5 Super, ved Gemini 3.8 Flash. Geminis gratis kvote har loft pr. minut og dag, og Google må bruge indholdet til at forbedre deres produkter."],
-  ["cloud_effort", "💭", "Cloud-tænkning", "seg", [["off","Fra"],["low","Lav"],["high","Høj"],["max","Maks"]], "Standard: Høj."],
+  ["worker_effort", "💭", "Worker-tænkning", "seg", [["off","Fra"],["low","Lav"],["medium","Mellem"],["high","Høj"],["max","Maks"]], "Hvor meget workeren tænker, uanset om den er lokal, i skyen eller Claude. Mindre er hurtigere, mere er grundigere, men en lokal model kan blive meget langsom på Maks. 💭 på modellisten viser, hvad hver model kan sættes til; mangler niveauet, bruges det nærmeste. Skruer du ned, gælder det ikke svære opgaver, der sendes videre til skyen eller Claude. Standard: modellens eget niveau."],
   ["cloud_max", "🔢", "Højst ☁-opgaver pr. milepæl", "int", [0, 50, 1], "Standard: 4."],
   ["budget_day", "💰", "Dagsbudget for DeepSeek ($)", "num", [0, 1000, 0.5], "Når det er brugt, kører resten af døgnet lokalt: ingen ☁-opgaver, ingen eskalering og ingen reviews (med »Kun sky« stopper kørslen). Tæller alle projekter. Tom = intet loft."],
   ["🛡️", "Kontrol"],
@@ -8314,8 +8385,8 @@ function opt(v, label, cur){ return `<option value="${esc(v)}"${v===cur?" select
 const PRESETS = [
   ["🏠", "Kun lokalt", "Gratis: ingen DeepSeek-kald", {worker: "dsh", planner: "local", cloud: "off", review_milestone: "0", review_tests: "0", review_reports: "0"}],
   ["⚖️", "Standard", "Som orchestratoren blev startet", {}],
-  ["🚀", "Maks kvalitet", "Stærkeste modeller, koster mere",
-   {worker: "dsh", planner: "deepseek", cloud: "auto", cloud_effort: "max", deepseek_model: "deepseek-v4-pro", cloud_model: "deepseek-v4-pro",
+  ["🚀", "Maks kvalitet", "Stærkeste modeller og mest tænkning, koster mere og er langsommere",
+   {worker: "dsh", planner: "deepseek", cloud: "auto", worker_effort: "max", planner_effort: "max", deepseek_model: "deepseek-v4-pro", cloud_model: "deepseek-v4-pro",
     review_milestone: "1", review_tests: "1", review_reports: "1"}],
 ];
 const MDESC = {"deepseek-flash": "hurtig og billig", "deepseek-v4-pro": "stærkest · dyrere",
@@ -8324,6 +8395,17 @@ const MDESC = {"deepseek-flash": "hurtig og billig", "deepseek-v4-pro": "stærke
 const PLN = {deepseek: "DeepSeek", nvidia: "NVIDIA", gemini: "Gemini", claude: "Claude", local: "Lokal"};
 function mName(v){ return String(v || "").replace(/:latest$/, ""); }
 function mDisp(v){ return v ? niceModel(v) : ""; }   // shown to the user: "qwen4-35b-64k" -> "Qwen4 35B · 64k"
+const THINK = {off: "fra", low: "lav", medium: "mellem", high: "høj", max: "maks", on: "til"};
+function thinkInfo(m){ const t = (setData.options || {}).think || {}, b = mName(m); return t[m] || t[b] || t[b + ":latest"]; }
+function thinkTxt(m){   // "💭 lav · høj · maks" ("" = not known)
+  const t = thinkInfo(m); return !t ? "" : "💭 " + (t.levels.length ? t.levels.map(l => THINK[l]).join(" · ") : "ingen niveauer");
+}
+function thinkTip(m){
+  const t = thinkInfo(m); return !t ? "" : !t.levels.length ? "Modellens tænkning kan ikke indstilles" :
+    `Tænkning kan sættes til: ${t.levels.map(l => THINK[l]).join(", ")}.` + (t.std ? ` Modellens egen standard: ${THINK[t.std]}.` : "");
+}
+const THINK_KEYS = ["deepseek_model", "nvidia_planner_model", "gemini_planner_model", "local_model", "dsh_model", "hermes_model", "cloud_model"];   // planner and worker have a setting, the reviewers do not
+function mThink(k, v){ const t = THINK_KEYS.includes(k) && thinkTxt(v); return t ? `<span class="think" title="${esc(thinkTip(v))}">${esc(t)}</span>` : ""; }
 function mMeta(kind, v){
   const o = setData.options || {}, inf = (o.info || {})[v] || (o.info || {})[v + ":latest"] || {}, t = [];
   const ck = (String(v).match(/-(\d+)k\b/) || [])[1];
@@ -8359,9 +8441,9 @@ function mDefault(k){
 }
 function pickHTML(k, kind, v){
   const d = mDefault(k);
-  return v ? `<div style="min-width:0;flex:1"><div class="nm" title="${esc(mName(v))}">${esc(mDisp(v))}</div><div class="mmeta">${mMeta(kind, v)}</div></div><span class="ar">›</span>`
+  return v ? `<div style="min-width:0;flex:1"><div class="nm" title="${esc(mName(v))}">${esc(mDisp(v))}</div><div class="mmeta">${mMeta(kind, v)}${mThink(k, v)}</div></div><span class="ar">›</span>`
            : `<div style="min-width:0;flex:1"><div class="nm"><span style="color:#d0d7e0">Standard</span>${d ? " · " + esc(mDisp(d)) : ""}</div>` +
-             `<div class="mmeta"><span class="std">som orchestratoren blev startet</span>${d ? mMeta(kind, d) : ""}</div></div><span class="ar">›</span>`;
+             `<div class="mmeta"><span class="std">som orchestratoren blev startet</span>${d ? mMeta(kind, d) + mThink(k, d) : ""}</div></div><span class="ar">›</span>`;
 }
 let pickKey = null;
 function openPick(btn){
@@ -8401,7 +8483,7 @@ function buildSettings(form){
     const [k, ico, label, kind, arg, help] = row, cur = s[k] == null ? "" : String(s[k]);
     let ctl, dflt = "";
     if (kind === "seg") {
-      ctl = `<div class="seg${arg.length > 3 && arg.map(x => x[1]).join("").length > 20 ? " many" : ""}" data-seg="${k}">` + [["", arg.length > 3 ? "Std." : "Standard"]].concat(arg).map(([v, l]) =>
+      ctl = `<div class="seg${arg.length > 3 && arg.map(x => x[1]).join("").length > 18 ? " many" : ""}" data-seg="${k}">` + [["", arg.length > 3 ? "Std." : "Standard"]].concat(arg).map(([v, l]) =>
         `<button type="button" data-v="${esc(v)}" class="${v === cur ? "on" : ""}${v === "" ? " std" : ""}">${esc(l)}</button>`).join("") +
         `</div><input type="hidden" data-k="${k}" value="${esc(cur)}">`;
     } else if (kind === "int" || kind === "num") {
@@ -8602,6 +8684,33 @@ async function redoMenu(num){
     setTimeout(poll, 800);
   });
 }
+// ---------------------------------------------------------------- ✏️ change the goal, or add to it
+$("#plan").addEventListener("click", e => { if (e.target.closest("[data-goal]")) goalEdit(); });
+let goalDraft = null;   // {pid, sig, text}: not saved yet, kept when the sheet is closed by accident
+async function goalEdit(){
+  if (state.running) return toast("Målet kan rettes, når projektet er stoppet. Skriv et 💡 ønske, hvis noget skal med nu");
+  const pid = state.pid;
+  let d; try { const r = await fetch("/api/goal", {cache: "no-store"}); d = await r.json(); if (!r.ok) throw new Error(d.error || r.status); }
+  catch (e) { return toast("Fejl: " + e.message); }
+  const draft = goalDraft && goalDraft.pid === pid && goalDraft.text.trim() !== d.goal.trim() ? goalDraft : null, sig = draft ? draft.sig : d.sig;
+  openG("goal", "✏️ Projektets mål", `<div class="gnote">${(state.milestones || []).length ? "Rettelsen gælder fra den næste milepæl, der bliver planlagt. Milepæle, der allerede er i planen, ændres ikke."
+      : "Planlæggeren læser målet, når du trykker ▶ Start."} Nye punkter kan du skrive nederst.</div>` +
+    (draft ? `<div class="gnote">📝 Dette er din rettelse fra før. Den er ikke gemt endnu.${sig !== d.sig ? " <b>Målet er ændret et andet sted siden.</b> Kopiér din tekst, og tryk Fortryd for at se det nye." : ""}</div>` : "") +
+    `<textarea id="goalt" maxlength="${+d.max}"></textarea><div class="wbtns" style="margin-top:8px"><button class="gbtn" id="goalx">Fortryd</button><button class="pri gbtn" id="goals">Gem målet</button></div>`);
+  const ta = $("#goalt"), save = $("#goals");
+  const chk = () => { const t = ta.value.trim(); save.disabled = !t || t === d.goal.trim(); };
+  ta.value = draft ? draft.text : d.goal; chk();
+  ta.addEventListener("input", () => { goalDraft = {pid, sig, text: ta.value}; chk(); });
+  $("#goalx").onclick = () => { goalDraft = null; closeG(); };
+  save.onclick = async () => {
+    save.disabled = true;
+    try {
+      const r = await post("/api/goal", {text: ta.value, sig});
+      goalDraft = null; closeG(); toast("🎯 Målet er gemt");
+      if (state && state.pid === pid) { state.goal = planPart.goal = r.goal; renderPlan(state); }
+    } catch (e) { toast("Ikke gemt: " + e.message); chk(); }
+  };
+}
 // ---------------------------------------------------------------- 🗑 take a task out of the plan
 $("#plan").addEventListener("click", e => {
   const b = e.target.closest("[data-del]"); if (!b) return;
@@ -8690,7 +8799,7 @@ let wishEdit = null;   // id of the wish being changed
 let wishWas = "";      // status of the planner's proposal at the last poll
 $("#wishb").onclick = () => { if (!state) return;
   wishEdit = null;
-  openG("wish", "💡 Ønsk en ny funktion", `<textarea id="wisht" maxlength="2000" placeholder="Fx: Mulighed for at udskrive loggen som PDF, eller en indstilling i ⚙ for hvor ofte radaren måler"></textarea>` +
+  openG("wish", "💡 Ønsk en ny funktion", `<textarea id="wisht" maxlength="2000" placeholder="Fx: Mulighed for at udskrive loggen som PDF, eller en indstilling i ⚙ for hvor ofte data hentes"></textarea>` +
     `<div class="gnote">Planlæggeren tager ønsket med, når den planlægger næste milepæl, og laver opgaver med kode, test og ` +
     `dokumentation til det. Du godkender milepælen som altid. Planlagte ønsker skrives ind i projektets mål, så de bliver ved med at virke.</div>` +
     `<div class="wbtns"><button class="gbtn ask" id="wisha" title="Planlæggeren skriver ønsket om til en præcis bestilling, som du kan rette, før den sendes">✨ Gør ønsket mere præcist</button>` +

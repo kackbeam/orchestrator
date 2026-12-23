@@ -318,7 +318,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from tpl import render
 fejl = []
 for tpl, data, want in [
-    ("Hej {{ navn }}!", {"navn": "Bailey"}, "Hej Bailey!"),
+    ("Hej {{ navn }}!", {"navn": "Freja"}, "Hej Freja!"),
     ("{{navn}}{{ navn }}", {"navn": "x"}, "xx"),
     ("Mangler: [{{ ingen }}]", {}, "Mangler: []"),
     ("Tal: {{ n }}", {"n": 42}, "Tal: 42"),
@@ -348,8 +348,8 @@ def eq(tpl, data, want):
         got = f"<{type(e).__name__}: {e}>"
     if got != want:
         fejl.append(f"render({tpl!r}) gav {got!r}, forventet {want!r}")
-eq("{{ hund.navn }}", {"hund": {"navn": "Bailey"}}, "Bailey")
-eq("{{ navn|upper }}", {"navn": "bailey"}, "BAILEY")
+eq("{{ hund.navn }}", {"hund": {"navn": "Freja"}}, "Freja")
+eq("{{ navn|upper }}", {"navn": "freja"}, "FREJA")
 eq("{{ x }}", {"x": "<b>"}, "&lt;b&gt;")
 eq("{{ x|safe }}", {"x": "<b>"}, "<b>")
 eq("{% if ok %}ja{% else %}nej{% endif %}", {"ok": False}, "nej")
@@ -386,10 +386,10 @@ def err_line(t, d, n):
     return isinstance(r, TemplateError) and f"linje {n}" in str(r)
 class Hund:
     def __init__(self):
-        self.navn = "Bailey"; self.alder = 4
+        self.navn = "Freja"; self.alder = 4
 D = {"hund": Hund(), "liste": ["a", "b", "c"], "d": {"k": {"z": "dyb"}}, "tom": [], "nul": 0,
      "s": "Hej Verden", "html": "<a href=\"x\">'&'</a>", "n": None}
-check(R("{{ hund.navn }}/{{ hund.alder }}", D) == "Bailey/4")                    # attribut
+check(R("{{ hund.navn }}/{{ hund.alder }}", D) == "Freja/4")                    # attribut
 check(R("{{ d.k.z }}", D) == "dyb")
 check(R("{{ liste.1 }}", D) == "b")                                                # listeindeks
 check(R("{{ liste.9 }}|{{ d.x.y }}|{{ hund.farve }}", D) == "||")                # mangler -> tom
@@ -408,7 +408,7 @@ check(R('{{ liste|join:"<"|safe }}', D) == "a<b<c")
 check(isinstance(R("{{ s|findesikke }}", D), TemplateError))
 check(R("{% if nul %}x{% elif tom %}y{% elif s %}z{% else %}w{% endif %}", D) == "z")
 check(R("{% if not tom %}tom{% endif %}", D) == "tom")
-check(R("{% if hund.navn %}{{ hund.navn }}{% endif %}", D) == "Bailey")
+check(R("{% if hund.navn %}{{ hund.navn }}{% endif %}", D) == "Freja")
 check(R("{% if a %}{% if b %}ab{% else %}a{% endif %}{% else %}-{% endif %}", {"a": 1, "b": 0}) == "a")
 check(R("{% for x in liste %}{% if loop.first %}[{% endif %}{{ x }}{% if not loop.last %},{% else %}]{% endif %}{% endfor %}", D) == "[a,b,c]")
 check(R("{% for r in rk %}{% for c in r %}{{ loop.index }}{{ c }}{% endfor %};{% endfor %}", {"rk": [["a", "b"], ["c"]]}) == "1a2b;1c;")

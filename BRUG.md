@@ -465,7 +465,8 @@ orchestratoren skriver sin egen `.orch\logs\dsh-cloud.patch.yml`.
 - **Claude som fast worker:** Vælg Claude · Opus eller Claude · Haiku under Worker i toppen (eller ⚙ → Worker). Claude Code løser så alle opgaver på dit abonnement, uden sandkasse. DeepSeek laver stadig reviews, medmindre Cloud-worker er slået fra. Når abonnementets grænse er nået, venter kørslen, til den åbner igen; vælg en anden worker for at fortsætte med det samme. Er Claude Code ikke logget ind, spørger siden (log ind med `claude auth login`).
 - **Claude Code ved eskalering:** Når en opgave er eskaleret til Claude (🟠), bliver Claudes session gemt. Loggen skriver `🟠 Claude-session: <id>`, og du kan åbne hele samtalen bagefter med `claude --resume <id>` i en terminal i projektmappen.
 - `--cloud-only` (eller `ORCH_CLOUD_ONLY=1`): alle opgaver kører på DeepSeek, og den lokale model bruges ikke af workeren. Planlæggeren markerer alle opgaver med ☁, og der er ingen eskalering. Kan DeepSeek-workeren ikke startes (fx ingen API-nøgle), stopper den i stedet for at falde tilbage til den lokale model.
-- `ORCH_CLOUD_EFFORT` er tænkeniveau: `off`, `low`, `high` (standard) eller `max`.
+- `ORCH_WORKER_EFFORT` (⚙ → Worker-tænkning) er workerens tænkeniveau: `off`, `low`, `medium`, `high` eller `max`. Det gælder alle workere, også lokale modeller og Claude. Skrues der ned, gælder det ikke opgaver, der sendes videre til skyen eller Claude. Tom = modellens egen standard. Det gamle navn `ORCH_CLOUD_EFFORT` virker stadig.
+- `ORCH_PLANNER_EFFORT` (⚙ → Planlægger-tænkning) er planlæggerens tænkeniveau, når den planlægger en milepæl: `off`, `low`, `medium`, `high` eller `max`. Det virker hos alle udbydere; har modellen ikke niveauet, bruges det nærmeste. Tom = modellens egen standard.
 - `ORCH_CLOUD_MODEL` vælger en anden model (fx `deepseek-v4-pro`, dyrere).
 - `ORCH_CLOUD_CONTEXT_K` (standard 256) er den kontekst, dsh planlægger efter; modellen kan 1M,
   men grænsen holder prisen nede.

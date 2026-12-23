@@ -49,7 +49,7 @@ runs the task's test, reviews the result and commits it. A web page shows it all
 ## Settings
 
 `<project>\.orch\settings.json`, edited from ⚙ or the header (click Planner / Worker).
-Keys: `planner`, `claude_model`, `nvidia_planner_model`, `gemini_planner_model`, `deepseek_model`, `worker`, `cloud` (`auto`/`off`/`only`),
+Keys: `planner`, `claude_model`, `nvidia_planner_model`, `gemini_planner_model`, `planner_effort`, `worker_effort` (levels per model: `_THINK` in `orch_common.py`), `deepseek_model`, `worker`, `cloud` (`auto`/`off`/`only`),
 `cloud_provider`, `cloud_model`, `dsh_model`, `cloud_max`, `claude_escalate`, `claude_worker_model`, `review_*`, `test_reviewer`, `test_review_nvidia_model`, `test_review_gemini_model`, `test_review_local_model`, `worker_timeout_min`, ...
 They map to `ORCH_*` environment variables (`SETTINGS_ENV` in `orchestrator.py`).
 **A saved change is picked up between tasks**: the run restarts itself (`RELOAD_EXIT`) when the settings hash changes.

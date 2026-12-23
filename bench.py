@@ -568,7 +568,7 @@ def main():
     os.environ.setdefault("ORCH_WEB", "0")
     # A web page started by a project run passes that project's settings on. The pool would swap the
     # model under test, and the user's extra rules would change the task.
-    for name in ("ORCH_CLOUD_POOL", "ORCH_WORKER_EXTRA_RULES"):
+    for name in ("ORCH_CLOUD_POOL", "ORCH_WORKER_EXTRA_RULES", "ORCH_WORKER_EFFORT", "ORCH_CLOUD_EFFORT", "ORCH_PLANNER_EFFORT"):
         os.environ.pop(name, None)
     os.environ["ORCH_CLAUDE_ESCALATE_AFTER"] = "0"   # the second attempt must not go to Claude
     os.environ["ORCH_WORKER_LESSONS"] = "0"      # the model itself is tested, and old results stay comparable

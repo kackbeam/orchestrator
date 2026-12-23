@@ -17,7 +17,7 @@ the cloud (DeepSeek) or a mix. You follow along and answer from your phone.
 
 <p align="center">
   <img src="docs/screenshots/phone-plan.png" width="32%" alt="Plan on the phone">
-  <img src="docs/screenshots/phone-live.png" width="32%" alt="Live view with to-do on the phone">
+  <img src="docs/screenshots/phone-live.png" width="32%" alt="Live view on the phone">
   <img src="docs/screenshots/phone-plan-tasks.png" width="32%" alt="Milestone tasks on the phone">
 </p>
 
@@ -138,7 +138,7 @@ left off.
 | 💡 **Feature wish** | Ask for a new feature from the web view or with `ønske`. The planner takes it into the next milestone with code, test and documentation; a planned wish is written into the goal. **✨ Gør ønsket mere præcist** lets the planner turn a short wish into a precise order first, which you can change before you send it. |
 | 🌅 **Morning report** | Push and a foldable card on the web view with the night's result: passed, failed, cost and whether anything is waiting. |
 | 🧾 **Task details and timeline** | Commit diff, test output, review and guard decisions per task, a timeline of the attempts and one of the milestones in Plan. |
-| 📜 **Orchestrator tab** | Shows the worker's fixed rules, the latest worker prompts with the worker and model each attempt got (and whether the model changed) and the worker model's learned rules (approve, edit or reject a suggested rule), lets you add your own rules to every worker attempt from the next one, and set the worker timeout, daily DeepSeek budget, milestone, test and report review, the worker score, learned rules, max ☁ tasks per milestone, cloud worker, cloud thinking, a cloud model pool to pick from per cloud task and when Claude takes over as worker after failures. |
+| 📜 **Orchestrator tab** | Shows the worker's fixed rules, the latest worker prompts with the worker and model each attempt got (and whether the model changed) and the worker model's learned rules (approve, edit or reject a suggested rule), lets you add your own rules to every worker attempt from the next one, and set the worker timeout, daily DeepSeek budget, milestone, test and report review, the worker score, learned rules, max ☁ tasks per milestone, cloud worker, worker thinking, a cloud model pool to pick from per cloud task and when Claude takes over as worker after failures. |
 | 📄 **Documentation** | The **Dokumentation** tab shows a file tree of the project's and the orchestrator's doc files and wiki copies and reads each one: Markdown rendered, links between docs and pictures working, and a filter to find files. Only doc files can be read. |
 | ⏭️ **Project queue** | Several projects in a queue that start by themselves when the running one stops. |
 | 👆 **Answer from the push** | The question's choices (e.g. Yes / Commit) are buttons in the push, with one-time codes. |
@@ -284,7 +284,8 @@ running and shows all projects. The interface is in Danish.
   top, next to the project name, two small pills show the planner and the worker on the current
   task, e.g. 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B. Tap a pill to switch planner or
   worker; the choice is saved at once and used from the next task, and the list shows each
-  model's context window and speed from the latest speed test, and for the worker its average
+  model's context window and speed from the latest speed test, for each model a 💭 badge
+  with the thinking levels it allows, and for the worker its average
   score across all projects with the number of milestones (⭐ 7,5 (4)). The worker pill also shows
   the worker's speed on its last model call, e.g. ⚡ 42 tok/s – with ≈ in front when it is
   approximate or comes from the speed test. On the
@@ -317,14 +318,16 @@ running and shows all projects. The interface is in Danish.
   On an older milestone, **⏪ Rul tilbage hertil** (roll back to here) takes the project back to before
   it. The milestones after it leave the plan, and the chosen one runs again or is planned anew. The old
   work stays in git, and a copy of the plan is kept in `.orch/logs/`. A task that has not begun can be
-  removed with **🗑 Slet opgave** (delete task). See
+  removed with **🗑 Slet opgave** (delete task). The goal card has **✏️ Ret eller tilføj** (edit
+  or add) to change the goal while the project is stopped; the change applies from the next
+  milestone planned. See
   [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#plan).
-- **Orchestrator:** the worker's fixed rules as they are written, your own extra rules (saved with the settings and added to every worker prompt from the next attempt), the learned rules per worker model (a suggested rule waits until you approve it with **✔ Brug**; you can edit or reject it), the worker timeout, daily DeepSeek budget, milestone, test and report review on/off, max ☁ tasks per milestone, the cloud worker (on / off / cloud only), the cloud thinking level, when Claude takes over as worker after failed attempts, a cloud model pool the orchestrator picks from per cloud task, and the prompt each worker attempt got.
+- **Orchestrator:** the worker's fixed rules as they are written, your own extra rules (saved with the settings and added to every worker prompt from the next attempt), the learned rules per worker model (a suggested rule waits until you approve it with **✔ Brug**; you can edit or reject it), the worker timeout, daily DeepSeek budget, milestone, test and report review on/off, max ☁ tasks per milestone, the cloud worker (on / off / cloud only), the worker thinking level, when Claude takes over as worker after failed attempts, a cloud model pool the orchestrator picks from per cloud task, and the prompt each worker attempt got.
 - **Dokumentation:** a file tree of the project's and the orchestrator's Markdown documentation and wiki copies, with a reader for each file (see [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#dokumentation)).
-- **⚙ Settings:** cloud worker, planner (DeepSeek, Claude, NVIDIA, Gemini or local), Claude model for the planner, worker (dsh, Hermes or Claude with Opus or Haiku), models, reviews, the worker score, timeouts and daily budget. The planner and
+- **⚙ Settings:** cloud worker, planner (DeepSeek, Claude, NVIDIA, Gemini or local), Claude model for the planner, worker (dsh, Hermes or Claude with Opus or Haiku), models, the planner and worker thinking levels, reviews, the worker score, timeouts and daily budget. The planner and
   the worker can also be chosen with the two pills at the top while a project runs, and with the
   three buttons at the top of ⚙ (planner, worker and cloud), which open the same picker; unsaved
-  changes in the form stay. The presets (Kun lokalt, Standard, Maks kvalitet) set the planner too. The tabs at the top split them into
+  changes in the form stay. The presets (Kun lokalt, Standard, Maks kvalitet) set the planner too; Maks kvalitet also sets the planner and worker thinking to max. The tabs at the top split them into
   ⚙ Kørsel, 🧪 Modeller og test and 🖥 System (or Alle). Changes take
   effect from the next task. The **🧪 Model test** and **⚡ Speed test** live here too (see below).
   Under **⚡ Hvor hurtig er modellen nu?**, **⚡ Test nu** measures one chosen model right now (3 runs, tokens per second), says whether it is faster or slower than usual and shows the result per day.
@@ -544,7 +547,8 @@ important:
 | `ORCH_CLOUD_MODEL` | `deepseek-flash` | The cloud worker's model (on NVIDIA: `nvidia/nemotron-3.5-super-vl-120b-a12b`, on Gemini: `gemini-3.8-flash`) |
 | `ORCH_CLOUD_ONLY` | | `1`: all tasks in the cloud |
 | `ORCH_CLOUD_MAX` | 4 | ☁ tasks per milestone |
-| `ORCH_CLOUD_EFFORT` | `high` | Thinking level: `off`, `low`, `high`, `max` |
+| `ORCH_WORKER_EFFORT` | | How much the worker thinks: `off`, `low`, `medium`, `high`, `max` (⚙ → Worker-tænkning). Works with local models (Ollama, Strata, Hermes), Claude and the cloud models. A model without the level uses its nearest one. A lower level does not apply to hard tasks handed on to the cloud or Claude. Empty = the model's own default. The old name `ORCH_CLOUD_EFFORT` still works |
+| `ORCH_PLANNER_EFFORT` | | How much the planner thinks when it plans a milestone: `off`, `low`, `medium`, `high`, `max` (⚙ → Planlægger-tænkning). Works with DeepSeek, Claude, NVIDIA, Gemini and local models. A model without the level uses its nearest one, and if the provider refuses it, planning uses the model's own default; the 💭 badge in the model list shows what each model can be set to. Empty = the model's own default |
 | `ORCH_WORKER_TIMEOUT_MIN` | 150 / 90 | Max minutes per worker attempt (dsh/hermes) |
 | `ORCH_LOOP_ABORT` | 8 | Stops the worker when it calls the same tool with the same arguments that many times in a row. A tip from the guard first gets a few calls to work; twice the limit always stops, and repeated waiting on a background job (`job_output`, `wait_agent`) stops at five times the limit. `0` = never |
 | `ORCH_LOOP_REVIEWS` | 2 | Reviews by DeepSeek when the worker goes in circles, per attempt |

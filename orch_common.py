@@ -68,6 +68,96 @@ MODEL_CONTEXT_K = {
 }
 
 
+# ---------------------------------------------------------------- how much a model thinks
+# The levels on the web page, from least to most. "on" is for models that can only turn thinking on or off.
+THINK_NAMES = {"off": "fra", "low": "lav", "medium": "mellem", "high": "høj", "max": "maks"}
+_THINK_ORDER = list(THINK_NAMES)
+THINK_NAMES["on"] = "til"
+_EFFORT = {"low": "low", "medium": "medium", "high": "high"}
+_GEMINI_4 = {**_EFFORT, "max": "xhigh"}
+_NIM_SWITCH = {"off": {"chat_template_kwargs": {"enable_thinking": False}}, "on": {"chat_template_kwargs": {"enable_thinking": True}}}
+# Model: ({level: what the API wants}, the level it uses when nothing is sent, "" = not known). A text goes in
+# reasoning_effort, a dict straight into the request. From the providers' docs and test calls (December 2026).
+# An empty dict = the model always thinks its own way. Models not listed get no level at all.
+_THINK = {
+    "deepseek": {"*": ({"off": "none", "low": "low", "high": "high", "max": "max"}, "high")},
+    "claude": {"*": ({**_EFFORT, "max": "max"}, "medium")},   # Claude Code's --effort
+    "nvidia": {
+        "z-ai/glm-5.3-flash": ({"low": "low", "high": "high", "max": "max"}, "max"),
+        "nvidia/nemotron-3.5-super-vl-120b-a12b": ({"off": "none", "low": "low", "high": "high"}, "high"),
+        "nvidia/nemotron-3-ultra-550b-a55b": ({"off": "none", "medium": "medium", "high": "high"}, "high"),
+        "poolside/laguna-xs-2.1": ({"off": "none", "on": "high"}, ""),
+        "qwen/qwen4-35b-a3b": (_NIM_SWITCH, "on"),
+        "stepfun-ai/step-5-preview": ({}, "on"),
+        # "none" is accepted, but the model thinks anyway
+        "thinkingmachines/inkling-2-mini": ({**_EFFORT, "max": "max"}, "high"),
+        "thinkingmachines/inkling-2-small": ({**_EFFORT, "max": "max"}, "high"),
+    },
+    "strata": {"strata-qwen4-35b-128k": ({"off": "none", "low": "low", "high": "high", "max": "xhigh"}, "high")},
+    "gemini": {   # "max" is refused by them all
+        "gemini-3.8-flash": (_EFFORT, "medium"),
+        "gemini-4-hydrogen": (_GEMINI_4, ""),
+        "gemini-helium": ({"off": "minimal", **_GEMINI_4}, ""),
+        "gemini-3.6-flash": ({"off": "minimal", **_EFFORT}, "medium"),
+        "gemini-3.5-flash-lite": ({"off": "minimal", **_EFFORT}, ""),
+        "gemini-3.1-flash-lite": ({"off": "minimal", **_EFFORT}, ""),
+    },
+}
+
+
+def think_info(provider, model):
+    """({level: API value}, default level) for a cloud model, or None when its levels are not known."""
+    t = _THINK.get(provider) or {}
+    return t.get((model or "").strip().lower()) or t.get("*")
+
+
+def think_levels(provider, model):
+    return (think_info(provider, model) or ({}, ""))[0]
+
+
+def ollama_think_levels(show):
+    """The same for a local model, from Ollama's answer to /api/show."""
+    t = show.get("thinking")
+    if not isinstance(t, dict):   # an older template: Ollama only knows whether it can think
+        return ({"off": False, "on": True}, "on") if "thinking" in (show.get("capabilities") or []) else ({}, "")
+    values, out = t.get("values") or [], {}
+    if False in values:
+        out["off"] = False
+    out.update({k: k for k in ("low", "medium", "high") if k in values})
+    if any(k in values for k in ("max", "xhigh")):
+        out["max"] = "max" if "max" in values else "xhigh"
+    if True in values and set(out) <= {"off"}:
+        out["on"] = True
+    if set(out) == {"off"}:   # the model cannot think
+        return {}, ""
+    d = t.get("default")
+    return out, next((k for k, v in out.items() if v is d or (isinstance(d, str) and v == d)), "")
+
+
+def openai_think(value):
+    """An Ollama thinking value as its OpenAI-style API wants it (reasoning_effort)."""
+    return {False: "none", True: "high"}.get(value, value)
+
+
+def migrate_settings(s):
+    """Saved settings from before Worker-tænkning, when only a DeepSeek worker had a level ("cloud_effort")."""
+    s = dict(s or {})
+    old = s.pop("cloud_effort", None)
+    if old and not s.get("worker_effort"):
+        s["worker_effort"] = old
+    return s
+
+
+def pick_think(levels, want):
+    """The level of the model that is nearest the one the user wants (upwards when two are as near), or None."""
+    if not levels or want not in _THINK_ORDER:
+        return None
+    if "on" in levels:
+        return "off" if want == "off" and "off" in levels else "on"
+    i = _THINK_ORDER.index(want)
+    return min(levels, key=lambda k: (abs(_THINK_ORDER.index(k) - i), -_THINK_ORDER.index(k)))
+
+
 # ---------------------------------------------------------------- product work or repairs
 REPAIR_STREAK = 2   # so many repair milestones in a row give a warning
 _REPAIR_TITLE = re.compile(r"^\s*(?:M\d+\s*[–:-]\s*)?(?:ret|rettelser?|hærd)\b", re.I)

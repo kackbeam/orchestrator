@@ -17,7 +17,7 @@ import base64, argparse, datetime, json, os, re, shutil, subprocess, sys, tempfi
 from pathlib import Path
 import urllib.parse
 import craft_proxy, report_review, strata_server
-from orch_common import cloud_config, model_provider, CLOUD_PRESETS, FREE_PROVIDERS, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
+from orch_common import cloud_config, model_provider, CLOUD_PRESETS, FREE_PROVIDERS, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, think_levels, ollama_think_levels, openai_think, pick_think, migrate_settings, THINK_NAMES, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
 
 # ---------------------------------------------------------------- settings from the web page
 # The phone page's ⚙ tab saves <project>/.orch/settings.json. The `run` child reads it here,
@@ -27,9 +27,10 @@ from orch_common import cloud_config, model_provider, CLOUD_PRESETS, FREE_PROVID
 SETTINGS_ENV = {
     "dsh_model": "ORCH_DSH_MODEL", "hermes_model": "ORCH_HERMES_MODEL",
     "local_model": "ORCH_LOCAL_MODEL", "deepseek_model": "ORCH_DEEPSEEK_MODEL",
-    "cloud_model": "ORCH_CLOUD_MODEL", "cloud_effort": "ORCH_CLOUD_EFFORT",
+    "cloud_model": "ORCH_CLOUD_MODEL", "worker_effort": "ORCH_WORKER_EFFORT",
     "cloud_provider": "ORCH_CLOUD_PROVIDER", "nvidia_planner_model": "ORCH_NVIDIA_PLANNER_MODEL",
     "gemini_planner_model": "ORCH_GEMINI_PLANNER_MODEL",
+    "planner_effort": "ORCH_PLANNER_EFFORT",
     "claude_model": "ORCH_CLAUDE_MODEL", "claude_escalate": "ORCH_CLAUDE_ESCALATE_AFTER",
     "claude_worker_model": "ORCH_CLAUDE_WORKER_MODEL",
     "cloud_max": "ORCH_CLOUD_MAX", "review_milestone": "ORCH_REVIEW_MILESTONE",
@@ -93,6 +94,7 @@ def _apply_settings():
         return {}
     if not isinstance(s, dict):
         return {}
+    s = migrate_settings(s)
     for key, env in SETTINGS_ENV.items():
         v = s.get(key)
         if v not in (None, ""):
@@ -116,6 +118,8 @@ LOCAL_MODEL = os.environ.get("ORCH_LOCAL_MODEL", "qwen4-35b-64k:latest")
 OLLAMA = "http://127.0.0.1:11434/api/chat"
 # Plans carry full specs in every task prompt, and reasoning counts as output too.
 DEEPSEEK_MAX_TOKENS = int(os.environ.get("ORCH_DEEPSEEK_MAX_TOKENS", "131072"))
+# How much the planner thinks when it plans a milestone: "" (the model's own default) or a level in THINK_NAMES.
+PLANNER_EFFORT = os.environ.get("ORCH_PLANNER_EFFORT", "").strip().lower()
 TEST_TIMEOUT_MIN = 30
 # Test bridge: the sandboxed worker may ask the orchestrator to run the task's own
 # test outside the sandbox (browsers/emulators cannot start inside it). Only the
@@ -168,7 +172,8 @@ CLOUD_MAX = int(os.environ.get("ORCH_CLOUD_MAX", "4"))
 # by the worker at all.
 CLOUD_ONLY = os.environ.get("ORCH_CLOUD_ONLY", "").lower() in ("1", "true", "ja", "yes")
 CLOUD_CONTEXT = int(os.environ.get("ORCH_CLOUD_CONTEXT_K", "256")) * 1024
-CLOUD_EFFORT = os.environ.get("ORCH_CLOUD_EFFORT", "high")   # off | low | high | max
+# How much the worker thinks: "" (the model's own default) or a level in THINK_NAMES. ORCH_CLOUD_EFFORT is its old name.
+WORKER_EFFORT = (os.environ.get("ORCH_WORKER_EFFORT") or os.environ.get("ORCH_CLOUD_EFFORT") or "").strip().lower()
 CLOUD_LABEL = "DeepSeek"      # the cloud worker's provider name, set by start_cloud
 CLOUD_PROVIDER = "deepseek"   # deepseek | nvidia | gemini (the cloud worker only; planner and reviews stay on DeepSeek)
 CLOUD_PATCH = None
@@ -600,6 +605,14 @@ def start_test_reviewer(cloud_allowed):
         say(f"Test-review: {TEST_REVIEWER.label} ({TEST_REVIEWER.model}), gratis")
 
 
+def worker_effort(handed_on=False):
+    """The level the user chose for the worker. A task handed on to a stronger model (the cloud or Claude, when
+    another worker is chosen) is a hard one, so there the level can only turn the thinking up, not down."""
+    if WORKER_EFFORT not in THINK_NAMES or (handed_on and WORKER_EFFORT in ("off", "low", "medium")):
+        return ""
+    return WORKER_EFFORT
+
+
 def start_cloud(st, enabled):
     """Check the key, pick the model, start a live proxy to the cloud API, write the overlay."""
     global CLOUD, CLOUD_MODEL, CLOUD_PATCH, LIVE_CLOUD, CLOUD_LABEL, CLOUD_PROVIDER
@@ -644,8 +657,17 @@ def start_cloud(st, enabled):
             # Keep the API path prefix (NVIDIA NIM needs /v1/chat/completions) behind the proxy.
             base = LIVE_CLOUD.url + urllib.parse.urlsplit(cfg["base_url"]).path.rstrip("/")
         tmo = float(os.environ.get("ORCH_DSH_MODEL_TIMEOUT_MIN", "60"))
-        # dsh rejects reasoningEffort unless the model declares it; only DeepSeek uses the setting.
-        effort = CLOUD_EFFORT if cfg["is_deepseek"] else "off"
+        want, levels = worker_effort(not CLOUD_ONLY), think_levels(CLOUD_PROVIDER, CLOUD_MODEL)
+        level = think_value(levels, CLOUD_MODEL, want) if want else None
+        # dsh rejects reasoningEffort unless the model declares it: only DeepSeek's does. The others get the
+        # level from the proxy, and so does DeepSeek without thinking: dsh then says nothing, and it would think.
+        effort = "off"
+        if cfg["is_deepseek"]:
+            effort = {None: "high", "none": "off"}.get(level, level)
+        if level and effort == "off" and LIVE_CLOUD and not os.environ.get("ORCH_NO_LIVE"):
+            LIVE_CLOUD.extra = think_fields(level)
+        elif level and effort == "off":
+            say("  tænkning: niveauet kan kun sættes med live-visningen slået til")
         text = liveproxy.make_cloud_patch(user_patch, base, CLOUD_MODEL, tmo, CLOUD_CONTEXT, effort,
                                           key_env=cfg["key_env"], display_name=cfg["label"],
                                           max_tokens=cfg["max_tokens"])
@@ -657,7 +679,7 @@ def start_cloud(st, enabled):
         CLOUD_PATCH.write_text(text, encoding="utf-8")
         CLOUD = True
         start_reviews()
-        say(f"Cloud-worker: {CLOUD_MODEL} (tænkning: {CLOUD_EFFORT if CLOUD_PROVIDER == 'deepseek' else 'fra'}) via {CLOUD_LABEL} API (højst {CLOUD_MAX} ☁-opgaver pr. "
+        say(f"Cloud-worker: {CLOUD_MODEL} (tænkning: {THINK_NAMES.get(pick_think(levels, want), 'modellens standard')}) via {CLOUD_LABEL} API (højst {CLOUD_MAX} ☁-opgaver pr. "
             "milepæl + eskalering efter 2 lokale fejl; --no-cloud slår det fra)")
     except Exception as e:
         CLOUD = False
@@ -1034,7 +1056,7 @@ def claude_live_line(live, line):
     live.tick()
 
 
-def claude_cli_call(system, user, schema, timeout=600, model=None, live=True, on_result=None):
+def claude_cli_call(system, user, schema, timeout=600, model=None, live=True, on_result=None, effort=None):
     """One question to Claude through the Claude Code CLI (claude -p), which runs on the user's
     Claude subscription. No tools, no MCP, no session saved; the prompt goes in on stdin.
     Returns the parsed JSON answer, or raises RuntimeError. on_result gets Claude Code's whole result (tokens, model)."""
@@ -1044,7 +1066,7 @@ def claude_cli_call(system, user, schema, timeout=600, model=None, live=True, on
     with tempfile.TemporaryDirectory() as tmp:   # empty folder: no project files or CLAUDE.md
         cmd = ([exe, "-p", "--tools", "", "--no-session-persistence",
                 "--strict-mcp-config", "--json-schema", json.dumps(schema), "--system-prompt", system]
-               + (["--model", model] if model else []))
+               + (["--model", model] if model else []) + (["--effort", effort] if effort else []))
         kw = dict(stdin_text=user, cwd=tmp, env=claude_cli_env())
         if live and planner_live_on():   # the last line is the same result object as with plain json
             with PlannerLive(f"Claude {model or ''}".strip()) as live:
@@ -2507,6 +2529,23 @@ def claude_context(r, model=""):
     return {"used": used, "of": of, "model": name or model} if used and of else None
 
 
+def think_value(levels, model, want):
+    """What to send the model for the thinking level the user picked, or None when it has nothing to set.
+    A level the model does not have becomes its nearest one, and the log says so."""
+    level = pick_think(levels, want)
+    if level is None:
+        if want:
+            say(f"  tænkning: {model} har intet niveau at vælge, så den bruger sin egen standard")
+        return None
+    say(f"  tænkning: {THINK_NAMES[level]}" + ("" if level in (want, "on") else f" ({model} har ikke niveauet {THINK_NAMES.get(want, want)})"))
+    return levels[level]
+
+
+def think_fields(value):
+    """The request fields that set a thinking level in an OpenAI-style API."""
+    return value if isinstance(value, dict) else {"reasoning_effort": value}
+
+
 class ClaudePlanner:
     name = "claude"
 
@@ -2518,19 +2557,21 @@ class ClaudePlanner:
         self.cost = 0.0
         self.model = os.environ.get("ORCH_CLAUDE_MODEL", "").strip()   # "" = Claude Code's own default
 
-    def call(self, system, user, schema, effort="high"):
+    def call(self, system, user, schema, effort="high", think=""):
+        level = think_value(think_levels("claude", self.model), self.model or "Claude", think) if think else None
         # First the Claude Code CLI (the user's subscription, no API credit needed), then the API key
         try:
             say(f"  claude: via Claude Code (abonnement), model: {self.model or 'Claude Codes standard'}")
-            return claude_cli_call(system, user, schema, model=self.model or None,
+            return claude_cli_call(system, user, schema, model=self.model or None, effort=level,
+                                   timeout=1800 if level == "max" else 600,
                                    on_result=lambda r: setattr(self, "context", claude_context(r, self.model)))
         except Exception as e:
             say(f"  claude CLI kunne ikke svare ({str(e)[:160]}), prøver API-nøglen")
         try:
             with self.client.beta.messages.stream(
-                model=CLAUDE_MODEL, max_tokens=32000, system=system,
+                model=CLAUDE_MODEL, max_tokens=64000 if level == "max" else 32000, system=system,
                 betas=["server-side-fallback-2026-07-01"], fallbacks="default",
-                output_config={"effort": effort,
+                output_config={"effort": level or effort,
                                "format": {"type": "json_schema", "schema": schema}},
                 messages=[{"role": "user", "content": user}],
             ) as s:
@@ -2592,15 +2633,28 @@ def json_object(text):
     raise ValueError("intet JSON-objekt i svaret")
 
 
+def ollama_levels(model):
+    """The thinking levels a local model has, as Ollama reports them ({} when it does not answer)."""
+    req = urllib.request.Request(OLLAMA.replace("/api/chat", "/api/show"), json.dumps({"model": model}).encode(),
+                                 {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return ollama_think_levels(json.loads(r.read()))[0]
+    except (OSError, ValueError):
+        return {}
+
+
 class LocalPlanner:
     name = "local"
     model = LOCAL_MODEL
     num_ctx = 65536   # None = as the model itself declares
     options = {}      # more Ollama options
     timeout = 3600    # seconds without a word from the model
+    think = None      # Ollama's own value for the thinking level; None = the model's default
 
-    def call(self, system, user, schema, effort=None):
+    def call(self, system, user, schema, effort=None, think=""):
         last = None
+        self.think = think_value(ollama_levels(self.model), self.model, think) if think else None
         for _ in range(2):
             try:
                 out = self._once(system, user, schema)
@@ -2619,6 +2673,7 @@ class LocalPlanner:
     def _once(self, system, user, schema):
         out = ollama_chat({
             "model": self.model, "format": schema,
+            **({} if self.think is None else {"think": self.think}),
             "options": {**({"num_ctx": self.num_ctx} if self.num_ctx else {}), **self.options},
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": user}],
@@ -2734,6 +2789,7 @@ class DeepSeekPlanner:
     JSON_MODE = True   # send response_format=json_object (DeepSeek); other providers get the JSON from the prompt
     max_tokens = None  # set in __init__; None = DEEPSEEK_MAX_TOKENS
     ERROR_CHARS = 300  # of the API's error text
+    PROVIDER = "deepseek"
 
     def __init__(self):
         load_user_env("DEEPSEEK_API_KEY")
@@ -2800,7 +2856,8 @@ class DeepSeekPlanner:
                     return i
         return ids[0]
 
-    def call(self, system, user, schema, effort=None):
+    def call(self, system, user, schema, effort=None, think=""):
+        level = think_value(think_levels(self.PROVIDER, self.model), self.model, think) if think else None
         sys_msg = (system + "\n\nAnswer with one JSON object only (no markdown), matching "
                    "this JSON schema exactly:\n" + json.dumps(schema))
         if not self.JSON_MODE:
@@ -2812,7 +2869,18 @@ class DeepSeekPlanner:
                                  {"role": "user", "content": user}]}
             if self.JSON_MODE:
                 body["response_format"] = {"type": "json_object"}
-            out = self._chat(body)
+            extra = think_fields(level) if level else {}
+            body.update(extra)
+            if level == "max" and self.PROVIDER == "deepseek":   # the thinking counts as output (the API allows 384k)
+                body["max_tokens"] = max(body["max_tokens"], 262144)
+            try:
+                out = self._chat(body)
+            except RuntimeError as e:
+                if not level or not re.search(r" API 4(00|22):", str(e)):
+                    raise
+                say(f"  {self.label} afviste tænkeniveauet for {self.model}, så den bruger sin egen standard: {_short(str(e), 160)}")
+                level = None
+                out = self._chat({k: v for k, v in body.items() if k not in extra})
             u = out.get("usage", {})
             self.last_usage = u
             self.context = {"used": (u.get("prompt_tokens") or 0) + (u.get("completion_tokens") or 0),
@@ -2829,8 +2897,11 @@ class DeepSeekPlanner:
                 cost = f", ca. ${usd:.4f}"
             say(f"  {self.label.lower()}: {u.get('prompt_tokens')} ind / {u.get('completion_tokens')} ud tokens{cost}")
             if (out.get("choices") or [{}])[0].get("finish_reason") == "length":
-                say(f"  DeepSeek ramte loftet på {DEEPSEEK_MAX_TOKENS} output-tokens; svaret er skåret af "
+                say(f"  {self.label} ramte loftet på {body['max_tokens']} output-tokens; svaret er skåret af "
                     "(sæt ORCH_DEEPSEEK_MAX_TOKENS højere)")
+                if level:   # it may have thought until there was no room for the answer
+                    say("  næste forsøg bruger modellens egen standard for tænkning")
+                    level = None
             try:
                 data = json_object(out["choices"][0]["message"]["content"])
                 if not isinstance(data, dict):
@@ -3428,6 +3499,9 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
                "--usage-file", str(log(".usage.json"))]
         if os.environ.get("ORCH_HERMES_MODEL"):
             cmd += ["-m", os.environ["ORCH_HERMES_MODEL"]]
+            level = local_level() if worker_effort() else None
+            if level:
+                cmd += ["--reasoning", level]
     else:
         # --json: stdout becomes an NDJSON event stream (session, status, text,
         # thinking, tool_call, tool_result, final/error) that we show live.
@@ -3641,6 +3715,9 @@ def run_claude_worker(st, task, prompt, log):
         cmd += ["--mcp-config", craft_proxy.claude_config(st.proj)]
     if model:
         cmd += ["--model", model]
+    want = worker_effort(WORKER != "claude")
+    if want:
+        cmd += ["--effort", think_value(think_levels("claude", model), claude_worker_label(), want)]
     final, rate, last = {}, {}, {"t": time.time()}
     live_f = log(".live.txt")
     live_f.write_text(f"Live: {task['id']} forsøg {n} 🟠 Claude Code\n", encoding="utf-8")
@@ -3775,6 +3852,14 @@ def on_strata():
     return WORKER == "dsh" and strata_server.is_strata(worker_model_name())
 
 
+def local_level():
+    """The chosen thinking level in the words of the local worker model's server, or None."""
+    m = worker_model_name()
+    levels = think_levels("strata", m.removesuffix(":latest")) if on_strata() else ollama_levels(m)
+    v = think_value(levels, m, worker_effort())
+    return None if v is None else openai_think(v)
+
+
 def start_live(st):
     """Start the live proxy and write the dsh overlay that routes dsh through it. A model on Strata needs the
     overlay also without the live view: the user's own profile only knows Ollama."""
@@ -3798,6 +3883,8 @@ def start_live(st):
         if not no_live:
             LIVE = liveproxy.LiveProxy(strata_server.URL, server) if strata else liveproxy.LiveProxy()
             LIVE.inject = live_tip
+            level = local_level() if worker_effort() and not CLOUD_ONLY else None
+            LIVE.extra = think_fields(level) if level else None
         st.logs.mkdir(parents=True, exist_ok=True)
         LIVE_PATCH = st.logs / "dsh-live.patch.yml"
         tmo = float(os.environ.get("ORCH_DSH_MODEL_TIMEOUT_MIN", "60"))
@@ -4395,7 +4482,8 @@ debugging across many files or layers, subtle binary/format/protocol reasoning, 
 design that the later tasks build on. Everything else gets "worker": "local". The cloud
 worker has the same tools, sandbox and task-size limits. Tasks the local model fails
 twice are moved to the cloud automatically, so do not mark tasks "cloud" just in case."""
-    plan = pcall(planner, "planlægning af næste milepæl", system, user, PLAN_SCHEMA, effort="high")
+    plan = pcall(planner, "planlægning af næste milepæl", system, user, PLAN_SCHEMA, effort="high",
+                 **({"think": PLANNER_EFFORT} if PLANNER_EFFORT in THINK_NAMES else {}))
     if plan["goal_complete"] and not any(x.get("status") == "waiting" for x in wishes_load()):
         return None
     clouds = 0

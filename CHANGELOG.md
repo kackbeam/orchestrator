@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The bar with Kørsel, Modeller og test, System and Alle on ⚙ is easier to find.** It now has a blue tint, a border and a shadow.
+- **Change the goal, or add to it, on the Plan tab.** The goal card has the button **✏️ Ret eller tilføj**, so a new project's goal
+  can be put right before the first start. It also works later, while the project is stopped; the change counts from the next
+  milestone that is planned. Text you have not saved is kept if the sheet closes by accident.
 - **The planner's tip goes straight to the worker.** Ask for a tip on the page, and it is sent as soon as it is ready, also when the
   sheet is closed. You can take it back until the worker has seen it. A tip that is not about the coding is only shown to you.
 - **Strata as local worker.** [Strata](https://github.com/Niko1221/Strata) runs Qwen4 35B about twice as fast as Ollama on a 16 GB
