@@ -465,7 +465,7 @@ kort grund, aldrig kode.
 - **Testen kører uden for modellen.** Workeren kan ikke selv erklære en opgave bestået.
 - **Snyd-vagt før commit.** Orchestratoren stopper, hvis:
   - en testfil er ændret uden at stå i opgavens filer (også `*.test.*`, `*.spec.*`,
-    `__tests__/`, `*_test.go`, `*Test.cs` og lignende), eller en testfil er slettet – også en,
+    `__tests__/`, `*_test.go`, `*Test.cs` og lignende), eller en testfil er slettet eller omdøbt væk – også en,
     opgaven selv nævner, som dommeren kan godkende
   - en test er slået fra eller intet tjekker, eller et testscript mister alle sine tjek, fx
     `pytest.skip`, `xit`, `@Disabled`, `t.Skip()` eller `assert True` (et betinget skip som
