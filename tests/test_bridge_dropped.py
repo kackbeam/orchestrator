@@ -1,6 +1,7 @@
 """A test the worker has given up on: it is stopped when a new one is ordered, so the new one does not wait behind it.
+Also when the final check may reuse the worker's passing test.
 Real processes: the helper script the worker runs, the bridge's thread and the task's test."""
-import os, subprocess, sys, time, unittest
+import json, os, subprocess, sys, time, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -102,6 +103,68 @@ class Dropped(Project):
         self.assertIn("den langsomme", first.communicate(timeout=30)[0])
         self.assertIn("den nye", second.communicate(timeout=30)[0])
         self.assertEqual(self.bridge.runs, 2)
+
+
+class Reuse(Project):
+    """The final check may only reuse a passing run of the files as they are now."""
+
+    def final(self, during=None, after=None):
+        """The worker's test passes; files may change while it runs or after it: how often the final check runs it."""
+        ran = []
+
+        def run(st, task, tag, cancel=None):
+            ran.append(tag)
+            if during and tag != "test":
+                during()
+            return True, "output"
+        b = o.TestBridge(self.st, self.task)
+        b.dir.mkdir(exist_ok=True)
+        with mock.patch.object(o, "exec_test", run), mock.patch.object(o, "LAST_BRIDGE_PASS", None), \
+                mock.patch.object(o, "TEST_REVIEWER", None), mock.patch.object(o, "REVIEWER", None):
+            b._answer("r")
+            if after:
+                after()
+            self.assertEqual(o.run_test(self.st, self.task), (True, "output"))
+        return ran.count("test")
+
+    def test_the_same_files_are_not_tested_twice(self):
+        self.assertEqual(self.final(), 0)
+
+    def meanwhile(self, name, args):
+        """The worker uses a tool, and a file changes, while the test runs."""
+        def both():
+            o.worker_acts(name, args)
+            self.write_test("print(2)")
+        return self.final(during=both)
+
+    def test_an_edit_while_the_test_ran_is_tested(self):
+        self.assertEqual(self.meanwhile("edit", {"file_path": "app.py"}), 1)
+        self.assertEqual(self.final(during=lambda: (o.say_agent("subagent agent-1 ▸ write: app.py"), self.write_test("print(4)"))), 1)
+
+    def test_what_the_test_itself_writes_costs_no_extra_run(self):
+        self.assertEqual(self.final(during=lambda: self.write_test("print(5)")), 0)
+        for n, (name, args) in enumerate((("job_output", {"job_id": "x"}), ("wait_agent", {}), ("read", {"file_path": "a"}),
+                                          ("pwsh", {"command": "python .orch\\logs\\bridge\\koer_test.py --vent ab12"}))):
+            with self.subTest(name):
+                self.write_test(f"print({n})")
+                self.assertEqual(self.meanwhile(name, args), 0)
+
+    def test_an_order_with_more_in_it_counts(self):
+        self.assertEqual(self.meanwhile("pwsh", {"command": "python koer_test.py; Set-Content app.py x"}), 1)
+
+    def test_the_workers_steps_are_counted(self):
+        events = [json.dumps({"type": "tool_call", "tool": t, "input": i}) + "\n" for t, i in (
+            ("read", {"file_path": "a"}), ("edit", {"file_path": "a"}), ("pwsh", {"command": "git status"}))]
+        before = o.WORKER_ACTS
+        o.follow_events(events, self.root / "events.jsonl", {})
+        self.assertEqual(o.WORKER_ACTS - before, 2)
+
+    def test_an_edit_after_the_test_is_tested(self):
+        self.assertEqual(self.final(after=lambda: self.write_test("print(3)")), 1)
+
+    def test_when_git_cannot_tell_it_is_tested(self):
+        with mock.patch.object(o, "tree_fingerprint", return_value=None):
+            self.assertEqual(self.final(), 1)
 
 
 class NoGuess(Project):

@@ -93,7 +93,8 @@ They map to `ORCH_*` environment variables (`SETTINGS_ENV` in `orchestrator.py`)
   behind it (7 min once). `koer_test.py` now gives a sign of life (`alive-<id>.txt`); a test nobody waits for is stopped when a new
   one is ordered, or answers the new order if the files are the same (`TestBridge._dropped`). Without a new order it runs on:
   the worker may still fetch it with `--vent`.
-- A test run by the worker that passed is reused by the final check when nothing changed (`ORCH_TEST_REUSE=0` turns it off).
+- A test run by the worker that passed is reused by the final check when nothing changed, and the worker did not
+  change files while it ran (`worker_acts`; files the test itself writes do not count). `ORCH_TEST_REUSE=0` turns it off.
 
 ## The user
 

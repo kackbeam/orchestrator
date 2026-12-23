@@ -4295,6 +4295,9 @@ def run_claude_worker(st, task, prompt, log):
 def say_agent(text):
     """What a subagent does, from the live proxy: dsh's own events only tell that it was started."""
     say(f"    🧩 {text}")
+    m = re.match(r"subagent \S+ ▸ ([\w-]+)", text)
+    if m:
+        worker_acts(m[1])
 
 
 def worker_writing():
@@ -4536,6 +4539,21 @@ def loop_abort_after():
         return 8
 
 
+# Counts the worker's steps (and its subagents') that may change files, so a test run can see whether there were any
+# meanwhile. A tool that is not known here counts. Not seen: a job of its own, started before the test, that writes files.
+WORKER_ACTS = 0
+_ONLY_LOOKS = {"read", "grep", "glob", "ls", "list", "job_output", "wait_agent", "list_agents", "todo"}
+_ONLY_TESTS = re.compile(r"\s*python[\w.]*\s+\"?[^\s\";|&]*koer_test\.py\"?(\s+--vent\s+\w+)?\s*")
+
+
+def worker_acts(name, args=None):
+    """Count a tool call unless it only reads, waits or orders the test."""
+    global WORKER_ACTS
+    cmd = args.get("command") if isinstance(args, dict) else None
+    if name.lower() not in _ONLY_LOOKS and not (isinstance(cmd, str) and _ONLY_TESTS.fullmatch(cmd)):
+        WORKER_ACTS += 1
+
+
 def follow_events(stream, path, final):
     """Read dsh --json events, keep them in a log, print a short live view.
 
@@ -4571,6 +4589,7 @@ def follow_events(stream, path, final):
             elif t == "tool_call":
                 name = ev.get("tool") or ev.get("name") or "værktøj"
                 args = ev.get("input", ev.get("arguments", ""))
+                worker_acts(name, args)
                 say(f"    ▸ {name}: {_args_summary(args)}{ctx}")
                 sig = json.dumps([name, args], sort_keys=True, default=str)
                 before = final.get("_rep", 0)
@@ -4680,7 +4699,9 @@ def test_script(test):
 
 
 # The worker's last passing bridge run: (task id, attempt, tree fingerprint, log tag, output).
-# If nothing in the project changed since, the final test reuses it instead of running again.
+# If nothing in the project changed since, the final test reuses it instead of running again. The fingerprint is
+# None when files changed while the test ran and the worker did more than wait: it may have edited what the test had
+# already used. Files changed while it only waited were written by the test itself.
 LAST_BRIDGE_PASS = None
 
 
@@ -4722,6 +4743,8 @@ def run_test(st, task):
                 pass
             say(f"    genbruger workerens beståede testkørsel ({lb[3]}): intet er ændret siden")
             return True, lb[4]
+        if not lb[2]:
+            say("    workerens beståede testkørsel genbruges ikke: workeren kan have ændret filer, mens den kørte")
     return exec_test(st, task, "test")
 
 
@@ -5073,13 +5096,14 @@ class TestBridge:
                             "Afslut opgaven, og skriv i RESULTAT, hvad testen sidst viste.")
         else:
             say(f"    ⇄ worker bad om testkørsel uden sandkasse (#{self.runs})")
-            self.tree = tree_fingerprint(self.st)
+            self.tree, acts = tree_fingerprint(self.st), WORKER_ACTS
             try:
                 ok, out = exec_test(self.st, self.task, f"bridge{self.runs}", cancel)
             except Exception as e:   # never let the bridge thread die silently
                 ok, out = False, f"orchestratoren kunne ikke køre testen: {e}"
             global LAST_BRIDGE_PASS
-            LAST_BRIDGE_PASS = ((self.task["id"], self.task.get("attempts", 0), tree_fingerprint(self.st),
+            after = tree_fingerprint(self.st) if ok else None
+            LAST_BRIDGE_PASS = ((self.task["id"], self.task.get("attempts", 0), after if after == self.tree or acts == WORKER_ACTS else None,
                                  f"bridge{self.runs}", out) if ok else None)
             code = 0 if ok else 1
             if dropped:
