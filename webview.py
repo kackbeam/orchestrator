@@ -4525,12 +4525,14 @@ footer .sp{flex:1}
 #note[hidden]{display:none} #note small{margin-left:8px;font-weight:400;font-size:12px;color:#c9b56a;white-space:nowrap}
 #foot{display:flex;flex-wrap:wrap;gap:5px;min-width:0}
 footer #pause{white-space:nowrap;flex:none}
-/* phone: the few chips may take two rows beside the buttons, so none of them is hidden */
+#fbtn{display:flex;gap:8px;align-items:center;flex:none}
+/* phone: the chips stand beside the buttons when there is room for them on one line, else on a line of their own above */
 @media (max-width:640px){
   footer{padding:6px 8px;padding-bottom:max(6px,env(safe-area-inset-bottom));gap:6px}
   footer .sp{display:none}
-  #foot{flex:1;gap:3px 5px}
-  footer{flex-wrap:wrap} #note{order:-1;flex:0 0 100%;font-size:14px}
+  #foot{flex:1 0 auto;max-width:100%;gap:3px 5px}
+  #fbtn{gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:100%}
+  footer{flex-wrap:wrap;justify-content:flex-end} #note{order:-1;flex:0 0 100%;font-size:14px}
   footer #pause{padding:8px 11px;font-size:13.5px}
 }
 /* wide screens: keep reading width sane instead of stretching cards across the monitor */
@@ -5222,7 +5224,7 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
       <button class="pri" id="setsave" disabled>Gem</button></div></div></div>
   <button id="jump">↓ nyeste</button>
 </main>
-<footer><div id="foot">–</div><button id="note" type="button" hidden></button><span class="sp"></span><button id="wishb" title="Ønsk en ny funktion: planlæggeren tager den med i næste milepæl">💡 Ønske</button><button id="tipb" title="Send en besked til workeren">📝 Tip</button><button class="warn" id="pause">⏸ Pause</button><button class="warn" id="kill" style="display:none">⛔ Nødstop</button></footer>
+<footer><div id="foot">–</div><button id="note" type="button" hidden></button><span class="sp"></span><div id="fbtn"><button id="wishb" title="Ønsk en ny funktion: planlæggeren tager den med i næste milepæl">💡 Ønske</button><button id="tipb" title="Send en besked til workeren">📝 Tip</button><button class="warn" id="pause">⏸ Pause</button><button class="warn" id="kill" style="display:none">⛔ Nødstop</button></div></footer>
 <div id="toast"></div>
 <div id="mback"></div>
 <div id="gsheet"><span class="qgrab"></span><div class="mh"><b id="gtitle"></b><button id="gclose">✕</button></div><div id="gbody"></div></div>
@@ -5300,7 +5302,7 @@ function toolRow0(line, id){
   } else txt = relp(m[2]);
   if (a && a.command && a.description) return tdet(lrow("k-tool" + (id ? " k-pend" : ""), "", ic,
     `<span class="tag ${toolCls(name)}">${esc(name)}</span>${esc(a.description)}<span class="cmd">${esc(String(a.command).split("\n")[0])}</span>`, id), a, id);
-  return tdet(lrow("k-tool mono" + (id ? " k-pend" : ""), "", ic, `<span class="tag ${toolCls(name)}">${esc(name)}</span>${esc(txt)}`, id), a, id);
+  return tdet(lrow("k-tool mono" + (id ? " k-pend" : ""), "", ic, `<span class="tag ${toolCls(name)}">${esc(toolName(name))}</span>${esc(txt)}`, id), a, id);
 }
 function clip(s, n){ const L = String(s).split("\n"); return [L.slice(0, n), L.length - n]; }
 function tdet(row, a, id){   // tap a finished tool call to see what it did
@@ -5434,7 +5436,7 @@ function hdoing(tag, txt){
   if (/^(fetch|web)/.test(tag)) return "Slår noget op på nettet";
   if (/^(todo|task)$/.test(tag)) return "Holder styr på sin huskeliste";
   if (/^subagent/.test(tag)) return "Sender en subagent af sted";
-  if (tag === "wait_agent") return "Venter på sin subagent";
+  if (tag === "wait_agent" || tag === "venter") return "Holder pause og venter";
   if (/^job_/.test(tag)) return /output|status|wait/.test(tag) ? "Venter på et baggrundsjob" : "Styrer et baggrundsjob";
   if (/^(pwsh|powershell|bash|shell)$/.test(tag)) {
     if (/koer_test|bridge/i.test(t)) return "Beder om en testkørsel";
@@ -6196,7 +6198,9 @@ function verReload(){
 const ROOT = @@ROOT@@;   // the project folder; stripped from paths so lines stay short
 const TOOLICON = {pwsh:"💻", powershell:"💻", bash:"💻", shell:"💻", read:"📖", edit:"✏️", write:"📝",
   grep:"🔍", glob:"🗂️", ls:"🗂️", list:"🗂️", fetch:"🌐", web:"🌐", task:"🧩", todo:"📋",
-  subagent:"🧩", subagent_fork:"🧩", wait_agent:"🧩", list_agents:"🧩"};
+  subagent:"🧩", subagent_fork:"🧩", wait_agent:"⏳", list_agents:"🧩"};
+// The worker also uses wait_agent as a plain pause, e.g. while a test runs, so it must not look like a subagent at work.
+function toolName(name){ return name === "wait_agent" ? "venter" : name; }
 // Ghidra and REA in a reverse engineering project get their own mark. The worker reaches Ghidra through
 // tools\ghidra.py and REA through its finished overview, so both would otherwise look like any pwsh or read.
 function reTool(name, txt){
@@ -6210,7 +6214,7 @@ function reTool(name, txt){
 function kind(t){
   let m, re;
   if ((m = t.match(/^▸\s*([\w.-]+):\s?([\s\S]*)$/)))
-    return (re = reTool(m[1], m[2])) ? {i: re.i, c: "k-tool mono", tag: re.tag, t: re.t} : {i: TOOLICON[m[1].toLowerCase()] || "🔧", c: "k-tool mono", tag: m[1], t: m[2]};
+    return (re = reTool(m[1], m[2])) ? {i: re.i, c: "k-tool mono", tag: re.tag, t: re.t} : {i: TOOLICON[m[1].toLowerCase()] || "🔧", c: "k-tool mono", tag: toolName(m[1]), t: m[2]};
   // a subagent: its start and answer, or one of its own tool calls ("🧩 subagent agent-1 ▸ read: a.py")
   if ((m = t.match(/^🧩\s*subagent (\S+) ▸ ([\w.-]+): ?([\s\S]*)$/u))) return {i:"", c:"k-agent k-astep mono", who:m[1], tag:m[2], t:m[3]};
   if ((m = t.match(/^🧩\s*(?:subagent (\S+?)(:?) )?([\s\S]*)$/u))) return {i:"🧩", c:"k-agent", who:m[1], t:m[3]};

@@ -14,7 +14,7 @@ class ToolMarkTest(unittest.TestCase):
     def js(self, expression, *values):
         page = check.page_script((ROOT / "webview.py").read_text(encoding="utf-8"))
         parts = [re.search(rf"^{start}.*?^{end}", page, re.S | re.M)[0] for start, end in (
-            ("const TOOLICON", r"  subagent:[^\n]*"), (r"function reTool\(", "}"), (r"function kind\(", "}"),
+            ("const TOOLICON", r"  subagent:[^\n]*"), (r"function toolName\(", ""), (r"function reTool\(", "}"), (r"function kind\(", "}"),
             (r"function toolCls\(", "}"), ("const HDOC", r"function hdoing\(.*?^}"))]
         code = "\n".join(parts) + f"\nconsole.log(JSON.stringify({json.dumps(values)}.map(v => {expression})));"
         r = subprocess.run([NODE, "-"], input=code, capture_output=True, text=True, encoding="utf-8", timeout=30)
@@ -52,7 +52,11 @@ class ToolMarkTest(unittest.TestCase):
                                  "🧩 subagent agent-1 ▸ read: src/a.py", "🧩 subagent kigger færdig (0:12 min): a ▸ b: c", "🧩 subagent agent-1: modelkaldet blev afbrudt"),
                          [["🧩", "", "subagent", "Find X"], ["🧩", "agent-1", "", "startet: Find X"], ["", "agent-1", "read", "src/a.py"],
                           ["🧩", "kigger", "", "færdig (0:12 min): a ▸ b: c"], ["🧩", "agent-1", "", "modelkaldet blev afbrudt"]])
-        self.assertEqual(self.js("hdoing(v, '')", "subagent", "wait_agent"), ["Sender en subagent af sted", "Venter på sin subagent"])
+        self.assertEqual(self.js("hdoing(v, '')", "subagent"), ["Sender en subagent af sted"])
+
+    def test_a_pause_does_not_look_like_a_subagent(self):
+        self.assertEqual(self.log("▸ wait_agent: op til 120 s"), [("⏳", "venter", "op til 120 s")])
+        self.assertEqual(self.js("hdoing(v, '')", "wait_agent", "venter"), ["Holder pause og venter"] * 2)
 
 
 if __name__ == "__main__":
