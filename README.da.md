@@ -292,7 +292,8 @@ viser alle projekter.
   "Kører tests", "Venter på et baggrundsjob" …). Med et lille sjovt ord ved siden af, tid,
   kontekstforbrug og milepælens fremskridt. Venter workeren på et værktøj med en tidsgrænse,
   fyldes en bjælke op med et ur, fx ⏳ 3:12 / 10:00. Kører en test uden for sandkassen, står
-  det øverst i statusrubrikken med testens navn og et ur, fx 🧪 … · ⏱ 3:12. Når testen er
+  der øverst i statusrubrikken **🧪 Tester** med et ur, fx 🧪 Tester · ⏱ 3:12; testens navn
+  står, når musen er over. Når testen er
   slut, står ✔ Test bestod eller ✘ Test fejlede samme sted i 15 sekunder. Øverst ved siden af
   projektnavnet viser to små mærker planlæggeren og den worker, der kører den aktuelle opgave,
   fx 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B. Tryk på et mærke for at skifte planlægger eller

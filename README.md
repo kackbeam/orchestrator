@@ -294,8 +294,9 @@ running and shows all projects. The interface is in Danish.
   call in the current turn; otherwise what it is doing in plain words ("Retter kode" – fixing
   code, "Kører tests" – running tests, "Venter på et baggrundsjob" – waiting on a background
   job …). With a small playful word next to it, time, context use and milestone progress. When the worker waits on a tool with a time limit, a bar fills up with a clock,
-  e.g. ⏳ 3:12 / 10:00. While a test runs outside the sandbox, it is shown at the top of the
-  status card with the test's name and a clock, e.g. 🧪 … · ⏱ 3:12. When the test is done,
+  e.g. ⏳ 3:12 / 10:00. While a test runs outside the sandbox, the top of the status card
+  shows **🧪 Tester** (testing) with a clock, e.g. 🧪 Tester · ⏱ 3:12; the test's name is on
+  hover. When the test is done,
   ✔ Test bestod or ✘ Test fejlede (test passed / failed) is shown there for 15 seconds. At the
   top, next to the project name, two small pills show the planner and the worker on the current
   task, e.g. 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B. Tap a pill to switch planner or
