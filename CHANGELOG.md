@@ -6,6 +6,8 @@
   and the header stays in view while a long answer scrolls past it.
 - **Qwen4 35B reads images, and now videos too.** The worker's image tool uses `qwen4-35b` in place of `qwen2.5vl:7b`; a video
   is read as 8 frames, without sound. An already loaded Qwen4 is used as it is, and Strata frees the graphics card meanwhile.
+- **A used-up quota (429) now moves the task to another model.** The error was missed when the worker had already answered or
+  changed files, and the attempt counted against the task. It now goes to another model of the pool, else to DeepSeek.
 - **The tool call was often missing from the Live card header.** It was only set on the last card of each piece of text read.
 - **Choose the vision model.** A card on the Orchestrator tab switches between Qwen4 35B and `qwen2.5vl:7b` for all projects.
 - **A tab for the worker reviews.** »⭐ Reviews« shows each model's average grade and every review across the projects, newest

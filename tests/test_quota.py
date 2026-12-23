@@ -1,0 +1,58 @@
+"""A cloud model whose quota is used up (HTTP 429): it is seen, and the task moves on to another model."""
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import orchestrator as o
+
+QUOTA = '429 [{"error":{"code":429,"message":"You exceeded your current quota"}}]'
+
+
+class Quota(unittest.TestCase):
+    def events(self, *events):
+        final = {}
+        lines = [json.dumps(e) for e in events]
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(o, "say"):
+            o.follow_events(iter(lines), Path(d) / "events.jsonl", final)
+        return final
+
+    def test_the_final_events_reason_is_read(self):
+        final = self.events({"type": "text", "text": "Jeg retter filen."},
+                            {"type": "final", "reason": {"kind": "error", "error": {"message": QUOTA}}})
+        self.assertIn("429", final["quota"])
+        self.assertIn("429", final["error"])          # the pool pauses the model
+        self.assertEqual(final["answer"], "Jeg retter filen.")
+
+    def test_other_endings_are_no_quota_error(self):
+        for reason in ("done", None, {"kind": "completed"}, {"kind": "error", "error": {"message": "tool crashed"}}):
+            final = self.events({"type": "text", "text": "HTTP 429 er håndteret i koden"}, {"type": "final", "reason": reason})
+            self.assertNotIn("quota", final)
+
+    def move(self, pool, pick, fallback, **env):
+        with mock.patch.object(o, "cloud_pool", return_value=pool), mock.patch.object(o, "mark_cloud_down") as down, \
+             mock.patch.object(o, "pick_cloud", return_value=(pick, [])), mock.patch.dict(os.environ, env), \
+             mock.patch.object(o, "cloud_fallback", return_value=fallback) as back:
+            if not env:
+                os.environ.pop("ORCH_NO_FALLBACK", None)
+            return o.leave_quota_cloud(SimpleNamespace(), QUOTA), down, back
+
+    def test_the_pool_is_used_before_deepseek(self):
+        moved, down, back = self.move([1], ("gemini", "other", "why"), True)
+        self.assertTrue(moved)
+        down.assert_called_once()
+        back.assert_not_called()
+
+    def test_without_another_model_it_is_deepseek_or_nothing(self):
+        self.assertTrue(self.move([], None, True)[0])
+        self.assertFalse(self.move([1], None, False)[0])
+        self.assertFalse(self.move([], None, True, ORCH_NO_FALLBACK="1")[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

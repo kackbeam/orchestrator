@@ -3741,6 +3741,11 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
             pass
     result = read(log(".out.txt"))
     errtxt = read(log(".err.txt"))
+    no_answer = not result.strip()
+    if no_answer and "dsh: QUOTA:" in errtxt:
+        final.setdefault("quota", _short(errtxt.split("dsh: QUOTA:", 1)[1], 300))
+    if final.get("quota"):
+        task["_quota"] = final["quota"]
     if final.get("error"):
         result += f"\n(worker-fejl: {final['error']})"
     if final.get("loop_abort"):
@@ -3751,8 +3756,8 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
                    f"brug resultatet du fik, eller prøv en anden fremgangsmåde.)")
         if final.get("loop_review"):
             result += f"\n(Vagtens review: {final['loop_review']})"
-    if not result.strip():
-        result = "(intet svar fra worker)\n" + tail(errtxt, 15, 1500)
+    if not result.strip() or (no_answer and final.get("quota")):
+        result = "(intet svar fra worker)\n" + tail(errtxt, 15, 1500) + ("\n" + result.strip() if result.strip() else "")
     if final.get("slow_cloud"):
         task["_slow_cloud"] = final["slow_cloud"]
     if final.get("timed_out"):
@@ -4297,6 +4302,11 @@ def follow_events(stream, path, final):
                 final["answer"] = (ev.get("text") or ev.get("answer") or ev.get("message")
                                    or ev.get("output") or "")
                 final["reason"] = ev.get("reason")
+                why = final["reason"].get("error") if isinstance(final["reason"], dict) else None
+                why = str(why.get("message") or why) if isinstance(why, dict) else str(why or "")
+                if QUOTA_RE.search(why):
+                    final["error"] = final["quota"] = _short(why, 300)
+                    say(f"    ✘ kvoten er brugt op: {final['quota']}")
             elif t == "error":
                 final["error"] = _short(ev.get("message") or ev, 300)
                 say(f"    ✘ worker-fejl: {final['error']}")
@@ -5205,6 +5215,23 @@ def review_failure(st, planner, m, task, result, test_out):
 INFRA_RE = re.compile(r"SERVER: 5\d\d|SERVER: 429|(?:Ollama|Strata) ikke tilg|ECONNREFUSED|WinError 10061|"
                       r"fetch failed|intet svar fra (?:Claude-)?worker|DEGRADED|Function not found|"
                       r"Gateway Time-?out|Service Unavailable|Too Many Requests", re.I)
+# The provider refuses more calls (Gemini's free tier allows few per day). dsh says so in the reason of its
+# final event, not in an error event, and the worker may already have changed files when it happens.
+QUOTA_RE = re.compile(r"\b429\b|RESOURCE_EXHAUSTED|exceeded your current quota|Too Many Requests", re.I)
+
+
+def leave_quota_cloud(st, why):
+    """The cloud model's quota is used up: is there another one for the next attempt? Another model of the
+    pool (choose_cloud takes it, this one is marked down), else DeepSeek."""
+    if os.environ.get("ORCH_NO_FALLBACK"):
+        return False
+    if cloud_pool():
+        mark_cloud_down(st, CLOUD_PROVIDER, CLOUD_MODEL, why)
+        if pick_cloud((CLOUD_PROVIDER, CLOUD_MODEL))[0]:
+            return True
+    return cloud_fallback(st, why)
+
+
 CLOUD_INFRA_STREAK = 0   # cloud attempts in a row that never got going
 CLOUD_FELL_BACK = False  # switched from NVIDIA or Gemini to DeepSeek in this run
 INFRA_MAX = 3   # infrastructure retries per task before it counts as a normal failure
@@ -5311,6 +5338,18 @@ def execute_task(st, planner, m, task):
             if has_changes(st, base):
                 resume = ("Et forsøg blev afbrudt undervejs, fordi grænsen for Claude-abonnementet var nået. "
                           "Dets ucommittede ændringer ligger i projektet (git status/diff): fortsæt derfra.")
+            continue
+        quota = task.pop("_quota", "")
+        if quota and on_cloud and task.get("_quota_moves", 0) < INFRA_MAX and leave_quota_cloud(st, quota):
+            task["attempts"] -= 1   # the service's fault: not an attempt
+            task["in_progress"] = False
+            task["_quota_moves"] = task.get("_quota_moves", 0) + 1
+            runs[-1]["t1"] = round(time.time())
+            st.save()
+            say("  ☁ kvoten er brugt op: forsøget tæller ikke, og opgaven går videre på en anden model")
+            if has_changes(st, base):
+                resume = ("Et forsøg blev afbrudt undervejs, fordi modellens kvote var brugt op. Dets ucommittede "
+                          "ændringer ligger i projektet (git status/diff): fortsæt derfra.")
             continue
         slow = task.pop("_slow_cloud", "")
         if slow:   # the model service's fault: not an attempt
