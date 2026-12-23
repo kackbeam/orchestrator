@@ -3782,7 +3782,8 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #hnow .bar.hi i{background:linear-gradient(90deg,#e0b44a,#f0cf73)} #hnow .bar.max i{background:linear-gradient(90deg,#e06a6a,#ff9b9b)}
 #hnow .hdo{margin-top:7px;font-size:15.5px;line-height:1.35;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0}
 #hnow .hdo:empty,#hnow .hact:empty,#hnow .hwhim:empty{display:none}
-#hnow .hact{color:#dfe5ec;font-weight:600}
+/* a long command is cut off with "…" instead of running out of the card and under the gauges */
+#hnow .hact{color:#dfe5ec;font-weight:600;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #hnow .hact .k-tool{display:inline}
 #hnow .hact .tag{display:inline-block;min-width:3.4em;margin-right:7px;padding:0 6px;border-radius:6px;background:#1f2a38;color:var(--blue);font-weight:600;text-align:center}
 #hnow .hact .tag.t-read{background:#1c2a3b;color:#8fc1ff} #hnow .hact .tag.t-edit{background:#33290f;color:#f0c66b}
