@@ -69,6 +69,13 @@ class Events(unittest.TestCase):
         self.assertIn("Free usage exceeded", limit.stalled())
         self.assertAlmostEqual(limit.until, time.time() + 7200, delta=30)
 
+    def test_the_free_limit_tells_when_it_opens(self):
+        # as OpenCode wrote it on 23 December 2026
+        f, _, _ = self.follow({"type": "error", "error": {"type": "provider.free-limit", "message": "Free usage limit reached.", "status": 429,
+                                                          "retryAfterMs": 4011000}})
+        self.assertIn("Free usage limit", f.down)
+        self.assertAlmostEqual(f.until, time.time() + 4011, delta=30)
+
     def test_silence_stops_the_attempt_later_inside_a_step(self):
         for in_step, minutes in ((False, oc.SILENT_MIN), (True, oc.SILENT_STEP_MIN)):
             f = oc.Follower()

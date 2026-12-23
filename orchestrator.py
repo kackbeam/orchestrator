@@ -17,7 +17,7 @@ import base64, argparse, datetime, json, os, re, shutil, subprocess, sys, tempfi
 from pathlib import Path
 import urllib.parse
 import craft_proxy, opencode_worker, report_review
-from orch_common import cloud_config, CLOUD_PRESETS, FREE_PROVIDERS, MODEL_CONTEXT_K, OPENCODE_DEFAULT, WORKER_RULES, parse_cloud_pool, bench_score, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
+from orch_common import cloud_config, CLOUD_PRESETS, FREE_PROVIDERS, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
 
 # ---------------------------------------------------------------- settings from the web page
 # The phone page's ⚙ tab saves <project>/.orch/settings.json. The `run` child reads it here,
@@ -2852,35 +2852,6 @@ class GeminiPlanner(GeminiLimits, NvidiaPlanner):
     name = "gemini"
 
 
-class TipGemini(GeminiPlanner):
-    """For a tip the user waits for: a busy model is given up at once, the next one is asked instead."""
-    WAITS, TIMEOUT = 0, 90
-
-
-class OpenCodePlanner(DeepSeekPlanner):
-    """One plain question to a free model through `opencode run`, without tools and in an empty folder."""
-    name, label, JSON_MODE, TIMEOUT = "opencode", "OpenCode", False, 90
-
-    def __init__(self, model=None):
-        self.model = model or OPENCODE_DEFAULT
-        self.last_usage = {}
-
-    def _chat(self, body):
-        cli = opencode_worker.find_cli()
-        if not cli:
-            raise RuntimeError("OpenCode er ikke installeret")
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
-            rc, out, err = run_capped(opencode_worker.command(cli, self.model, "Tip"), self.TIMEOUT,
-                                      stdin_text="\n\n".join(m["content"] for m in body["messages"]), cwd=d,
-                                      env={**env_without_keys(), "OPENCODE_CONFIG_CONTENT": opencode_worker.ask_config()})
-        if rc is None:
-            raise RuntimeError(f"OpenCode svarede ikke inden for {self.TIMEOUT} sekunder")
-        text, reader = opencode_worker.answer(out)
-        if reader.down:
-            raise RuntimeError(f"OpenCode: {_short(reader.down, 160)}")
-        return {"choices": [{"message": {"content": text}, "finish_reason": "stop"}], "usage": {"completion_tokens": reader.tokens}}
-
-
 class CloudReviewer(DeepSeekPlanner):
     """Reviews through the DeepSeek API (same as the planner), whatever the cloud worker is."""
     name = "deepseek-review"
@@ -4492,30 +4463,14 @@ def tip_write(st, data):
     os.replace(tmp, st.dir / "PLANNER_TIP.json")
 
 
-def tip_planners(planner_name):
-    """Who gives the tip, in order: [(name, model, how to make it)]. A local planner shares the graphics card with
-    the worker, so a tip took several minutes. The free cloud models go first then, and it is the last way out."""
-    normal = {"claude": ClaudePlanner, "deepseek": DeepSeekPlanner, "local": LocalPlanner,
-              "nvidia": NvidiaPlanner, "gemini": GeminiPlanner}[planner_name]
-    first = []
-    if planner_name == "local":
-        if opencode_worker.find_cli():
-            first.append(("opencode", OPENCODE_DEFAULT, OpenCodePlanner))
-        if cloud_config("gemini")["key"]:
-            models = dict.fromkeys((os.environ.get(TipGemini.MODEL_ENV) or TipGemini.DEFAULT_MODEL, *TIP_GEMINI))
-            first += [("gemini", m, lambda m=m: TipGemini(m)) for m in models]
-    return first + [(planner_name, "", normal)]
-
-
-TIP_GEMINI = ("gemini-3.6-flash", "gemini-3.5-flash-lite")   # asked when the first Gemini model is busy
-
-
 def cmd_tip(st, planner_name, question):
     """Ask the planner for one concrete tip about the project and how the orchestrator runs.
     The answer is written to PLANNER_TIP.json; the web page shows it in the tip sheet."""
     started = time.time()
     base = {"started": started, "planner": planner_name, "question": question}
     tip_write(st, {**base, "status": "working"})
+    planner = {"claude": ClaudePlanner, "deepseek": DeepSeekPlanner, "local": LocalPlanner,
+               "nvidia": NvidiaPlanner, "gemini": GeminiPlanner}[planner_name]()
     log_path = st.logs / "orchestrator.log"
     log_text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
     system = ("Du er en erfaren udvikler, der hjælper en bruger, som ikke er programmør. Giv ét konkret tip "
@@ -4527,27 +4482,17 @@ def cmd_tip(st, planner_name, question):
     user = (f"{project_context(st, 20000)}\n\n# BRUGERENS SPØRGSMÅL\n"
             f"{question or '(intet spørgsmål; giv det vigtigste tip nu)'}\n\n"
             f"# SENESTE LOG\n{tail(log_text, 40, 3000)}")
-    ways = tip_planners(planner_name)
     try:
-        for i, (who, model, make) in enumerate(ways):
-            base.update(planner=who, model=model)
-            tip_write(st, {**base, "status": "working"})
-            try:
-                r = pcall(make(), "tip", system, user, TIP_SCHEMA, effort="medium")
-                if not isinstance(r, dict):
-                    raise RuntimeError("planlæggeren gav intet brugbart svar")
-                break
-            except Exception as e:
-                if i == len(ways) - 1:
-                    raise
-                say(f"💡 Tip: {who} {model} kan ikke svare nu ({_short(str(e), 160)}), prøver {ways[i + 1][0]} {ways[i + 1][1]}".rstrip())
+        r = pcall(planner, "tip", system, user, TIP_SCHEMA, effort="medium")
+        if not isinstance(r, dict):
+            raise RuntimeError("planlæggeren gav intet brugbart svar")
         tip_write(st, {**base, "status": "done", "at": time.time(),
                        "tip": str(r.get("tip", "")), "why": str(r.get("why", "")),
                        "worker_message": str(r.get("worker_message", ""))})
-        say(f"💡 Tip fra {base['planner']} {base['model']}: ".replace(" :", ":") + str(r.get('tip', ''))[:200])
+        say(f"💡 Tip fra {planner_name}: {str(r.get('tip', ''))[:200]}")
     except Exception as e:
         tip_write(st, {**base, "status": "error", "at": time.time(), "error": str(e)[:300]})
-        say(f"⚠ Tip fra {base['planner']} mislykkedes: {str(e)[:160]}")
+        say(f"⚠ Tip fra {planner_name} mislykkedes: {str(e)[:160]}")
 
 
 WISH_DRAFT_SCHEMA = {

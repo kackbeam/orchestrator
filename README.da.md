@@ -133,7 +133,7 @@ hvor du slap.
 | 👁️ **Billedværktøj** | Workeren kan få et screenshot beskrevet af en lille billedmodel. |
 | ⏸️ **Pause og genoptag** | Stop efter opgaven, efter milepælen eller på et klokkeslæt. `run` fortsætter, hvor den slap. |
 | 💰 **Prisoverblik og budgetloft** | Tokens og pris efter hvert cloud-kald. Med et dagsbudget kører resten af døgnet lokalt, når det er brugt. |
-| 📝 **Tip til workeren** | Send en besked fra websiden; den kommer med i workerens næste modelkald og senere forsøg. Du kan også bede planlæggeren om ét tip til projektet og sende det til workeren fra samme vindue. Med en lokal planlægger går tippet først til OpenCodes gratis model (hvis OpenCode er installeret) og derefter til en gratis Gemini-model (hvis `GEMINI_API_KEY` er sat); den lokale model er den sidste udvej, så tippet ikke venter på grafikkortet. Svaret viser, hvem der gav det. |
+| 📝 **Tip til workeren** | Send en besked fra websiden; den kommer med i workerens næste modelkald og senere forsøg. Du kan også bede planlæggeren om ét tip til projektet og sende det til workeren fra samme vindue. |
 | 🧭 **Spørg planlæggeren, hvad du skal svare** | Når kørslen venter på dig, sender en knap spørgsmålet til planlæggeren. Den forklarer, hvad der er sket, anbefaler et svar og markerer den knap. Du svarer stadig selv. |
 | 💡 **Ønske** | Bed om en ny funktion fra websiden eller med `ønske`. Planlæggeren tager den med i næste milepæl med kode, test og dokumentation; et planlagt ønske skrives ind i målet. **✨ Gør ønsket mere præcist** lader først planlæggeren skrive et kort ønske om til en præcis bestilling, som du kan rette, før du sender den. |
 | 🌅 **Morgenrapport** | Push og et sammenklappeligt kort på websiden med nattens resultat: bestået, fejlet, pris og om noget venter. |

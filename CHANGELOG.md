@@ -9,10 +9,8 @@
   failed tests the task moves to the cloud worker, when that is on. OpenCode runs without a sandbox: web lookups, its own file
   tools outside the project folder and the git commands that change history are blocked, but a program it starts is not held
   back. The page shows what each model does with your data. Paid OpenCode models cannot be chosen.
-- **Quick tips with a local planner.** A tip from the planner took several minutes, because the local model had to wait for the
-  worker and the graphics card. With a local planner the tip now comes from DeepSeek V4.1 Flash through OpenCode, which is free.
-  If it refuses, Gemini is asked (when `GEMINI_API_KEY` is set), and the local planner is the last way out. The project's plan
-  and newest log lines are sent to the service that answers. The page shows who gave the tip.
+- **No window when the planner is asked.** Asking for a tip, a precise wish or advice on a question no longer opens a black
+  window on the PC.
 - **OpenCode's own reopening time is used.** When the free limit is reached, OpenCode says when it opens again, and the worker
   waits that long before it is tried again.
 - **OpenCode's free models in the model test.** Under ⚙ → Modeller og test you can test the ten free models as workers, one at

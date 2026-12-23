@@ -25,10 +25,6 @@ _SHELL = {"*": "allow", **{f"git {c}*": "deny" for c in _GIT}, **{f"git * {c} *"
 PERMISSION = {"webfetch": "deny", "websearch": "deny", "external_directory": "deny", "question": "deny",
               "bash": _SHELL, "shell": _SHELL}
 
-# A plain question (a tip): the answer is all that is wanted, so every tool is off.
-ASK_PERMISSION = {"*": "deny", **{t: "deny" for t in ("bash", "shell", "edit", "write", "read", "glob", "grep", "list", "task", "skill",
-                                                      "webfetch", "websearch", "external_directory", "question")}}
-
 RULES = """
 SÆRLIGT FOR DIG (OpenCode som worker):
 - Du kører uden sandkasse, så reglerne ovenfor er det eneste, der holder dig i projektmappen: skriv
@@ -71,20 +67,6 @@ def config(project, craft=False):
         exe, args = craft_proxy.server_command(project)
         c["mcp"] = {craft_proxy.NAME: {"type": "local", "command": [exe, *args], "enabled": True}}
     return json.dumps(c)
-
-
-def ask_config():
-    """OPENCODE_CONFIG_CONTENT for a plain question."""
-    return json.dumps({"permission": ASK_PERMISSION, "share": "disabled"})
-
-
-def answer(output):
-    """(text, reader) of a finished `opencode run --format json`; reader.down tells why there is no answer."""
-    f = Follower()
-    text = "".join(e["text"] for e in map(json.loads, f.translate(output.splitlines())) if e["type"] == "text")
-    if not text.strip() and not f.down:
-        f.down = "intet svar"
-    return text, f
 
 
 def _message(err):

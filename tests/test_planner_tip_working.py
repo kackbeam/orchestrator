@@ -6,6 +6,7 @@ button then sent the old tip instead of the new one.
 """
 import json, sys, tempfile, unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import webview
@@ -32,6 +33,14 @@ class PlannerTipWorking(unittest.TestCase):
         self.assertEqual(t["planner"], "local")           # the project's chosen planner
         self.assertEqual(t["question"], "ryd op i rapporterne")
         self.assertNotIn("worker_message", t)             # the old send-ready text is gone
+
+    def test_the_chosen_planner_is_asked_without_a_window(self):
+        (self.dir / "settings.json").write_text(json.dumps({"planner": "local"}), encoding="utf-8")
+        with mock.patch.object(webview.subprocess, "Popen") as popen:
+            webview.ask_planner(self.dir)
+        cmd = popen.call_args.args[0]
+        self.assertEqual(cmd[cmd.index("--planner") + 1], "local")
+        self.assertEqual(popen.call_args.kwargs["creationflags"], getattr(webview.subprocess, "CREATE_NO_WINDOW", 0))
 
     def test_unknown_planner_falls_back_to_deepseek(self):
         (self.dir / "settings.json").write_text(json.dumps({"planner": "sludder"}), encoding="utf-8")
