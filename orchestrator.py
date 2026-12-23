@@ -127,12 +127,14 @@ TEST_TIMEOUT_MIN = 30
 BRIDGE_MAX_RUNS = int(os.environ.get("ORCH_BRIDGE_MAX_RUNS", "20"))   # per attempt
 BRIDGE_WAIT_S = int(os.environ.get("ORCH_BRIDGE_WAIT_S", "540"))      # helper waits this long
 # Image tool: the worker models cannot see images, so the worker may ask the orchestrator
-# to describe one (.orch/logs/bridge/se_billede.py). A small vision model answers: on the
-# GPU when the GPU is free (cloud task), on the CPU otherwise, so the local worker model
-# stays loaded and keeps its prompt cache.
-VISION_MODEL = os.environ.get("ORCH_VISION_MODEL", "qwen2.5vl:7b")
+# to describe one (.orch/logs/bridge/se_billede.py), or a video (as single frames). Qwen4 35B
+# answers. It is too big to sit beside another model, so an already loaded Qwen4 is used as it is,
+# and Strata lets go of the graphics card while the answer is written.
+VISION_MODEL = os.environ.get("ORCH_VISION_MODEL", "qwen4-35b-64k")
 VISION_MAX = int(os.environ.get("ORCH_VISION_MAX", "15"))            # per attempt
 VISION_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp"}
+VIDEO_EXT = {".mp4", ".webm", ".mov", ".avi", ".mkv"}
+VIDEO_FRAMES = int(os.environ.get("ORCH_VIDEO_FRAMES", "8"))
 MAX_ATTEMPTS = 2
 WORKER = "dsh"  # or "hermes" or "claude"; set from --worker
 # After this many failed attempts at one task, the next attempt runs on Claude Code (claude -p,
@@ -3613,11 +3615,12 @@ def run_worker(st, task, note=""):
   tage flere minutter; giver den exit-kode 3, så hent resultatet med kommandoen, den
   skriver. Exit-kode 4: testen bestod, men et review fandt noget, du skal rette
   (står i output); ret det, og kør den igen. Den kører kun opgavens test, ikke andre kommandoer.
-SE ET BILLEDE: `python {bridge.vision_helper.relative_to(st.proj)} <billedfil> "<spørgsmål>"`
+SE ET BILLEDE ELLER EN VIDEO: `python {bridge.vision_helper.relative_to(st.proj)} <billedfil> "<spørgsmål>"`
   En billedmodel beskriver billedet som tekst (al tekst ordret, layout, farver, om det
   ser sort/tomt/forkert ud) og svarer på dit spørgsmål, fx et screenshot fra testen.
-  Filen skal ligge i projektmappen (png/jpg/bmp/gif/webp). Højst {VISION_MAX} billeder i
-  dette forsøg; et billede tager fra få sekunder til et par minutter. Beskrivelsen kan
+  Filen skal ligge i projektmappen (png/jpg/bmp/gif/webp, eller video mp4/webm/mov/avi/mkv,
+  der ses som {VIDEO_FRAMES} enkeltbilleder uden lyd). Højst {VISION_MAX} filer i
+  dette forsøg; en fil tager fra få sekunder til flere minutter. Beskrivelsen kan
   tage fejl i detaljer: brug den til at forstå, hvad der sker, ikke som bevis."""
     prompt = f"""Du er worker i et orkestreret projekt. Løs KUN denne ene opgave, og stop så.
 
@@ -4515,38 +4518,96 @@ VISION_PROMPT = """Du beskriver et billede for en programmør, der ikke kan se d
 Gæt ikke på ting, du ikke kan se. Højst 12 linjer."""
 
 
+def video_frames(path, count=VIDEO_FRAMES, width=768):
+    """`count` frames spread over the video, first and last included: ([(seconds, jpeg bytes)], length in seconds)."""
+    import cv2   # optional: only videos need it
+    cap = cv2.VideoCapture(str(path))
+    try:
+        total, fps = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)), cap.get(cv2.CAP_PROP_FPS) or 0
+        if total < 1:
+            return [], 0
+        out = []
+        for i in sorted({round(k * (total - 1) / max(1, count - 1)) for k in range(count)}):
+            cap.set(cv2.CAP_PROP_POS_FRAMES, i)
+            ok, img = cap.read()
+            if not ok:
+                continue
+            h, w = img.shape[:2]
+            if w > width:
+                img = cv2.resize(img, (width, round(h * width / w)))
+            ok, jpg = cv2.imencode(".jpg", img)
+            if ok:
+                out.append((i / fps if fps else 0.0, jpg.tobytes()))
+        return out, total / fps if fps else 0.0
+    finally:
+        cap.release()
+
+
+def loaded_vision_model():
+    """A variant of the vision model that Ollama already holds (the worker's own, say), or ""."""
+    family = re.sub(r"-\d+k(:latest)?$", "", VISION_MODEL)
+    try:
+        with urllib.request.urlopen(OLLAMA.replace("/api/chat", "/api/ps"), timeout=5) as r:
+            names = [m.get("name") or "" for m in json.load(r).get("models") or []]
+    except Exception:
+        return ""
+    return next((n for n in names if re.sub(r"-\d+k(:latest)?$", "", n) == family), "")
+
+
 def describe_image(st, path, question=""):
-    """Ask the vision model about an image inside the project. Returns (ok, text)."""
+    """Ask the vision model about an image or a video inside the project. Returns (ok, text)."""
     try:
         p = Path(path).resolve()
         p.relative_to(Path(st.proj).resolve())
     except (OSError, ValueError):
         return False, "Billedet skal ligge i projektmappen."
-    if p.suffix.lower() not in VISION_EXT:
-        return False, f"Ikke et billede ({p.suffix}); brug png/jpg/bmp/gif/webp."
+    video = p.suffix.lower() in VIDEO_EXT
+    if not video and p.suffix.lower() not in VISION_EXT:
+        return False, f"Ikke et billede eller en video ({p.suffix}); brug png/jpg/bmp/gif/webp/mp4/webm/mov/avi/mkv."
     if not p.is_file():
         return False, f"Filen findes ikke: {p}"
-    if p.stat().st_size > 25 * 1024 * 1024:
-        return False, "Billedet er større end 25 MB."
-    # a cloud task leaves the GPU free; otherwise keep it for the worker
-    gpu = bool(CLOUD_ACTIVE) and not strata_server.loaded()
-    body = {"model": VISION_MODEL, "stream": False, "keep_alive": "5m",
-            "messages": [{"role": "user", "content": VISION_PROMPT + (
-                f"\n\nSpørgsmål fra programmøren: {question}" if question.strip() else ""),
-                "images": [base64.b64encode(p.read_bytes()).decode()]}]}
-    if not gpu:
-        body["options"] = {"num_gpu": 0}
+    if p.stat().st_size > (500 if video else 25) * 1024 * 1024:
+        return False, f"{'Videoen er større end 500' if video else 'Billedet er større end 25'} MB."
+    ask = VISION_PROMPT
+    if video:
+        try:
+            frames, length = video_frames(p)
+        except ImportError:
+            return False, "Video kræver OpenCV (pip install opencv-python-headless)."
+        if not frames:
+            return False, "Videoen kunne ikke læses."
+        images = [b for _, b in frames]
+        ask += (f"\n\nDet er ikke ét billede, men {len(frames)} enkeltbilleder fra en video på {length:.1f} s, i rækkefølge, "
+                f"taget ved {', '.join(f'{t:.1f}' for t, _ in frames)} s. Beskriv, hvad der sker og ændrer sig over tid. "
+                "Lyden kan du ikke høre.")
+    else:
+        images = [p.read_bytes()]
+    if question.strip():
+        ask += f"\n\nSpørgsmål fra programmøren: {question}"
+    loaded = loaded_vision_model()
+    model, strata = loaded or VISION_MODEL, ""
+    if not loaded and strata_server.loaded():   # the worker's Strata model fills the memory
+        strata = strata_server.name_of(strata_server.status())
+        if not strata_server.release():
+            return False, "Strata skriver stadig, så billedmodellen kan ikke indlæses nu. Prøv igen om lidt."
+    body = {"model": model, "stream": False, "think": False, "keep_alive": 0 if strata else "2m",
+            "messages": [{"role": "user", "content": ask, "images": [base64.b64encode(b).decode() for b in images]}]}
     t0 = time.time()
     try:
         req = urllib.request.Request(OLLAMA, data=json.dumps(body).encode(),
                                      headers={"Content-Type": "application/json"})
-        r = json.load(urllib.request.urlopen(req, timeout=600))
+        r = json.load(urllib.request.urlopen(req, timeout=900))
         text = (r.get("message") or {}).get("content", "").strip()
     except Exception as e:
-        return False, f"Billedmodellen ({VISION_MODEL}) svarede ikke: {e}"
+        return False, f"Billedmodellen ({model}) svarede ikke: {e}"
+    finally:
+        if strata:
+            err = strata_server.start(say, strata)
+            if err:
+                say(f"  ⚠ Strata kom ikke tilbage efter billedet: {err}")
     rel = p.relative_to(Path(st.proj).resolve())
-    say(f"    👁 billede {rel} beskrevet af {VISION_MODEL} ({'GPU' if gpu else 'CPU'}, {time.time() - t0:.0f} s)")
-    return True, f"[{VISION_MODEL} om {rel}]\n{text or '(tomt svar)'}"
+    say(f"    👁 {'video' if video else 'billede'} {rel} beskrevet af {model} ({time.time() - t0:.0f} s)")
+    return True, f"[{model} om {rel}]\n{text or '(tomt svar)'}"
 
 
 class TestBridge:

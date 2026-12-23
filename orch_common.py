@@ -44,7 +44,7 @@ CLOUD_MODELS = {
 }
 
 
-# Installed in Ollama, but not offered as planner or worker: the vision model only describes screenshots.
+# May be installed in Ollama, but not offered as planner or worker: a small model that only reads images.
 HIDDEN_LOCAL_MODELS = ("qwen2.5vl:7b",)
 
 

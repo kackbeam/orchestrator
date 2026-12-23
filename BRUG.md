@@ -419,16 +419,16 @@ Slå det fra for et enkelt commit med `$env:ORCH_DOCS_SYNC = "0"`, eller helt me
 
 Worker-modellerne (qwen4, DeepSeek) kan ikke se billeder. Derfor kan workeren køre
 `python .orch\logs\bridge\se_billede.py <billedfil> "<spørgsmål>"`, fx på et screenshot fra
-testen. Orchestratoren sender billedet til en lille billedmodel og giver workeren en
+testen. Orchestratoren sender billedet til en billedmodel og giver workeren en
 tekstbeskrivelse tilbage: al tekst ordret, layout og farver, og om billedet ser sort,
 tomt eller forkert ud.
 
-- Model: `qwen2.5vl:7b` (5,3 GB, i Ollama). Skift med `ORCH_VISION_MODEL`.
-- Cloud-opgaver: billedmodellen kører på grafikkortet (ca. 4-15 s pr. billede).
-- Lokale opgaver: den kører på CPU'en (ca. 1,5-2 min pr. billede), så qwen4 bliver liggende
-  på grafikkortet og ikke skal læse workerens prompt forfra bagefter.
+- Model: `qwen4-35b-64k` (37 GB, i Ollama). En indlæst Qwen4 bruges, som den er. Skift med `ORCH_VISION_MODEL`.
+- Video (mp4/webm/mov/avi/mkv) ses som 8 enkeltbilleder uden lyd og kræver OpenCV.
+- Kører workeren på Strata, giver Strata slip på grafikkortet imens og startes igen bagefter. Det tager ekstra tid,
+  og workeren skal læse sin prompt forfra.
 - Kun filer i projektmappen; højst 15 billeder pr. forsøg (`ORCH_VISION_MAX`).
-- Hovedvinduet viser `👁 billede <fil> beskrevet af ... (GPU/CPU, N s)`.
+- Hovedvinduet viser `👁 billede <fil> beskrevet af ... (N s)`.
 - Beskrivelsen kan tage fejl i detaljer. Testen afgør stadig, om opgaven er bestået.
 
 ## Ustabile tests, løkker og afbrudte forsøg

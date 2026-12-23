@@ -4,6 +4,8 @@
 
 - **The Live tab shows the tool call in the card's header.** Each model call's card shows its newest tool call under the title,
   and the header stays in view while a long answer scrolls past it.
+- **Qwen4 35B reads images, and now videos too.** The worker's image tool uses `qwen4-35b` in place of `qwen2.5vl:7b`; a video
+  is read as 8 frames, without sound. An already loaded Qwen4 is used as it is, and Strata frees the graphics card meanwhile.
 - **A tab for the worker reviews.** »⭐ Reviews« shows each model's average grade and every review across the projects, newest
   first, with filters for model, project and grades under 6.
 - **Fewer models to choose from.** GLM 5.3 Flash, Laguna XS 2.1, Kimi K3.1 Pro, Step 5 Preview and Inkling 2 Small are no
