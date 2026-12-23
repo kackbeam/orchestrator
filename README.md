@@ -216,7 +216,7 @@ curl.exe -L -o "$m\dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf" https://huggingface.co
 strata install --family glimmer --model GSQ-RCO-IQ3_XXS --gguf-dir "$m\Muse-Glimmer-1.5-30B-GSQ-RCO-CHiPS-Abliterated-IQ3_XXS.gguf" --context 131072 --vision none --port 8090 --yes --no-start
 ```
 
-Strata has one model at a time. When the worker needs the other one, the orchestrator starts Strata again with it (about a minute).
+Strata has one model at a time. When the worker needs the other one, the orchestrator starts Strata again with it (about a minute). If Strata is answering another worker right now, it is not thrown out: the switch says Strata is in use with that model. A model is only listed when it is fetched and Strata's setup points at it, so the plain Glimmer is not shown as the abliterated one.
 
 ## Getting started
 

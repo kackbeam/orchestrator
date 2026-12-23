@@ -215,7 +215,7 @@ curl.exe -L -o "$m\dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf" https://huggingface.co
 strata install --family glimmer --model GSQ-RCO-IQ3_XXS --gguf-dir "$m\Muse-Glimmer-1.5-30B-GSQ-RCO-CHiPS-Abliterated-IQ3_XXS.gguf" --context 131072 --vision none --port 8090 --yes --no-start
 ```
 
-Strata har én model ad gangen. Skal workeren bruge den anden, starter orchestratoren Strata igen med den (cirka et minut).
+Strata har én model ad gangen. Skal workeren bruge den anden, starter orchestratoren Strata igen med den (cirka et minut). Svarer Strata lige nu på en anden worker, bliver den ikke smidt ud: skiftet siger, at Strata er i brug med den model. En model står først på listen, når den er hentet, og Strata's opsætning peger på den, så den almindelige Glimmer vises ikke som den abliterated.
 
 ## Kom i gang
 
