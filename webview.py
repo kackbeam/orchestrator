@@ -18,7 +18,7 @@ import orch_common
 import strata_server
 if "_LOADED_MTIME" in globals():   # hot reload of the page: take the shared rules and model lists along
     __import__("importlib").reload(orch_common)
-from orch_common import think_info, ollama_think_levels, migrate_settings, CLOUD_MODELS, FREE_PROVIDERS, HIDDEN_LOCAL_MODELS, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
+from orch_common import think_info, ollama_think_levels, migrate_settings, CLOUD_MODELS, FREE_PROVIDERS, HIDDEN_LOCAL_MODELS, VISION_MODELS, vision_choice, set_vision_choice, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
 
 HERE = Path(__file__).resolve().parent
 TOKEN_FILE = HERE / "web-token.txt"
@@ -581,6 +581,15 @@ def pool_status(orch, entries):
     return out
 
 
+def vision_info():
+    """The two vision models, the chosen one and which of them Ollama has."""
+    try:
+        have = {m["name"].removesuffix(":latest") for m in _http_json("http://127.0.0.1:11434/api/tags").get("models", [])}
+    except Exception:
+        have = None
+    return {"chosen": vision_choice(), "models": [{"name": m, "missing": have is not None and m not in have} for m in VISION_MODELS]}
+
+
 def orch_info(orch):
     """The Orchestrator tab: the worker rules as written, the user's extra rules and the latest worker prompts."""
     s = read_json(orch / "settings.json") or {}
@@ -603,7 +612,7 @@ def orch_info(orch):
             "review_milestone": str(s.get("review_milestone") or ""), "review_tests": str(s.get("review_tests") or ""),
             "cloud_max": str(s.get("cloud_max") or ""), "cloud": str(s.get("cloud") or ""),
             "worker_effort": str(migrate_settings(s).get("worker_effort") or ""), "claude_escalate": str(s.get("claude_escalate") or ""),
-            "pool": pool_status(orch, pool), "cloud_models": CLOUD_MODELS,
+            "pool": pool_status(orch, pool), "cloud_models": CLOUD_MODELS, "vision": vision_info(),
             "lessons": lessons_info(orch), "lessons_off": str(s.get("worker_lessons") or "") == "0"}
 
 
@@ -3314,6 +3323,12 @@ def _route_post(self):
             b = body if isinstance(body, dict) else {}
             code, msg = speed_start(b) if u.path == "/api/speed-start" else speed_auto_set(b) if u.path == "/api/speed-auto" else speed_stop()
             return self._send(code, {"ok": code == 200, "message": msg, "error": None if code == 200 else msg})
+        if u.path == "/api/vision":
+            try:
+                set_vision_choice(str((body if isinstance(body, dict) else {}).get("model") or ""))
+            except (OSError, ValueError) as e:
+                return self._send(400, {"error": str(e)})
+            return self._send(200, {"ok": True, "vision": vision_info()})
         if u.path == "/api/lesson":
             import worker_lessons
             b = body if isinstance(body, dict) else {}
@@ -4685,6 +4700,9 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
   nav{overflow-x:auto;scrollbar-width:none} nav button{flex:1 0 auto;padding-left:9px;padding-right:9px}
 }
 #p-orch{padding:12px 14px}
+.ovis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-top:10px}
+.ovis button{text-align:left;padding:10px 12px;border-radius:10px;background:#1c222b;border:1px solid #303744;color:var(--text);cursor:pointer;font:14px system-ui}
+.ovis button.on{border-color:var(--blue);background:#1b2a44} .ovis button:disabled{opacity:.5;cursor:default} .ovis small{display:block;margin-top:3px;color:var(--dim);font-size:12.5px;line-height:1.4}
 /* ---- ⭐ Reviews: the worker's grades, per model and then one by one ---- */
 #p-reviews{padding:12px 14px} #rvw{max-width:900px;margin:0 auto}
 .rvm{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin-bottom:12px}
@@ -5279,10 +5297,20 @@ function lline(line, mode, id){   // one text line in the current section
 }
 let liveTps = 0;   // tok/s of the worker's last model call, from the live file
 let lturn = null, lthk = null, lphase = "idle", lt0 = "", lstat = {}, lwait0 = null;   // lwait0: when the tool started   // current call's card / thinking group
+function lcount(){   // the tool count and newest tool call in the current card's header; run at every insert, so a card
+  if (!lturn || !lturn.isConnected) return;   // still gets them when the next one starts in the same chunk of text
+  const t = lturn.parentElement, n = lturn.querySelectorAll(".k-tool").length;
+  if (!n) return;
+  t.dataset.tools = n;
+  let e = t.querySelector(".th .tn");
+  if (!e) { t.querySelector(".th .sm").insertAdjacentHTML("beforebegin", `<span class="tn"></span>`); e = t.querySelector(".th .tn"); }
+  e.textContent = "🔧 " + n;
+  lhead(t);
+}
 function lput(which, html){
   if (!html) return;
   const el = $(which === "think" ? "#lthink" : "#lact");
-  if (which === "act") (lturn && lturn.isConnected ? lturn : el).insertAdjacentHTML("beforeend", html);
+  if (which === "act") { (lturn && lturn.isConnected ? lturn : el).insertAdjacentHTML("beforeend", html); lcount(); }
   else {   // runs of code lines in the thinking go into one code box
     const tgt = lthk && lthk.isConnected ? lthk : el, tp = document.createElement("template");
     tp.innerHTML = html;
@@ -6048,10 +6076,6 @@ function liveFeed(text, reset){
       buf.act += lrow("k-dim", "", "", esc(m.replace(/^=+\s*|\s*=+$/g, ""))); lmode = "act";
     }
     lput("think", buf.think); lput("act", buf.act); lgrpN();
-    if (lturn && lturn.isConnected) { const t = lturn.parentElement, n = lturn.querySelectorAll(".k-tool").length;
-      t.dataset.tools = n; let e = t.querySelector(".th .tn");
-      if (n) { if (!e) { t.querySelector(".th .sm").insertAdjacentHTML("beforebegin", `<span class="tn"></span>`); e = t.querySelector(".th .tn"); }
-        e.textContent = "🔧 " + n; lhead(t); } }
   }
   ltail(); lnow();
   lscroll();
@@ -7486,6 +7510,23 @@ function orchOpts(cur, items){   // <option>s with the current value selected ("
 function orchSet(id, name, help, field){
   return `<div class="oset"><label for="${id}">${name}<small>${help}</small></label>${field.replace("@id", id)}</div>`;
 }
+const VISION_TEXT = {"qwen4-35b-64k": ["Qwen4 35B", "Grundigere. 37 GB: et opslag kan tage minutter, og Strata holder pause imens."],
+  "qwen2.5vl:7b": ["Qwen 2.5 VL 7B", "Lille og hurtig. Ligger ved siden af workerens model."]};
+function visionHtml(v){
+  if (!v) return "";
+  return `<h3><i>👁</i>Billeder og video</h3><div class="ogn">Modellen, der beskriver billeder og video for workeren. Gælder alle projekter fra næste opslag.</div>` +
+    `<div class="ovis">${v.models.map(m => { const [name, help] = VISION_TEXT[m.name] || [m.name, ""], on = m.name === v.chosen;
+      return `<button type="button" data-vision="${esc(m.name)}" class="${on ? "on" : ""}" aria-pressed="${on}"${m.missing && !on ? " disabled" : ""}>` +
+        `<b>${esc(name)}</b><small>${m.missing ? "Ikke hentet i Ollama. " : ""}${esc(help)}</small></button>`; }).join("")}</div>`;
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-vision]"); if (!b) return;
+  try {
+    const r = await fetch("/api/vision", {method: "POST", headers: {"X-Orch": "1", "Content-Type": "application/json"}, body: JSON.stringify({model: b.dataset.vision})}), d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    orchData.vision = d.vision; $("#ovision").innerHTML = visionHtml(d.vision);
+  } catch (err) { toast("Fejl: " + err.message); }
+});
 function renderOrch(){
   const d = orchData; if (!d) return;
   const num = (min, max, step, ph, v) => `<input id="@id" type="number" min="${min}" max="${max}" step="${step}" placeholder="${ph}" value="${esc(v)}">`;
@@ -7514,6 +7555,7 @@ function renderOrch(){
       <div class="ogn">Dine egne regler, sat sidst i prompten til hvert worker-forsøg. De bruges fra næste forsøg, når du har gemt. Et forsøg, der kører nu, bruger de gamle regler.</div>
       <textarea id="oxtra" rows="5" maxlength="4000" placeholder="fx: Skriv kommentarer på dansk. Rør ikke ved mappen docs/.">${esc(typed)}</textarea>
       <div class="obar"><span id="oxn">${typed.length} / 4000 tegn</span><button id="oxsave" class="pri" ${orchDirty ? "" : "disabled"}>Gem</button></div></section>
+    <section class="osec" id="ovision">${visionHtml(d.vision)}</section>
     <section class="osec" id="olessons">${lessonsHtml(d)}</section>
     <section class="osec"><h3><i>☁️</i>Cloud-modelpulje</h3>
       <div class="ogn">Modeller orchestratoren vælger imellem til cloud-opgaver, én ad gangen. Den vælger den bedste ud fra modeltesten, og ved lige score først en gratis model (NVIDIA eller Gemini). En model, der fejler, springes over i 30 min. En langsom model bruges sidst. Tom liste = kun den valgte cloud-model.</div>

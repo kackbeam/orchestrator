@@ -48,6 +48,27 @@ CLOUD_MODELS = {
 HIDDEN_LOCAL_MODELS = ("qwen2.5vl:7b",)
 
 
+# The model that reads images and video for the worker; chosen on the Orchestrator tab, for all projects.
+# The first one is the standard. VISION_SMALL fits beside the worker's model, the others do not.
+VISION_SMALL = "qwen2.5vl:7b"
+VISION_MODELS = ("qwen4-35b-64k", VISION_SMALL)
+VISION_FILE = Path(__file__).resolve().with_name("vision-model.txt")
+
+
+def vision_choice():
+    try:
+        m = VISION_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        m = ""
+    return m if m in VISION_MODELS else VISION_MODELS[0]
+
+
+def set_vision_choice(model):
+    if model not in VISION_MODELS:
+        raise ValueError("ukendt billedmodel")
+    VISION_FILE.write_text(model + "\n", encoding="utf-8")
+
+
 def model_provider(model):
     """Which preset a model name belongs to, or "" when the name does not tell."""
     m = (model or "").strip().lower()

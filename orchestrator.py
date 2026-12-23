@@ -17,7 +17,7 @@ import base64, argparse, datetime, json, os, re, shutil, subprocess, sys, tempfi
 from pathlib import Path
 import urllib.parse
 import craft_proxy, report_review, strata_server
-from orch_common import cloud_config, model_provider, CLOUD_PRESETS, FREE_PROVIDERS, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, think_levels, ollama_think_levels, openai_think, pick_think, migrate_settings, THINK_NAMES, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
+from orch_common import cloud_config, vision_choice, VISION_SMALL, model_provider, CLOUD_PRESETS, FREE_PROVIDERS, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, think_levels, ollama_think_levels, openai_think, pick_think, migrate_settings, THINK_NAMES, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
 
 # ---------------------------------------------------------------- settings from the web page
 # The phone page's ⚙ tab saves <project>/.orch/settings.json. The `run` child reads it here,
@@ -127,10 +127,11 @@ TEST_TIMEOUT_MIN = 30
 BRIDGE_MAX_RUNS = int(os.environ.get("ORCH_BRIDGE_MAX_RUNS", "20"))   # per attempt
 BRIDGE_WAIT_S = int(os.environ.get("ORCH_BRIDGE_WAIT_S", "540"))      # helper waits this long
 # Image tool: the worker models cannot see images, so the worker may ask the orchestrator
-# to describe one (.orch/logs/bridge/se_billede.py), or a video (as single frames). Qwen4 35B
-# answers. It is too big to sit beside another model, so an already loaded Qwen4 is used as it is,
-# and Strata lets go of the graphics card while the answer is written.
-VISION_MODEL = os.environ.get("ORCH_VISION_MODEL", "qwen4-35b-64k")
+# to describe one (.orch/logs/bridge/se_billede.py), or a video (as single frames). The model is
+# chosen on the Orchestrator tab. Qwen4 35B is too big to sit beside another model, so an already
+# loaded Qwen4 is used as it is, and Strata lets go of the graphics card while the answer is
+# written. The small model runs beside the worker instead: on the GPU when it is free, else the CPU.
+VISION_MODEL = os.environ.get("ORCH_VISION_MODEL", "")   # "" = the choice on the Orchestrator tab
 VISION_MAX = int(os.environ.get("ORCH_VISION_MAX", "15"))            # per attempt
 VISION_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp"}
 VIDEO_EXT = {".mp4", ".webm", ".mov", ".avi", ".mkv"}
@@ -4543,9 +4544,13 @@ def video_frames(path, count=VIDEO_FRAMES, width=768):
         cap.release()
 
 
+def vision_model():
+    return VISION_MODEL or vision_choice()
+
+
 def loaded_vision_model():
     """A variant of the vision model that Ollama already holds (the worker's own, say), or ""."""
-    family = re.sub(r"-\d+k(:latest)?$", "", VISION_MODEL)
+    family = re.sub(r"-\d+k(:latest)?$", "", vision_model())
     try:
         with urllib.request.urlopen(OLLAMA.replace("/api/chat", "/api/ps"), timeout=5) as r:
             names = [m.get("name") or "" for m in json.load(r).get("models") or []]
@@ -4584,14 +4589,20 @@ def describe_image(st, path, question=""):
         images = [p.read_bytes()]
     if question.strip():
         ask += f"\n\nSpørgsmål fra programmøren: {question}"
-    loaded = loaded_vision_model()
-    model, strata = loaded or VISION_MODEL, ""
-    if not loaded and strata_server.loaded():   # the worker's Strata model fills the memory
+    wanted = vision_model()
+    small = wanted == VISION_SMALL
+    loaded = "" if small else loaded_vision_model()
+    model, strata = loaded or wanted, ""
+    if not small and not loaded and strata_server.loaded():   # the worker's Strata model fills the memory
         strata = strata_server.name_of(strata_server.status())
         if not strata_server.release():
             return False, "Strata skriver stadig, så billedmodellen kan ikke indlæses nu. Prøv igen om lidt."
     body = {"model": model, "stream": False, "think": False, "keep_alive": 0 if strata else "2m",
             "messages": [{"role": "user", "content": ask, "images": [base64.b64encode(b).decode() for b in images]}]}
+    if small:
+        del body["think"]
+        if not (CLOUD_ACTIVE and not strata_server.loaded()):   # keep the graphics card for the worker
+            body["options"] = {"num_gpu": 0}
     t0 = time.time()
     try:
         req = urllib.request.Request(OLLAMA, data=json.dumps(body).encode(),

@@ -6,6 +6,8 @@
   and the header stays in view while a long answer scrolls past it.
 - **Qwen4 35B reads images, and now videos too.** The worker's image tool uses `qwen4-35b` in place of `qwen2.5vl:7b`; a video
   is read as 8 frames, without sound. An already loaded Qwen4 is used as it is, and Strata frees the graphics card meanwhile.
+- **The tool call was often missing from the Live card header.** It was only set on the last card of each piece of text read.
+- **Choose the vision model.** A card on the Orchestrator tab switches between Qwen4 35B and `qwen2.5vl:7b` for all projects.
 - **A tab for the worker reviews.** »⭐ Reviews« shows each model's average grade and every review across the projects, newest
   first, with filters for model, project and grades under 6.
 - **Fewer models to choose from.** GLM 5.3 Flash, Laguna XS 2.1, Kimi K3.1 Pro, Step 5 Preview and Inkling 2 Small are no

@@ -423,7 +423,7 @@ testen. Orchestratoren sender billedet til en billedmodel og giver workeren en
 tekstbeskrivelse tilbage: al tekst ordret, layout og farver, og om billedet ser sort,
 tomt eller forkert ud.
 
-- Model: `qwen4-35b-64k` (37 GB, i Ollama). En indlæst Qwen4 bruges, som den er. Skift med `ORCH_VISION_MODEL`.
+- Model: `qwen4-35b-64k` (37 GB, i Ollama). En indlæst Qwen4 bruges, som den er. Skift til `qwen2.5vl:7b` (lille og hurtig, ligger ved siden af workeren) på Orchestrator-fanen.
 - Video (mp4/webm/mov/avi/mkv) ses som 8 enkeltbilleder uden lyd og kræver OpenCV.
 - Kører workeren på Strata, giver Strata slip på grafikkortet imens og startes igen bagefter. Det tager ekstra tid,
   og workeren skal læse sin prompt forfra.

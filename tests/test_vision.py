@@ -25,7 +25,7 @@ class Vision(unittest.TestCase):
         self.image = Path(d.name) / "shot.png"
         self.image.write_bytes(b"png")
 
-    def ask(self, path, loaded=(), strata=False, released=True):
+    def ask(self, path, loaded=(), strata=False, released=True, choice="qwen4-35b-64k"):
         sent = []
 
         def urlopen(req, timeout=0):
@@ -35,6 +35,7 @@ class Vision(unittest.TestCase):
             return io.BytesIO(json.dumps({"message": {"content": "a picture"}}).encode())
 
         with mock.patch.object(o.urllib.request, "urlopen", urlopen), mock.patch.object(o, "say"), \
+             mock.patch.object(o, "vision_choice", return_value=choice), \
              mock.patch.object(o.strata_server, "loaded", return_value=strata), \
              mock.patch.object(o.strata_server, "status", return_value={}), \
              mock.patch.object(o.strata_server, "name_of", return_value="strata-qwen4-35b-128k"), \
@@ -58,6 +59,20 @@ class Vision(unittest.TestCase):
         (ok, text), sent, start = self.ask(self.image, strata=True, released=False)
         self.assertFalse(ok)
         self.assertEqual(sent, [])
+
+    def test_the_small_model_runs_beside_the_worker(self):
+        (ok, _), sent, start = self.ask(self.image, strata=True, choice="qwen2.5vl:7b")
+        self.assertTrue(ok)
+        self.assertEqual((sent[0]["model"], sent[0]["options"]), ("qwen2.5vl:7b", {"num_gpu": 0}))
+        start.assert_not_called()
+
+    def test_the_choice_is_saved(self):
+        import orch_common
+        with mock.patch.object(orch_common, "VISION_FILE", self.st.proj / "vision-model.txt"):
+            self.assertEqual(orch_common.vision_choice(), "qwen4-35b-64k")
+            orch_common.set_vision_choice("qwen2.5vl:7b")
+            self.assertEqual(orch_common.vision_choice(), "qwen2.5vl:7b")
+            self.assertRaises(ValueError, orch_common.set_vision_choice, "noget-andet")
 
     @unittest.skipUnless(cv2, "OpenCV mangler")
     def test_a_video_is_sent_as_frames_in_order(self):
