@@ -1,4 +1,4 @@
-"""Three fixes from the Bailey M34 audit:
+"""Three fixes from the audit of a long run:
 1. Standing instructions in .orch/USER_NOTE.txt (the web page's 🧭) reach the planner.
 2. The milestone review does not blame the milestone for commits made outside the orchestrator.
 3. The closing documentation step replaces the milestone's section in analyse.md (no

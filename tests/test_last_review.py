@@ -16,7 +16,7 @@ def text(*files, severity="important"):
 
 class LastReviewTest(unittest.TestCase):
     def test_product_only(self):
-        t = text("logger/bailey.py")
+        t = text("logger/main.py")
         self.assertIn("fix these first", t)
         self.assertNotIn("at most ONE task", t)
 
@@ -32,13 +32,13 @@ class LastReviewTest(unittest.TestCase):
         self.assertEqual(t.count("- "), 2)
 
     def test_finding_that_names_a_product_file_is_a_product_finding(self):
-        self.assertFalse(o.is_side_file("tests/test_a.py, logger/bailey.py"))
+        self.assertFalse(o.is_side_file("tests/test_a.py, logger/main.py"))
         self.assertTrue(o.is_side_file("tests/test_a.py (linje 10), README.md"))
         self.assertFalse(o.is_side_file("?"))
         self.assertFalse(o.is_side_file(""))
 
     def test_minor_findings_are_left_out(self):
-        self.assertEqual(text("logger/bailey.py", severity="minor"), "")
+        self.assertEqual(text("logger/main.py", severity="minor"), "")
 
 
 if __name__ == "__main__":

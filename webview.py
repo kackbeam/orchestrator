@@ -8688,7 +8688,7 @@ let wishEdit = null;   // id of the wish being changed
 let wishWas = "";      // status of the planner's proposal at the last poll
 $("#wishb").onclick = () => { if (!state) return;
   wishEdit = null;
-  openG("wish", "💡 Ønsk en ny funktion", `<textarea id="wisht" maxlength="2000" placeholder="Fx: Mulighed for at udskrive loggen som PDF, eller en indstilling i ⚙ for hvor ofte radaren måler"></textarea>` +
+  openG("wish", "💡 Ønsk en ny funktion", `<textarea id="wisht" maxlength="2000" placeholder="Fx: Mulighed for at udskrive loggen som PDF, eller en indstilling i ⚙ for hvor ofte data hentes"></textarea>` +
     `<div class="gnote">Planlæggeren tager ønsket med, når den planlægger næste milepæl, og laver opgaver med kode, test og ` +
     `dokumentation til det. Du godkender milepælen som altid. Planlagte ønsker skrives ind i projektets mål, så de bliver ved med at virke.</div>` +
     `<div class="wbtns"><button class="gbtn ask" id="wisha" title="Planlæggeren skriver ønsket om til en præcis bestilling, som du kan rette, før den sendes">✨ Gør ønsket mere præcist</button>` +

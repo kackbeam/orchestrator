@@ -17,7 +17,7 @@ the cloud (DeepSeek) or a mix. You follow along and answer from your phone.
 
 <p align="center">
   <img src="docs/screenshots/phone-plan.png" width="32%" alt="Plan on the phone">
-  <img src="docs/screenshots/phone-live.png" width="32%" alt="Live view with to-do on the phone">
+  <img src="docs/screenshots/phone-live.png" width="32%" alt="Live view on the phone">
   <img src="docs/screenshots/phone-plan-tasks.png" width="32%" alt="Milestone tasks on the phone">
 </p>
 

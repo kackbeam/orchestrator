@@ -16,7 +16,7 @@ Den er lavet til at køre i mange timer uden opsyn, fx om natten, på en lokal m
 
 <p align="center">
   <img src="docs/screenshots/phone-plan.png" width="32%" alt="Plan på telefonen">
-  <img src="docs/screenshots/phone-live.png" width="32%" alt="Live-visning med to-do på telefonen">
+  <img src="docs/screenshots/phone-live.png" width="32%" alt="Live-visning på telefonen">
   <img src="docs/screenshots/phone-plan-tasks.png" width="32%" alt="Opgaver i milepælen på telefonen">
 </p>
 
