@@ -1568,7 +1568,7 @@ def bench_start(body):
     model, cases = str(body.get("model") or "")[:120], "full" if body.get("cases") == "full" else "quick"
     if typ not in ("planner", "worker") or kind not in (("local", "deepseek", "claude", *FREE_PROVIDERS) if typ == "planner" else ("local", "cloud", *FREE_PROVIDERS)):
         return 400, "ukendt testtype"
-    if kind == "local" and typ == "worker" and strata_server.is_strata(model):
+    if kind == "local" and strata_server.is_strata(model):
         if model not in strata_server.installed():
             return 400, "Strata eller dens model er ikke hentet på denne pc"
     elif kind == "local":
@@ -3718,6 +3718,8 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #qpick .qg{margin:10px 6px 4px;font-size:11.5px;letter-spacing:.05em;color:var(--dim);text-transform:uppercase}
 #qpick .qo{display:flex;width:100%;align-items:center;gap:8px;text-align:left;padding:9px 10px;margin:2px 0;border-radius:10px;border:1px solid transparent;background:none;color:var(--text);font:inherit;font-size:14px;cursor:pointer}
 #qpick .qo:hover{background:#232833} #qpick .qo.cur{border-color:#3b5f8a;background:#1c2634}
+.mopt.off{cursor:not-allowed} .mopt.off .nm,.mopt.off .mmeta{opacity:.38} .mopt .why{color:var(--amber);font-size:12px;margin-top:2px}
+#qpick .qo.off{cursor:not-allowed} #qpick .qo.off:hover{background:none} #qpick .qo.off .nm,#qpick .qo.off .cx,#qpick .qo.off em{color:#5c6470} #qpick .qo .why{display:block;margin-top:2px;color:var(--amber);font-size:11.5px}
 #qpick .qo .tk{display:block;color:#9fc9ff;font-size:11.5px;font-weight:400;margin-top:1px} #qpick .qo small{color:var(--dim);font-size:11.5px} #qpick .qr{margin-left:auto;display:flex;align-items:center;gap:10px;flex:none}
 #qpick .qo .nm{min-width:0} #qpick .qo .st{display:block;margin-top:2px;color:#f2c84b;font-size:12px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
 #qpick .qo .cx{min-width:34px;text-align:right;font-size:12px;font-weight:600;color:#a9c7ee;font-variant-numeric:tabular-nums}
@@ -6335,6 +6337,14 @@ function scoreTxt(scores, m){   // a worker model's average score over its miles
   const x = (scores || {})[String(m || "").replace(/:latest$/, "")];
   return x ? `⭐ ${String(x.avg).replace(".", ",")} (${x.n})` : "";
 }
+const isStrata = m => /^strata-/.test(m || "");
+// The graphics card holds one Strata model, so planner and worker can only use the same one.
+function strataInUse(st, lastRun){
+  const cl = st.cloud || (lastRun && lastRun.cloud_only ? "only" : "auto");
+  const w = st.worker !== "claude" && cl !== "only" && isStrata(st.dsh_model) ? st.dsh_model : "";
+  const p = st.planner === "local" && isStrata(st.local_model) ? st.local_model : "";
+  return {worker: w, planner: p};
+}
 async function qpOpen(kind){
   if (!setData) { try { setData = await (await fetch("/api/settings", {cache:"no-store"})).json(); } catch (e) { toast("Kunne ikke hente indstillinger"); return; } }
   const o = setData.options || {}, st = setData.settings || {}, nv = (o.cloud_models || {}).nvidia || [], gm = (o.cloud_models || {}).gemini || [], items = [];
@@ -6350,8 +6360,12 @@ async function qpOpen(kind){
     g("Google Gemini (gratis kvote)");
     for (const m of gm) add("☁ " + niceModel(m), {planner: "gemini", gemini_planner_model: m}, p === "gemini" && (st.gemini_planner_model || "") === m);
     g("Lokal");
-    const lm = (o.ollama || []).filter(m => !/embed/i.test(m)), base = m => String(m || "").replace(/:latest$/, ""), lcur = base(st.local_model || "qwen4-35b-64k");
-    for (const m of lm) add("🖥 " + niceModel(m), {planner: "local", local_model: m}, p === "local" && base(m) === lcur);
+    const lm = (o.strata || []).concat((o.ollama || []).filter(m => !/embed/i.test(m))), base = m => String(m || "").replace(/:latest$/, ""), lcur = base(st.local_model || "qwen4-35b-64k");
+    const used = strataInUse(st, lastRun).worker;
+    for (const m of lm) {
+      add("🖥 " + niceModel(m), {planner: "local", local_model: m}, p === "local" && base(m) === lcur);
+      if (used && isStrata(m) && m !== used) items[items.length - 1].off = "Workeren bruger " + niceModel(used).replace(/ · \d+k\b/, "");
+    }
     if (!lm.length) add("🖥 Lokal model", {planner: "local"}, p === "local", st.local_model ? niceModel(st.local_model) : "");   // Ollama does not answer
   } else if (kind === "cloud") {
     const claude = (st.worker || (lastRun && lastRun.worker)) === "claude";
@@ -6384,16 +6398,21 @@ async function qpOpen(kind){
     for (const m of (o.dsh || [])) add("🖥 " + niceModel(m), {cloud: "off", worker: "dsh", dsh_model: m}, cl === "off" && st.dsh_model === m);
     for (const m of (o.dsh || []).slice(0, 3)) add("🖥 " + niceModel(m) + " + sky ved fejl", {cloud: "auto", worker: "dsh", dsh_model: m}, cl === "auto" && st.dsh_model === m, "skyen tager over");
   }
+  const plan = strataInUse(st, lastRun).planner;
+  if (kind === "worker" && plan) for (const x of items) if (x.ch && isStrata(x.ch.dsh_model) && x.ch.dsh_model !== plan) {
+    x.ch = {...x.ch, local_model: x.ch.dsh_model};
+    x.note = (x.note ? x.note + " · " : "") + "planlæggeren skifter med";
+  }
   let sp = []; try { sp = (await (await fetch("/api/speed", {cache: "no-store"})).json()).results || []; } catch (e) {}
   let wsc = {}; if (kind === "worker") try { const r = await fetch("/api/worker-scores", {cache: "no-store"}); if (r.ok) wsc = await r.json(); } catch (e) {}
   const starOf = ch => { const m = ch.claude_worker_model ? "claude-" + ch.claude_worker_model : modelOf(ch), t = scoreTxt(wsc, m), x = wsc[String(m).replace(/:latest$/, "")];
     return t ? ` <span class="st" title="Gennemsnit af ${cnt(x.n, "milepæl", "milepæle")} i alle projekter${!x.judged ? ", regnet ud fra tallene" : x.reviewed ? "" : ", uden reviews at bygge på"}">${t}</span>` : ""; };
   const modelOf = ch => ch.local_model || ch.nvidia_planner_model || ch.gemini_planner_model || ch.dsh_model || ch.cloud_model || ch.claude_model || ch.claude_worker_model || (ch.planner === "deepseek" ? st.deepseek_model || "deepseek-flash" : ch.planner === "local" ? st.local_model : ch.cloud_provider === "deepseek" ? "deepseek-flash" : "");
-  const ctxOf = ch => {   // context window; a local planner always runs with 64k
-    const m = modelOf(ch), k = ch.planner === "local" ? 64 : (o.contexts || {})[m] || +(/-(\d+)k\b/.exec(m || "") || [])[1];
+  const ctxOf = ch => {   // context window; a local planner runs with 64k, on Strata with the model's own
+    const m = modelOf(ch), k = ch.planner === "local" && !isStrata(m) ? 64 : (o.contexts || {})[m] || +(/-(\d+)k\b/.exec(m || "") || [])[1];
     return m || ch.planner ? `<b class="cx">${ctxTxt(k)}</b>` : "";
   };
-  const thinkOf = ch => { const m = modelOf(ch), t = thinkTxt(m); return t ? `<span class="tk" title="${esc(thinkTip(m))}">${esc(t)}</span>` : ""; };
+  const thinkOf = ch => { const m = modelOf(ch), t = ch.planner === "local" && isStrata(m) ? "" : thinkTxt(m); return t ? `<span class="tk" title="${esc(thinkTip(m))}">${esc(t)}</span>` : ""; };
   const tag = ch => {   // the model's newest speed test
     const m = modelOf(ch), x = m && sp.find(v => v.model === m), n = x && x.now; if (!n || !n.time) return "";
     const tip = `Hastighedstest ${n.time.slice(0, 16)}` + (n.error ? `: ${n.error}` : "") + (x.usual ? `. Normalt ${Math.round(x.usual)} tok/s` : "");
@@ -6402,9 +6421,10 @@ async function qpOpen(kind){
   $("#qpb").innerHTML = `<h3>${{planner: "🧠 Vælg planlægger", cloud: "☁ Vælg, hvordan skyen bruges"}[kind] || "🛠 Vælg worker"}</h3>` +
     `<div class="qn">${state && state.running ? "Gemmes nu og bruges fra næste opgave. Den opgave, der kører, gøres færdig først." : "Gemmes nu og bruges, næste gang orchestratoren startes."} 256k eller 1M er, hvor mange tokens modellen kan rumme${kind !== "planner" ? " (orchestratoren bruger højst 256k af dem hos sky-modellerne)" : ""}. 💭 er, hvad ⚙ → ${kind === "planner" ? "Planlægger" : "Worker"}-tænkning kan sættes til hos modellen.${sp.length ? " ⚡ er farten i den seneste hastighedstest." : ""}${Object.keys(wsc).length ? " ⭐ er workerens gennemsnitskarakter (antal milepæle i parentes)." : ""}</div>` +
     items.map((x, i) => x.g ? `<div class="qg">${esc(x.g)}</div>` :
-      `<button class="qo${x.cur ? " cur" : ""}" data-i="${i}"><span class="nm">${esc(x.label.replace(/ · \d+k\b/, ""))}${x.cur ? " ✓" : ""}${starOf(x.ch)}${thinkOf(x.ch)}</span><span class="qr">${x.note ? `<small>${esc(x.note)}</small>` : ""}${ctxOf(x.ch)}${tag(x.ch) || "<em></em>"}</span></button>`).join("");
+      `<button class="qo${x.cur ? " cur" : ""}${x.off ? " off" : ""}" data-i="${i}"${x.off ? ' aria-disabled="true"' : ""}><span class="nm">${esc(x.label.replace(/ · \d+k\b/, ""))}${x.cur ? " ✓" : ""}${starOf(x.ch)}${thinkOf(x.ch)}${x.off ? `<span class="why">${esc(x.off)}</span>` : ""}</span><span class="qr">${x.note ? `<small>${esc(x.note)}</small>` : ""}${ctxOf(x.ch)}${tag(x.ch) || "<em></em>"}</span></button>`).join("");
   $("#qpb").querySelectorAll(".qo").forEach(b => b.onclick = async () => {
     const x = items[+b.dataset.i];
+    if (x.off) { toast(x.off + ". Kun én Strata-model kan være på grafikkortet ad gangen."); return; }
     try {
       const j = await post("/api/settings", {changes: x.ch});
       if (setLoaded && setData) {   // the ⚙ tab is built: show the choice there, and keep what the user has changed but not saved
@@ -8026,7 +8046,7 @@ function benchOpts(){
     const g = f && f.gpu != null ? (f.gpu >= 98 ? "🟢 " : f.gpu >= 60 ? "🟡 " : "🔴 ") : "⚪ ";
     const t = !f || f.gpu == null ? "" : f.gpu >= 98 ? " · helt på GPU" : ` · ${f.measured ? "" : "~"}${f.gpu} % på GPU`;
     return [`local:${m}`, `${g}${mDisp(m)}${t}`]; });
-  if (benchType !== "planner") loc.unshift(...((setData.options || {}).strata || []).map(m => [`local:${m}`, `⚡ ${mDisp(m)}`]));
+  loc.unshift(...((setData.options || {}).strata || []).map(m => [`local:${m}`, `⚡ ${mDisp(m)}`]));
   const cms = (setData.options || {}).cloud_models || {}, nv = cms.nvidia || [], gm = cms.gemini || [];
   // every entry says whether it is tested as a planner or as a worker
   const role = benchType === "planner" ? "planlægger" : "worker";
@@ -8545,6 +8565,10 @@ function openPick(btn){
   let list = kind === "dsh" ? (o.dsh || []) : kind === "deepseek" ? (o.deepseek || []) :
     kind === "cloudm" ? ((o.cloud_models || {})[cloudProvider()] || []) :
     kind === "nvm" ? ((o.cloud_models || {}).nvidia || []) : kind === "gmm" ? ((o.cloud_models || {}).gemini || []) : (o.ollama || []);
+  if (k === "local_model") list = (o.strata || []).concat(list);
+  const val = key => ($("#setform").querySelector(`[data-k="${key}"]`) || {}).value || "";
+  const used = k === "local_model" ? strataInUse({worker: val("worker"), cloud: val("cloud"), dsh_model: val("dsh_model")}, lastRun).worker : "";
+  const offs = v => used && isStrata(v) && v !== used;
   if (cur && !list.includes(cur)) list = list.concat([cur]);
   pickKey = k;
   $("#mtitle").textContent = btn.closest(".srow").querySelector(".slab span:nth-child(2)").textContent;
@@ -8552,9 +8576,10 @@ function openPick(btn){
   const leg = (kind === "dsh" || kind === "ollama") && o.vram ? `<div class="mleg">🎮 Grafikkort: ${o.vram} GB. ` +
     `🟢 passer helt = hurtigst · 🟡 delvist · 🔴 mest i RAM = langsom. ~ = anslået ud fra størrelse og kontekst; ` +
     `uden ~ er målt, da modellen sidst var indlæst. MoE-modeller tåler RAM bedst.</div>` : "";
-  $("#mlist").innerHTML = leg + [""].concat(list).map(v => `<button type="button" class="mopt${v === cur ? " on" : ""}" data-v="${esc(v)}" data-s="${esc((v + " " + mDisp(v)).toLowerCase())}">` +
-    `<span class="rd"></span><span style="min-width:0">${pickHTML(k, kind, v).replace(/<span class="ar">›<\/span>$/, "")}</span></button>`).join("");
+  $("#mlist").innerHTML = leg + [""].concat(list).map(v => `<button type="button" class="mopt${v === cur ? " on" : ""}${offs(v) ? " off" : ""}" data-v="${esc(v)}" data-s="${esc((v + " " + mDisp(v)).toLowerCase())}">` +
+    `<span class="rd"></span><span style="min-width:0">${pickHTML(k, kind, v).replace(/<span class="ar">›<\/span>$/, "")}${offs(v) ? `<div class="why">Workeren bruger ${esc(mDisp(used))}</div>` : ""}</span></button>`).join("");
   $("#mlist").querySelectorAll(".mopt").forEach(el => el.onclick = () => {
+    if (el.classList.contains("off")) { toast("Kun én Strata-model kan være på grafikkortet ad gangen."); return; }
     inp.value = el.dataset.v; btn.innerHTML = pickHTML(k, kind, el.dataset.v); markSet(); closePick(); });
   $("#mback").classList.add("show"); $("#msheet").classList.add("show");
 }

@@ -606,7 +606,7 @@ def main():
             os.environ["ORCH_WORKER_CONTEXT_K"] = str(k)
     if args.type == "planner":
         o.worker_ctx_k = lambda: 64              # same task-size wording for every planner model
-    if args.kind == "local" and args.type == "worker" and strata_server.is_strata(args.model):
+    if args.kind == "local" and strata_server.is_strata(args.model):
         if args.model not in strata_server.installed():
             raise SystemExit("Strata eller dens model er ikke hentet på denne pc")
     elif args.kind == "local":

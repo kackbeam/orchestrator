@@ -2589,9 +2589,32 @@ def strata_answers():
     return STRATA_BUSY or strata_server.in_use(120 if sys.argv[1:2] == ["tip"] else 0)
 
 
+def strata_chat(model, body, timeout):
+    """A question to a Strata model chosen as local planner. While a worker is on Strata, the model it has loaded
+    answers instead: the graphics card holds only one."""
+    if strata_server.loaded() and strata_answers():
+        have = strata_server.name_of(strata_server.status())
+        if have != model:
+            say(f"  ⚡ workeren bruger grafikkortet, så {have} svarer i stedet for {model}")
+    else:
+        err = strata_server.start(say, model)
+        if err:
+            raise RuntimeError(f"Strata-planlæggeren kunne ikke startes: {err}")
+    tokens = (body.get("options") or {}).get("num_predict") or strata_server.MODELS[model]["max_tokens"]
+    if not planner_live_on():
+        return strata_server.ask(body["messages"], body.get("format"), tokens, timeout)
+    with PlannerLive(model) as live:   # Strata answers in one piece: the live file shows the wait, then the answer
+        out = strata_server.ask(body["messages"], body.get("format"), tokens, timeout)
+        live.add("answer", out["message"]["content"])
+    return out
+
+
 def ollama_chat(body, timeout):
     """One question to a local model. Streamed into a live file when the live view is on; the
     answer has the same shape either way."""
+    model = str(body["model"]).removesuffix(":latest")
+    if strata_server.is_strata(model):
+        return strata_chat(model, body, timeout)
     if strata_server.loaded():
         if strata_answers():
             say(f"  ⚡ workeren bruger grafikkortet, så Strata svarer i stedet for {body['model']}")
@@ -2783,8 +2806,9 @@ class LocalPlanner:
                          {"role": "user", "content": user}],
         }, self.timeout)
         if self.num_ctx:
+            strata = strata_server.MODELS.get(self.model.removesuffix(":latest"))   # Strata sets its own context
             self.context = {"used": (out.get("prompt_eval_count") or 0) + (out.get("eval_count") or 0),
-                            "of": self.num_ctx, "model": self.model}
+                            "of": strata["context"] if strata else self.num_ctx, "model": self.model}
         say(f"  lokal planner: {out.get('prompt_eval_count')} ind / {out.get('eval_count')} ud tokens")
         return out
 

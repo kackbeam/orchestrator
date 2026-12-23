@@ -280,11 +280,43 @@ class Page(Base):
         self.assertEqual(opt["contexts"][M], 128)
         self.assertEqual(webview.clean_settings({"dsh_model": M}), ({"dsh_model": M}, None))
 
-    def test_strata_is_not_a_planner_in_the_model_test(self):
-        with mock.patch.object(webview, "_http_json", return_value={"models": [{"name": "qwen"}]}), \
+    def test_strata_can_be_a_planner_in_the_model_test(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(webview, "BENCH_DIR", Path(d)), \
                 mock.patch.object(webview.subprocess, "Popen") as run:
-            self.assertEqual(webview.bench_start({"type": "planner", "kind": "local", "model": M})[0], 400)
-        run.assert_not_called()
+            run.return_value.pid = 1
+            self.assertEqual(webview.bench_start({"type": "planner", "kind": "local", "model": M})[0], 200)
+        run.assert_called_once()
+
+
+class Planner(Base):
+    SCHEMA = {"type": "object"}
+
+    def ask(self, model, **body):
+        with mock.patch.object(o, "planner_live_on", return_value=False):
+            return o.ollama_chat({"model": model, "format": self.SCHEMA, "messages": [], **body}, 5)
+
+    def test_a_strata_planner_is_asked_on_strata_with_the_models_own_limit(self):
+        self.ask(M)
+        path, d = self.f.calls[0]
+        self.assertEqual((path, d["max_tokens"]), ("/v1/chat/completions", s.MODELS[M]["max_tokens"]))
+        self.assertEqual(d["response_format"]["json_schema"]["schema"], self.SCHEMA)
+
+    def test_the_planners_model_is_started_first(self):
+        with mock.patch.object(s, "start", return_value=None) as start, mock.patch.object(s, "ask", return_value={}):
+            self.ask(GLIMMER)
+        self.assertEqual(start.call_args[0][1], GLIMMER)
+
+    def test_a_working_worker_keeps_its_model(self):
+        with mock.patch.object(o, "STRATA_BUSY", True), mock.patch.object(s, "start") as start:
+            self.ask(GLIMMER)
+        start.assert_not_called()
+        self.assertEqual(self.f.calls[0][0], "/v1/chat/completions")
+        self.assertIn(f"i stedet for {GLIMMER}", self.said[0])
+
+    def test_a_planner_that_cannot_start_says_why(self):
+        self.f.loaded = False
+        with mock.patch.object(s, "start", return_value="x mangler"), self.assertRaisesRegex(RuntimeError, "x mangler"):
+            self.ask(M)
 
 
 if __name__ == "__main__":
