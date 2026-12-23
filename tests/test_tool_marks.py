@@ -14,7 +14,7 @@ class ToolMarkTest(unittest.TestCase):
     def js(self, expression, *values):
         page = check.page_script((ROOT / "webview.py").read_text(encoding="utf-8"))
         parts = [re.search(rf"^{start}.*?^{end}", page, re.S | re.M)[0] for start, end in (
-            ("const TOOLICON", r"  subagent:[^\n]*"), (r"function toolName\(", ""), (r"function reTool\(", "}"), (r"function kind\(", "}"),
+            ("const TOOLICON", r"  subagent:[^\n]*"), (r"function toolName\(", ""), ("const WAITS_ON", r"let logWait[^\n]*"), (r"function reTool\(", "}"), (r"function kind\(", "}"),
             (r"function toolCls\(", "}"), ("const HDOC", r"function hdoing\(.*?^}"),
             (r"function hms\(", ""), (r"function xpTest\(", "}"), (r"function waitsFor\(", "}"))]
         code = "let logLines = [];\n" + "\n".join(parts) + f"\nconsole.log(JSON.stringify({json.dumps(values)}.map(v => {expression})));"
@@ -71,6 +71,23 @@ class ToolMarkTest(unittest.TestCase):
         started, done = "🧩 subagent agent-1 startet: find x", "🧩 subagent agent-1 færdig (0:42 min): svaret"
         self.assertEqual(self.header(started, wait), [False, "Venter på sin subagent"])
         self.assertEqual(self.header(started, done, wait), [False, "Venter på et baggrundsjob"])
+
+    def waits(self, *lines):
+        """What a pause of 300 s after these log lines says."""
+        return self.js("(v.forEach(l => waitNote(logWait, l)), waitText(logWait, 300))", list(lines))[0]
+
+    def test_a_pause_tells_what_it_is_for_and_how_long(self):
+        order, asked = "▸ pwsh: python .orch\\logs\\bridge\\koer_test.py", "⇄ worker bad om testkørsel uden sandkasse (#5)"
+        test, job = "på testresultat op til 5 min", "på et baggrundsjob op til 5 min"
+        self.assertEqual(self.waits(order, asked, '▸ job_output: {"job_id": "x"}'), test)
+        self.assertEqual(self.waits(asked, "▸ pwsh: git status"), test)          # the test still runs
+        self.assertEqual(self.waits(asked, "⇄ testen bestod", order + " --vent ab12"), test)
+        self.assertEqual(self.waits(asked, "⇄ testen fejlede", "▸ pwsh: python lang.py"), job)
+        self.assertEqual(self.waits("🧩 subagent agent-1 startet: x"), "på en subagent op til 5 min")
+        self.assertEqual(self.waits(asked, "🧩 subagent agent-1 startet: x", "🧩 subagent agent-1 færdig (0:42 min): y"), test)
+        self.assertEqual(self.waits(asked, "▶ M1.T2 Ny opgave"), "op til 5 min")
+        self.assertEqual(self.js("waitText({}, v)", 20, 60, 90, 120, 600, None),
+                         ["op til 20 s", "op til 1 min", "op til 1,5 min", "op til 2 min", "op til 10 min", "op til 30 s"])
 
     def test_a_pause_does_not_look_like_a_subagent(self):
         self.assertEqual(self.log("▸ wait_agent: op til 120 s"), [("⏳", "venter", "op til 120 s")])

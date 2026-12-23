@@ -5281,11 +5281,12 @@ function toolRow0(line, id){
   if (!m) return null;
   let a = null; try { a = JSON.parse(m[2]); } catch (e) {}
   const re = reTool(m[1], a ? a.command || a.file_path || a.path : m[2]);
+  if (a) waitTool(liveWait, m[1], a.command || "", a.run_in_background);
   const name = re ? re.tag : m[1], ic = re ? re.i : TOOLICON[name.toLowerCase()] || "🔧";
   let txt;
   if (!a) txt = id ? "…" : relp(m[2]);
   else if (a.command) txt = re ? re.t : a.command;
-  else if (name === "wait_agent") txt = `op til ${Math.round((a.timeout_ms || 30000) / 1000)} s`;
+  else if (name === "wait_agent") txt = waitText(liveWait, a.timeout_ms / 1000);
   else if (a.prompt && a.description) txt = a.description;   // a subagent; its whole task is in the details
   else if (a.pattern) txt = a.pattern + (a.path ? "   i " + (relp(a.path) || ".") : "");
   else if (a.file_path || a.path) {
@@ -6101,7 +6102,7 @@ function lscroll(){
   [["think","#lb-think"],["act","#lb-act"]].forEach(([w,id]) => { if (lfollow[w]) { const b=$(id); b.scrollTop=b.scrollHeight; } });
 }
 function liveFeed(text, reset){
-  if (reset) { $("#lthink").innerHTML = ""; $("#lact").innerHTML = ""; lmode = "act"; lcarry = ""; lsay = false; lturn = null; lthk = null; lphase = "idle"; lt0 = ""; lwait0 = null; lagent = ""; }
+  if (reset) { $("#lthink").innerHTML = ""; $("#lact").innerHTML = ""; lmode = "act"; lcarry = ""; lsay = false; lturn = null; lthk = null; lphase = "idle"; lt0 = ""; lwait0 = null; lagent = ""; liveWait = {on: "", test: false}; }
   if (text) {
     rmTails();
     const lines = (lcarry + text.replace(/\r/g, "")).split("\n");
@@ -6215,6 +6216,28 @@ const TOOLICON = {pwsh:"💻", powershell:"💻", bash:"💻", shell:"💻", rea
   subagent:"🧩", subagent_fork:"🧩", wait_agent:"⏳", list_agents:"🧩"};
 // The worker also uses wait_agent as a plain pause, e.g. while a test runs, so it must not look like a subagent at work.
 function toolName(name){ return name === "wait_agent" ? "venter" : name; }
+// What a pause is for, kept while the lines are drawn one by one: what the worker started last (w.on) and, in the Log,
+// whether its test is still running (w.test).
+const WAITS_ON = {test: "på testresultat ", agent: "på en subagent ", job: "på et baggrundsjob "};
+function waitNote(w, line){   // a line of the Log
+  let m;
+  if (/^▶ /.test(line)) { w.on = ""; w.test = false; }
+  else if (/^⇄ worker bad om test/.test(line)) { w.on = "test"; w.test = true; }
+  else if (/^⇄ testen (bestod|fejlede|afbrudt)/.test(line)) w.test = false;
+  else if (/^🧩 subagent \S+ startet/u.test(line)) w.on = "agent";
+  else if (/^🧩 subagent \S+ færdig/u.test(line)) { if (w.on === "agent") w.on = w.test ? "test" : ""; }
+  else if ((m = line.match(/^▸ ([\w.-]+): ?(.*)$/))) waitTool(w, m[1], m[2], !w.test);
+}
+function waitTool(w, name, arg, job){   // job: a command that is not the test may be what it waits for
+  if (/koer_test\.py/.test(arg)) w.on = "test";
+  else if (/^subagent/.test(name)) w.on = "agent";
+  else if (job && /^(pwsh|powershell|bash|shell)$/.test(name)) w.on = "job";
+}
+function waitText(w, secs){
+  const s = secs || 30;   // dsh waits 30 s when the worker gives no time
+  return (WAITS_ON[w.on] || "") + "op til " + (s < 60 ? `${Math.round(s)} s` : `${String(Math.round(s / 6) / 10).replace(".", ",")} min`);
+}
+let logWait = {on: "", test: false}, liveWait = {on: "", test: false};
 // Ghidra and REA in a reverse engineering project get their own mark. The worker reaches Ghidra through
 // tools\ghidra.py and REA through its finished overview, so both would otherwise look like any pwsh or read.
 function reTool(name, txt){
@@ -6280,6 +6303,8 @@ function logRow(line){
       ctx = `<span class="ctx${p >= 85 ? " max" : p >= 70 ? " hi" : ""}" title="kontekst ${cm[1]}/${cm[2]}">${p}%</span>`;
     } }
   if (k.c.startsWith("k-task")) logCtxLast = -99;
+  waitNote(logWait, body.trim());
+  if (k.tag === "venter") txt = waitText(logWait, +(txt.match(/op til (\d+) s/) || [])[1]);
   const pad = !tm && ind > 3 ? ` style="padding-left:${Math.min(ind - 3, 6) * 0.3}em"` : "";
   txt = stripRoot(txt);
   let html = esc(txt), extra = "";
@@ -6437,7 +6462,7 @@ document.querySelectorAll("#logbar [data-f]").forEach(b => b.onclick = () => set
 setLogFilter((() => { try { return localStorage.orchLogF || "all"; } catch (e) { return "all"; } })());
 function logFeed(text, reset){
   const el = $("#log"), box = el.parentElement;
-  if (reset) { el.innerHTML = ""; logCarry = ""; logLines = []; logGrp = null; curSec = null; logCnt = {w: 0, e: 0}; }
+  if (reset) { el.innerHTML = ""; logCarry = ""; logLines = []; logWait = {on: "", test: false}; logGrp = null; curSec = null; logCnt = {w: 0, e: 0}; }
   const old = document.getElementById("logtail"); if (old) old.remove();
   if (text) {
     const lines = (logCarry + text.replace(/\r/g, "")).split("\n");
