@@ -16,7 +16,7 @@ Usage:
 import base64, argparse, datetime, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, urllib.error, urllib.request
 from pathlib import Path
 import urllib.parse
-import craft_proxy, report_review, strata_server
+import attempt_notes, craft_proxy, report_review, strata_server
 from orch_common import cloud_config, vision_choice, VISION_SMALL, model_provider, CLOUD_PRESETS, FREE_PROVIDERS, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, think_levels, ollama_think_levels, openai_think, pick_think, migrate_settings, THINK_NAMES, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
 
 # ---------------------------------------------------------------- settings from the web page
@@ -690,7 +690,7 @@ def start_cloud(st, enabled):
             if LIVE_CLOUD is not None:
                 LIVE_CLOUD.close()   # the old proxy is replaced, so it must stop listening
             LIVE_CLOUD = liveproxy.LiveProxy(base)
-            LIVE_CLOUD.inject = live_tip
+            LIVE_CLOUD.inject, LIVE_CLOUD.on_agent = live_tip, say_agent
             # Keep the API path prefix (NVIDIA NIM needs /v1/chat/completions) behind the proxy.
             base = LIVE_CLOUD.url + urllib.parse.urlsplit(cfg["base_url"]).path.rstrip("/")
         tmo = float(os.environ.get("ORCH_DSH_MODEL_TIMEOUT_MIN", "60"))
@@ -713,7 +713,7 @@ def start_cloud(st, enabled):
             return
         st.logs.mkdir(parents=True, exist_ok=True)
         CLOUD_PATCH = st.logs / "dsh-cloud.patch.yml"
-        CLOUD_PATCH.write_text(text, encoding="utf-8")
+        CLOUD_PATCH.write_text(text.rstrip("\n") + subagent_patch(True), encoding="utf-8")
         CLOUD = True
         start_reviews()
         say(f"Cloud-worker: {CLOUD_MODEL} (tænkning: {THINK_NAMES.get(pick_think(levels, want), 'modellens standard')}) via {CLOUD_LABEL} API (højst {CLOUD_MAX} ☁-opgaver pr. "
@@ -1422,7 +1422,21 @@ FINDINGS_SCHEMA = {
 }
 
 # A test review also says what each finding is about: weak checks of documentation never send a task back.
-TEST_FINDINGS_SCHEMA = json.loads(json.dumps(FINDINGS_SCHEMA))
+# The reviews that can send work back must say when the problem happens (norm_findings: without it, not important).
+SCENARIO_FINDINGS_SCHEMA = json.loads(json.dumps(FINDINGS_SCHEMA))
+_F = SCENARIO_FINDINGS_SCHEMA["properties"]["findings"]["items"]
+_F["properties"]["scenario"] = {"type": "string"}
+_F["required"].append("scenario")
+
+BE_CERTAIN = """Before you report a finding:
+- Be certain. Look it up in the files you were given: code that looks wrong in a diff may be right
+  in its surroundings. If you cannot confirm it there, leave it out, or make it "minor" and say
+  what you are unsure of.
+- "scenario" is the concrete case where it goes wrong: which input, state or change to the code, and
+  what then happens. Do not invent hypothetical cases. Without a realistic scenario it is not "important".
+- Do not overstate the severity, and do not report the same problem twice."""
+
+TEST_FINDINGS_SCHEMA = json.loads(json.dumps(SCENARIO_FINDINGS_SCHEMA))
 _F = TEST_FINDINGS_SCHEMA["properties"]["findings"]["items"]
 _F["properties"]["about"] = {"type": "string", "enum": ["product", "documentation"]}
 _F["required"].append("about")
@@ -1444,7 +1458,9 @@ requirement; everything else "minor". At most 5 findings, none if the test is so
 about "documentation" when the finding is about how the test checks documentation (README,
 HANDOVER.md, analyse.md, a manual, a documentation gate) or a report file under findings/;
 "product" when it is about the program's own behaviour.
-Write summary, problem and fix in Danish, short and concrete."""
+For a weak test, "scenario" is a concrete way the code could be broken while the test still passes.
+""" + BE_CERTAIN + """
+Write summary, problem, scenario and fix in Danish, short and concrete."""
 
 MILESTONE_REVIEW_SYSTEM = """You are a senior reviewer. Review the complete diff of one
 milestone in an orchestrated project; the work was done by a local model, task by task,
@@ -1459,7 +1475,10 @@ report findings about them and never recommend reverting, removing, recolouring 
 changing what they did. Where a file in the diff also holds such changes, review only the
 milestone's part. A "NOTE FROM THE USER" (standing instructions) is binding: no finding or
 fix may contradict it.
-At most 10 findings. Write summary, problem and fix in Danish, short and concrete."""
+After the diff you get changed files in full, as they are now. Use them to check a finding, but
+review only the milestone's changes, not old code.
+""" + BE_CERTAIN + """
+At most 10 findings. Write summary, problem, scenario and fix in Danish, short and concrete."""
 
 SKIP_REVIEW_RE = re.compile(r"(?:^|/)(?:third_party|vendor|node_modules|findings|\.orch|\.tmp)/"
                             r"|\.min\.js$|\.(?:png|bmp|jpg|gif|wasm|bin|zip|nes|mpq|dll|exe)$", re.I)
@@ -1491,14 +1510,18 @@ def changed_test_files(st, task, base, staged=True):
     return [f for f in changed_files(st, task, base, staged) if norm_path(f) in referenced or is_test(f)]
 
 
-def norm_findings(data):
-    """Models sometimes drop a field from a finding; fill the gaps so a review never crashes."""
+def norm_findings(data, schema=None):
+    """Models sometimes drop a field from a finding; fill the gaps so a review never crashes. When the schema asks
+    for a scenario, an important finding without one is only minor: nobody has shown that it can happen."""
+    wants = "scenario" in ((schema or {}).get("properties", {}).get("findings", {}).get("items", {}).get("properties", {}))
     if isinstance(data, dict) and isinstance(data.get("findings"), list):
         fixed = []
         for f in data["findings"]:
             if not isinstance(f, dict):
                 f = {"problem": str(f)}
             sev = f.get("severity")
+            if wants and not str(f.get("scenario") or "").strip():
+                sev = "minor"
             fixed.append({**f, "severity": sev if sev in ("important", "minor") else "minor",
                           "file": f.get("file") or "?", "problem": f.get("problem") or "(intet problem angivet)",
                           "fix": f.get("fix") or "(intet forslag)"})
@@ -1509,7 +1532,8 @@ def norm_findings(data):
 def show_findings(found):
     for f in found:
         mark = "❗" if f["severity"] == "important" else "·"
-        print(f"   {mark} {f['file']}: {f['problem']}\n       → {f['fix']}")
+        print(f"   {mark} {f['file']}: {f['problem']}" + (f"\n       Sker når: {f['scenario']}" if f.get("scenario") else "")
+              + f"\n       → {f['fix']}")
 
 
 def test_files_sig(st, files):
@@ -1584,7 +1608,9 @@ def review_todo(found):
     out = []
     if tests:
         out.append("Et review af testen fandt problemer. Ret testen eller koden, så testen virkelig tester 'færdig når' "
-                   "og er stabil (svæk den ikke):\n" + "\n".join(f"- {f['file']}: {f['problem']} -> {f['fix']}" for f in tests))
+                   "og er stabil (svæk den ikke):\n" + "\n".join(
+                       f"- {f['file']}: {f['problem']}" + (f" (sker når: {f['scenario']})" if f.get("scenario") else "")
+                       + f" -> {f['fix']}" for f in tests))
     if reports:
         out.append("Et review af rapporten fandt konklusioner, som ikke passer til koden. Slå hver af dem op i kildekoden, "
                    "og ret både .json- og .md-filen. Reviewet kan tage fejl: viser koden, at rapporten har ret, så lad "
@@ -1678,6 +1704,30 @@ def foreign_commits_text(foreign, limit=40):
                      + (" …" if len(files) > 8 else "") + ")" for h, subj, files in foreign[:limit])
 
 
+WHOLE_FILE_MAX, WHOLE_FILES_MAX = 40000, 120000   # characters of one file and of all files in the milestone review
+
+
+def whole_files(st, base, names):
+    """The changed files in full, so the reviewer can check a finding against the code around it. The files with
+    the most changed lines first, as many as there is room for. A new file is already whole in the diff."""
+    changed = []
+    for l in git(st.proj, "diff", "--numstat", "--no-renames", "--diff-filter=M", base, "HEAD", check=False).splitlines():
+        add, gone, f = (l.split("\t") + ["", ""])[:3]
+        if f in names and add.isdigit() and gone.isdigit():      # "-" is a binary file
+            changed.append((int(add) + int(gone), f))
+    out, left, total = [], [], 0
+    for _, f in sorted(changed, key=lambda x: (-x[0], x[1])):
+        text = git(st.proj, "show", f"HEAD:{f}", check=False)
+        if not text or len(text) > WHOLE_FILE_MAX or total + len(text) > WHOLE_FILES_MAX:
+            left.append(f)
+            continue
+        total += len(text)
+        out.append(f"## {f}\n```\n{text}\n```")
+    if left:
+        out.append("(ikke med i fuld længde, fordi de fylder for meget: " + ", ".join(left[:30]) + ")")
+    return "\n\n# ÆNDREDE FILER I FULD LÆNGDE (som de er nu)\n" + "\n\n".join(out) if out else ""
+
+
 def review_milestone(st, m):
     """Review the whole milestone diff; findings are kept on the milestone. Commits made
     outside the orchestrator during the milestone are not its work: files only they changed
@@ -1736,14 +1786,15 @@ def review_milestone(st, m):
             f"# OPGAVER\n{tasks}\n\n"
             + (f"# FUND FRA TEST-REVIEWS UNDERVEJS\n" + "\n".join(notes) + "\n\n" if notes else "")
             + outside + user_note(st).lstrip("\n") + ("\n" if user_note(st) else "")
-            + "# DIFF\n" + "\n".join(parts))
-    r = REVIEWER.review(st, m["title"][:40], MILESTONE_REVIEW_SYSTEM, user, FINDINGS_SCHEMA)
+            + "# DIFF\n" + "\n".join(parts) + whole_files(st, base, names))
+    r = REVIEWER.review(st, m["title"][:40], MILESTONE_REVIEW_SYSTEM, user, SCENARIO_FINDINGS_SCHEMA)
     if not r:
         return None
     m["review"] = r
     st.save()
     lines = [f"# Review: {m['title']}", "", r.get("summary", ""), ""]
-    lines += [f"- [{f['severity']}] {f['file']}: {f['problem']} → {f['fix']}" for f in r.get("findings", [])]
+    lines += [f"- [{f['severity']}] {f['file']}: {f['problem']}"
+              + (f" Sker når: {f['scenario']}" if f.get("scenario") else "") + f" → {f['fix']}" for f in r.get("findings", [])]
     st.logs.mkdir(parents=True, exist_ok=True)
     (st.logs / f"review-{m['tasks'][0]['id'].split('.')[0] if m['tasks'] else 'M'}.md").write_text(
         "\n".join(lines) + "\n", encoding="utf-8")
@@ -3216,7 +3267,7 @@ class CloudReviewer(DeepSeekPlanner):
         except Exception as e:
             say(f"  review sprunget over: {e}")
             return None
-        data = norm_findings(data)
+        data = norm_findings(data, schema)
         u = self.last_usage or {}
         hit = u.get("prompt_cache_hit_tokens", 0)
         miss = u.get("prompt_cache_miss_tokens", max(0, (u.get("prompt_tokens") or 0) - hit))
@@ -3305,7 +3356,7 @@ class NvidiaReviewer(NvidiaPlanner):
     def review(self, st, what, system, user, schema):
         say(f"  ☁ review ({what}) med {self.model} ({self.label}) ...")
         try:
-            data = norm_findings(pcall(self, f"review ({what})", system, user, schema))
+            data = norm_findings(pcall(self, f"review ({what})", system, user, schema), schema)
         except Exception as e:
             if REVIEWER and not os.environ.get("ORCH_NO_FALLBACK"):
                 say(f"  {self.label} kunne ikke lave reviewet ({_short(str(e), 120)}): DeepSeek tager det")
@@ -3343,7 +3394,7 @@ class LocalReviewer(LocalPlanner):
         if len(user) > self.max_chars:
             user = user[:self.max_chars] + "\n...[afkortet]"
         try:
-            return norm_findings(pcall(self, f"review ({what})", system, user, schema))
+            return norm_findings(pcall(self, f"review ({what})", system, user, schema), schema)
         except Exception as e:
             say(f"  review sprunget over: {e}")
             return None
@@ -3628,6 +3679,32 @@ CRAFT ANYTHING: du har også læseværktøjer til færdige programmer (exe, dll,
 """
 
 
+SUBAGENTS_LOCAL, SUBAGENTS_CLOUD = 1, 3   # how many at a time; a local model answers one call at a time anyway
+SUBAGENT_TXT = """
+SUBAGENT: med værktøjet "subagent" kan du sende en hjælper af sted med sin egen, tomme kontekst. Brug den, når du
+  ellers skulle læse mange filer for at finde ét svar: hvor noget bruges, hvordan en del af koden hænger sammen,
+  eller hvad en lang log viser. Så fylder læsningen ikke i din kontekst.
+  - Den kender ikke opgaven. Skriv i "prompt", hvad den skal finde, og hvor den skal lede; at den kun må læse og søge
+    og ikke ændre filer; og at den skal svare kort med stier og linjenumre. Skriv 3-5 ord i "description".
+  - Slå små ting op selv; en hjælper koster tid. Ret selv koden, og kør selv testen.
+  - {limit} Er der intet andet at lave imens, så vent med wait_agent (timeout_ms 600000). Svaret kommer af sig selv.
+"""
+
+
+def subagent_txt(task, cloud):
+    """How the worker may use dsh's subagents. Not in a model test (no base): the prompts there must stay the same."""
+    if WORKER != "dsh" or not task.get("base"):
+        return ""
+    return SUBAGENT_TXT.replace("{limit}", f"Højst {SUBAGENTS_CLOUD} ad gangen." if cloud
+                                else "Kun én ad gangen: I deler det samme grafikkort.")
+
+
+def subagent_patch(cloud):
+    """dsh --patch entry with the most subagents that may work at the same time."""
+    return ("\n- id: subagent\n  config:\n"
+            f"    maxActiveSubagents: {SUBAGENTS_CLOUD if cloud else SUBAGENTS_LOCAL}\n")
+
+
 def craft_on():
     """Craft Anything's reading tools for the worker (craft_proxy.py): dsh and Claude Code only."""
     return os.environ.get("ORCH_CRAFT_ANYTHING", "0") == "1" and WORKER != "hermes" and bool(craft_proxy.find_cli())
@@ -3647,6 +3724,10 @@ def run_worker(st, task, note=""):
         say(f"    📝 {len(tips)} besked(er) fra brugeren med i prompten")
         retry += ("\nBESKEDER FRA BRUGEREN (følg dem, så længe de ikke strider mod opgaven eller reglerne):\n"
                   + "\n".join("- " + " ".join(str(x["text"]).split())[:1500] for x in tips) + "\n")
+    left_over = attempt_notes.handover(st.logs, task, st.proj, git(st.proj, "status", "--short", "-uall", "--", ".", ":(exclude).orch", check=False))
+    if left_over:
+        say("    ↪ overlevering fra det forrige forsøg er med i prompten")
+        retry += f"\n{left_over}\n"
     circled = task.pop("_loop_note", "")
     if circled:
         retry += f"\nFRA VAGTEN: i det forrige forsøg gik workeren i ring. Undgå det samme:\n{circled}\n"
@@ -3693,6 +3774,7 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
         return run_claude_worker(st, task, prompt.replace(bridge_txt, CLAUDE_TEST_TXT), log)
     if WORKER == "dsh" and is_cloud(task) and cloud_pool():
         choose_cloud(st)
+    prompt += subagent_txt(task, WORKER == "dsh" and is_cloud(task))
     # the learned rules belong to the model, so they go in once it is chosen
     prompt += worker_lessons_block(CLOUD_MODEL if WORKER == "dsh" and is_cloud(task) else worker_model_name())
     log(".prompt.txt").write_text(prompt, encoding="utf-8")
@@ -4045,6 +4127,11 @@ def run_claude_worker(st, task, prompt, log):
     return result
 
 
+def say_agent(text):
+    """What a subagent does, from the live proxy: dsh's own events only tell that it was started."""
+    say(f"    🧩 {text}")
+
+
 def worker_writing():
     """Is the model in the middle of its answer or a tool call (often a whole file), and not just thinking?"""
     return bool(LIVE and LIVE.active and LIVE.phase in ("content", "tool") and time.time() - (LIVE.last_token or 0) < 60)
@@ -4166,7 +4253,7 @@ def start_live(st, standin=False):
             LIVE.close()
         if not no_live:
             LIVE = liveproxy.LiveProxy(strata_server.URL, server) if strata else liveproxy.LiveProxy()
-            LIVE.inject = live_tip
+            LIVE.inject, LIVE.on_agent = live_tip, say_agent
             level = local_level() if worker_effort() and (standin or not CLOUD_ONLY) else None
             LIVE.extra = think_fields(level) if level else None
         st.logs.mkdir(parents=True, exist_ok=True)
@@ -4178,7 +4265,7 @@ def start_live(st, standin=False):
             patch += ("- id: agent-default-model\n  name: \"@deepseek-ai/dsh-agent-default-model\"\n"
                       f"  config:\n    provider: ollama\n    model: {m}\n")
             say(f"dsh-worker bruger model {m} ({worker_ctx_k()}k kontekst)")
-        LIVE_PATCH.write_text(patch, encoding="utf-8")
+        LIVE_PATCH.write_text(patch.rstrip("\n") + subagent_patch(False), encoding="utf-8")
         if not LIVE:
             return
         say(f"Live-visning: {LIVE.url} -> {server} (modelkald må vare {tmo:.0f} min). "
@@ -4235,6 +4322,10 @@ def _args_summary(args):
         except ValueError:
             return _short(args, TOOL_LINE_MAX)
     if isinstance(args, dict):
+        if list(args) == ["timeout_ms"]:   # wait_agent
+            return f"op til {round((args['timeout_ms'] or 0) / 1000)} s"
+        if args.get("prompt") and args.get("description"):   # a subagent: its whole task is far too long here
+            return _short(args["description"], TOOL_LINE_MAX)
         for k in ("command", "cmd", "script", "path", "file_path", "filePath", "file",
                   "pattern", "query", "url"):
             if args.get(k):

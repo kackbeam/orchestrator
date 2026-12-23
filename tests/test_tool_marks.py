@@ -14,7 +14,7 @@ class ToolMarkTest(unittest.TestCase):
     def js(self, expression, *values):
         page = check.page_script((ROOT / "webview.py").read_text(encoding="utf-8"))
         parts = [re.search(rf"^{start}.*?^{end}", page, re.S | re.M)[0] for start, end in (
-            ("const TOOLICON", r"  grep:[^\n]*"), (r"function reTool\(", "}"), (r"function kind\(", "}"),
+            ("const TOOLICON", r"  subagent:[^\n]*"), (r"function reTool\(", "}"), (r"function kind\(", "}"),
             (r"function toolCls\(", "}"), ("const HDOC", r"function hdoing\(.*?^}"))]
         code = "\n".join(parts) + f"\nconsole.log(JSON.stringify({json.dumps(values)}.map(v => {expression})));"
         r = subprocess.run([NODE, "-"], input=code, capture_output=True, text=True, encoding="utf-8", timeout=30)
@@ -46,6 +46,13 @@ class ToolMarkTest(unittest.TestCase):
                                  ["rea", "work\\rea-overview.txt"], ["pwsh", "git log"]),
                          ["Slår op i Ghidra", "Slår op i Ghidra", "Læser REA's overblik", "Kigger i git-historikken"])
         self.assertEqual(self.js("toolCls(v)", "ghidra", "rea", "pwsh"), ["t-gh", "t-rea", "t-run"])
+
+    def test_subagents(self):
+        self.assertEqual(self.js("(k => [k.i, k.who || '', k.tag || '', k.t])(kind(v))", "▸ subagent: Find X", "🧩 subagent agent-1 startet: Find X",
+                                 "🧩 subagent agent-1 ▸ read: src/a.py", "🧩 subagent kigger færdig (0:12 min): a ▸ b: c", "🧩 subagent agent-1: modelkaldet blev afbrudt"),
+                         [["🧩", "", "subagent", "Find X"], ["🧩", "agent-1", "", "startet: Find X"], ["", "agent-1", "read", "src/a.py"],
+                          ["🧩", "kigger", "", "færdig (0:12 min): a ▸ b: c"], ["🧩", "agent-1", "", "modelkaldet blev afbrudt"]])
+        self.assertEqual(self.js("hdoing(v, '')", "subagent", "wait_agent"), ["Sender en subagent af sted", "Venter på sin subagent"])
 
 
 if __name__ == "__main__":
