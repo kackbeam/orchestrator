@@ -323,7 +323,9 @@ running and shows all projects. The interface is in Danish.
 - **Log:** everything the console shows, one card per task, with the filters All, Important and
   Errors (with the number of warnings and errors). Tool calls have coloured chips (read, edit,
   run), and the context % only shows when it changes. ⇕ folds all tasks, and a click on a long
-  command shows all of it.
+  command shows all of it. The same tool call or remark the worker repeats is collected into
+  one row with a counter, e.g. ×3; repeated waiting on a background job (`job_output`,
+  `wait_agent`) is collected too.
 - **Live:** the model's thoughts and actions as it writes. Tool calls have coloured chips, and
   a JSON answer (e.g. a review or a plan) is shown as quiet code with the field names
   highlighted. On the phone 📋 To-do has a tab of its own, Live shows 🛠 Handlinger only, and
@@ -581,7 +583,7 @@ important:
 | `ORCH_WORKER_EFFORT` | | How much the worker thinks: `off`, `low`, `medium`, `high`, `max` (⚙ → Worker-tænkning). Works with local models (Ollama, Strata, Hermes), Claude and the cloud models. A model without the level uses its nearest one. A lower level does not apply to hard tasks handed on to the cloud or Claude. Empty = the model's own default. The old name `ORCH_CLOUD_EFFORT` still works |
 | `ORCH_PLANNER_EFFORT` | | How much the planner thinks when it plans a milestone: `off`, `low`, `medium`, `high`, `max` (⚙ → Planlægger-tænkning). Works with DeepSeek, Claude, NVIDIA, Gemini and local models. A model without the level uses its nearest one, and if the provider refuses it, planning uses the model's own default; the 💭 badge in the model list shows what each model can be set to. Empty = the model's own default |
 | `ORCH_WORKER_TIMEOUT_MIN` | 150 / 90 | Max minutes per worker attempt (dsh/hermes). A dsh worker that is writing when the time is up gets a third more, at least 10 minutes, once per attempt |
-| `ORCH_LOOP_ABORT` | 8 | Stops the worker when it calls the same tool with the same arguments that many times in a row, or goes back and forth between the same two calls for that many rounds. A tip from the guard first gets a few calls to work; twice the limit always stops, and repeated waiting on a background job (`job_output`, `wait_agent`) stops at five times the limit. `0` = never |
+| `ORCH_LOOP_ABORT` | 8 | Stops the worker when it calls the same tool with the same arguments that many times in a row, or goes back and forth between the same two calls for that many rounds. A tip from the guard first gets a few calls to work; twice the limit always stops, and repeated waiting on a background job (`job_output`, `wait_agent`) stops only at five times the limit, and only when the same wait has also lasted at least 30 minutes. `0` = never |
 | `ORCH_LOOP_REVIEWS` | 2 | Reviews by DeepSeek when the worker goes in circles, per attempt |
 | `ORCH_REVIEW_TESTS` | 1 | `0` turns test review off |
 | `ORCH_REVIEW_REPORTS` | 0 | `1` turns on review of the analysis reports in reverse engineering projects (on in new reverse engineering projects that may use the cloud) |

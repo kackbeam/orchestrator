@@ -319,7 +319,9 @@ viser alle projekter.
 - **Log:** alt det, konsollen viser, med ét kort pr. opgave og filtrene Alle, Vigtige og Fejl (med
   antallet af advarsler og fejl). Værktøjskald har farvede mærker (læs, ret, kør), med egne mærker for Ghidra og REA, og kontekst-%
   vises kun, når den ændrer sig. ⇕ folder alle opgaver, og et klik på en lang kommando viser
-  den hele.
+  den hele. Gentager workeren det samme værktøjskald eller den samme bemærkning, samles det i
+  én række med en tæller, fx ×3; gentagen venten på et baggrundsjob (`job_output`, `wait_agent`)
+  samles også.
 - **Live:** modellens overvejelser og handlinger, mens den skriver. Værktøjskald har farvede
   mærker, og svar i JSON (fx reviews og planer) vises som dæmpet kode med fremhævede feltnavne.
   På telefonen har 📋 To-do sin egen fane, Live viser kun 🛠 Handlinger, og 💭 Overvejelser vises ikke.
@@ -576,7 +578,7 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_WORKER_EFFORT` | | Hvor meget workeren tænker: `off`, `low`, `medium`, `high`, `max` (⚙ → Worker-tænkning). Virker med lokale modeller (Ollama, Strata, Hermes), Claude og sky-modellerne. En model uden niveauet bruger sit nærmeste. Et lavere niveau gælder ikke svære opgaver, der sendes videre til skyen eller Claude. Tom = modellens egen standard. Det gamle navn `ORCH_CLOUD_EFFORT` virker stadig |
 | `ORCH_PLANNER_EFFORT` | | Hvor meget planlæggeren tænker, når den planlægger en milepæl: `off`, `low`, `medium`, `high`, `max` (⚙ → Planlægger-tænkning). Virker med DeepSeek, Claude, NVIDIA, Gemini og lokale modeller. En model uden niveauet bruger sit nærmeste, og afviser udbyderen det, planlægges der med modellens egen standard; 💭-mærket på modellisten viser, hvad hver model kan sættes til. Tom = modellens egen standard |
 | `ORCH_WORKER_TIMEOUT_MIN` | 150 / 90 | Maks. minutter pr. worker-forsøg (dsh/hermes). En dsh-worker, der er ved at skrive, når tiden er gået, får en tredjedel mere, mindst 10 minutter, én gang pr. forsøg |
-| `ORCH_LOOP_ABORT` | 8 | Stopper workeren, når den kalder det samme værktøj med de samme argumenter så mange gange i træk, eller skifter frem og tilbage mellem de samme to kald i så mange runder. Et tip fra vagten får først nogle kald til at virke; det dobbelte af grænsen stopper altid, og gentagen venten på et baggrundsjob (`job_output`, `wait_agent`) stopper først ved fem gange grænsen. `0` = aldrig |
+| `ORCH_LOOP_ABORT` | 8 | Stopper workeren, når den kalder det samme værktøj med de samme argumenter så mange gange i træk, eller skifter frem og tilbage mellem de samme to kald i så mange runder. Et tip fra vagten får først nogle kald til at virke; det dobbelte af grænsen stopper altid, og gentagen venten på et baggrundsjob (`job_output`, `wait_agent`) stopper først ved fem gange grænsen, og kun når den samme venten også har varet mindst 30 minutter. `0` = aldrig |
 | `ORCH_LOOP_REVIEWS` | 2 | Reviews fra DeepSeek, når workeren går i ring, pr. forsøg |
 | `ORCH_REVIEW_TESTS` | 1 | `0` slår test-review fra |
 | `ORCH_REVIEW_REPORTS` | 0 | `1` slår review af analyserapporterne i reverse engineering-projekter til (til i nye reverse engineering-projekter, der må bruge skyen) |
