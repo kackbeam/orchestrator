@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **OpenCode's free models as worker.** Choose OpenCode as worker, in the header, under ⚙ or for a new reverse engineering
+  project, and pick one of ten free models; DeepSeek V4.1 Flash is the default. OpenCode must be installed. Every task goes to
+  the free model first. If it refuses, reaches a limit or stops answering, your normal worker (the local model or the cloud, as
+  set in the project) takes over at once, the attempt does not count, and OpenCode is tried again after an hour. After two
+  failed tests the task moves to the cloud worker, when that is on. OpenCode runs without a sandbox: web lookups, its own file
+  tools outside the project folder and the git commands that change history are blocked, but a program it starts is not held
+  back. The page shows what each model does with your data. Paid OpenCode models cannot be chosen.
 - **Google Gemini as planner, cloud worker and test reviewer.** Set `GEMINI_API_KEY` as a user environment variable and choose
   Gemini where you can choose NVIDIA, also in the model pool, the model test and the speed test. Six models have a free quota;
   Gemini 3.8 Flash is the default. At the limit per minute the planner and the reviewer wait as long as Google asks. When the

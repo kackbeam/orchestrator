@@ -128,10 +128,10 @@ class SubscriptionLimit(unittest.TestCase):
 class PageLabels(unittest.TestCase):
     def test_claude_wins_over_the_planned_cloud_mark(self):
         t = {"worker": "cloud", "status": "done", "runs": [{"claude": "claude-haiku"}]}
-        self.assertEqual(webview.ran_where(t), {"cloud": False, "claude": "claude-haiku"})
+        self.assertEqual(webview.ran_where(t), {"cloud": False, "claude": "claude-haiku", "opencode": ""})
         self.assertEqual(webview.ran_where({"worker": "cloud", "status": "pending"}, "claude-opus")["claude"], "claude-opus")
         old = {"worker": "cloud", "status": "done", "runs": [{"cloud": True}]}
-        self.assertEqual(webview.ran_where(old, "claude-opus"), {"cloud": True, "claude": ""})
+        self.assertEqual(webview.ran_where(old, "claude-opus"), {"cloud": True, "claude": "", "opencode": ""})
 
     def test_statistics_name_the_claude_model(self):
         log = ("===== 2026-12-22 10:00:00 orchestrator startet =====\n"

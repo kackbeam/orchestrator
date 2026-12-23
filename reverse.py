@@ -17,7 +17,7 @@ The web page starts these commands in the background and reads JOB_FILE for prog
 import argparse, hashlib, json, os, re, secrets, shutil, struct, subprocess, sys, threading, time, urllib.request, zipfile
 from pathlib import Path
 import amiga
-from orch_common import CLOUD_MODELS, FREE_PROVIDERS
+from orch_common import CLOUD_MODELS, FREE_PROVIDERS, OPENCODE_MODELS
 
 HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE / "reverse_template"
@@ -427,6 +427,8 @@ def worker_settings(choice):
         return {"worker": "claude", "claude_worker_model": model or "opus"}
     if kind in FREE_PROVIDERS and model in CLOUD_MODELS[kind]:
         return {"worker": "dsh", "cloud": "only", "cloud_provider": kind, "cloud_model": model}
+    if kind == "opencode" and model in OPENCODE_MODELS:   # DeepSeek is behind it when it does not answer
+        return {"worker": "opencode", "opencode_model": model, "cloud": "only", "cloud_provider": "deepseek"}
     if kind == "local" and LOCAL_NAME.fullmatch(model):
         return {"worker": "dsh", "cloud": "off", **({"dsh_model": model} if model else {})}
     raise Problem(f"Ukendt worker: {str(choice)[:80]}")
@@ -877,7 +879,7 @@ def main():
     c.add_argument("--name")
     c.add_argument("--root", help="arbejdsmappe; projektet får sin egen undermappe i den")
     c.add_argument("--planner", help="deepseek, claude[:opus|sonnet|haiku], nvidia[:model], gemini[:model] eller local[:model]")
-    c.add_argument("--worker", help="deepseek, claude[:opus|haiku], nvidia:model, gemini:model eller local[:model]")
+    c.add_argument("--worker", help="deepseek, claude[:opus|haiku], nvidia:model, gemini:model, opencode:model eller local[:model]")
     c.add_argument("--rules", help="dine egne regler til workeren")
     c.add_argument("--local", action="store_true", help="brug kun den lokale model")
     i = sub.add_parser("install")

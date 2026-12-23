@@ -13,6 +13,8 @@ runs the task's test, reviews the result and commits it. A web page shows it all
   (DeepSeek, NVIDIA NIM or Google Gemini through `liveproxy.py`). After N failed attempts a task can be escalated to
   Claude Code as worker (`claude_escalate`), or Claude Code does every task (`worker` = `claude`,
   model in `claude_worker_model`: `opus` or `haiku`). Then `CLOUD` is off and DeepSeek only reviews.
+  `worker` = `opencode` (model in `opencode_model`) puts one of OpenCode's free models in front of dsh: `WORKER` stays
+  `dsh`, `OPENCODE` holds the model, `on_opencode(task)` decides per attempt, and dsh takes over while the model is down.
 - **Reviews**: DeepSeek reviews new/changed tests, failed tests and whole milestones. The test review runs in the test
   bridge while the worker is at it, and can use NVIDIA, Gemini or a local model instead (`test_reviewer`).
 - Each project has its own state in `<project>\.orch\` (`plan.json`, `settings.json`, `logs\`, `RUN.json`, `STOPPED.json`, `QUESTION.json`).
@@ -31,6 +33,7 @@ runs the task's test, reviews the result and commits it. A web page shows it all
 | `amiga.py` | Amiga for `reverse.py`: reads files from `.adf` disks and rewrites 68000 programs (hunk files) as ELF for Ghidra, with names on the hardware registers. `prepareAmiga()` in `Query.java` does the Ghidra part. |
 | `report_review.py` | Review af rapporter i reverse engineering-projekter: rapporten og de metoder, den nævner, sendes til test-review-modellen (`review_reports`). Finder metoderne med `members()` i `reverse_template/tests/check_report.py`. |
 | `craft_proxy.py` | Craft Anything til workeren (`craft_anything`): MCP-filter, der kun lader læseværktøjerne i `ALLOWED` igennem, og kun for filer i projektmappen. MCP-servere kører uden for workerens sandkasse, så tilføj aldrig et værktøj, der skriver. |
+| `opencode_worker.py` | OpenCode as worker (`opencode run`, free models only): finds the program, permissions, and turns its events into dsh's, so `follow_events` reads both. The free models may only be used through OpenCode, never by calling the API. |
 | `worker_score.py` | Karakter (1-10) og kort review af worker-modellen efter hver milepæl; gemmes i milepælens `worker_score`. |
 | `worker_lessons.py` | Lærte regler pr. worker-model: forslag ud fra det, test-reviewene sender opgaver tilbage for (må skærpe en fast regel), ellers ud fra gentagne svagheder i `worker_score`; godkendes på Orchestrator-fanen, gemmes i `worker-lessons.json` (ikke i git) og gælder i alle projekter. |
 | `orch_common.py` | Shared config: `CLOUD_MODELS`, `CLOUD_PRESETS`, `cloud_config()`. |
@@ -49,7 +52,7 @@ runs the task's test, reviews the result and commits it. A web page shows it all
 
 `<project>\.orch\settings.json`, edited from ⚙ or the header (click Planner / Worker).
 Keys: `planner`, `claude_model`, `nvidia_planner_model`, `gemini_planner_model`, `deepseek_model`, `worker`, `cloud` (`auto`/`off`/`only`),
-`cloud_provider`, `cloud_model`, `dsh_model`, `cloud_max`, `claude_escalate`, `claude_worker_model`, `review_*`, `test_reviewer`, `test_review_nvidia_model`, `test_review_gemini_model`, `test_review_local_model`, `worker_timeout_min`, ...
+`cloud_provider`, `cloud_model`, `dsh_model`, `cloud_max`, `claude_escalate`, `claude_worker_model`, `opencode_model`, `review_*`, `test_reviewer`, `test_review_nvidia_model`, `test_review_gemini_model`, `test_review_local_model`, `worker_timeout_min`, ...
 They map to `ORCH_*` environment variables (`SETTINGS_ENV` in `orchestrator.py`).
 **A saved change is picked up between tasks**: the run restarts itself (`RELOAD_EXIT`) when the settings hash changes.
 
@@ -75,6 +78,7 @@ They map to `ORCH_*` environment variables (`SETTINGS_ENV` in `orchestrator.py`)
 - One bad log line must not stop the page's status poll (that showed as "ingen forbindelse").
 - Free NVIDIA endpoints are often slow or down (`DEGRADED`, 404 "Function not found for account", 504). The worker falls back to DeepSeek; the NVIDIA planner has a 5-minute timeout.
 - Gemini signs its tool calls and refuses the next request without the signature; dsh sends it back by itself. Google rejects standard keys without a restriction, so an old key may have to be limited to the Gemini API in AI Studio.
+- OpenCode runs with `--standalone`: a background service that already runs was started without our `OPENCODE_CONFIG_CONTENT` (the permissions). Its shell moves a command to the background after 2 minutes unless the model passes a timeout (at most 10 minutes).
 - A test run by the worker that passed is reused by the final check when nothing changed (`ORCH_TEST_REUSE=0` turns it off).
 
 ## The user

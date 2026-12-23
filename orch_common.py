@@ -45,6 +45,13 @@ CLOUD_MODELS = {
                "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
 }
 
+# OpenCode's free models (December 2026), run through its own program (opencode_worker.py), never
+# through the API: OpenCode only allows the free models in OpenCode. Only free ids may be listed here.
+OPENCODE_DEFAULT = "deepseek-v4.1-flash-free"
+OPENCODE_MODELS = [OPENCODE_DEFAULT, "hy4-flash-free", "mimo-v2.6-flash-free", "nemotron-3.5-super-vl-free",
+                   "nemotron-3.5-lightning-free", "muse-ember-1.1-free", "subq-savant-1.4-free",
+                   "big-pickle", "flint-v1.1-free", "iceman-free"]
+
 
 def model_provider(model):
     """Which preset a model name belongs to, or "" when the name does not tell."""
@@ -65,6 +72,9 @@ MODEL_CONTEXT_K = {
     "moonshotai/kimi-k3.1-pro": 1024, "qwen/qwen4-35b-a3b": 1024, "stepfun-ai/step-5-preview": 1024,
     "thinkingmachines/inkling-2-mini": 1024, "thinkingmachines/inkling-2-small": 1024,
     **{m: 1024 for m in CLOUD_MODELS["gemini"]},
+    "deepseek-v4.1-flash-free": 195, "hy4-flash-free": 1024, "mimo-v2.6-flash-free": 195,
+    "nemotron-3.5-super-vl-free": 1024, "nemotron-3.5-lightning-free": 256, "muse-ember-1.1-free": 1024,
+    "subq-savant-1.4-free": 4096, "big-pickle": 195, "flint-v1.1-free": 256, "iceman-free": 256,
 }
 
 
