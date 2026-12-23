@@ -8560,11 +8560,11 @@ function ptipRender(s){
   const e = $("#ptip"); if (!e) return;
   const t = s.planner_tip;
   if (!t) { e.innerHTML = ""; return; }
-  const who = {claude: "Claude", deepseek: "DeepSeek", local: "Den lokale planlægger", nvidia: "NVIDIA", gemini: "Gemini"}[t.planner] || "Planlæggeren";
+  const who = {claude: "Claude", deepseek: "DeepSeek", local: "Den lokale planlægger", nvidia: "NVIDIA", gemini: t.model ? niceModel(t.model) : "Gemini", opencode: `${ocName(t.model || "")} (OpenCode)`}[t.planner] || "Planlæggeren";
   if (t.status === "working") { e.innerHTML = `<div class="gnote">⏳ ${esc(who)} tænker på et tip …</div>`; return; }
   if (t.status === "error") { e.innerHTML = `<div class="gnote">⚠ ${esc(who)} kunne ikke give et tip: ${esc(t.error || "")}</div>`; return; }
   const msg = (t.worker_message || t.tip || "").trim();
-  e.innerHTML = `<div class="tipr"><span class="tx3"><b>${esc(t.tip || "")}</b><span class="ts">${esc(t.why || "")}</span></span></div>` +
+  e.innerHTML = `<div class="tipr"><span class="tx3"><b>${esc(t.tip || "")}</b><span class="ts">${esc(t.why || "")} · fra ${esc(who)}</span></span></div>` +
     (msg && msg !== (t.tip || "").trim() ? `<div class="ptipmsg"><span class="ptiplbl">📨 Sendes til workeren:</span>${esc(msg)}</div>` : "") +
     `<div class="ptipbtns"><button class="pri gbtn" id="ptipsend">📨 Send planlæggerens tip til workeren</button>` +
     `<button class="gbtn" id="ptipuse">✏️ Rediger først</button></div>`;
