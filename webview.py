@@ -3738,6 +3738,8 @@ PAGE = r"""<!doctype html>
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
   font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 body{display:flex;flex-direction:column;height:100dvh}
+/* the installed app: 100dvh can be taller than what Android shows, which hid the footer's buttons */
+@media (display-mode: standalone){ body{position:fixed;inset:0;height:auto} }
 header{position:relative;overflow:hidden;padding:10px 14px 8px;padding-top:max(10px,env(safe-area-inset-top));
   border-bottom:1px solid var(--line);background:var(--panel)}
 header>*:not(#xp){position:relative;z-index:1}

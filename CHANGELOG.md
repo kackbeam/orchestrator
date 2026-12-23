@@ -14,7 +14,8 @@
 - **Waiting is not stopped as a loop.** A worker that asked for its test's result many times in a row was stopped after about
   three minutes; now that takes half an hour of the same wait. The worker is told to wait instead of asking again and again,
   and identical rows in the log become one row with a counter.
-- **The bottom buttons stay above Android's navigation bar.** The installed app no longer draws the page under it.
+- **The bottom buttons stay above Android's navigation bar.** The installed app is held to the visible screen and no longer
+  draws the page under the bar.
 - **Important messages in the bottom bar.** A model switched because of its quota, a provider that is down, the used-up budget
   and loops are shown large for 12 hours, or until you tap them away.
 - **A quieter bottom bar.** It shows the milestone's passed tasks and estimated time left, and the task's time and attempt; planner and worker, context, speed and cost are gone from it.
