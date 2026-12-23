@@ -222,7 +222,7 @@ Der er et kort eksempel i [examples/mål-eksempel.md](examples/mål-eksempel.md)
 
 ```powershell
 python orchestrator.py init   <projekt> --goal-file mål.md [--offset N]
-python orchestrator.py run    <projekt> [--planner deepseek|claude|local] [--worker dsh|hermes|claude] [--no-cloud | --cloud-only]
+python orchestrator.py run    <projekt> [--planner deepseek|nvidia|gemini|claude|local] [--worker dsh|hermes|claude] [--no-cloud | --cloud-only]
 python orchestrator.py status <projekt>
 python orchestrator.py pause  <projekt>
 python orchestrator.py svar   <projekt> <tekst>
@@ -231,8 +231,8 @@ python orchestrator.py live   <projekt>
 python orchestrator.py web    [<projekt>] [--port N] [--wait] [--stop]
 python orchestrator.py notify
 
-python bench.py planner --kind deepseek|claude|nvidia|local [--model M] [--cases quick|full]
-python bench.py worker  --kind cloud|nvidia|local [--model M] [--cases quick|full]
+python bench.py planner --kind deepseek|claude|nvidia|gemini|local [--model M] [--cases quick|full]
+python bench.py worker  --kind cloud|nvidia|gemini|local [--model M] [--cases quick|full]
 ```
 
 | Kommando | Gør |

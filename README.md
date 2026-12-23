@@ -224,18 +224,18 @@ There is a short example (in Danish) in [examples/mål-eksempel.md](examples/må
 
 ```powershell
 python orchestrator.py init   <project> --goal-file mål.md [--offset N]
-python orchestrator.py run    <project> [--planner deepseek|nvidia|claude|local] [--worker dsh|hermes|claude] [--no-cloud | --cloud-only]
+python orchestrator.py run    <project> [--planner deepseek|nvidia|gemini|claude|local] [--worker dsh|hermes|claude] [--no-cloud | --cloud-only]
 python orchestrator.py status <project>
 python orchestrator.py pause  <project>
 python orchestrator.py svar   <project> <text>
 python orchestrator.py ønske <project> <text>
-python orchestrator.py tip    <project> [--planner deepseek|nvidia|claude|local]
+python orchestrator.py tip    <project> [--planner deepseek|nvidia|gemini|claude|local]
 python orchestrator.py live   <project>
 python orchestrator.py web    [<project>] [--port N] [--wait] [--stop]
 python orchestrator.py notify
 
-python bench.py planner --kind deepseek|claude|nvidia|local [--model M] [--cases quick|full]
-python bench.py worker  --kind cloud|nvidia|local [--model M] [--cases quick|full]
+python bench.py planner --kind deepseek|claude|nvidia|gemini|local [--model M] [--cases quick|full]
+python bench.py worker  --kind cloud|nvidia|gemini|local [--model M] [--cases quick|full]
 ```
 
 | Command | Does |
