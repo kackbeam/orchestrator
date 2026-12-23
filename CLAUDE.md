@@ -34,6 +34,7 @@ runs the task's test, reviews the result and commits it. A web page shows it all
 | `worker_score.py` | Karakter (1-10) og kort review af worker-modellen efter hver milepæl; gemmes i milepælens `worker_score`. |
 | `worker_lessons.py` | Lærte regler pr. worker-model: forslag ud fra det, test-reviewene sender opgaver tilbage for (må skærpe en fast regel), ellers ud fra gentagne svagheder i `worker_score`; godkendes på Orchestrator-fanen, gemmes i `worker-lessons.json` (ikke i git) og gælder i alle projekter. |
 | `orch_common.py` | Shared config: `CLOUD_MODELS`, `CLOUD_PRESETS`, `cloud_config()`. |
+| `strata_server.py` | Strata (faster local server than Ollama) as worker: `start()`/`release()` make the two take turns on the graphics card, `ask()` answers local reviews while the worker is on Strata. Models in `MODELS`, chosen as `dsh_model` = `strata-…`; never downloads anything. Tests run with `ORCH_STRATA_PORT=1`, so they cannot touch a real server. |
 | `liveproxy.py` | Proxy between dsh and Ollama/cloud; live text, token counts, tool-name rewriting (`shell`/`bash` → `pwsh`). |
 | `bench.py`, `bench_cases.py`, `bench_cases_v2.py` | Model test (planner P1–P3, worker W1–W3, v2: W4–W6), results in `bench\results.jsonl`, queue in `bench\queue.json`. |
 | `speed_test.py` | Tokens-per-second test; results in `bench\speed_results.jsonl`. |

@@ -9,6 +9,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from orch_common import cloud_config, CLOUD_MODELS, FREE_PROVIDERS  # noqa: E402
+import strata_server  # noqa: E402
 
 RESULTS = HERE / "bench" / "speed_results.jsonl"
 PROMPT = ("Skriv en lang, sammenhængende forklaring på dansk om, hvordan en vandkedel fungerer. "
@@ -50,6 +51,7 @@ def stream_chat(base, key, model, hidden=False):
 
 
 def local_chat(model):
+    strata_server.release()   # otherwise the model does not fit on the graphics card
     body = json.dumps({"model": model, "stream": False, "options": {"num_predict": MAX_TOKENS},
                        "messages": [{"role": "user", "content": PROMPT}]}).encode()
     req = urllib.request.Request("http://127.0.0.1:11434/api/chat", body, {"Content-Type": "application/json"})

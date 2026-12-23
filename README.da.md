@@ -117,7 +117,7 @@ hvor du slap.
 | 🧭 **Milepæl for milepæl** | Planlæggeren planlægger kun næste skridt og bruger det, der faktisk skete. |
 | 🧪 **Testen afgør** | En opgave er først færdig, når orchestratorens egen kørsel af testen består. Har workeren lige bestået den via test-broen, og er intet ændret siden, genbruges kørslen. |
 | 🔁 **Nye forsøg og eskalering** | Efter 2 lokale fejl kan cloud-workeren tage over og bygge videre på ændringerne. Er Claude Code installeret, kan Claude også tage over (standard efter 3 fejl, vælges under ⚙). |
-| ☁️ **Lokal, sky eller blandet** | Ollama-model lokalt, DeepSeek i skyen, NVIDIA NIM eller Google Gemini som cloud-worker eller planlægger, eller kun sky (`--cloud-only`). Er NVIDIA eller Gemini nede, skifter cloud-workeren selv til DeepSeek resten af kørslen. |
+| ☁️ **Lokal, sky eller blandet** | Model i Ollama eller [Strata](#strata-som-lokal-worker) lokalt, DeepSeek i skyen, NVIDIA NIM eller Google Gemini som cloud-worker eller planlægger, eller kun sky (`--cloud-only`). Er NVIDIA eller Gemini nede, skifter cloud-workeren selv til DeepSeek resten af kørslen. |
 | 🟠 **Claude Code som worker** | Vælg Claude (Opus eller Haiku) som worker til alle opgaver: den kører på dit Claude-abonnement uden API-pris. DeepSeek bruges så kun til reviews. Er abonnementets grænse nået, venter kørslen; mangler login, spørger den. |
 | 🕵️ **Snyd-vagt** | Stopper, hvis testfiler ændres uden lov, en test slettes (også en, opgaven selv nævner), slås fra eller mister alle sine tjek, eller der dukker diagnose- og mock-kode op. En dommer (planlæggeren, eller Claude når planlæggeren er lokal) afgør selv de klare sager: den committer eller sender ændringen tilbage uden at vente på dig og spørger dig ved tvivl. |
 | 🔍 **Review** | Nye tests gennemgås, så snart de består, mens workeren stadig har opgaven i hovedet, af DeepSeek, NVIDIA, Gemini eller en lokal model. I reverse engineering-projekter gennemgås analyserapporterne også mod koden (til i nye projekter). En cloud-model gennemgår også hver færdig milepæl og en worker, der går i ring. |
@@ -168,6 +168,7 @@ hvor du slap.
   - `GEMINI_API_KEY` hvis de skal køre på Google Gemini (lav nøglen i [Google AI Studio](https://aistudio.google.com/api-keys))
   - Claude Code CLI (`claude`) hvis Claude skal være worker (`--worker claude`) eller tage over ved eskalering
   - [Ollama](https://ollama.com) til lokale worker-modeller og billedmodellen
+  - [Strata](https://github.com/Niko1221/Strata) til en hurtigere lokal worker (se [Strata som lokal worker](#strata-som-lokal-worker))
   - [ntfy](https://ntfy.sh) til push-beskeder
   - [Tailscale](https://tailscale.com) til at bruge websiden uden for huset (se [Adgang hjemmefra](#adgang-hjemmefra-tailscale))
   - Node.js til `kontekst.mjs`
@@ -186,6 +187,21 @@ setx DEEPSEEK_API_KEY "din-nøgle"
 ```
 
 Åbn en ny terminal efter `setx`, så nøglen er tilgængelig.
+
+### Strata som lokal worker
+
+[Strata](https://github.com/Niko1221/Strata) er en selvstændig modelserver, der kører Qwen4 35B cirka dobbelt så hurtigt som Ollama på et
+grafikkort med 16 GB. I modeltesten løste den W4-W6 på 15 minutter med 96-97 point (RTX 4060 Ti, 48 GB RAM). Installér Strata,
+og lad den hente modellen én gang (cirka 37 GB):
+
+```powershell
+strata launch --family qwen4-35b-a3b --model balanced --context 128k --vision off --port 8090 --set STRATA_Q4S_PCIE_TIER=0
+```
+
+Så står **Strata Qwen4 35B · 128k** på listen over lokale workere under ⚙ og i modeltesten. Orchestratoren starter Strata, når en
+opgave skal bruge den (cirka et minut første gang, derefter 15 sekunder), og frigiver først Ollamas modeller, for der er ikke plads til begge på kortet.
+Strata slipper kortet efter 10 minutter uden brug, eller så snart en model i Ollama skal bruges. Mens workeren kører på
+Strata, svarer Strata også på lokale test-reviews og på tips fra en lokal planlægger. Strata kan kun være worker, ikke planlægger.
 
 ## Kom i gang
 
@@ -535,6 +551,7 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_TEST_REVIEW_NVIDIA_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | Modellen, når NVIDIA laver test-reviewet |
 | `ORCH_TEST_REVIEW_GEMINI_MODEL` | `gemini-3.8-flash` | Modellen, når Gemini laver test-reviewet |
 | `ORCH_TEST_REVIEW_LOCAL_MODEL` | `qwen4-35b-64k:latest` | Ollama-modellen, når en lokal model laver test-reviewet |
+| `ORCH_STRATA_PORT` | `8090` | Porten, Strata svarer på |
 | `ORCH_TEST_KEYS` | | Navne på API-nøgler, som projektets tests gerne må få alligevel, adskilt af komma |
 | `ORCH_REVIEW_MILESTONE` | 1 | `0` slår milepæls-review fra |
 | `ORCH_DOC_GATE` | 1 | `0` slår genkørslen af milepælens gate efter dokumentationstrinnet fra |
@@ -582,6 +599,7 @@ tager Google penge for kaldene; se forbruget i Google AI Studio.
 | `project_delete.py` | Fjerner et projekt fra listen og lægger dets mappe i Papirkurven, hvis du beder om det. |
 | `docfiles.py` | Viser og læser dokumentationsfilerne bag Dokumentation-fanen. |
 | `liveproxy.py` | Proxy mellem worker og Ollama, så live-visningen kan se modellen skrive. |
+| `strata_server.py` | Starter Strata, når workeren skal bruge den, og får Strata og Ollama til at skiftes til grafikkortet. |
 | `kontekst.mjs` | Viser, hvor meget kontekst workeren har brugt. |
 | `bench.py` / `bench_cases.py` | Modeltesten og dens faste testopgaver. |
 | `check.py` | Tjekker syntaks, sidens JavaScript og alle tests. `python check.py --install` kører det før hvert commit. |

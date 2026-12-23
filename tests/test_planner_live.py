@@ -22,7 +22,8 @@ class PlannerLiveTest(unittest.TestCase):
         self.addCleanup(t.cleanup)
         self.dir = Path(t.name) / "R1" / "P1" / ".orch" / "logs"
         for p in (mock.patch.object(orch, "PLANNER_LIVE_DIR", self.dir), mock.patch.dict(os.environ),
-                  mock.patch.object(webview, "BENCH_DIR", Path(t.name) / "none")):
+                  mock.patch.object(webview, "BENCH_DIR", Path(t.name) / "none"),
+                  mock.patch.object(orch.strata_server, "loaded", return_value=False)):
             p.start()
             self.addCleanup(p.stop)
         os.environ.pop("ORCH_NO_LIVE", None)

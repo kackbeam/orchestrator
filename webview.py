@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 import orch_common
+import strata_server
 if "_LOADED_MTIME" in globals():   # hot reload of the page: take the shared rules and model lists along
     __import__("importlib").reload(orch_common)
 from orch_common import CLOUD_MODELS, FREE_PROVIDERS, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
@@ -1535,7 +1536,10 @@ def bench_start(body):
     model, cases = str(body.get("model") or "")[:120], "full" if body.get("cases") == "full" else "quick"
     if typ not in ("planner", "worker") or kind not in (("local", "deepseek", "claude", *FREE_PROVIDERS) if typ == "planner" else ("local", "cloud", *FREE_PROVIDERS)):
         return 400, "ukendt testtype"
-    if kind == "local":
+    if kind == "local" and typ == "worker" and strata_server.is_strata(model):
+        if model not in strata_server.installed():
+            return 400, "Strata eller dens model er ikke hentet på denne pc"
+    elif kind == "local":
         try:
             names = [m["name"] for m in _http_json("http://127.0.0.1:11434/api/tags").get("models", [])]
         except Exception:
@@ -1604,7 +1608,9 @@ def bench_stop(reason="stoppet af dig"):
                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     # Ollama keeps running a generation after its client is killed, and keeps the model in memory.
     # Ask it to unload the model now, so the graphics card is free.
-    if st.get("kind") == "local" and st.get("model"):
+    if st.get("kind") == "local" and strata_server.is_strata(st.get("model")):
+        strata_server.release(force=True)
+    elif st.get("kind") == "local" and st.get("model"):
         try:
             _http_post("http://127.0.0.1:11434/api/generate", {"model": st["model"], "keep_alive": 0}, 5)
         except Exception:
@@ -1779,6 +1785,8 @@ def system_info():
                 pass
     except Exception:
         out["ollama"] = None   # Ollama is not running
+    own = strata_server.installed()
+    out["strata"] = {"name": own[0], "loaded": strata_server.loaded()} if own else None
     for k, w in list(_WARM.items()):   # forget finished warm-ups after a while
         if w["state"] != "loading" and now - w["t"] > 120:
             _WARM.pop(k, None)
@@ -2109,12 +2117,21 @@ def warm_model(name, act):
 
     def run():
         try:
+            if strata_server.is_strata(name):
+                err = strata_server.start(lambda s: None, name) if act == "warm" else None
+                if act == "free":
+                    strata_server.release(force=True)
+                _WARM[name] = {"state": "error" if err else "ok", "t": time.time(), "act": act}
+                return
+            if act == "warm":
+                strata_server.release()   # the graphics card has no room for both
             _http_post("http://127.0.0.1:11434/api/generate",
                        {"model": name, "keep_alive": "30m" if act == "warm" else 0}, 900)
             _WARM[name] = {"state": "ok", "t": time.time(), "act": act}
         except Exception:
             _WARM[name] = {"state": "error", "t": time.time(), "act": act}
-        _SYS["t"] = 0
+        finally:
+            _SYS["t"] = 0
     threading.Thread(target=run, daemon=True).start()
 
 
@@ -2144,7 +2161,13 @@ def model_contexts():
         return out
     for m, n in re.findall(r"- id: (\S+)\s*\n\s*contextWindow: (\d+)", text):
         out.setdefault(m, int(n) // 1024)
+    out.update({m: strata_server.MODELS[m]["context"] // 1024 for m in strata_server.installed()})
     return out
+
+
+def worker_models():
+    """The local models the worker can be set to: Strata's, when it is installed, and Ollama's."""
+    return strata_server.installed() + _dsh_models()[0]
 
 
 def _dsh_models():
@@ -2186,9 +2209,14 @@ def settings_options():
         ollama, tags = sorted(info), []
     g = (system_info() or {}).get("gpu") or {}
     fit = model_fit(tags, g.get("memt") or 0) if tags else {}
-    dsh, dsh_default = _dsh_models()
+    dsh, dsh_default = worker_models(), _dsh_models()[1]
+    strata = strata_server.installed()
+    for m in strata:
+        info[m] = {k: strata_server.MODELS[m][k] for k in ("gb", "params")}
+    if strata and strata_server.loaded():
+        loaded.append(strata[0])
     ds = _deepseek_ids()
-    return {"ollama": ollama, "dsh": dsh, "dsh_default": dsh_default, "deepseek": ds,
+    return {"ollama": ollama, "strata": strata, "dsh": dsh, "dsh_default": dsh_default, "deepseek": ds,
             "contexts": model_contexts(),
             "cloud_models": {"deepseek": ds or CLOUD_MODELS["deepseek"], **{p: CLOUD_MODELS[p] for p in FREE_PROVIDERS}},
             "info": info, "loaded": loaded, "fit": fit, "vram": round(g.get("memt") or 0, 1)}
@@ -2544,7 +2572,7 @@ def reverse_info(handler):
     base = str(reverse.HERE.parent)
     roots = [str(d.parent) for _, d in projects() if d.parent.is_dir() and "\\Temp\\" not in str(d)]
     return {"tools": reverse.tools_info(), "job": reverse_job(), "here": on_this_pc(handler),
-            "nvidia": list(CLOUD_MODELS["nvidia"]), "gemini": list(CLOUD_MODELS["gemini"]), "dsh": _dsh_models()[0], "contexts": model_contexts(), "scores": worker_scores(handler.orch_default),
+            "nvidia": list(CLOUD_MODELS["nvidia"]), "gemini": list(CLOUD_MODELS["gemini"]), "dsh": worker_models(), "contexts": model_contexts(), "scores": worker_scores(handler.orch_default),
             "speed": {r["model"]: r["now"] for r in speed_info()["results"]}, "rules": WORKER_RULES, "root": base, "roots": list(dict.fromkeys([base, *roots])),
             "types": reverse.PROGRAMS, "head": reverse.HEAD, "folder_max": reverse.FOLDER_PROGRAMS}
 
@@ -3317,7 +3345,7 @@ def _route_post(self):
         if u.path == "/api/warm":
             name, act = str(body.get("model") or ""), "free" if body.get("action") == "free" else "warm"
             try:
-                names = [m["name"] for m in _http_json("http://127.0.0.1:11434/api/tags").get("models", [])]
+                names = strata_server.installed() if strata_server.is_strata(name) else [m["name"] for m in _http_json("http://127.0.0.1:11434/api/tags").get("models", [])]
             except Exception:
                 return self._send(503, {"error": "Ollama svarer ikke"})
             if name not in names and name + ":latest" in names:
@@ -7824,6 +7852,7 @@ function benchOpts(){
     const g = f && f.gpu != null ? (f.gpu >= 98 ? "🟢 " : f.gpu >= 60 ? "🟡 " : "🔴 ") : "⚪ ";
     const t = !f || f.gpu == null ? "" : f.gpu >= 98 ? " · helt på GPU" : ` · ${f.measured ? "" : "~"}${f.gpu} % på GPU`;
     return [`local:${m}`, `${g}${mDisp(m)}${t}`]; });
+  if (benchType !== "planner") loc.unshift(...((setData.options || {}).strata || []).map(m => [`local:${m}`, `⚡ ${mDisp(m)}`]));
   const cms = (setData.options || {}).cloud_models || {}, nv = cms.nvidia || [], gm = cms.gemini || [];
   // every entry says whether it is tested as a planner or as a worker
   const role = benchType === "planner" ? "planlægger" : "worker";
@@ -8238,11 +8267,13 @@ function renderSys(){
       `<div class="wb"><button type="button" data-m="${esc(m.name)}" data-a="warm">🔥 Hold varm 30 min</button>` +
       `<button type="button" data-m="${esc(m.name)}" data-a="free">⏏ Frigiv</button></div></div>`;
   }
+  if (d.strata && d.strata.loaded) h += `<div class="sym"><div class="mn">⚡ <b class="mdl">${esc(mDisp(d.strata.name))}</b><span>frigives efter 10 min uden brug</span></div>` +
+    `<div class="wb"><button type="button" data-m="${esc(d.strata.name)}" data-a="free">⏏ Frigiv</button></div></div>`;
   e.innerHTML = h;
   e.querySelectorAll(".sym .wb button").forEach(x => x.onclick = () => warmClick(x));
   updWarm();
 }
-function isLoaded(v){ return ((sysData && sysData.ollama) || []).some(m => m.name === v || m.name === v + ":latest"); }
+function isLoaded(v){ const s = sysData && sysData.strata; return !!(s && s.loaded && s.name === v) || ((sysData && sysData.ollama) || []).some(m => m.name === v || m.name === v + ":latest"); }
 function warmState(v){ const w = (sysData && sysData.warm) || {}; return w[v] || w[v + ":latest"] || ""; }
 function updWarm(){   // the "🔥 forvarm" line under each local model picker
   document.querySelectorAll(".mwarm").forEach(el => {
@@ -8259,7 +8290,7 @@ function updWarm(){   // the "🔥 forvarm" line under each local model picker
 }
 async function warmClick(btn){
   const m = btn.dataset.m, a = btn.dataset.a;
-  const busy = state && state.running && ((sysData && sysData.ollama) || []).some(x => x.name !== m && x.name !== m + ":latest");
+  const s = sysData && sysData.strata, busy = state && state.running && ((s && s.loaded && s.name !== m) || ((sysData && sysData.ollama) || []).some(x => x.name !== m && x.name !== m + ":latest"));
   if ((a === "free" || busy) && state && state.running && !btn.classList.contains("armed")) {   // could throw out the model in use
     btn.classList.add("armed"); const old = btn.textContent;
     btn.textContent = a === "free" ? "Tryk igen – orchestratoren kører" : "Tryk igen – kan smide den aktive model ud";
@@ -8301,7 +8332,8 @@ function mMeta(kind, v){
     `title="${st.ok} af ${st.attempts} forsøg bestået">✅ ${Math.round(st.ok / st.attempts * 100)} %${st.tps ? " · ⚡ " + st.tps.toFixed(0) + " tok/s" : ""}</span>`);
   if (ft && ft.moe) t.push(`<span class="moe" title="Mixture of Experts: kun en lille del regnes pr. token, så den tåler bedre at ligge delvist i RAM">MoE${ft.active ? " · " + esc(ft.active) + " aktive" : ""}</span>`);
   if ((o.loaded || []).some(x => x === v || x === v + ":latest")) t.push(`<span class="live">● i hukommelsen</span>`);
-  if (kind === "dsh" && !(o.ollama || []).some(x => x === v || x === v + ":latest")) t.push(`<span class="miss">ikke hentet</span>`);
+  if ((o.strata || []).includes(v)) t.push(`<span title="Strata er en modelserver ved siden af Ollama. Den starter selv, når workeren skal bruge den, og Ollamas modeller bliver frigivet imens.">⚡ egen server · hurtigst på dette grafikkort</span>`);
+  else if (kind === "dsh" && !(o.ollama || []).some(x => x === v || x === v + ":latest")) t.push(`<span class="miss">ikke hentet</span>`);
   return t.join("");
 }
 function cloudProvider(){   // the provider picked in the form (not necessarily saved yet)

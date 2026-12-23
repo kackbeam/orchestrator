@@ -52,7 +52,8 @@ def new_call(n=0, q=None):
 
 
 class LiveProxy:
-    def __init__(self, upstream="http://127.0.0.1:11434"):
+    def __init__(self, upstream="http://127.0.0.1:11434", name="Ollama"):
+        self.name = name          # the model server, as the messages call it
         u = urlsplit(upstream)
         self.https = u.scheme == "https"
         self.up_host, self.up_port = u.hostname, u.port or (443 if self.https else 80)
@@ -180,7 +181,7 @@ class LiveProxy:
             tail = " ".join(self.tail.split())[-70:]
             quiet = now - (self.last_token or now)
             if quiet > 90:
-                what = ("modellen skriver et værktøjskald (fx en hel fil); Ollama sender det samlet til sidst"
+                what = ("modellen skriver et værktøjskald (fx en hel fil); det kommer samlet til sidst"
                         if self.phase == "tool" else "intet nyt fra modellen")
                 return (f"{PHASE_NAMES.get(self.phase, '?')} · {self.tokens:,} tokens · stille i "
                         f"{quiet/60:.0f} min: {what}").replace(",", ".")
@@ -388,7 +389,7 @@ class LiveProxy:
                         # Headers already went out as 200: pass the error on as an SSE
                         # error event, which the OpenAI client turns into an exception.
                         msg = errbuf.decode("utf-8", "replace")[:2000]
-                        ev = json.dumps({"error": {"message": f"Ollama HTTP {err_status}: {msg}"}})
+                        ev = json.dumps({"error": {"message": f"{self.name} HTTP {err_status}: {msg}"}})
                         try:
                             h.wfile.write(f"data: {ev}\n\n".encode())
                             h.wfile.flush()
@@ -397,14 +398,14 @@ class LiveProxy:
                     break
                 else:   # "err"
                     if is_chat:
-                        self._write(f"\n[proxy: forbindelsen til Ollama fejlede: {val}]\n")
+                        self._write(f"\n[proxy: forbindelsen til {self.name} fejlede: {val}]\n")
                     try:
                         if headers_sent:
-                            ev = json.dumps({"error": {"message": f"proxy: Ollama-forbindelsen fejlede: {val}"}})
+                            ev = json.dumps({"error": {"message": f"proxy: {self.name}-forbindelsen fejlede: {val}"}})
                             h.wfile.write(f"data: {ev}\n\n".encode())
                             h.wfile.flush()
                         else:
-                            h.send_error(502, "Ollama ikke tilgængelig")
+                            h.send_error(502, f"{self.name} ikke tilgængelig")
                     except OSError:
                         pass
                     break
@@ -469,12 +470,14 @@ def add_note(body, note):
         return None
 
 
-def make_patch(user_patch_text, proxy_url, timeout_min=None):
+def make_patch(user_patch_text, proxy_url, timeout_min=None, extra=None):
     """Build a dsh --patch overlay: the user's own `llm-pi-ai` entry with the Ollama
     baseURL pointed at the proxy and, if timeout_min is given, the Ollama provider's
     request timeout (timeoutMs) raised. A patch config replaces the whole entry config,
     so the entry is copied verbatim and only those values change. Returns None if the
-    entry or the URL is not there."""
+    entry or the URL is not there.
+    `extra` ({"id", "context", "max_tokens"}) is a model the user's profile does not have (Strata's): it is
+    added to the Ollama provider's list, with a compaction policy of its own."""
     lines = user_patch_text.splitlines()
     start = next((i for i, l in enumerate(lines) if l.strip() == "- id: llm-pi-ai"), None)
     if start is None:
@@ -506,8 +509,28 @@ def make_patch(user_patch_text, proxy_url, timeout_min=None):
                     el[i] = f"{pad}timeoutMs: {ms}\n{pad}streamIdleTimeoutMs: {ms}"
                     break
             entry = "\n".join(el)
-    return ("# Lavet af orchestratoren: dsh -> live-proxy -> Ollama. Slet ikke mens den kører.\n"
-            + entry.replace(old, proxy_url + "/v1") + "\n")
+    policy = ""
+    if extra and f"- id: {extra['id']}" not in [l.strip() for l in entry.split("\n")]:
+        el = entry.split("\n")
+        o = next((i for i, l in enumerate(el) if l.strip() == "ollama:"), len(el))
+        first = next((i for i in range(o, len(el)) if el[i].strip().startswith("- id:")), None)
+        if first is None:
+            return None
+        pad = el[first][:len(el[first]) - len(el[first].lstrip())]
+        el[first:first] = [f"{pad}- id: {extra['id']}", f"{pad}  contextWindow: {extra['context']}",
+                           f"{pad}  maxTokens: {extra['max_tokens']}"]
+        entry = "\n".join(el)
+        c = _entry(lines, "compaction-basic")
+        if c is not None and any(l.strip() == "modelPolicies:" for l in lines[c[0]:c[1]]):
+            head = lines[c[0]:c[1]]
+        else:
+            head = ["- id: compaction-basic", '  name: "@deepseek-ai/dsh-compaction-basic"', "  config:",
+                    "    modelPolicies:"]
+        policy = "\n".join(head + ["      - provider: ollama", f"        model: {extra['id']}",
+                                   "        headroomTokens: 20480", "        maxTokens: 16384",
+                                   "        retainTokens: 16384"]) + "\n"
+    return ("# Lavet af orchestratoren: dsh -> live-proxy -> modelserver. Slet ikke mens den kører.\n"
+            + entry.replace(old, proxy_url + "/v1") + "\n" + policy)
 
 
 def _entry(lines, entry_id):

@@ -1,0 +1,181 @@
+"""Strata: en lokal modelserver ved siden af Ollama, som workeren kan bruge.
+
+Strata (github.com/Niko1221/Strata) kører Qwen4 35B dobbelt så hurtigt som Ollama på et 16 GB-kort, men de
+to kan ikke have en stor model på grafikkortet samtidig. Dette modul starter Strata, når workeren skal bruge
+den, og sørger for, at den ene slipper kortet, før den anden tager det:
+
+  start()    før en opgave på Strata: Ollamas modeller frigives, og Strata startes eller henter modellen igen.
+  release()  før Ollama skal bruge kortet: Strata slipper modellen (ca. 4 s), men serveren bliver stående.
+  ask()      et spørgsmål med JSON-svar, når Ollama ikke kan få kortet, fordi workeren bruger Strata.
+
+Serveren slipper selv modellen efter IDLE_S uden brug, så intet skal ryddes op, når en kørsel stopper.
+Strata og modellen skal være hentet i forvejen (se README); her hentes intet.
+"""
+import json, os, shutil, socket, subprocess, tempfile, threading, time, urllib.error, urllib.request
+from pathlib import Path
+
+PORT = int(os.environ.get("ORCH_STRATA_PORT", "8090"))
+URL = f"http://127.0.0.1:{PORT}"
+OLLAMA = "http://127.0.0.1:11434"
+IDLE_S = 600
+START_S = 900     # første start tjekker hele modelfilen, og det kan tage flere minutter
+FREE_S = 60       # så længe må Ollama være om at slippe kortet (den skriver et igangværende svar færdigt)
+# STRATA_Q4S_PCIE_TIER=0: uden den låser Strata 13 GB RAM mere, og en pc med 48 GB har næsten intet tilbage.
+MODELS = {
+    "strata-qwen4-35b-128k": {
+        "launch": ["--family", "qwen4-35b-a3b", "--model", "balanced", "--context", "128k", "--vision", "off",
+                   "--tune", "skip", "--set", "STRATA_Q4S_PCIE_TIER=0"],
+        "done": "models/qwen4-35b-a3b/Qwen4-35B-A3B-Balanced.strata.done",   # Strata lægger den, når filen er tjekket
+        "context": 131072, "max_tokens": 32768, "params": "35B-A3B", "gb": 36.8},
+}
+_START = threading.Lock()
+
+
+def is_strata(model):
+    return str(model or "").removesuffix(":latest") in MODELS
+
+
+def _home():
+    return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Strata"
+
+
+def program():
+    """Stratas program, eller "" når det ikke er installeret."""
+    own = _home() / "terminal" / "current" / "bin" / "strata.cmd"
+    return str(own) if own.is_file() else shutil.which("strata") or ""
+
+
+def installed():
+    """De modeller, der er hentet og klar til brug."""
+    if not program():
+        return []
+    return [m for m, c in MODELS.items() if (_home() / "Strata-data" / c["done"]).is_file()]
+
+
+def _post(url, body=None, timeout=30):
+    req = urllib.request.Request(url, json.dumps(body or {}).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read() or b"{}")
+
+
+def status():
+    """Serverens egen status, eller None når den ikke kører (eller porten er et andet programs)."""
+    try:
+        # Windows bruger 2 s på at afvise en lukket port; det må websiden ikke vente på.
+        socket.create_connection(("127.0.0.1", PORT), timeout=0.3).close()
+        with urllib.request.urlopen(URL + "/v1/status", timeout=5) as r:
+            d = json.loads(r.read())
+        return d if isinstance(d, dict) and d.get("service") == "strata" else None
+    except (OSError, ValueError):
+        return None
+
+
+def loaded():
+    return bool((status() or {}).get("loaded"))
+
+
+def in_use(within=0):
+    """Svarer den på noget lige nu, eller gjorde den det for højst `within` sekunder siden?"""
+    d = status() or {}
+    a = d.get("activity") or {}
+    return bool(d.get("loaded") and (a.get("in_flight") or
+                                     (within and time.time() - (a.get("last_request_at") or 0) < within)))
+
+
+def release(force=False):
+    """Slip grafikkortet, så Ollama kan bruge det. Intet sker, når en worker er ved at få svar (medmindre `force`)."""
+    if not loaded() or (in_use() and not force):
+        return False
+    try:
+        _post(URL + "/v1/unload", timeout=60)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _ollama_on_gpu():
+    try:
+        with urllib.request.urlopen(OLLAMA + "/api/ps", timeout=5) as r:
+            return [m["name"] for m in json.loads(r.read()).get("models") or [] if m.get("size_vram")]
+    except (OSError, ValueError, KeyError):
+        return []
+
+
+def free_ollama(say):
+    """Bed Ollama slippe de modeller, der ligger på grafikkortet."""
+    names = _ollama_on_gpu()
+    for n in names:
+        try:
+            _post(OLLAMA + "/api/generate", {"model": n, "keep_alive": 0})
+        except (OSError, ValueError):
+            pass
+    end = time.time() + FREE_S
+    while names and time.time() < end:
+        names = _ollama_on_gpu()
+        if names:
+            time.sleep(1)
+    if names:
+        say(f"  ⚠ Ollama slipper ikke {', '.join(names)}, så Strata får mindre plads på grafikkortet og bliver langsommere")
+
+
+def start(say, model="strata-qwen4-35b-128k"):
+    """Gør modellen klar til at svare. Returnerer None, eller hvorfor det ikke gik."""
+    model = str(model).removesuffix(":latest")
+    if model not in MODELS:
+        return f"{model} er ikke en Strata-model"
+    with _START:
+        free_ollama(say)
+        st = status()
+        if st and st.get("loaded"):
+            return None
+        t0 = time.time()
+        if st:
+            try:
+                _post(URL + "/v1/load", timeout=300)
+            except (OSError, ValueError) as e:
+                return f"Strata kunne ikke hente modellen: {e}"
+        else:
+            if model not in installed():
+                return "Strata eller dens model er ikke hentet på denne pc (se README)"
+            say("  ⚡ starter Strata (tager omkring et minut) ...")
+            err = _launch(model)
+            if err:
+                return err
+        if not loaded():
+            return "Strata startede, men har ikke modellen klar"
+        say(f"  ⚡ Strata er klar ({time.time() - t0:.0f} s)")
+        return None
+
+
+def _launch(model):
+    cmd = [program(), "launch", *MODELS[model]["launch"], "--set", f"idle-unload={IDLE_S}", "--access", "local",
+           "--port", str(PORT), "--yes", "--no-tui"]
+    # Til en fil og ikke et rør: serveren lever videre og ville holde røret åbent.
+    with tempfile.TemporaryFile() as out:
+        try:
+            p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            code = p.wait(timeout=START_S)
+        except OSError as e:
+            return f"Strata kunne ikke startes: {e}"
+        except subprocess.TimeoutExpired:
+            p.kill()
+            return f"Strata blev ikke klar på {START_S // 60} min"
+        if code == 0:
+            return None
+        out.seek(0)
+        lines = [x.strip() for x in out.read().decode("utf-8", "replace").splitlines() if x.strip()]
+        return f"Strata kunne ikke startes (kode {code}): {' / '.join(lines[-3:])[:400]}"
+
+
+def ask(messages, schema=None, max_tokens=None, timeout=900):
+    """Et spørgsmål til den model, der er indlæst. Svaret har samme form som Ollamas /api/chat."""
+    body = {"model": "strata", "messages": messages, "stream": False}
+    if schema:
+        body["response_format"] = {"type": "json_schema", "json_schema": {"name": "svar", "schema": schema}}
+    if max_tokens:
+        body["max_tokens"] = max_tokens
+    d = _post(URL + "/v1/chat/completions", body, timeout)
+    u = d.get("usage") or {}
+    return {"message": {"role": "assistant", "content": d["choices"][0]["message"].get("content") or ""},
+            "prompt_eval_count": u.get("prompt_tokens"), "eval_count": u.get("completion_tokens"), "done": True}

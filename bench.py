@@ -28,6 +28,7 @@ RESULTS = BENCH / "results.jsonl"
 STATUS = BENCH / "status.json"
 sys.path.insert(0, str(HERE))
 import bench_cases as bc   # noqa: E402
+import strata_server   # noqa: E402
 import watch   # noqa: E402
 
 o = None   # orchestrator module, imported after the environment is set up
@@ -132,6 +133,9 @@ def unload_model(name):
     """Ask Ollama to drop a model from memory now (keep_alive 0), so the graphics card is free
     for the next job. Failures are only logged: the test result is already saved."""
     import urllib.request
+    if strata_server.is_strata(name):
+        say("Strata har sluppet grafikkortet" if strata_server.release() else "Strata slipper selv modellen om lidt")
+        return
     body = json.dumps({"model": name, "keep_alive": 0}).encode("utf-8")
     req = urllib.request.Request("http://127.0.0.1:11434/api/generate", data=body, method="POST",
                                  headers={"Content-Type": "application/json"})
@@ -602,7 +606,10 @@ def main():
             os.environ["ORCH_WORKER_CONTEXT_K"] = str(k)
     if args.type == "planner":
         o.worker_ctx_k = lambda: 64              # same task-size wording for every planner model
-    if args.kind == "local":
+    if args.kind == "local" and args.type == "worker" and strata_server.is_strata(args.model):
+        if args.model not in strata_server.installed():
+            raise SystemExit("Strata eller dens model er ikke hentet på denne pc")
+    elif args.kind == "local":
         try:
             names = ollama_names()
         except Exception as e:

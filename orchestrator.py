@@ -16,7 +16,7 @@ Usage:
 import base64, argparse, datetime, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, urllib.error, urllib.request
 from pathlib import Path
 import urllib.parse
-import craft_proxy, report_review
+import craft_proxy, report_review, strata_server
 from orch_common import cloud_config, model_provider, CLOUD_PRESETS, FREE_PROVIDERS, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
 
 # ---------------------------------------------------------------- settings from the web page
@@ -64,6 +64,8 @@ def settings_sig():
 
 def dsh_model_context_k(model):
     """Context window (k) of an Ollama model as the dsh profile declares it, else from its name."""
+    if strata_server.is_strata(model):
+        return strata_server.MODELS[model.removesuffix(":latest")]["context"] // 1024
     home = Path(os.environ.get("DSH_HOME") or Path.home() / ".dsh")
     try:
         lines = (home / "profiles" / "headless" / "cordis.patch.yml").read_text(encoding="utf-8").splitlines()
@@ -195,7 +197,7 @@ PLANNER_LIVE_DIR = None   # set in main for `run` (st.logs); None = no streaming
 # code compiles, it saves state and exits with RELOAD_EXIT, and the supervisor starts it
 # again on the new code. All state is in plan.json, so nothing is lost.
 RELOAD_EXIT = 75
-CODE_FILES = [Path(__file__).resolve(), Path(__file__).resolve().parent / "liveproxy.py",
+CODE_FILES = [Path(__file__).resolve(), Path(__file__).resolve().parent / "liveproxy.py", Path(strata_server.__file__).resolve(),
               Path(__file__).resolve().parent / "worker_score.py", Path(__file__).resolve().parent / "worker_lessons.py", Path(__file__).resolve().parent / "orch_common.py",
               Path(report_review.__file__).resolve(), Path(report_review.check_report.__file__).resolve()]
 CODE_SIG = None      # set at start of the child
@@ -2452,9 +2454,23 @@ class PlannerLive:
         self.f.close()
 
 
+STRATA_BUSY = False   # a worker runs on Strata in this process
+
+
+def strata_answers():
+    """Must a question for Ollama go to Strata instead? Yes while a worker is on it: the graphics card has no
+    room for both. The planner's tip runs in its own process, so there a call just now counts as a worker."""
+    return STRATA_BUSY or strata_server.in_use(120 if sys.argv[1:2] == ["tip"] else 0)
+
+
 def ollama_chat(body, timeout):
     """One question to a local model. Streamed into a live file when the live view is on; the
     answer has the same shape either way."""
+    if strata_server.loaded():
+        if strata_answers():
+            say(f"  ⚡ workeren bruger grafikkortet, så Strata svarer i stedet for {body['model']}")
+            return strata_server.ask(body["messages"], body.get("format"), (body.get("options") or {}).get("num_predict"), timeout)
+        strata_server.release()
     live_on = planner_live_on()
     req = urllib.request.Request(OLLAMA, json.dumps(dict(body, stream=live_on)).encode(),
                                  {"Content-Type": "application/json"})
@@ -3393,8 +3409,15 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
     else:
         write_worker_context(st, task, n, "dsh", worker_model_name(), worker_ctx_k())
     load_user_env("OLLAMA_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY")
-    global LIVE, CLOUD_ACTIVE
+    global LIVE, CLOUD_ACTIVE, STRATA_BUSY
     cloud = WORKER == "dsh" and is_cloud(task)
+    strata = not cloud and on_strata()
+    if strata:
+        err = strata_server.start(say, worker_model_name())
+        if err or not LIVE_PATCH:
+            return f"(intet svar fra worker)\n{err or 'Strata kræver en dsh-profil med Ollama i'}"   # INFRA_RE: not an attempt
+    elif not cloud:
+        strata_server.release()   # Ollama needs the graphics card
     saved_live = LIVE
     if cloud:
         LIVE, CLOUD_ACTIVE = LIVE_CLOUD, True   # heartbeat/loop checks follow the cloud proxy
@@ -3415,10 +3438,11 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
                 LIVE_CLOUD.reset(log(".live.txt"))
                 log(".live.txt").write_text(f"Live: {task['id']} forsøg {n} ☁ {CLOUD_MODEL}\n",
                                             encoding="utf-8")
-        elif LIVE and LIVE_PATCH:
+        elif LIVE_PATCH:
             cmd += ["--patch", str(LIVE_PATCH)]
-            LIVE.reset(log(".live.txt"))
-            log(".live.txt").write_text(f"Live: {task['id']} forsøg {n}\n", encoding="utf-8")
+            if LIVE:
+                LIVE.reset(log(".live.txt"))
+                log(".live.txt").write_text(f"Live: {task['id']} forsøg {n}\n", encoding="utf-8")
         if craft_on():
             craft_patch = st.logs / "dsh-craft.patch.yml"
             craft_patch.write_text(craft_proxy.dsh_patch(st.proj), encoding="utf-8")
@@ -3428,6 +3452,7 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
     final = {}
     global LOOP_FINAL, LOOP_STATE
     LOOP_FINAL, LOOP_STATE = final, st
+    STRATA_BUSY = strata
     bridge.start()
     try:
         _drive_worker(cmd, prompt, live, final, log, st)
@@ -3435,7 +3460,7 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
         runs = bridge.stop()
         if runs:
             say(f"    worker fik testen kørt uden sandkasse {runs} gang(e)")
-        LIVE, CLOUD_ACTIVE = saved_live, False
+        LIVE, CLOUD_ACTIVE, STRATA_BUSY = saved_live, False, False
         LOOP_FINAL = LOOP_STATE = None
         if loop_note(final):
             task["_loop_note"] = loop_note(final)
@@ -3745,10 +3770,17 @@ def _drive_worker(cmd, prompt, live, final, log, st):
             out.write(final.get("answer", ""))
 
 
+def on_strata():
+    """Is the local worker's model one of Strata's?"""
+    return WORKER == "dsh" and strata_server.is_strata(worker_model_name())
+
+
 def start_live(st):
-    """Start the live proxy and write the dsh overlay that routes dsh through it."""
+    """Start the live proxy and write the dsh overlay that routes dsh through it. A model on Strata needs the
+    overlay also without the live view: the user's own profile only knows Ollama."""
     global LIVE, LIVE_PATCH
-    if WORKER != "dsh" or os.environ.get("ORCH_NO_LIVE"):
+    no_live, strata = bool(os.environ.get("ORCH_NO_LIVE")), on_strata()
+    if WORKER != "dsh" or (no_live and not strata):
         return
     home = Path(os.environ.get("DSH_HOME") or Path.home() / ".dsh")
     user_patch = home / "profiles" / "headless" / "cordis.patch.yml"
@@ -3759,19 +3791,26 @@ def start_live(st):
         if not text:
             say(f"Live-visning slået fra: fandt ikke llm-pi-ai/Ollama-URL i {user_patch}")
             return
-        LIVE = liveproxy.LiveProxy()
-        LIVE.inject = live_tip
+        server, extra = "Ollama", None
+        if strata:
+            server, m = "Strata", worker_model_name().removesuffix(":latest")
+            extra = {"id": m, **{k: strata_server.MODELS[m][k] for k in ("context", "max_tokens")}}
+        if not no_live:
+            LIVE = liveproxy.LiveProxy(strata_server.URL, server) if strata else liveproxy.LiveProxy()
+            LIVE.inject = live_tip
         st.logs.mkdir(parents=True, exist_ok=True)
         LIVE_PATCH = st.logs / "dsh-live.patch.yml"
         tmo = float(os.environ.get("ORCH_DSH_MODEL_TIMEOUT_MIN", "60"))
-        patch = liveproxy.make_patch(read(user_patch), LIVE.url, tmo)
+        patch = liveproxy.make_patch(read(user_patch), LIVE.url if LIVE else strata_server.URL, tmo, extra)
         if re.fullmatch(r"[\w.:/@-]{1,120}", os.environ.get("ORCH_DSH_MODEL", "")):   # web page; else profile default
             m = os.environ["ORCH_DSH_MODEL"]
             patch += ("- id: agent-default-model\n  name: \"@deepseek-ai/dsh-agent-default-model\"\n"
                       f"  config:\n    provider: ollama\n    model: {m}\n")
             say(f"dsh-worker bruger model {m} ({worker_ctx_k()}k kontekst)")
         LIVE_PATCH.write_text(patch, encoding="utf-8")
-        say(f"Live-visning: {LIVE.url} -> Ollama (modelkald må vare {tmo:.0f} min). "
+        if not LIVE:
+            return
+        say(f"Live-visning: {LIVE.url} -> {server} (modelkald må vare {tmo:.0f} min). "
             f"Følg modellen i et andet vindue med:")
         say(f"  python {Path(__file__).resolve()} live {st.proj}")
     except Exception as e:   # the live view must never stop the run
@@ -3844,6 +3883,8 @@ def model_context_size():
         return CLOUD_CONTEXT
     if os.environ.get("ORCH_CONTEXT_MAX"):
         return int(os.environ["ORCH_CONTEXT_MAX"])
+    if on_strata():
+        return dsh_model_context_k(worker_model_name()) * 1024
     try:
         with urllib.request.urlopen("http://localhost:11434/api/ps", timeout=5) as r:
             models = json.loads(r.read()).get("models") or []
@@ -4164,7 +4205,8 @@ def describe_image(st, path, question=""):
         return False, f"Filen findes ikke: {p}"
     if p.stat().st_size > 25 * 1024 * 1024:
         return False, "Billedet er større end 25 MB."
-    gpu = bool(CLOUD_ACTIVE)   # a cloud task leaves the GPU free; otherwise keep it for the worker
+    # a cloud task leaves the GPU free; otherwise keep it for the worker
+    gpu = bool(CLOUD_ACTIVE) and not strata_server.loaded()
     body = {"model": VISION_MODEL, "stream": False, "keep_alive": "5m",
             "messages": [{"role": "user", "content": VISION_PROMPT + (
                 f"\n\nSpørgsmål fra programmøren: {question}" if question.strip() else ""),
@@ -4720,7 +4762,7 @@ def review_failure(st, planner, m, task, result, test_out):
 # A worker run that died on infrastructure (model server down, proxy 502, no answer) is
 # not an attempt: wait for the model and run it again. And a passing test is not enough to
 # call a task done when the worker changed nothing (that happened while Ollama was down).
-INFRA_RE = re.compile(r"SERVER: 5\d\d|SERVER: 429|Ollama ikke tilg|ECONNREFUSED|WinError 10061|"
+INFRA_RE = re.compile(r"SERVER: 5\d\d|SERVER: 429|(?:Ollama|Strata) ikke tilg|ECONNREFUSED|WinError 10061|"
                       r"fetch failed|intet svar fra (?:Claude-)?worker|DEGRADED|Function not found|"
                       r"Gateway Time-?out|Service Unavailable|Too Many Requests", re.I)
 CLOUD_INFRA_STREAK = 0   # cloud attempts in a row that never got going
@@ -4745,17 +4787,19 @@ def model_up():
 
 
 def wait_for_model(task):
-    """Block until the local model server answers again (push once)."""
-    if model_up():
+    """Block until the local model server answers again (push once). Strata is started again from here."""
+    name = "Strata" if on_strata() else "Ollama"
+    up = (lambda: strata_server.start(lambda s: None, worker_model_name()) is None) if on_strata() else model_up
+    if up():
         return
-    say("⚠ Ollama svarer ikke. Venter på, at den kommer igen (start Ollama; Ctrl+C stopper) ...")
-    notify(f"{task['id']}: Ollama svarer ikke. Orchestratoren venter; start Ollama.", 4, "error")
+    say(f"⚠ {name} svarer ikke. Venter på, at den kommer igen (start {name}; Ctrl+C stopper) ...")
+    notify(f"{task['id']}: {name} svarer ikke. Orchestratoren venter; start {name}.", 4, "error")
     t0 = time.time()
-    while not model_up():
+    while not up():
         time.sleep(30)
         if int(time.time() - t0) % 600 < 30:
-            say(f"  venter stadig på Ollama ({(time.time() - t0) / 60:.0f} min)")
-    say("✔ Ollama svarer igen: forsøget køres om (tæller ikke med)")
+            say(f"  venter stadig på {name} ({(time.time() - t0) / 60:.0f} min)")
+    say(f"✔ {name} svarer igen: forsøget køres om (tæller ikke med)")
 
 
 def execute_task(st, planner, m, task):

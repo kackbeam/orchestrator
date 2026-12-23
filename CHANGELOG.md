@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Strata as local worker.** [Strata](https://github.com/Niko1221/Strata) runs Qwen4 35B about twice as fast as Ollama on a 16 GB
+  graphics card. When it is installed, **Strata Qwen4 35B · 128k** can be chosen as worker on ⚙ and in the model test. The
+  orchestrator starts it by itself and makes Strata and Ollama take turns on the graphics card.
 - **A cloud model left over from another provider no longer breaks the cloud worker.** After switching from Gemini to NVIDIA the run
   asked NVIDIA for the Gemini model, got a 404 and moved to DeepSeek, which costs money. The provider's default model is used now.
 - **Change planner, worker and cloud from the top of ⚙.** The three fields are now buttons that open the model picker. The cloud
