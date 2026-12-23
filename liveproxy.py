@@ -5,11 +5,12 @@ dsh headless only reports a step when the model has finished it, which can take
 streaming API, so the orchestrator puts this small HTTP proxy between them:
 everything is passed through unchanged, and the streamed text (thinking, answer,
 tool-call arguments) is also appended to a live file that `orchestrator.py live`
-follows. The proxy does not alter responses. Requests are passed on unchanged, except
+follows. The proxy does not alter responses, but restart() can ask for an answer once more when the
+model goes round in circles in it. Requests are passed on unchanged, except
 that a message from the user (the web page's 📝 tip, via `inject`) is added to the end of
 a chat request; if anything about that fails, the original request goes through.
 """
-import http.client, json, queue, re, threading, time
+import http.client, json, queue, re, socket, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
@@ -20,6 +21,7 @@ PHASE_NAMES = {"thinking": "tænker", "content": "skriver", "tool": "værktøjsk
 # characters are looked up in the earlier text of the same call. Seen LOOP_HITS times or
 # more means the model is going round in circles (a verbatim loop). One notice per call.
 LOOP_WINDOW, LOOP_EVERY, LOOP_HITS = 400, 1000, 2
+RESTARTS_MAX = 2         # times one model call may be cut off and asked again with the guard's tip
 # Ollama sends a tool call only when it is complete, so while the model writes a whole
 # file as one tool call the stream is silent for a long time. dsh's own idle limit
 # (pi-ai streamIdleTimeoutMs) is raised in the overlay (make_patch); SSE comments do
@@ -43,6 +45,12 @@ def fix_tool_names(chunk):
     return _TOOL_ALIAS.sub(b'"name":"pwsh"', chunk) if b'"name"' in chunk else chunk
 
 
+def new_call(n=0, q=None):
+    """What is kept for one model call. fixed: it can no longer be asked again. text, checked and warned: the
+    repetition check."""
+    return {"n": n, "queue": q, "fixed": False, "text": "", "checked": 0, "warned": False}
+
+
 class LiveProxy:
     def __init__(self, upstream="http://127.0.0.1:11434"):
         u = urlsplit(upstream)
@@ -52,6 +60,7 @@ class LiveProxy:
         self.log_path = None
         self.events = []          # short notices for the orchestrator (aborted calls etc.)
         self.inject = None        # callable -> text to add to the next chat request, or None
+        self.running = {}         # call number -> its new_call(); the worker's side calls may overlap its own
         self.reset()
         proxy = self
 
@@ -102,9 +111,6 @@ class LiveProxy:
             self.rate_tokens = 0     # tokens and seconds of the calls long enough to time (MIN_RATE_S)
             self.rate_secs = 0.0
             self.tail = ""
-            self.calltext = ""
-            self.loop_checked = 0
-            self.loop_warned = False
             self.events = []
             self.keepalives = 0
 
@@ -117,9 +123,10 @@ class LiveProxy:
         except OSError:
             pass
 
-    def _piece(self, kind, text):
+    def _piece(self, kind, text, me=None):
         if not text:
             return
+        me = me or new_call()
         with self.lock:
             now = time.time()
             if self.first_token is None:
@@ -139,20 +146,20 @@ class LiveProxy:
                 self._write(f"\n\n--- {PHASE_NAMES.get(kind, kind)} ---\n")
             self._write(text)
             self.tail = (self.tail + text)[-300:]
-            self.calltext += text
-            if len(self.calltext) - self.loop_checked >= LOOP_EVERY and not self.loop_warned:
-                self.loop_checked = len(self.calltext)
-                self._check_loop()
+            me["text"] += text
+            if len(me["text"]) - me["checked"] >= LOOP_EVERY and not me["warned"]:
+                me["checked"] = len(me["text"])
+                self._check_loop(me)
 
-    def _check_loop(self):
+    def _check_loop(self, me):
         """Called with the lock held."""
-        t = self.calltext
+        t = me["text"]
         if len(t) < LOOP_WINDOW * (LOOP_HITS + 1):
             return
         hits = t.count(t[-LOOP_WINDOW:], 0, len(t) - LOOP_WINDOW)
         if hits >= LOOP_HITS:
-            self.loop_warned = True
-            msg = (f"modelkald #{self.calls}: modellen gentager sig (de sidste {LOOP_WINDOW} tegn "
+            me["warned"] = True
+            msg = (f"modelkald #{me['n'] or self.calls}: modellen gentager sig (de sidste {LOOP_WINDOW} tegn "
                    f"er skrevet {hits} gange før i samme kald)")
             self.events.append("LOOP: " + msg)
             self._write(f"\n\n⚠ [proxy] {msg}\n")
@@ -186,8 +193,23 @@ class LiveProxy:
             ev, self.events = self.events, []
         return ev
 
+    def restart(self, call):
+        """Cut off model call number `call` and ask again with the text from inject(), in the same answer to
+        the worker. For a call that goes round in circles: a tip only reaches the model with a new request.
+        Nothing happens if that call is over."""
+        with self.lock:
+            if call in self.running:
+                self.running[call]["queue"].put(("restart", None))
+
+    def _tip(self):
+        try:
+            return self.inject() if self.inject else None
+        except Exception:
+            return None
+
     # ------------------------------------------------------------ relay
-    def _parse_sse(self, buf, chunk):
+    def _parse_sse(self, buf, chunk, me=None):
+        me = me or new_call()
         # Bytes until the line is whole: a chunk may end in the middle of an æ, ø or å.
         *lines, buf = (buf + chunk).split(b"\n")
         for line in lines:
@@ -205,13 +227,15 @@ class LiveProxy:
                         self.usage_tokens = int(usage["completion_tokens"])
                 for ch in ev.get("choices") or []:
                     d = ch.get("delta") or {}
-                    self._piece("thinking", d.get("reasoning_content") or d.get("reasoning") or "")
-                    self._piece("content", d.get("content") or "")
+                    if d.get("tool_calls") or ch.get("finish_reason"):
+                        me["fixed"] = True   # no restart: the worker has (part of) a tool call, or the whole answer
+                    self._piece("thinking", d.get("reasoning_content") or d.get("reasoning") or "", me)
+                    self._piece("content", d.get("content") or "", me)
                     for tc in d.get("tool_calls") or []:
                         fn = tc.get("function") or {}
                         if fn.get("name"):
-                            self._piece("tool", f"\n[{fn['name']}] ")
-                        self._piece("tool", fn.get("arguments") or "")
+                            self._piece("tool", f"\n[{fn['name']}] ", me)
+                        self._piece("tool", fn.get("arguments") or "", me)
             except (ValueError, AttributeError, TypeError):
                 pass
         return buf
@@ -221,30 +245,28 @@ class LiveProxy:
         body = h.rfile.read(length) if length else None
         headers = {k: v for k, v in h.headers.items() if k.lower() not in HOP}
         is_chat = h.command == "POST" and "chat/completions" in h.path
+        plain = body   # without a tip: a restart adds the newest one
         note = None
         if is_chat and body and self.inject:
-            try:
-                note = self.inject()
-            except Exception:
-                note = None
+            note = self._tip()
             new = add_note(body, note) if note else None
             if new:
                 body = new
             else:
                 note = None
+        q = queue.Queue()
+        me = new_call(q=q)
         if is_chat:
             with self.lock:
                 self.calls += 1
+                n = me["n"] = self.calls
+                self.running[n] = me
                 self.active = True
                 self.phase = None
                 self.tokens = 0
                 self.usage_tokens = None
-                self.calltext = ""
-                self.loop_checked = 0
-                self.loop_warned = False
                 self.call_start = time.time()
                 self.first_token = self.last_token = None
-                n = self.calls
             self._write(f"\n\n===== modelkald #{n} kl. {time.strftime('%H:%M:%S')} "
                         f"(prompt {len(body or b'')//1024} KB) =====\n")
             if note:
@@ -255,26 +277,35 @@ class LiveProxy:
         headers["Accept-Encoding"] = "identity"
         headers["Host"] = self.up_host if self.up_port in (80, 443) else f"{self.up_host}:{self.up_port}"
         conn = http.client.HTTPSConnection if self.https else http.client.HTTPConnection
-        up = conn(self.up_host, self.up_port, timeout=None)
         streaming = is_chat and b'"stream":true' in (body or b"").replace(b" ", b"")
-        q = queue.Queue()
 
-        def pump():
+        def pump(up, body, src):
             # Reads Ollama in its own thread so the relay loop can send keepalives.
+            # src: which request the pieces belong to; the rest of one that was cut off is dropped.
             try:
                 up.request(h.command, h.path, body=body, headers=headers)
                 r = up.getresponse()
-                q.put(("resp", r))
+                q.put(("resp", r, src))
                 while True:
                     chunk = r.read1(65536)
                     if not chunk:
                         break
-                    q.put(("data", chunk))
-                q.put(("end", None))
+                    if src in cut:   # up.close() does not reach an answer sent with "Connection: close"
+                        r.close()
+                        return
+                    q.put(("data", chunk, src))
+                q.put(("end", None, src))
             except Exception as e:   # includes the error when we close `up` ourselves
-                q.put(("err", e))
+                q.put(("err", e, src))
 
-        threading.Thread(target=pump, daemon=True).start()
+        def ask(body, src):
+            up = conn(self.up_host, self.up_port, timeout=None)
+            threading.Thread(target=pump, args=(up, body, src), daemon=True).start()
+            return up
+
+        cut = set()   # the requests that were cut off
+        src, again = 0, False   # requests sent before this one; again: a restart waits for a whole event
+        up = ask(body, src)
         aborted = False
         headers_sent = False
         err_status = None
@@ -283,8 +314,25 @@ class LiveProxy:
         buf = b""
         try:
             while True:
+                if again and at_boundary:
+                    again = False
+                    note = self._tip() if streaming and headers_sent and not err_status and src < RESTARTS_MAX else None
+                    with self.lock:
+                        new = add_note(plain, note) if note and not me["fixed"] else None
+                        if new:
+                            me.update(text="", checked=0, warned=False)
+                    if new:
+                        cut.add(src)
+                        # Closed in its own thread: close() waits for the read that is under way.
+                        threading.Thread(target=hang_up, args=(up,), daemon=True).start()
+                        src += 1
+                        buf = b""
+                        self._write(f"\n\n===== modelkald #{n} afbrudt af vagten og startet igen med dens tip =====\n")
+                        up = ask(new, src)
+                        with self.lock:
+                            self.events.append(f"RESTART: modelkald #{n}")
                 try:
-                    kind, val = q.get(timeout=KEEPALIVE_S)
+                    kind, val, *of = q.get(timeout=KEEPALIVE_S)
                 except queue.Empty:
                     if not streaming:
                         continue
@@ -305,6 +353,11 @@ class LiveProxy:
                     except OSError:
                         aborted = True
                         break
+                    continue
+                if kind == "restart":
+                    again = True
+                    continue
+                if of != [src]:
                     continue
                 if kind == "resp":
                     if headers_sent:
@@ -329,7 +382,7 @@ class LiveProxy:
                         break
                     at_boundary = val.endswith(b"\n\n") or val.endswith(b"\r\n\r\n")
                     if is_chat:
-                        buf = self._parse_sse(buf, val)
+                        buf = self._parse_sse(buf, val, me)
                 elif kind == "end":
                     if err_status:
                         # Headers already went out as 200: pass the error on as an SSE
@@ -359,7 +412,8 @@ class LiveProxy:
             up.close()   # closing also makes Ollama stop generating for an aborted call
             if is_chat:
                 with self.lock:
-                    self.active = False
+                    self.running.pop(n, None)
+                    self.active = bool(self.running)
                     dur = time.time() - (self.call_start or time.time())
                     toks = self.tokens
                     if self.usage_tokens:   # the model's own count beats the estimate
@@ -375,6 +429,19 @@ class LiveProxy:
                                            f"{dur/60:.1f} min ({toks} tokens)")
                 self._write(f"\n===== {'AFBRUDT af dsh' if aborted else 'slut'}: {toks} tokens "
                             f"på {dur/60:.1f} min" + (f" ({rate:.0f} tok/s)" if rate else "") + " =====\n")
+
+
+def hang_up(up):
+    """Close a request that is still being answered, so the model stops writing."""
+    try:
+        if up.sock:
+            up.sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+    try:
+        up.close()
+    except Exception:
+        pass
 
 
 def add_note(body, note):

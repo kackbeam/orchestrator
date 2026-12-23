@@ -98,6 +98,13 @@ class InTheBridge(Reports):
         self.report()
         self.assertEqual(calls(), 1)
 
+    def test_machine_code_is_named_as_not_reviewed(self):
+        for mode, skipped in (("native", True), ("source", False)):
+            self.target(mode)
+            self.assertEqual(rr.machine_code(self.root), skipped)
+        (self.root / "tests/target.json").unlink()
+        self.assertFalse(rr.machine_code(self.root))      # not a reverse engineering project
+
     def test_all_means_the_changed_reports(self):
         self.report("old")
         self.git("add", "-A")

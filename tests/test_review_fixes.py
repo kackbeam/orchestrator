@@ -93,7 +93,7 @@ class LiveText(unittest.TestCase):
         p = liveproxy.LiveProxy()
         self.addCleanup(p.close)
         got = []
-        p._piece = lambda kind, text: got.append(text) if text else None
+        p._piece = lambda kind, text, me=None: got.append(text) if text else None
         raw = 'data: {"choices":[{"delta":{"content":"blåbær"}}]}\n\n'.encode()
         cut = raw.index("å".encode()) + 1
         p._parse_sse(p._parse_sse(b"", raw[:cut]), raw[cut:])

@@ -40,16 +40,26 @@ SCHEMA = {"type": "object", "properties": {"summary": _TEXT, "findings": {"type"
     "required": ["summary", "findings"], "additionalProperties": False}
 
 
+def target_mode(proj):
+    """"source" or "native" in a reverse engineering project, else ""."""
+    try:
+        return str(json.loads((Path(proj) / "tests/target.json").read_text(encoding="utf-8")).get("mode") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def machine_code(proj):
+    """A program without source code: its reports cannot be reviewed here."""
+    return target_mode(proj) not in ("", "source")
+
+
 def changed_reports(proj, test, changed):
     """The reports the test command checks that this task wrote: ["findings/x.json"]. Only for programs analysed as
     source; a program in machine code has no methods here to compare with."""
     m = re.search(r"check_report\.py[\"']?\s+([^;|&\n]+)", test or "")
     if not m:
         return []
-    try:
-        if json.loads((Path(proj) / "tests/target.json").read_text(encoding="utf-8")).get("mode") != "source":
-            return []
-    except (OSError, ValueError, AttributeError):
+    if target_mode(proj) != "source":
         return []
     args = [a.strip("\"'").replace("\\", "/").removeprefix("./") for a in m.group(1).split()]
     new = {str(f).replace("\\", "/") for f in changed}

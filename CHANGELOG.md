@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **The guard's tip now reaches a model that goes round in circles inside one answer.** The tip only came with the next model
+  call, so a model that repeated itself in one long answer never saw it and ran until the time limit. That answer is now cut off
+  and asked again with the tip, inside the same attempt (at most twice per answer, and not once a tool call has started). If the
+  attempt fails anyway, the next one is told what the worker got stuck on.
+- **A worker that waits for a job is left alone.** Eight equal "wait for the job" calls in a row stopped the worker. Now it takes 40,
+  and the waiting sends no push message.
+- **The cheat guard sees more.** It now also reacts when a test the task names is deleted, when all the checks are gone from a test,
+  and to words like `use_mock` and "temporary debug".
+- **Reports about machine code are no longer listed as reviewed without a word.** The report review needs source code to compare with.
+  In a project with machine code the log now says that it is skipped.
 - **No window when the planner is asked.** Asking for a tip, a precise wish or advice on a question no longer opens a black
   window on the PC.
 - **Model test.** A missing key is now reported with the right provider's name, and the second attempt no longer goes to Claude

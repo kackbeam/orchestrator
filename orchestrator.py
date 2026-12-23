@@ -825,10 +825,12 @@ def cmd_notify():
 # left in the test). Matches stop the run and ask the user. "midlertidig" counts only next to
 # diagnose/debug/hack/fix-like words: "midlertidige testfiler" is ordinary cleanup.
 SUSPECT_RE = re.compile(r"\b(?:TEMP|TMP)[ _-]?(?:DIAG|DEBUG|HACK)\b|\bDEBUG[- ]?MIDLERTIDIG\b"
+                        r"|(?:\b|_)(?:temporar(?:y|ily)|temp|tmp)[ _-]+(?:diag\w*|debug\w*|hack\w*|workaround\w*|bypass\w*|patch\w*|cheat\w*|fix(?:es)?\b|code\b)"
+                        r"|\b(?:diag\w*|debug\w*|hack\w*)[ _-]+temporar\w*"
                         r"|\bmidlertidig\w*[ _-]+(?:diag\w*|debug\w*|hack\w*|workaround\w*|omgå\w*|fix\w*|kode|patch\w*|ændring\w*|snyd\w*)"
                         r"|\b(?:diag\w*|debug\w*|hack\w*)[ _-]+midlertidig\w*"
-                        r"|\bmock\w*|\bfake\w*|\bMemReg\b", re.I)
-NEGATION_RE = re.compile(r"\b(?:ingen|uden|ikke|aldrig|no|not|without|never)\b[\w\s-]{0,12}$", re.I)
+                        r"|(?<![A-Za-zÆØÅæøå])(?:mock|fake)\w*|(?-i:(?<=[a-z])(?:Mock|Fake)\w*)|\bMemReg\b", re.I)
+NEGATION_RE = re.compile(r"(?<![^\W_])(?:ingen|uden|ikke|aldrig|no|not|without|never)(?![^\W_])[\w\s-]{0,12}$", re.I)
 TEST_NAME_RE = re.compile(r"(?:^|/)(?:test_|selftest_|check_)[^/]*$|(?:^|/)(?:tests?|__tests__)/"
                           r"|[^/]\.(?:test|spec)\.[cm]?[jt]sx?$|[^/]_test\.(?:go|py|dart|exs|rb|cc|cpp)$|[^/]_spec\.rb$")   # lower case
 TEST_CLASS_RE = re.compile(r"[a-z0-9_]Tests?\.(?:cs|fs|vb|java|kt|swift|php|cpp)$")   # FooTest.kt; the case tells it from latest.cs
@@ -837,6 +839,10 @@ WEAK_TEST_RE = re.compile(r"\bpytest\.(?:skip|xfail)\(|@pytest\.mark\.(?:skip|xf
                           r"|\.skipTest\(|\b(?:it|test|describe|context|suite)\.skip\(|\bx(?:it|describe|test)\("
                           r"|^\s*@(?:Ignore|Disabled)\b|\bt\.Skip(?:Now|f)?\(|\[(?:Fact|Theory)\(Skip\b|^\s*\[Ignore\b"
                           r"|^\s*assert\s+\(?True\)?\s*(?:[,#;]|$)|\bassertTrue\(\s*true\s*[,)]|\bexpect\(\s*true\s*\)\.to", re.I)
+# Something in a test script that can make it fail. A test that had this and has none left checks nothing any more.
+CHECK_RE = re.compile(r"assert|expect\w*\s*\(|\bshould\b|\braise\b|\bthrow\b|\bfail\w*\s*\(|\bt\.(?:Error|Fatal)|\bverify\w*\s*\("
+                      r"|\bexit(?:\s*\(\s*|\s+)(?!0\b)[\w(]|\bexitCode\s*=|\breturncode\b|\bLASTEXITCODE\b", re.I)
+CODE_RE = re.compile(r"\.(?:py|ps1|[cm]?[jt]sx?|sh|bat|cmd|go|rs|rb|php|java|kts?|cs|fs|vb|swift|c|cc|cpp|dart|exs)$", re.I)
 # findings/ holds reports the tests write (e.g. findings/test_byg_firmware.txt), not tests.
 REPORT_DIR_RE = re.compile(r"(?:^|/)findings/")
 # Unit-test source folders, where fakes and mocks are ordinary test doubles (e.g. a fake Cast
@@ -869,7 +875,7 @@ def task_base(st, task):
     if task.get("attempts", 0) == 0 or not ok:
         task["base"], task["started_at"] = head, time.time()
         for k in ("long_notified", "had_fail", "test_review_retry", "review_notes", "_fail_reviews",
-                  "_infra", "attempts_before", "_test_review", "worker_commits", "_outside", "guard"):
+                  "_infra", "attempts_before", "_test_review", "worker_commits", "_outside", "guard", "_loop_note"):
             task.pop(k, None)
     return task["base"]
 
@@ -938,6 +944,14 @@ def foreign_commits_note(st, base, task=None):
     return "HEAD"
 
 
+def checks_gone(st, base, path):
+    """Could this test script fail before the change, and has nothing left in it that can?"""
+    path = path.strip().strip('"')
+    before, now = (git(st.proj, "show", f"{ref}:{path}", check=False) for ref in (base, ""))
+    code = lambda text: "\n".join(l for l in text.splitlines() if not l.lstrip().startswith(("#", "//")))
+    return bool(CHECK_RE.search(code(before)) and not CHECK_RE.search(code(now)))
+
+
 def guard_check(st, task, base):
     """Staged changes since base that look like the test was weakened. Returns text lines."""
     if not base:
@@ -952,9 +966,16 @@ def guard_check(st, task, base):
             continue
         status, path = parts[0], parts[-1]
         p = norm_path(path)
-        if p.startswith(".orch/") or p in declared or p in outside:
+        if p.startswith(".orch/") or p in outside:
             continue
-        if status[0] in "MDR" and (p in referenced or (is_test(path) and not REPORT_DIR_RE.search(p))):
+        a_test = p in referenced or (is_test(path) and not REPORT_DIR_RE.search(p))
+        if status[0] == "M" and a_test and CODE_RE.search(p) and checks_gone(st, base, path):
+            found.append(f"{path}: {GUARD_WEAK}: alle dens tjek er fjernet")
+        if p in declared:
+            if status[0] == "D" and a_test:   # the task may ask for it, so the judge may approve it
+                found.append(f"testfil i opgavens filer er slettet: {path}")
+            continue
+        if status[0] in "MDR" and a_test:
             what = {"M": "ændret", "D": "slettet", "R": "omdøbt"}[status[0]]
             found.append(f"testfil {what}, men står ikke i opgavens filer: {path}")
     diff = git(st.proj, "diff", "--cached", "--no-color", "-U0", base, "--", ".",
@@ -1899,26 +1920,48 @@ screenshots. summary: what it is stuck on, in one sentence. At most 2 findings, 
 instruction to the worker in "fix". Your advice must not break the worker's own rules (last in the
 message). Write in Danish."""
 WAIT_TOOLS = {"job_output", "wait_agent"}   # repeated while waiting for a job: not a sign of being stuck
+WAIT_LIMIT_X = 5     # so they are stopped only after this many times the limit (a job that never ends)
+LOOP_TIP_WAIT_S = 60   # an answer that goes round in circles is cut off at the latest after this
 LOOP_STATE = None    # the running attempt's State (set by run_worker)
 LOOP_FINAL = None    # the running attempt's `final` dict; live_tip reads the guard's tip from it
 
 
-def loop_help(final, what, path):
+def loop_help(final, what, path, call=0):
     """The worker repeats itself (`what`): give it a fixed tip now, and start a DeepSeek review whose
     answer replaces it. Returns True if a tip was given. Only in a real run (the task has a base), so
-    a model test is never helped."""
+    a model test is never helped. call: the number of the model call that goes round in circles in its own
+    answer. A tip only reaches the model with a new request, so that call is cut off and asked again."""
     task = CURRENT_TASK
     if not (LOOP_STATE and LIVE and task and task.get("base")):
         return False
+    final["loop_what"] = what
     final["guard_tip"] = (f"Du går i ring: {what}. Resultatet bliver det samme. Gentag det ikke. Brug det svar, "
                           "du allerede har, eller prøv en anden fremgangsmåde (et andet værktøj, en anden fil).")
     final["guard_other"] = 0
-    say("    🛡 vagten sendte workeren et tip: gentag ikke det samme kald")
+    say("    🛡 vagtens tip til workeren følger med næste modelkald: gentag ikke det samme"
+        + (" (svaret, der er i gang, afbrydes)" if call else ""))
     n = final.get("loop_reviews", 0)
     if REVIEWER and n < LOOP_REVIEWS and not final.get("loop_pending"):
         final["loop_reviews"], final["loop_pending"] = n + 1, True
         threading.Thread(target=_loop_review, args=(LOOP_STATE, task, final, what, path), daemon=True).start()
+    if call:
+        threading.Thread(target=_loop_restart, args=(LIVE, final, call), daemon=True).start()
     return True
+
+
+def _loop_restart(live, final, call):
+    """Ask again as soon as the review has its tip ready; without one in time the fixed tip must do."""
+    end = time.time() + LOOP_TIP_WAIT_S
+    while final.get("loop_pending") and time.time() < end:
+        time.sleep(0.2)
+    live.restart(call)
+
+
+def loop_note(final):
+    """What the next attempt should know when the guard had to step in, or ""."""
+    if not final.get("loop_what"):
+        return ""
+    return f"{final['loop_what']}. {final.get('loop_review') or 'Prøv en anden fremgangsmåde.'}"[:1900]
 
 
 def _loop_review(st, task, final, what, path):
@@ -3295,6 +3338,9 @@ def run_worker(st, task, note=""):
         say(f"    📝 {len(tips)} besked(er) fra brugeren med i prompten")
         retry += ("\nBESKEDER FRA BRUGEREN (følg dem, så længe de ikke strider mod opgaven eller reglerne):\n"
                   + "\n".join("- " + " ".join(str(x["text"]).split())[:1500] for x in tips) + "\n")
+    circled = task.pop("_loop_note", "")
+    if circled:
+        retry += f"\nFRA VAGTEN: i det forrige forsøg gik workeren i ring. Undgå det samme:\n{circled}\n"
     bridge = TestBridge(st, task)
     helper = bridge.helper.relative_to(st.proj)
     bridge_txt = f"""KØR TESTEN UDEN SANDKASSE: `python {helper}`
@@ -3388,6 +3434,8 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
             say(f"    worker fik testen kørt uden sandkasse {runs} gang(e)")
         LIVE, CLOUD_ACTIVE = saved_live, False
         LOOP_FINAL = LOOP_STATE = None
+        if loop_note(final):
+            task["_loop_note"] = loop_note(final)
         if cloud:
             ti, tc, to = final.get("tok_in", 0), final.get("tok_cache", 0), final.get("tok_out", 0)
             usd = cloud_price(CLOUD_MODEL, ti, tc, to, CLOUD_PROVIDER)
@@ -3672,7 +3720,10 @@ def _drive_worker(cmd, prompt, live, final, log, st):
                     for e in LIVE.pop_events():
                         if e.startswith("LOOP: "):
                             what = "du skriver den samme tekst igen og igen i samme svar"
-                            loop_alert(final, e[6:], loop_help(final, what, log(".events.jsonl")))
+                            num = re.search(r"#(\d+)", e)
+                            loop_alert(final, e[6:], loop_help(final, what, log(".events.jsonl"), int(num[1]) if num else 0))
+                        elif e.startswith("RESTART: "):
+                            say(f"    🛡 vagten afbrød {e[9:]} og startede det igen med sit tip")
                         else:
                             say(f"    ⚠ {e}")
                 check_long_task()
@@ -3852,12 +3903,13 @@ def follow_events(stream, path, final):
                     final["guard_other"] = final.get("guard_other", 0) + 1
                     if final["guard_other"] >= 3 and not final.get("loop_pending"):
                         final.pop("guard_tip", None)   # it moved on: the tip has done its job
-                if final["_rep"] == 3:
+                waits = name in WAIT_TOOLS
+                if final["_rep"] == 3 and not waits:
                     what = f"du har kaldt {name} med præcis de samme argumenter 3 gange i træk ({_args_summary(args)[:200]})"
-                    helped = name not in WAIT_TOOLS and loop_help(final, what, path)
+                    helped = loop_help(final, what, path)
                     loop_alert(final, f"workeren har kaldt {name} med præcis de samme argumenter "
                                       "3 gange i træk", helped)
-                if not final.get("loop_abort") and loop_should_abort(final, loop_abort_after()):
+                if not final.get("loop_abort") and loop_should_abort(final, loop_abort_after() * (WAIT_LIMIT_X if waits else 1)):
                     # _drive_worker sees this and stops the worker (it would otherwise run
                     # in circles until the timeout).
                     final["loop_abort"] = (f"{name} {_args_summary(args)[:160]}", final["_rep"])
@@ -5414,6 +5466,9 @@ def main():
     start_live(st)
     start_cloud(st, not a.no_cloud)
     start_test_reviewer(not a.no_cloud)
+    if REVIEW_REPORTS and report_review.machine_code(st.proj):
+        say("⚠ Rapport-review: springes over. Programmet er maskinkode uden kildekode at holde rapporterne op imod, så "
+            "ingen efterprøver deres konklusioner; testen tjekker kun, at beviserne findes.")
     if CLOUD_ONLY:
         if not CLOUD:
             say("Cloud-only kræver cloud-workeren, men den kunne ikke startes (se linjen ovenfor). Stopper.")

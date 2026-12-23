@@ -41,6 +41,13 @@ class LoopAbortTest(unittest.TestCase):
         lines = [call("a")] * 5 + [call("b")] + [call("a")] * 5
         self.assertNotIn("loop_abort", self.run_events(lines))
 
+    def test_waiting_for_a_job_is_not_a_loop(self):
+        wait = json.dumps({"type": "tool_call", "tool": "job_output", "input": {"job_id": "x", "wait": True}}) + "\n"
+        final = self.run_events([wait] * 39)
+        self.assertNotIn("loop_abort", final)
+        self.assertNotIn("loop_pushed", final)          # and the user gets no push about it
+        self.assertIn("loop_abort", self.run_events([wait] * 40))   # a job that never ends
+
     def test_zero_turns_it_off(self):
         self.assertNotIn("loop_abort", self.run_events([call("a")] * 30, limit="0"))
 

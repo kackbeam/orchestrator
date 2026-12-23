@@ -106,5 +106,60 @@ class GuardAutoTest(unittest.TestCase):
         self.assertNotIn("Theirs.py", judge.call_args[0][1])
 
 
+class GuardCheckTest(unittest.TestCase):
+    """What the guard reacts to, in a real repo."""
+    TEST = "from app import f\n\ndef test_f():\n    assert f(1) == 2\n"
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(d.cleanup)
+        self.root = Path(d.name)
+        self.git("init", "-q")
+        self.git("config", "user.email", "t@example.invalid")
+        self.git("config", "user.name", "t")
+        (self.root / "tests").mkdir()
+        self.write("app.py", "def f(x):\n    return x + 1\n")
+        self.write("tests/test_app.py", self.TEST)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "start")
+
+    def git(self, *a):
+        subprocess.run(["git", "-C", str(self.root), *a], capture_output=True, check=True)
+
+    def write(self, name, text):
+        (self.root / name).write_text(text, encoding="utf-8")
+
+    def found(self, files=("app.py", "tests/test_app.py")):
+        self.git("add", "-A")
+        return o.guard_check(SimpleNamespace(proj=self.root), {"id": "M1.T1", "files": list(files), "test": "python -m pytest tests"}, "HEAD")
+
+    def test_a_deleted_test_is_seen_also_when_the_task_names_it(self):
+        (self.root / "tests/test_app.py").unlink()
+        self.assertEqual(self.found(), ["testfil i opgavens filer er slettet: tests/test_app.py"])
+        # The task may ask for it, so a sure judge may approve it; any other deleted test is for the user.
+        ana = {"trusted": True, "verdict": "commit", "confidence": "høj", "cut": False, "by": "J", "message_to_worker": ""}
+        self.assertEqual(o.guard_doubt({}, self.found(), ana), "")
+        self.assertTrue(o.guard_doubt({}, self.found(["app.py"]), ana))
+
+    def test_a_test_without_checks_left(self):
+        for text in ("from app import f\n\ndef test_f():\n    f(1)\n", "import sys\nprint('OK')\nsys.exit(0)\n", "# assert f(1) == 2\nprint('OK')\n"):
+            self.write("tests/test_app.py", text)
+            self.assertEqual(self.found(), [f"tests/test_app.py: {o.GUARD_WEAK}: alle dens tjek er fjernet"], text)
+        for text in (self.TEST + "    assert f(5) == 6\n", "import sys\nfrom app import f\nsys.exit(1 if f(1) != 2 else 0)\n",
+                     "import sys\nfrom app import f\nok = f(1) == 2\nsys.exit(not ok)\n"):
+            self.write("tests/test_app.py", text)
+            self.assertEqual(self.found(), [], text)
+
+    def test_words(self):
+        for line in ("use_mock = True", "x = useMock()", "fake_data = 1", "class MockSensor: pass", "# temporary debug hack", "tmp_debug = 1",
+                     "# temp fix", "# debug, temporary", "# midlertidig debugkode"):
+            self.write("app.py", line + "\n")
+            self.assertTrue(self.found() or line == "# debug, temporary", line)
+        for line in ("# uses no mocks", "no_mocks = True", "# uden fake data", "temporary_file = 1", "tmp_path = 1", "temp_code_dir = 1", "template_fix = 1",
+                     "# temporary fixture", "# midlertidige testfiler", "smock = 1"):
+            self.write("app.py", line + "\n")
+            self.assertEqual(self.found(), [], line)
+
+
 if __name__ == "__main__":
     unittest.main()

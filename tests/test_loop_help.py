@@ -88,6 +88,33 @@ class LoopHelpTest(unittest.TestCase):
         self.assertTrue(o.loop_should_abort({"_rep": 16, "loop_pending": True}, 8))
         self.assertFalse(o.loop_should_abort({"_rep": 30}, 0))
 
+    def test_a_looping_answer_is_cut_off_when_the_tip_is_ready(self):
+        live = mock.Mock()
+        ready = []
+        live.restart.side_effect = lambda n: ready.append((n, o.live_tip()))
+        with mock.patch.object(o, "LIVE", live):
+            self.path.write_text("", encoding="utf-8")
+            self.assertTrue(o.loop_help(self.final, "du skriver det samme", self.path, 7))
+            end = time.time() + 5
+            while not ready and time.time() < end:
+                time.sleep(0.01)
+        self.assertEqual(ready[0][0], 7)
+        self.assertIn("Brug Select-String.", ready[0][1])
+
+    def test_a_repeated_tool_call_cuts_nothing_off(self):
+        live = mock.Mock()
+        with mock.patch.object(o, "LIVE", live):
+            self.run_events([call("x")] * 3)
+            self.wait_review()
+        live.restart.assert_not_called()
+
+    def test_the_next_attempt_is_told(self):
+        self.assertEqual(o.loop_note(self.final), "")
+        self.run_events([call("x")] * 3)
+        self.wait_review()
+        self.assertIn("3 gange i træk", o.loop_note(self.final))
+        self.assertIn("Brug Select-String.", o.loop_note(self.final))
+
 
 if __name__ == "__main__":
     unittest.main()
