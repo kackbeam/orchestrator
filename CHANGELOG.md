@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **The Live tab shows the tool call in the card's header.** Each model call's card shows its newest tool call under the title,
+  and the header stays in view while a long answer scrolls past it.
+
 ## What's new in 1.8
 
 - **Strata models can be chosen as planner,** also in the model test. A Strata model that cannot be used because the worker has

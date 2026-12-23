@@ -4079,12 +4079,12 @@ b.mdl{font-weight:600}
 #log .lr .tt{font:400 13.5px/1.5 ui-monospace,"Cascadia Mono",Consolas,monospace;color:#b9c6d4}
 #log .k-tool b,#lact .k-tool b{font-weight:600;color:#e6eef7}
 #log .k-tool .tag,#lact .k-tool .tag{min-width:3.6em;font-weight:600;letter-spacing:.02em}
-.k-tool .tag.t-read{background:#1c2a3b;color:#8fc1ff}
-.k-tool .tag.t-edit{background:#33290f;color:#f0c66b}
-.k-tool .tag.t-run{background:#15302f;color:#7fe0d2}
-.k-tool .tag.t-oth{background:#2a2e36;color:#b9c1cc}
-.k-tool .tag.t-gh{background:#3a1f2b;color:#ff9fb8}
-.k-tool .tag.t-rea{background:#2b2342;color:#c9b0ff}
+.k-tool .tag.t-read,.turn .th .tl .tag.t-read{background:#1c2a3b;color:#8fc1ff}
+.k-tool .tag.t-edit,.turn .th .tl .tag.t-edit{background:#33290f;color:#f0c66b}
+.k-tool .tag.t-run,.turn .th .tl .tag.t-run{background:#15302f;color:#7fe0d2}
+.k-tool .tag.t-oth,.turn .th .tl .tag.t-oth{background:#2a2e36;color:#b9c1cc}
+.k-tool .tag.t-gh,.turn .th .tl .tag.t-gh{background:#3a1f2b;color:#ff9fb8}
+.k-tool .tag.t-rea,.turn .th .tl .tag.t-rea{background:#2b2342;color:#c9b0ff}
 /* Live tab: calmer rows, a soft card per box, a quiet hover */
 #lact .lr.mono .tx{font-size:13px;color:#b9c6d4}
 #lact .lr{border-radius:7px;padding:2px 4px;margin:0 -2px}
@@ -4420,12 +4420,17 @@ details.ti li::marker{color:#5d6470}
 #lt-n,#la-n{font-size:12.5px;font-weight:400;color:var(--green);animation:pulse 1.6s ease-in-out infinite}
 #lthink:empty::before,#lact:empty::before{display:block;padding:18px 6px;color:var(--dim);font-style:italic;text-align:center}
 #lthink:empty::before{content:"Ingen overvejelser endnu"} #lact:empty::before{content:"Venter på modellen …"}
-.turn{margin:9px 0;border:1px solid var(--line);border-radius:13px;background:var(--panel);overflow:hidden}
+.turn{margin:9px 0;border:1px solid var(--line);border-radius:13px;background:var(--panel);overflow:clip}
 .turn.on{border-color:#3d5675;box-shadow:0 0 0 1px #3d567555}
-.turn .th{display:flex;gap:8px;align-items:center;padding:6px 11px;background:#22262e;font-size:13px;color:#c9b8f0}
+.turn .th{display:flex;flex-wrap:wrap;position:sticky;top:0;z-index:2;gap:3px 8px;align-items:center;padding:6px 11px;background:#22262e;font-size:13px;color:#c9b8f0}
 .turn .th b{font-weight:700} .turn .th .t{font:12px ui-monospace,Consolas,monospace;color:var(--dim)}
 .turn .th .sm{margin-left:auto;color:var(--dim);font-size:12px}
 .turn.on .th::after{content:"●";color:var(--green);animation:pulse 1.6s ease-in-out infinite}
+.turn .th .tl{order:9;flex:0 0 100%;min-width:0;display:flex;align-items:baseline;white-space:nowrap;color:#c4d3e2}
+.turn .th .tl .ic{flex:none;margin-right:6px}
+.turn .th .tl .tx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font:12.5px ui-monospace,"Cascadia Mono",Consolas,monospace}
+.turn .th .tl .tag{margin-right:7px;padding:0 6px;border-radius:6px;background:#1f2a38;color:var(--blue);font-weight:600}
+.turn .th .tl .dir{color:var(--dim)} .turn .th .tl b{color:#e6eef7}
 .turn .tb{padding:4px 8px 7px}
 .turn.on .tb:empty::before{content:"💭 tænker …";display:block;padding:4px 2px;color:var(--dim);font-style:italic;font-size:13.5px}
 .turn:not(.on) .tb:empty{display:none}
@@ -5966,6 +5971,19 @@ function ltail(){
   if (lcarry && !/^(-{1,3}|={1,5}|#{1,5}|Live:?)/.test(lcarry.trim()))
     lput(lmode, lline(lcarry, lmode, "tail-" + lmode));
 }
+function lhead(card){   // the card's newest tool call in its header, so it is seen without scrolling
+  const row = [...card.querySelectorAll(".tb .k-tool")].pop();
+  if (!row) return;
+  const tx = row.querySelector(".tx").cloneNode(true);
+  tx.querySelectorAll(".cmd,.ctx,wbr").forEach(x => x.remove());
+  const dir = tx.querySelector(".dir");     // a long folder is cut to its last part, so the file name stays in view
+  if (dir && dir.textContent.length > 28) dir.textContent = "…/" + (dir.textContent.split(/[\\\/]/).filter(Boolean).pop() || "") + "/";
+  let head = card.querySelector(".th .tl");
+  if (!head) { card.querySelector(".th").insertAdjacentHTML("beforeend", `<span class="tl"></span>`); head = card.querySelector(".th .tl"); }
+  head.innerHTML = `<span class="ic">${row.querySelector(".ic").innerHTML}</span>`;
+  head.appendChild(tx);
+  head.title = tx.textContent.replace(/\s+/g, " ").trim();
+}
 function lscroll(){
   [["think","#lb-think"],["act","#lb-act"]].forEach(([w,id]) => { if (lfollow[w]) { const b=$(id); b.scrollTop=b.scrollHeight; } });
 }
@@ -6021,7 +6039,7 @@ function liveFeed(text, reset){
     if (lturn && lturn.isConnected) { const t = lturn.parentElement, n = lturn.querySelectorAll(".k-tool").length;
       t.dataset.tools = n; let e = t.querySelector(".th .tn");
       if (n) { if (!e) { t.querySelector(".th .sm").insertAdjacentHTML("beforebegin", `<span class="tn"></span>`); e = t.querySelector(".th .tn"); }
-        e.textContent = "🔧 " + n; } }
+        e.textContent = "🔧 " + n; lhead(t); } }
   }
   ltail(); lnow();
   lscroll();
