@@ -199,7 +199,7 @@ og lad den hente modellen én gang (cirka 37 GB):
 strata launch --family qwen4-35b-a3b --model balanced --context 128k --vision off --port 8090 --set STRATA_Q4S_PCIE_TIER=0
 ```
 
-Så står **Strata Qwen4 35B · 128k** på listen over lokale modeller under ⚙ (som worker og planlægger) og i modeltesten. Orchestratoren starter Strata, når en
+Så står **Strata Qwen4 35B · 128k** på listen over lokale modeller under ⚙ (som worker og planlægger) og i modeltesten som planlægger og worker. Orchestratoren starter Strata, når en
 opgave skal bruge den (cirka et minut første gang, derefter 15 sekunder), og frigiver først Ollamas modeller, for der er ikke plads til begge på kortet.
 Strata slipper kortet efter 10 minutter uden brug, eller så snart en model i Ollama skal bruges. Mens workeren kører på
 Strata, svarer Strata også på lokale test-reviews og på tips fra en lokal planlægger. Strata kan også være planlægger: den kører så med modellens egen kontekst (128k), og har workeren en anden Strata-model på grafikkortet, svarer den i stedet, og det står i loggen. Grafikkortet har kun én Strata-model ad gangen, så i planlægger-listen står en model, workeren bruger, grå med grunden, og vælger du en anden Strata-model som worker end planlæggerens, skifter planlæggeren med.
@@ -300,7 +300,9 @@ viser alle projekter.
   tænkeniveauer, den tillader, og for workeren dens gennemsnitskarakter
   på tværs af alle projekter med antal milepæle (⭐ 7,5 (4)). Worker-mærket viser også
   workerens hastighed på det seneste modelkald, fx ⚡ 42 tok/s – med ≈ foran, når den er
-  omtrentlig eller kommer fra hastighedstesten. I højre side af kortet
+  omtrentlig eller kommer fra hastighedstesten. Ved siden af mærkerne står en **☁ Kun sky**-kontakt, når Claude ikke er workeren: den
+  sender alle opgaver til skyen eller tilbage til den lokale model, og valget bruges fra
+  næste opgave. I højre side af kortet
   sidder fem ringe, der fyldes som en måler: den udfyldte del skifter grøn → gul → rød langs
   ringen. Det gælder workerens kontekst (dæmpet når ingen model kører), grafikkortets
   belastning, hukommelsen (VRAM), systemets RAM og grafikkortets temperatur (hele ringen ved
@@ -565,7 +567,7 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_WORKER_EFFORT` | | Hvor meget workeren tænker: `off`, `low`, `medium`, `high`, `max` (⚙ → Worker-tænkning). Virker med lokale modeller (Ollama, Strata, Hermes), Claude og sky-modellerne. En model uden niveauet bruger sit nærmeste. Et lavere niveau gælder ikke svære opgaver, der sendes videre til skyen eller Claude. Tom = modellens egen standard. Det gamle navn `ORCH_CLOUD_EFFORT` virker stadig |
 | `ORCH_PLANNER_EFFORT` | | Hvor meget planlæggeren tænker, når den planlægger en milepæl: `off`, `low`, `medium`, `high`, `max` (⚙ → Planlægger-tænkning). Virker med DeepSeek, Claude, NVIDIA, Gemini og lokale modeller. En model uden niveauet bruger sit nærmeste, og afviser udbyderen det, planlægges der med modellens egen standard; 💭-mærket på modellisten viser, hvad hver model kan sættes til. Tom = modellens egen standard |
 | `ORCH_WORKER_TIMEOUT_MIN` | 150 / 90 | Maks. minutter pr. worker-forsøg (dsh/hermes). En dsh-worker, der er ved at skrive, når tiden er gået, får en tredjedel mere, mindst 10 minutter, én gang pr. forsøg |
-| `ORCH_LOOP_ABORT` | 8 | Stopper workeren, når den kalder det samme værktøj med de samme argumenter så mange gange i træk. Et tip fra vagten får først nogle kald til at virke; det dobbelte af grænsen stopper altid, og gentagen venten på et baggrundsjob (`job_output`, `wait_agent`) stopper først ved fem gange grænsen. `0` = aldrig |
+| `ORCH_LOOP_ABORT` | 8 | Stopper workeren, når den kalder det samme værktøj med de samme argumenter så mange gange i træk, eller skifter frem og tilbage mellem de samme to kald i så mange runder. Et tip fra vagten får først nogle kald til at virke; det dobbelte af grænsen stopper altid, og gentagen venten på et baggrundsjob (`job_output`, `wait_agent`) stopper først ved fem gange grænsen. `0` = aldrig |
 | `ORCH_LOOP_REVIEWS` | 2 | Reviews fra DeepSeek, når workeren går i ring, pr. forsøg |
 | `ORCH_REVIEW_TESTS` | 1 | `0` slår test-review fra |
 | `ORCH_REVIEW_REPORTS` | 0 | `1` slår review af analyserapporterne i reverse engineering-projekter til (til i nye reverse engineering-projekter, der må bruge skyen) |
@@ -631,7 +633,7 @@ tager Google penge for kaldene; se forbruget i Google AI Studio.
 | `worker_lessons.py` | Lærte regler pr. worker-model: en tilbagevendende slags fejl, som test-reviewet (eller rapport-reviewet i reverse engineering-projekter) sender modellens opgaver tilbage for, eller en tilbagevendende svaghed i dens milepæls-karakterer, bliver til et regelforslag, som du godkender på Orchestrator-fanen. Gemmes i `worker-lessons.json` (ikke i git). Modeltesten bruger dem aldrig. |
 | `speed_test.py` | Hastighedstest: samme prompt, 3 kørsler pr. model, uden værktøjer. Gennemsnit i tok/s. Kan startes under ⚙ på websiden. |
 | `autostart.ps1` | Lægger den fælles webside i Windows' Startup-mappe. |
-| `docs_sync.py` | Holder README og wiki i takt med koden efter hvert commit via en post-commit-hook og DeepSeek. |
+| `docs_sync.py` | Holder README og wiki i takt med koden efter hvert commit, merge og pull i hovedmappen via post-commit- og post-merge-hooks og DeepSeek; gør intet i et git-worktree. |
 | `profiles/` | dsh-profiler til DeepSeek-cloud-workeren. |
 | `examples/` | Eksempel på en målfil. |
 | `docs/screenshots/` | Billederne i denne README. |

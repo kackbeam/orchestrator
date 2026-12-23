@@ -200,7 +200,7 @@ and let it download the model once (about 37 GB):
 strata launch --family qwen4-35b-a3b --model balanced --context 128k --vision off --port 8090 --set STRATA_Q4S_PCIE_TIER=0
 ```
 
-**Strata Qwen4 35B · 128k** is then in the list of local models on ⚙ (as worker and planner) and in the model test. The orchestrator starts Strata when a
+**Strata Qwen4 35B · 128k** is then in the list of local models on ⚙ (as worker and planner) and in the model test as planner and worker. The orchestrator starts Strata when a
 task needs it (about a minute the first time, 15 seconds after that) and frees Ollama's models first, because the card has no room for both.
 Strata lets go of the card after 10 minutes without use, or as soon as a model in Ollama is needed. While the worker runs on
 Strata, local test reviews and tips from a local planner are answered by Strata too. Strata can also be the planner: it then runs with the model's own context (128k), and if the worker has another Strata model on the graphics card, that model answers instead and the log says so. The graphics card holds only one Strata model, so in the planner list a model the worker is using is shown greyed out with the reason, and choosing a Strata worker model other than the planner's switches the planner too.
@@ -303,7 +303,9 @@ running and shows all projects. The interface is in Danish.
   with the thinking levels it allows, and for the worker its average
   score across all projects with the number of milestones (⭐ 7,5 (4)). The worker pill also shows
   the worker's speed on its last model call, e.g. ⚡ 42 tok/s – with ≈ in front when it is
-  approximate or comes from the speed test. On the
+  approximate or comes from the speed test. Next to the pills is a **☁ Kun sky** (cloud only)
+  switch, when Claude is not the worker: it sends every task to the cloud, or back to the
+  local model, and the choice is used from the next task. On the
   right of the card are five rings that fill like a gauge: the filled part runs green →
   yellow → red along the ring. That goes for the worker's context (faded out when no model
   is running), the graphics card's load, its memory (VRAM), system RAM and the graphics
@@ -570,7 +572,7 @@ important:
 | `ORCH_WORKER_EFFORT` | | How much the worker thinks: `off`, `low`, `medium`, `high`, `max` (⚙ → Worker-tænkning). Works with local models (Ollama, Strata, Hermes), Claude and the cloud models. A model without the level uses its nearest one. A lower level does not apply to hard tasks handed on to the cloud or Claude. Empty = the model's own default. The old name `ORCH_CLOUD_EFFORT` still works |
 | `ORCH_PLANNER_EFFORT` | | How much the planner thinks when it plans a milestone: `off`, `low`, `medium`, `high`, `max` (⚙ → Planlægger-tænkning). Works with DeepSeek, Claude, NVIDIA, Gemini and local models. A model without the level uses its nearest one, and if the provider refuses it, planning uses the model's own default; the 💭 badge in the model list shows what each model can be set to. Empty = the model's own default |
 | `ORCH_WORKER_TIMEOUT_MIN` | 150 / 90 | Max minutes per worker attempt (dsh/hermes). A dsh worker that is writing when the time is up gets a third more, at least 10 minutes, once per attempt |
-| `ORCH_LOOP_ABORT` | 8 | Stops the worker when it calls the same tool with the same arguments that many times in a row. A tip from the guard first gets a few calls to work; twice the limit always stops, and repeated waiting on a background job (`job_output`, `wait_agent`) stops at five times the limit. `0` = never |
+| `ORCH_LOOP_ABORT` | 8 | Stops the worker when it calls the same tool with the same arguments that many times in a row, or goes back and forth between the same two calls for that many rounds. A tip from the guard first gets a few calls to work; twice the limit always stops, and repeated waiting on a background job (`job_output`, `wait_agent`) stops at five times the limit. `0` = never |
 | `ORCH_LOOP_REVIEWS` | 2 | Reviews by DeepSeek when the worker goes in circles, per attempt |
 | `ORCH_REVIEW_TESTS` | 1 | `0` turns test review off |
 | `ORCH_REVIEW_REPORTS` | 0 | `1` turns on review of the analysis reports in reverse engineering projects (on in new reverse engineering projects that may use the cloud) |
@@ -638,7 +640,7 @@ key's project, Google charges for the calls; see the usage page in Google AI Stu
 | `worker_lessons.py` | Learned rules per worker model: a recurring fault that the test review (or the report review in reverse engineering projects) sends the model's tasks back for, or a recurring weakness in its milestone scores, becomes a suggested rule, which you approve on the Orchestrator tab. Kept in `worker-lessons.json` (not in git). The model test never uses them. |
 | `speed_test.py` | Speed test: the same prompt, 3 runs per model, without tools. Average in tokens/s. Can be started under ⚙ in the web view. |
 | `autostart.ps1` | Puts the shared web page in Windows' Startup folder. |
-| `docs_sync.py` | Keeps README and wiki in step with the code after every commit, via a post-commit hook and DeepSeek. |
+| `docs_sync.py` | Keeps README and wiki in step with the code after every commit, merge and pull in the main folder, via post-commit and post-merge hooks and DeepSeek; does nothing in a git worktree. |
 | `profiles/` | dsh profiles for the DeepSeek cloud worker. |
 | `examples/` | Example goal file (Danish). |
 | `docs/screenshots/` | The pictures in this README. |
