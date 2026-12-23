@@ -76,6 +76,7 @@ They map to `ORCH_*` environment variables (`SETTINGS_ENV` in `orchestrator.py`)
 - One bad log line must not stop the page's status poll (that showed as "ingen forbindelse").
 - Free NVIDIA endpoints are often slow or down (`DEGRADED`, 404 "Function not found for account", 504). The worker falls back to DeepSeek; the NVIDIA planner has a 5-minute timeout.
 - Gemini signs its tool calls and refuses the next request without the signature; dsh sends it back by itself. Google rejects standard keys without a restriction, so an old key may have to be limited to the Gemini API in AI Studio.
+- NVIDIA can also be up but very slow (over a minute before the first word of each call, nothing from the cache), which looks like a task that is too big. `slow_cloud()` moves the task to another model; the log line starts with 🐢.
 - A test run by the worker that passed is reused by the final check when nothing changed (`ORCH_TEST_REUSE=0` turns it off).
 
 ## The user

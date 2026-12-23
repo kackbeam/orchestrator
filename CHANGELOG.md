@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **A cloud model that is too slow no longer uses up the task's time.** When the worker waits a minute or more for the model's first
+  output four calls in a row, the task moves to another model and the attempt does not count: a free model from the pool first, then
+  local Strata, and paid DeepSeek last. You get a push. `ORCH_SLOW_WAIT_S` sets the limit; `ORCH_NO_FALLBACK=1` turns the move off.
+- **A worker that is writing when the time is up gets a third more time**, at least 10 minutes, once per attempt.
+- **The planner is told when the time limit stopped a task**, with the time spent waiting for the model and the context used. Before,
+  it had to guess, and could split a task that was not too big. The next attempt is told to go on from the files that are there.
+- **Notes survive when a task is split.** New notes the worker left in `findings/` are committed for the smaller tasks. They used to
+  end up in git stash, while the new tasks told the worker to read them.
 - **The bar with Kørsel, Modeller og test, System and Alle on ⚙ is easier to find.** It now has a blue tint, a border and a shadow.
 - **Change the goal, or add to it, on the Plan tab.** The goal card has the button **✏️ Ret eller tilføj**, so a new project's goal
   can be put right before the first start. It also works later, while the project is stopped; the change counts from the next

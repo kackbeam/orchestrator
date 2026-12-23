@@ -118,7 +118,7 @@ left off.
 | 🧭 **Milestone by milestone** | The planner only plans the next step and uses what actually happened. |
 | 🧪 **The test decides** | A task is only done when the orchestrator's own run of the test passes. If the worker just passed it via the test bridge and nothing changed since, that run is reused. |
 | 🔁 **Retries and escalation** | After 2 local failures, the cloud worker can take over and build on the changes. If Claude Code is installed, Claude can also take over (default after 3 failures, chosen under ⚙). |
-| ☁️ **Local, cloud or mixed** | Ollama or [Strata](#strata-as-local-worker) model locally, DeepSeek in the cloud, NVIDIA NIM or Google Gemini as cloud worker or planner, or cloud only (`--cloud-only`). If NVIDIA or Gemini is down, the cloud worker switches to DeepSeek for the rest of the run. |
+| ☁️ **Local, cloud or mixed** | Ollama or [Strata](#strata-as-local-worker) model locally, DeepSeek in the cloud, NVIDIA NIM or Google Gemini as cloud worker or planner, or cloud only (`--cloud-only`). If NVIDIA or Gemini is down, the cloud worker switches to DeepSeek for the rest of the run. If a cloud model makes the worker wait a minute or more several calls in a row, the task moves to another free cloud model, then local Strata, and only then paid DeepSeek. |
 | 🟠 **Claude Code as worker** | Choose Claude (Opus or Haiku) as the worker for every task: it runs on your Claude subscription, with no API cost. DeepSeek is then only used for reviews. If the subscription limit is reached, the run waits; if Claude isn't signed in, it asks you. |
 | 🕵️ **Cheat guard** | Stops if test files are changed without permission, a test is deleted (also one the task lists), turned off or loses all its checks, or diagnostic/mock code shows up. A judge (the planner, or Claude when the planner is local) settles the clear cases itself: it commits or sends the change back without waiting for you, and asks you in doubt. |
 | 🔍 **Review** | New tests are reviewed as soon as they pass, while the worker still has the task in mind, by DeepSeek, NVIDIA, Gemini or a local model. In reverse engineering projects the analysis reports are reviewed against the code too (on in new projects). A cloud model also reviews every finished milestone and a worker that goes in circles. |
@@ -557,13 +557,14 @@ important:
 | `ORCH_CLAUDE_WORKER_MODEL` | `opus` | The Claude Code model when `--worker claude`: `opus` or `haiku` |
 | `ORCH_CLAUDE_ESCALATE_AFTER` | 3 | After this many failed attempts at one task, the next attempt runs on Claude Code (only with worker = dsh and if `claude` is installed). `0` = never |
 | `ORCH_CLOUD_PROVIDER` | `deepseek` | The cloud worker's API: `deepseek`, `nvidia` (NVIDIA NIM) or `gemini` (Google Gemini) |
-| `ORCH_NO_FALLBACK` | | `1`: the cloud worker does not switch from NVIDIA or Gemini to DeepSeek when they are down |
+| `ORCH_NO_FALLBACK` | | `1`: the cloud worker does not switch from NVIDIA or Gemini to DeepSeek when they are down, and a task stays on a cloud model that is too slow |
+| `ORCH_SLOW_WAIT_S` | 60 | A cloud model that waits at least this many seconds before its first output, four calls in a row, is too slow: the task moves to another model, and the attempt does not count. This can also be local Strata with cloud only. `0` = never |
 | `ORCH_CLOUD_MODEL` | `deepseek-flash` | The cloud worker's model (on NVIDIA: `nvidia/nemotron-3.5-super-vl-120b-a12b`, on Gemini: `gemini-3.8-flash`) |
 | `ORCH_CLOUD_ONLY` | | `1`: all tasks in the cloud |
 | `ORCH_CLOUD_MAX` | 4 | ☁ tasks per milestone |
 | `ORCH_WORKER_EFFORT` | | How much the worker thinks: `off`, `low`, `medium`, `high`, `max` (⚙ → Worker-tænkning). Works with local models (Ollama, Strata, Hermes), Claude and the cloud models. A model without the level uses its nearest one. A lower level does not apply to hard tasks handed on to the cloud or Claude. Empty = the model's own default. The old name `ORCH_CLOUD_EFFORT` still works |
 | `ORCH_PLANNER_EFFORT` | | How much the planner thinks when it plans a milestone: `off`, `low`, `medium`, `high`, `max` (⚙ → Planlægger-tænkning). Works with DeepSeek, Claude, NVIDIA, Gemini and local models. A model without the level uses its nearest one, and if the provider refuses it, planning uses the model's own default; the 💭 badge in the model list shows what each model can be set to. Empty = the model's own default |
-| `ORCH_WORKER_TIMEOUT_MIN` | 150 / 90 | Max minutes per worker attempt (dsh/hermes) |
+| `ORCH_WORKER_TIMEOUT_MIN` | 150 / 90 | Max minutes per worker attempt (dsh/hermes). A dsh worker that is writing when the time is up gets a third more, at least 10 minutes, once per attempt |
 | `ORCH_LOOP_ABORT` | 8 | Stops the worker when it calls the same tool with the same arguments that many times in a row. A tip from the guard first gets a few calls to work; twice the limit always stops, and repeated waiting on a background job (`job_output`, `wait_agent`) stops at five times the limit. `0` = never |
 | `ORCH_LOOP_REVIEWS` | 2 | Reviews by DeepSeek when the worker goes in circles, per attempt |
 | `ORCH_REVIEW_TESTS` | 1 | `0` turns test review off |

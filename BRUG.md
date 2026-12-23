@@ -18,7 +18,8 @@ uddelegerer hver opgave til en dsh-worker med en frisk context.
    laver scriptet `git commit`.
 5. **Fejl.** Workeren får ét nyt forsøg med testfejlen. Fejler det igen, vurderer
    planneren, om opgaven skal prøves igen, deles op, springes over eller sendes til dig.
-   Ucommittede ændringer fra en opgave, der gives op, gemmes med `git stash`.
+   Ucommittede ændringer fra en opgave, der gives op, gemmes med `git stash`. Deles opgaven op,
+   beholdes (og committes) nye noter i `findings\` (txt, md, csv, log), så de nye opgaver kan bruge dem.
 6. **Dokumentation.** Når milepælen er færdig, skriver planneren et afsnit i
    `analyse.md` og en ny `HANDOVER.md`, og scriptet committer. Derefter spørger
    den, før den starter næste milepæl.
@@ -84,7 +85,8 @@ python orchestrator.py web <projekt>
 
 | Variabel | Standard | Betydning |
 |---|---|---|
-| `ORCH_WORKER_TIMEOUT_MIN` | 150 (dsh, claude) / 90 (hermes) | Maks. minutter pr. worker-forsøg |
+| `ORCH_WORKER_TIMEOUT_MIN` | 150 (dsh, claude) / 90 (hermes) | Maks. minutter pr. worker-forsøg. En dsh-worker, der er ved at skrive, får en tredjedel mere (mindst 10 min) én gang |
+| `ORCH_SLOW_WAIT_S` | 60 | Venter en cloud-model så mange sekunder med sit første output fire kald i træk, flyttes opgaven til en anden model (gratis cloud, lokal Strata, til sidst DeepSeek), og forsøget tæller ikke med. `0` = aldrig |
 | `ORCH_CLAUDE_WORKER_MODEL` | `opus` | Model til `--worker claude`: `opus` eller `haiku` |
 | `ORCH_WORKER_CONTEXT_K` | 256 (dsh) / 64 (hermes) / 200 (claude) | Workerens kontekst i k tokens, som prompterne oplyser |
 | `ORCH_DSH_MODEL_TIMEOUT_MIN` | 60 | Maks. minutter pr. modelkald fra dsh til Ollama (via live-proxyen) |
