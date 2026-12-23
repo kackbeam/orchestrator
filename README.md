@@ -545,6 +545,7 @@ important:
 | `ORCH_CLOUD_ONLY` | | `1`: all tasks in the cloud |
 | `ORCH_CLOUD_MAX` | 4 | ☁ tasks per milestone |
 | `ORCH_CLOUD_EFFORT` | `high` | Thinking level: `off`, `low`, `high`, `max` |
+| `ORCH_PLANNER_EFFORT` | | How much the planner thinks when it plans a milestone: `off`, `low`, `medium`, `high`, `max` (⚙ → Planlægger-tænkning). Works with DeepSeek, Claude, NVIDIA, Gemini and local models. A model without the level uses its nearest one; the 💭 badge in the model list shows what each model can be set to. Empty = the model's own default |
 | `ORCH_WORKER_TIMEOUT_MIN` | 150 / 90 | Max minutes per worker attempt (dsh/hermes) |
 | `ORCH_LOOP_ABORT` | 8 | Stops the worker when it calls the same tool with the same arguments that many times in a row. A tip from the guard first gets a few calls to work; twice the limit always stops, and repeated waiting on a background job (`job_output`, `wait_agent`) stops at five times the limit. `0` = never |
 | `ORCH_LOOP_REVIEWS` | 2 | Reviews by DeepSeek when the worker goes in circles, per attempt |

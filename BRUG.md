@@ -466,6 +466,7 @@ orchestratoren skriver sin egen `.orch\logs\dsh-cloud.patch.yml`.
 - **Claude Code ved eskalering:** Når en opgave er eskaleret til Claude (🟠), bliver Claudes session gemt. Loggen skriver `🟠 Claude-session: <id>`, og du kan åbne hele samtalen bagefter med `claude --resume <id>` i en terminal i projektmappen.
 - `--cloud-only` (eller `ORCH_CLOUD_ONLY=1`): alle opgaver kører på DeepSeek, og den lokale model bruges ikke af workeren. Planlæggeren markerer alle opgaver med ☁, og der er ingen eskalering. Kan DeepSeek-workeren ikke startes (fx ingen API-nøgle), stopper den i stedet for at falde tilbage til den lokale model.
 - `ORCH_CLOUD_EFFORT` er tænkeniveau: `off`, `low`, `high` (standard) eller `max`.
+- `ORCH_PLANNER_EFFORT` (⚙ → Planlægger-tænkning) er planlæggerens tænkeniveau, når den planlægger en milepæl: `off`, `low`, `medium`, `high` eller `max`. Det virker hos alle udbydere; har modellen ikke niveauet, bruges det nærmeste. Tom = modellens egen standard.
 - `ORCH_CLOUD_MODEL` vælger en anden model (fx `deepseek-v4-pro`, dyrere).
 - `ORCH_CLOUD_CONTEXT_K` (standard 256) er den kontekst, dsh planlægger efter; modellen kan 1M,
   men grænsen holder prisen nede.

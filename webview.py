@@ -18,7 +18,7 @@ import orch_common
 import strata_server
 if "_LOADED_MTIME" in globals():   # hot reload of the page: take the shared rules and model lists along
     __import__("importlib").reload(orch_common)
-from orch_common import CLOUD_MODELS, FREE_PROVIDERS, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
+from orch_common import think_info, ollama_think_levels, CLOUD_MODELS, FREE_PROVIDERS, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
 
 HERE = Path(__file__).resolve().parent
 TOKEN_FILE = HERE / "web-token.txt"
@@ -1099,6 +1099,7 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "planner": ("choice", ["", "deepseek", "claude", "local", "nvidia", "gemini"]),
     "nvidia_planner_model": ("model", None), "gemini_planner_model": ("model", None),
     "claude_model": ("choice", ["", "opus", "sonnet", "haiku"]),
+    "planner_effort": ("choice", ["", "off", "low", "medium", "high", "max"]),   # a model without the level gets the nearest
     "claude_escalate": ("choice", ["", "0", "2", "3", "4", "5"]),
     "worker": ("choice", ["", "dsh", "hermes", "claude"]),
     "claude_worker_model": ("choice", ["", "opus", "haiku"]),   # with worker = claude; "" = opus
@@ -1239,6 +1240,8 @@ def _model_facts(name):
         fam = " ".join((d.get("details") or {}).get("families") or []) + " " + arch
         f = {"ctx": ctx, "kv_gb": ctx * full * kvh * (kl + vl) * _kv_bytes() / 1e9,
              "moe": bool(act) or "moe" in fam.lower() or bool(g("expert_count")), "active": act}
+        levels, std = ollama_think_levels(d)
+        f["think"] = {"levels": list(levels), "std": std}
     except Exception:
         pass
     _SHOW[name] = f
@@ -2203,6 +2206,17 @@ def _dsh_models():
     return out, default
 
 
+def think_options(ollama, deepseek):
+    """What each planner model's thinking can be set to, for the 💭 badge: {model: {"levels", "std"}}."""
+    out = {m: _model_facts(m)["think"] for m in ollama if "think" in _model_facts(m)}
+    for p, models in {**CLOUD_MODELS, "deepseek": deepseek or CLOUD_MODELS["deepseek"], "claude": ["opus", "sonnet", "haiku"]}.items():
+        for m in models:
+            t = think_info(p, m)
+            if t:
+                out[m] = {"levels": list(t[0]), "std": t[1]}
+    return out
+
+
 def settings_options():
     info, loaded, tags = {}, [], []
     try:
@@ -2225,7 +2239,7 @@ def settings_options():
         loaded.append(strata[0])
     ds = _deepseek_ids()
     return {"ollama": ollama, "strata": strata, "dsh": dsh, "dsh_default": dsh_default, "deepseek": ds,
-            "contexts": model_contexts(),
+            "contexts": model_contexts(), "think": think_options(ollama, ds),
             "cloud_models": {"deepseek": ds or CLOUD_MODELS["deepseek"], **{p: CLOUD_MODELS[p] for p in FREE_PROVIDERS}},
             "info": info, "loaded": loaded, "fit": fit, "vram": round(g.get("memt") or 0, 1)}
 
@@ -3704,7 +3718,7 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #qpick .qg{margin:10px 6px 4px;font-size:11.5px;letter-spacing:.05em;color:var(--dim);text-transform:uppercase}
 #qpick .qo{display:flex;width:100%;align-items:center;gap:8px;text-align:left;padding:9px 10px;margin:2px 0;border-radius:10px;border:1px solid transparent;background:none;color:var(--text);font:inherit;font-size:14px;cursor:pointer}
 #qpick .qo:hover{background:#232833} #qpick .qo.cur{border-color:#3b5f8a;background:#1c2634}
-#qpick .qo small{color:var(--dim);font-size:11.5px} #qpick .qr{margin-left:auto;display:flex;align-items:center;gap:10px;flex:none}
+#qpick .qo .tk{display:block;color:#9fc9ff;font-size:11.5px;font-weight:400;margin-top:1px} #qpick .qo small{color:var(--dim);font-size:11.5px} #qpick .qr{margin-left:auto;display:flex;align-items:center;gap:10px;flex:none}
 #qpick .qo .nm{min-width:0} #qpick .qo .st{display:block;margin-top:2px;color:#f2c84b;font-size:12px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
 #qpick .qo .cx{min-width:34px;text-align:right;font-size:12px;font-weight:600;color:#a9c7ee;font-variant-numeric:tabular-nums}
 @media (max-width:640px){ #qpick .qr{gap:7px} #qpick .qo em{min-width:78px} #qpick .qo small{max-width:88px;text-align:right} }
@@ -4952,6 +4966,7 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 .mpick .ar{margin-left:auto;color:var(--dim);flex:none}
 .mmeta{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
 .mmeta span{font-size:11.5px;padding:1px 7px;border-radius:99px;background:#262a31;color:#b9c1cc}
+.mmeta .think{background:#1f2f42;color:#9fc9ff}
 .mmeta .live{background:#1f3a29;color:var(--green)} .mmeta .miss{background:#3a2222;color:#ffb3b3} .mmeta .std{background:#2a2e36;color:var(--dim)}
 #mback{position:fixed;inset:0;z-index:50;background:#000a;opacity:0;pointer-events:none;transition:opacity .25s}
 #mback.show{opacity:1;pointer-events:auto}
@@ -6337,15 +6352,16 @@ async function qpOpen(kind){
     const m = modelOf(ch), k = ch.planner === "local" ? 64 : (o.contexts || {})[m] || +(/-(\d+)k\b/.exec(m || "") || [])[1];
     return m || ch.planner ? `<b class="cx">${ctxTxt(k)}</b>` : "";
   };
+  const thinkOf = ch => { const m = modelOf(ch), t = thinkTxt(m); return t ? `<span class="tk" title="${esc(thinkTip(m))}">${esc(t)}</span>` : ""; };
   const tag = ch => {   // the model's newest speed test
     const m = modelOf(ch), x = m && sp.find(v => v.model === m), n = x && x.now; if (!n || !n.time) return "";
     const tip = `Hastighedstest ${n.time.slice(0, 16)}` + (n.error ? `: ${n.error}` : "") + (x.usual ? `. Normalt ${Math.round(x.usual)} tok/s` : "");
     return `<em class="${!n.tps ? "bad" : n.tps < 15 ? "slow" : ""}" title="${esc(tip)}">${speedTxt(n)}</em>`;
   };
   $("#qpb").innerHTML = `<h3>${{planner: "🧠 Vælg planlægger", cloud: "☁ Vælg, hvordan skyen bruges"}[kind] || "🛠 Vælg worker"}</h3>` +
-    `<div class="qn">${state && state.running ? "Gemmes nu og bruges fra næste opgave. Den opgave, der kører, gøres færdig først." : "Gemmes nu og bruges, næste gang orchestratoren startes."} 256k eller 1M er, hvor mange tokens modellen kan rumme${kind !== "planner" ? " (orchestratoren bruger højst 256k af dem hos sky-modellerne)" : ""}.${sp.length ? " ⚡ er farten i den seneste hastighedstest." : ""}${Object.keys(wsc).length ? " ⭐ er workerens gennemsnitskarakter (antal milepæle i parentes)." : ""}</div>` +
+    `<div class="qn">${state && state.running ? "Gemmes nu og bruges fra næste opgave. Den opgave, der kører, gøres færdig først." : "Gemmes nu og bruges, næste gang orchestratoren startes."} 256k eller 1M er, hvor mange tokens modellen kan rumme${kind !== "planner" ? " (orchestratoren bruger højst 256k af dem hos sky-modellerne)" : ". 💭 er, hvad ⚙ → Planlægger-tænkning kan sættes til hos modellen"}.${sp.length ? " ⚡ er farten i den seneste hastighedstest." : ""}${Object.keys(wsc).length ? " ⭐ er workerens gennemsnitskarakter (antal milepæle i parentes)." : ""}</div>` +
     items.map((x, i) => x.g ? `<div class="qg">${esc(x.g)}</div>` :
-      `<button class="qo${x.cur ? " cur" : ""}" data-i="${i}"><span class="nm">${esc(x.label.replace(/ · \d+k\b/, ""))}${x.cur ? " ✓" : ""}${starOf(x.ch)}</span><span class="qr">${x.note ? `<small>${esc(x.note)}</small>` : ""}${ctxOf(x.ch)}${tag(x.ch) || "<em></em>"}</span></button>`).join("");
+      `<button class="qo${x.cur ? " cur" : ""}" data-i="${i}"><span class="nm">${esc(x.label.replace(/ · \d+k\b/, ""))}${x.cur ? " ✓" : ""}${starOf(x.ch)}${kind === "planner" ? thinkOf(x.ch) : ""}</span><span class="qr">${x.note ? `<small>${esc(x.note)}</small>` : ""}${ctxOf(x.ch)}${tag(x.ch) || "<em></em>"}</span></button>`).join("");
   $("#qpb").querySelectorAll(".qo").forEach(b => b.onclick = async () => {
     const x = items[+b.dataset.i];
     try {
@@ -7582,6 +7598,7 @@ const SET = [
   ["deepseek_model", "🧠", "Planlægger-model (DeepSeek)", "deepseek", null, "Standard: DeepSeek Flash."],
   ["nvidia_planner_model", "🧠", "Planlægger-model (NVIDIA)", "nvm", null, "Kun med planlægger = NVIDIA. Standard: Nemotron 3.5 Super."],
   ["gemini_planner_model", "🧠", "Planlægger-model (Gemini)", "gmm", null, "Kun med planlægger = Gemini. Standard: Gemini 3.8 Flash. Kræver GEMINI_API_KEY."],
+  ["planner_effort", "💭", "Planlægger-tænkning", "seg", [["off","Fra"],["low","Lav"],["medium","Mellem"],["high","Høj"],["max","Maks"]], "Hvor meget planlæggeren tænker, når den planlægger en milepæl. Mere tænkning tager længere tid og bruger flere tokens. 💭 på modellisten viser, hvad hver model kan sættes til; mangler niveauet, bruges det nærmeste. Standard: modellens eget niveau."],
   ["claude_escalate", "🟠", "Claude som worker efter fejl", "seg", [["0","Aldrig"],["2","2"],["3","3"],["4","4"],["5","5"]], "Efter så mange fejlede forsøg på én opgave tager Claude Code over som worker (dit abonnement, ingen API-pris). Bruger den model, du vælger under »Claude-model som planlægger«. Standard: 3."],
   ["local_model", "🏠", "Planlægger-model (lokal)", "ollama", null, "Kun med planlægger = Lokal. Standard: Qwen4 35B · 64k."],
   ["cloud_provider", "☁️", "Cloud-worker-leverandør", "seg", [["deepseek","DeepSeek"],["nvidia","NVIDIA"],["gemini","Gemini"]], "Hvilken API cloud-workeren bruger. Planlæggeren vælges for sig under »Planlægger«; reviews laves af DeepSeek, men test-reviewet kan flyttes under »Kontrol«."],
@@ -8367,7 +8384,7 @@ const PRESETS = [
   ["🏠", "Kun lokalt", "Gratis: ingen DeepSeek-kald", {worker: "dsh", planner: "local", cloud: "off", review_milestone: "0", review_tests: "0", review_reports: "0"}],
   ["⚖️", "Standard", "Som orchestratoren blev startet", {}],
   ["🚀", "Maks kvalitet", "Stærkeste modeller, koster mere",
-   {worker: "dsh", planner: "deepseek", cloud: "auto", cloud_effort: "max", deepseek_model: "deepseek-v4-pro", cloud_model: "deepseek-v4-pro",
+   {worker: "dsh", planner: "deepseek", cloud: "auto", cloud_effort: "max", planner_effort: "max", deepseek_model: "deepseek-v4-pro", cloud_model: "deepseek-v4-pro",
     review_milestone: "1", review_tests: "1", review_reports: "1"}],
 ];
 const MDESC = {"deepseek-flash": "hurtig og billig", "deepseek-v4-pro": "stærkest · dyrere",
@@ -8376,6 +8393,17 @@ const MDESC = {"deepseek-flash": "hurtig og billig", "deepseek-v4-pro": "stærke
 const PLN = {deepseek: "DeepSeek", nvidia: "NVIDIA", gemini: "Gemini", claude: "Claude", local: "Lokal"};
 function mName(v){ return String(v || "").replace(/:latest$/, ""); }
 function mDisp(v){ return v ? niceModel(v) : ""; }   // shown to the user: "qwen4-35b-64k" -> "Qwen4 35B · 64k"
+const THINK = {off: "fra", low: "lav", medium: "mellem", high: "høj", max: "maks", on: "til"};
+function thinkInfo(m){ const t = (setData.options || {}).think || {}, b = mName(m); return t[m] || t[b] || t[b + ":latest"]; }
+function thinkTxt(m){   // "💭 lav · høj · maks" ("" = not known)
+  const t = thinkInfo(m); return !t ? "" : "💭 " + (t.levels.length ? t.levels.map(l => THINK[l]).join(" · ") : "ingen niveauer");
+}
+function thinkTip(m){
+  const t = thinkInfo(m); return !t ? "" : !t.levels.length ? "Modellens tænkning kan ikke indstilles" :
+    `Planlægger-tænkning kan sættes til: ${t.levels.map(l => THINK[l]).join(", ")}.` + (t.std ? ` Modellens egen standard: ${THINK[t.std]}.` : "");
+}
+const THINK_KEYS = ["deepseek_model", "nvidia_planner_model", "gemini_planner_model", "local_model"];   // only the planner's models use the setting
+function mThink(k, v){ const t = THINK_KEYS.includes(k) && thinkTxt(v); return t ? `<span class="think" title="${esc(thinkTip(v))}">${esc(t)}</span>` : ""; }
 function mMeta(kind, v){
   const o = setData.options || {}, inf = (o.info || {})[v] || (o.info || {})[v + ":latest"] || {}, t = [];
   const ck = (String(v).match(/-(\d+)k\b/) || [])[1];
@@ -8411,9 +8439,9 @@ function mDefault(k){
 }
 function pickHTML(k, kind, v){
   const d = mDefault(k);
-  return v ? `<div style="min-width:0;flex:1"><div class="nm" title="${esc(mName(v))}">${esc(mDisp(v))}</div><div class="mmeta">${mMeta(kind, v)}</div></div><span class="ar">›</span>`
+  return v ? `<div style="min-width:0;flex:1"><div class="nm" title="${esc(mName(v))}">${esc(mDisp(v))}</div><div class="mmeta">${mMeta(kind, v)}${mThink(k, v)}</div></div><span class="ar">›</span>`
            : `<div style="min-width:0;flex:1"><div class="nm"><span style="color:#d0d7e0">Standard</span>${d ? " · " + esc(mDisp(d)) : ""}</div>` +
-             `<div class="mmeta"><span class="std">som orchestratoren blev startet</span>${d ? mMeta(kind, d) : ""}</div></div><span class="ar">›</span>`;
+             `<div class="mmeta"><span class="std">som orchestratoren blev startet</span>${d ? mMeta(kind, d) + mThink(k, d) : ""}</div></div><span class="ar">›</span>`;
 }
 let pickKey = null;
 function openPick(btn){
@@ -8453,7 +8481,7 @@ function buildSettings(form){
     const [k, ico, label, kind, arg, help] = row, cur = s[k] == null ? "" : String(s[k]);
     let ctl, dflt = "";
     if (kind === "seg") {
-      ctl = `<div class="seg${arg.length > 3 && arg.map(x => x[1]).join("").length > 20 ? " many" : ""}" data-seg="${k}">` + [["", arg.length > 3 ? "Std." : "Standard"]].concat(arg).map(([v, l]) =>
+      ctl = `<div class="seg${arg.length > 3 && arg.map(x => x[1]).join("").length > 18 ? " many" : ""}" data-seg="${k}">` + [["", arg.length > 3 ? "Std." : "Standard"]].concat(arg).map(([v, l]) =>
         `<button type="button" data-v="${esc(v)}" class="${v === cur ? "on" : ""}${v === "" ? " std" : ""}">${esc(l)}</button>`).join("") +
         `</div><input type="hidden" data-k="${k}" value="${esc(cur)}">`;
     } else if (kind === "int" || kind === "num") {
