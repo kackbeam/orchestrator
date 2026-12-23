@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -82,6 +83,20 @@ class InfoPanel(unittest.TestCase):
     def test_answer_is_cut_to_fit_and_odd_types_are_dropped(self):
         out = infopanel.clean({"gjort": ["a"] * 9, "mangler": "ikke en liste", "opgave": "x" * 999})
         self.assertEqual((len(out["gjort"]), out["mangler"], len(out["opgave"])), (4, [], 300))
+
+
+class TestOutputTest(unittest.TestCase):
+    """The panel can only say why a test failed when it gets the test's output."""
+
+    def test_the_newest_test_run_of_the_task(self):
+        with tempfile.TemporaryDirectory() as d:
+            logs = Path(d)
+            self.assertEqual(infopanel.test_output(logs, "M1.T1"), "")
+            for i, (name, text) in enumerate((("M1.T1-1.test.txt", "old error"), ("M1.T1-2.bridge1.txt", "KeyError: x"),
+                                              ("M1.T1-2.out.txt", "the worker's answer"), ("M1.T10-1.test.txt", "another task"))):
+                (logs / name).write_text(text, encoding="utf-8")
+                os.utime(logs / name, (1000 + i, 1000 + i))
+            self.assertEqual(infopanel.test_output(logs, "M1.T1"), "KeyError: x")
 
 
 if __name__ == "__main__":

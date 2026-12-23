@@ -41,7 +41,8 @@ SYSTEM = (
     "gjort: højst 4 korte punkter. Kun det, en testkørsel, et review eller et værktøjssvar i loggen har vist. "
     "At workeren selv skriver, at noget virker, er ikke nok.\n"
     "mangler: højst 4 korte punkter, ud fra 'færdig når', testen og review-fundene.\n"
-    "boevler: hvad workeren døjer med lige nu, højst to sætninger. Tom, hvis intet.\n"
+    "boevler: hvad workeren døjer med lige nu, højst to sætninger. Tom, hvis intet. Er en test fejlet, så skriv "
+    "hvorfor, med fejlbeskeden fra testens output.\n"
     "milepael: hvad brugeren kan, når milepælen er færdig, én sætning.\n"
     "siden_sidst: de højst 3 vigtigste nylige hændelser, ældste først, én linje hver."
 )
@@ -209,6 +210,14 @@ def view(info, f):
             "error": info.get("error")}
 
 
+def test_output(logs, task_id):
+    """Slutningen af opgavens seneste testkørsel. Loggen siger kun, at testen fejlede, ikke hvorfor."""
+    name = re.compile(rf"{re.escape(str(task_id))}-\d+\.(?:bridge\d+|test|recheck)\.txt")
+    runs = [p for p in logs.glob("*.txt") if name.fullmatch(p.name)]
+    newest = max(runs, key=lambda p: p.stat().st_mtime, default=None)
+    return tail(newest, 2000).strip() if newest else ""
+
+
 def prompt(orch, f):
     """Det, planneren får at læse."""
     m, task, _ = current(read_json(orch / "plan.json") or {})
@@ -224,4 +233,5 @@ def prompt(orch, f):
             f"# STATUS\nforsøg {f['attempt'] or 1}, {f['label']}\n\n"
             f"# REVIEW-FUND\n{notes or '(ingen)'}\n\n"
             f"# SENESTE LOG\n{tail(logs / 'orchestrator.log', 5000)}\n\n"
+            f"# SENESTE TESTKØRSELS OUTPUT\n{test_output(logs, task.get('id')) or '(ingen)'}\n\n"
             f"# WORKERENS SENESTE TEKST\n{tail(live, 2500) if live else '(ingen)'}")

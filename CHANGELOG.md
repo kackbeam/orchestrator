@@ -4,6 +4,8 @@
 
 - **The Live tab shows the tool call in the card's header.** Each model call's card shows its newest tool call under the title,
   and the header stays in view while a long answer scrolls past it.
+- **The info panel can say why a test failed.** The planner now also reads the output of the task's newest test run; before, it
+  only saw in the log that the test had failed.
 
 ## What's new in 1.8
 
