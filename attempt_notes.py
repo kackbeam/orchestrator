@@ -6,6 +6,7 @@ en lang samtale (mål, status, blokeringer, filer); mål og blokering står alle
 """
 import collections, json, re
 from pathlib import Path
+from orch_common import patch_files
 
 EDIT_TOOLS = {"edit", "write", "multiedit", "multi_edit", "apply_patch", "patch", "notebookedit"}
 READ_TOOLS = {"read"}
@@ -56,8 +57,9 @@ def read_events(path, root):
             words = text.strip() or words
             for tool, args in calls:
                 file = next((args[k] for k in PATH_KEYS if isinstance(args.get(k), str) and args[k]), "")
-                if tool in EDIT_TOOLS and file:
-                    edited[_short_path(file, root)] += 1
+                if tool in EDIT_TOOLS:
+                    for x in [file] if file else patch_files(args):
+                        edited[_short_path(x, root)] += 1
                 elif tool in READ_TOOLS and file:
                     seen[_short_path(file, root)] += 1
                 elif tool in SHELL_TOOLS and args.get("command"):

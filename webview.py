@@ -291,8 +291,8 @@ def live_todo(path):
                     todos_call = call
                 elif name in ("edit", "write", "multiedit", "multi_edit", "apply_patch"):
                     fp = str(a.get("file_path") or a.get("path") or "")
-                    if fp:
-                        edits.append((tools, re.split(r"[\\/]", fp)[-1].lower()))
+                    for x in [fp] if fp else orch_common.patch_files(a):
+                        edits.append((tools, re.split(r"[\\/]", x)[-1].lower()))
             continue
         if mode not in ("think", "say"):
             continue

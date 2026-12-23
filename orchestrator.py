@@ -17,7 +17,7 @@ import base64, argparse, datetime, json, os, re, shutil, subprocess, sys, tempfi
 from pathlib import Path
 import urllib.parse
 import attempt_notes, craft_proxy, report_review, strata_server
-from orch_common import cloud_config, vision_choice, VISION_SMALL, model_provider, CLOUD_PRESETS, FREE_PROVIDERS, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, think_levels, ollama_think_levels, openai_think, pick_think, migrate_settings, THINK_NAMES, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
+from orch_common import cloud_config, patch_files, vision_choice, VISION_SMALL, model_provider, CLOUD_PRESETS, FREE_PROVIDERS, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, think_levels, ollama_think_levels, openai_think, pick_think, migrate_settings, THINK_NAMES, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
 
 # ---------------------------------------------------------------- settings from the web page
 # The phone page's ⚙ tab saves <project>/.orch/settings.json. The `run` child reads it here,
@@ -4560,6 +4560,8 @@ def _args_summary(args):
                   "pattern", "query", "url"):
             if args.get(k):
                 return _short(args[k], TOOL_LINE_MAX)
+        if files := patch_files(args):
+            return _short(", ".join(files), TOOL_LINE_MAX)
     return _short(args, TOOL_LINE_MAX)
 
 

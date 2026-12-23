@@ -26,6 +26,12 @@ class Handover(unittest.TestCase):
     def text(self, status=""):
         return a.handover(self.logs, self.task, "C:\\proj", status)
 
+    def test_a_patch_names_its_files_in_the_text(self):
+        patch = ("*** Begin Patch\n*** Update File: src/a.py\n@@\n-*** Add File: no.py\n+x\n*** Add File: C:\\proj\\new.py\n+y\n"
+                 "*** Update File: old.py\n*** Move to: moved.py\n*** Delete File: gone.py\n*** End Patch")
+        self.log(1, call("apply_patch", input=patch), call("edit", path="src/a.py"), call("apply_patch", input=None))
+        self.assertIn("Det rettede i: src/a.py, new.py, old.py, moved.py, gone.py\n", self.text())
+
     def test_dsh_log(self):
         self.log(1, call("read", path="C:\\proj\\src\\b.py"), call("read", path="src/b.py"), call("read", path="src/a.py"),
                  call("edit", path="src/a.py"), call("pwsh", command="python   -m unittest"), call("pwsh", command="git diff"),

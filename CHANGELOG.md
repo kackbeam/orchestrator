@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Ready for dsh 0.3.** Its new `apply_patch` tool changes several files in one call and names them only in the patch text.
+  The log, the Live tab's plan and the handover to the next attempt now show those files.
 - **Fewer tools for the dsh worker.** `workflow`, `subagent_fork` and the browser (an MCP server called `mcp-browser`) are off
   for the worker: in 661 attempts the first two were never used and the browser once. That is about 2,600 tokens less in
   every model call. Your own dsh profile is not changed.

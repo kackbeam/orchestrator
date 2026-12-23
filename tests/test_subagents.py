@@ -156,6 +156,7 @@ class Setup(unittest.TestCase):
     def test_log_line_shows_what_it_is_for(self):
         self.assertEqual(o._args_summary({"prompt": "lang " * 200, "description": "Find X"}), "Find X")
         self.assertEqual(o._args_summary({"timeout_ms": 600000}), "op til 600 s")
+        self.assertEqual(o._args_summary({"input": "*** Begin Patch\n*** Update File: a.py\n@@\n-x\n*** Delete File: b.py\n*** End Patch"}), "a.py, b.py")
 
     def test_its_plan_is_not_the_workers(self):
         with TemporaryDirectory() as d:
@@ -166,6 +167,14 @@ class Setup(unittest.TestCase):
                          '[todo_write] {"todos": [{"content": "subagentens", "status": "pending"}]}\n===== slut: 1 tokens på 0.0 min =====\n',
                          encoding="utf-8")
             self.assertEqual([x["t"] for x in webview.live_todo(f)["todos"]], ["workerens"])
+
+    def test_a_patch_moves_the_plan_on(self):
+        with TemporaryDirectory() as d:
+            f = Path(d) / "M1.T1-1.live.txt"
+            f.write_text("===== modelkald #1 kl. 10:00:00 (prompt 1 KB) =====\n--- tænker ---\n1. Ret a.py først\n2. Ret b.py bagefter\n"
+                         "--- værktøjskald ---\n" '[apply_patch] {"input": "*** Begin Patch\\n*** Update File: src/a.py\\n@@\\n-x\\n+y\\n*** End Patch"}\n'
+                         "===== slut: 1 tokens på 0.0 min =====\n", encoding="utf-8")
+            self.assertEqual([x["s"] for x in webview.live_todo(f)["plan"]["items"]], ["now", "open"])
 
 
 if __name__ == "__main__":

@@ -392,3 +392,12 @@ def bench_score(model, results_path):
             newest.setdefault(r.get("suite") or "v1", {})[r.get("case")] = r["score"]
     scores = list((newest.get("v2") or newest.get("v1") or {}).values())
     return round(sum(scores) / len(scores)) if scores else None
+
+
+def patch_files(args):
+    """The files an apply_patch call (dsh 0.3) changes. It has no path of its own: they stand in the patch text's headers,
+    and a moved file has two."""
+    text = args.get("input") if isinstance(args, dict) else None
+    if not isinstance(text, str):
+        return []
+    return list(dict.fromkeys(f.strip() for f in re.findall(r"(?m)^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$", text)))
