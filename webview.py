@@ -4472,13 +4472,11 @@ footer{display:flex;gap:8px;align-items:center;padding:8px 12px;padding-bottom:m
 footer .sp{flex:1}
 #foot{display:flex;flex-wrap:wrap;gap:5px;min-width:0}
 footer #pause{white-space:nowrap;flex:none}
-/* phone: one row of chips that scrolls sideways instead of two rows eating the screen */
+/* phone: the few chips may take two rows beside the buttons, so none of them is hidden */
 @media (max-width:640px){
   footer{padding:6px 8px;padding-bottom:max(6px,env(safe-area-inset-bottom));gap:6px}
   footer .sp{display:none}
-  #foot{flex:1;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;
-    -webkit-mask-image:linear-gradient(90deg,#000 85%,transparent);mask-image:linear-gradient(90deg,#000 85%,transparent)}
-  #foot::-webkit-scrollbar{display:none}
+  #foot{flex:1;gap:3px 5px}
   footer #pause{padding:8px 11px;font-size:13.5px}
 }
 /* wide screens: keep reading width sane instead of stretching cards across the monitor */
@@ -6724,6 +6722,10 @@ setInterval(() => { if (state && $("#xp").classList.contains("tst")) renderXP(st
 function renderFoot(s){
   const c = [], t = curTask(s), lines = sinceTask();
   const chip = (txt, cls, tip) => c.push(`<span class="fc ${cls || ""}"${tip ? ` title="${esc(tip)}"` : ""}>${txt}</span>`);
+  const ms = s.milestone && s.milestone.tasks || [];
+  if (ms.length) { const eta = s.running ? msEta(ms, t, s.now) : 0;   // the milestone first: it must not be scrolled out of sight on a phone
+    chip(`✅ ${ms.filter(x => x.status === "done").length}/${ms.length}${eta ? ` · ⏳ ≈ ${dur(eta)}` : ""}`, "ok",
+      "milepælens beståede opgaver" + (eta ? " og anslået tid tilbage" : "")); }
   if (s.running && t && t.started) chip(`⏱ ${dur(s.now - t.started)}`, "", "tid på opgaven");
   if (s.running && t && +t.attempts) chip(`🔁 forsøg ${t.attempts}`, +t.attempts > 1 ? "hi" : "", "forsøg på opgaven");
   let ctx = null, tps = null;
@@ -6882,13 +6884,19 @@ function pRepair(s, L, work){   // how much of the time went to repairing earlie
     `<div class="phint"><b>${100 - p} % nyt</b> (${dur(work - rep)}) · <b>${p} % reparation</b> (${dur(rep)}). Reparation er rettelser af tests, dokumentation og review-fund fra tidligere milepæle. For ældre milepæle er det gættet ud fra titlen.</div>` +
     (n >= 2 ? `<div class="note important"><b>${n} reparationsmilepæle i træk</b>Projektet flytter sig ikke mod målet. Planlæggeren får besked om at lave noget nyt i næste milepæl; du kan også skrive et 💡 ønske.</div>` : "");
 }
+// Seconds left of a milestone if the rest goes like the passed tasks did; 0 when there is nothing to go by.
+function msEta(ts, cur, now){
+  const ok = ts.filter(t => t.status === "done"), left = ts.filter(t => !T_ENDED.includes(t.status)).length;
+  const avg = ok.length ? ok.reduce((a, t) => a + tWork(t), 0) / ok.length : 0, curT = cur ? ts.find(t => t.id === cur.id) : null;
+  return cur && avg && left ? Math.max(avg * 0.15, avg * left - Math.min(curT ? tWork(curT, now) : 0, avg * 0.9)) : 0;
+}
 function planMilestone(d, s){
   const ts = d.tasks, n = ts.length, isCur = d.number === pCurrent(s) && d.status !== "done", cur = isCur && s.running ? curTask(s) : null;
   const ok = ts.filter(t => t.status === "done"), bad = ts.filter(t => t.status === "failed" || t.status === "skipped"), again = ok.filter(t => +t.attempts > 1).length;
   const left = ts.filter(t => !T_ENDED.includes(t.status)).length, work = ts.reduce((a, t) => a + tWork(t, cur && cur.id === t.id ? s.now : 0), 0);
   const spent = cur && s.task_spent && s.task_spent.id === cur.id && !+cur.usd ? +s.task_spent.usd || 0 : 0, usd = ts.reduce((a, t) => a + (+t.usd || 0), 0) + spent;
   const tries = ts.reduce((a, t) => a + (+t.attempts || 0), 0), avg = ok.length ? ok.reduce((a, t) => a + tWork(t), 0) / ok.length : 0;
-  const curT = cur ? ts.find(t => t.id === cur.id) : null, el = curT ? tWork(curT, s.now) : 0, eta = cur && avg && left ? Math.max(avg * 0.15, avg * left - Math.min(el, avg * 0.9)) : 0;
+  const eta = msEta(ts, cur, s.now);
   const names = l => l.slice(0, 3).map(t => `“${t.title}”`).join(", ") + (l.length > 3 ? " og flere" : "");
   let lead;
   if (d.status === "done") lead = `Milepælen er færdig${+d.finished ? ` (${pWhen(+d.finished)})` : ""}. ${ok.length === n ? (n === 1 ? "Opgaven bestod" : n === 2 ? "Begge opgaver bestod" : `Alle ${n} opgaver bestod`) : `${ok.length} af ${n} opgaver bestod`}` +
