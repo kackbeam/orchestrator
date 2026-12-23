@@ -975,7 +975,7 @@ def info_panel(orch):
             except OSError as e:
                 info = {**info, "working": None, "error": str(e)[:200], "tried": time.time()}
                 infopanel.save(orch, info)
-    return infopanel.view(info, f)
+    return {**infopanel.view(info, f), "busy": infopanel.busy(orch, state)}
 
 
 def wish_draft(orch, body):
@@ -5022,10 +5022,24 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 .ibox .ist.green{background:#1f3a29;color:var(--green)} .ibox .ist.amber{background:#3d3418;color:var(--amber)}
 .ibox .ist.red{background:#3a2222;color:var(--red)}
 .ibox.ask{background:#2b2612;border-color:#5a4b1c}
+/* who is working: the planner's brain and the worker's gear, dimmed while they rest */
+.agents{display:grid;grid-template-columns:1fr 1fr;gap:10px;flex:none}
+.ag{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 6px 10px;text-align:center;color:#7d8694;min-width:0}
+.ag svg{width:96px;height:96px;display:block;margin:0 auto;fill:none;stroke:currentColor;stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+.ag b{display:block;margin-top:6px;font-size:17px;letter-spacing:.03em;white-space:nowrap}
+.ag small{display:block;font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:1.45em}
+.ag:not(.on){opacity:.35}
+.ag.on{border-color:currentColor;box-shadow:0 0 18px -4px currentColor}
+.ag.on.plan{color:#c4a7ff} .ag.on.review{color:#7cc4ff} .ag.on.tip{color:#f2c14e} .ag.on.work{color:#6fd08c}
+.ag.on.brain svg{animation:agpulse 2.4s ease-in-out infinite}
+.ag.on.work svg{animation:agspin 6s linear infinite}
+@keyframes agpulse{0%,100%{opacity:.45;transform:scale(.94);filter:none}50%{opacity:1;transform:scale(1.04);filter:drop-shadow(0 0 9px currentColor)}}
+@keyframes agspin{to{transform:rotate(360deg)}}
 @media (min-width:1860px) and (hover:hover) and (pointer:fine){
   body.info-on #infoL,body.info-on #infoR{display:flex;position:fixed;top:12px;bottom:70px;width:316px;z-index:5;
     flex-direction:column;gap:10px;overflow-y:auto}
   #infoL{left:12px} #infoR{right:12px}
+  #infoLtext{display:flex;flex-direction:column;gap:10px}
   /* the page moves in from both sides, so no column ends up under a panel (Log uses the full width itself) */
   body.info-on{padding-left:340px;padding-right:340px}
 }
@@ -5034,10 +5048,10 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
   #infobar summary{cursor:pointer;padding:6px 14px;font-size:13.5px;background:var(--panel);border-bottom:1px solid var(--line);
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #infobar .ig{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:10px 14px;max-height:45vh;overflow-y:auto}
-  #infobar .ig>div{display:flex;flex-direction:column;gap:10px}
+  #infobar .ig>div,#infobL{display:flex;flex-direction:column;gap:10px}
 }
 </style></head><body>
-<aside id="infoL" aria-label="Det store billede"></aside><aside id="infoR" aria-label="Lige nu"></aside>
+<aside id="infoL" aria-label="Det store billede"><div class="agents" id="agL"></div><div id="infoLtext"></div></aside><aside id="infoR" aria-label="Lige nu"></aside>
 <header>
   <div class="row"><h1 id="pjbtn" title="Skift projekt"><span>@@PROJECT@@</span></h1><span id="pill" class="pill">…</span><span id="hpw"></span><span id="pjq"></span><button id="wake" title="Hold skærmen tændt, mens siden er åben">☀️ Skærm</button></div>
   <div id="hnow"><div class="hn1"><span class="hph" id="hph">Henter status …</span><span class="hc" id="hnt"></span>
@@ -5047,7 +5061,7 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
     <div id="rings"><div class="hring off" id="ctxg" title="Workerens kontekst"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="ctxv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="ctxp">–</b><small><span class="gl-pc">KONTEKST</span><span class="gl-phone">WORKER</span></small></div><div class="hring off" id="planng" title="Planlæggerens kontekst"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="plannp">–</b><small>PLANNER</small></div><div class="hring" id="vramg" title="Grafikkortets hukommelse"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="vramv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="vramp">–</b><small>VRAM</small></div><div class="hring" id="ramg" title="Arbejdshukommelse (RAM)"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="ramv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="ramp">–</b><small>RAM</small></div><div class="hring" id="gpug" title="Grafikkort"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="gpuv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="gpup">–</b><small>GPU</small></div><div class="hring" id="tmpg" title="Grafikkortets temperatur"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="tmpv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="tmpp">–</b><small>TEMP</small></div></div></div>
   <div id="xp" class="none"><div id="xpw"><span id="xpt"></span><div id="xps"></div></div><span id="xpn"></span></div>
 </header>
-<details id="infobar"><summary id="infosum"></summary><div class="ig"><div id="infobR"></div><div id="infobL"></div></div></details>
+<details id="infobar"><summary id="infosum"></summary><div class="ig"><div id="infobR"></div><div><div class="agents" id="agB"></div><div id="infobL"></div></div></div></details>
 <div id="qback"></div>
 <div id="pjback"></div>
 <div id="pj" role="dialog" aria-label="Projekter"><h2>Projekter <button id="pjx" aria-label="Luk">✕</button></h2><button id="revbtn">🔬 Reverse engineer et program</button><div id="pjl">Henter …</div></div>
@@ -6411,6 +6425,19 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") $("#qpick").
 // ---------------------------------------------------------------- info panels (computer only)
 const INFO_PC = matchMedia("(min-width:1000px) and (hover:hover) and (pointer:fine)");
 let infoLast = "";
+const BRAIN = `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M48 16c-6-8-22-6-24 6-11 1-16 13-10 21-8 7-6 21 4 24-2 11 9 19 19 15 3 6 11 6 11-1z"/><path d="M52 16c6-8 22-6 24 6 11 1 16 13 10 21 8 7 6 21-4 24 2 11-9 19-19 15-3 6-11 6-11-1z"/><path d="M24 22c1 7 7 10 13 8M14 43c7-3 13 0 15 6M18 67c3-7 10-9 16-6M37 82c-3-7 0-12 6-13M48 42c-7-1-11 3-11 9M76 22c-1 7-7 10-13 8M86 43c-7-3-13 0-15 6M82 67c-3-7-10-9-16-6M63 82c3-7 0-12-6-13M52 56c7-1 11 3 11 9"/></svg>`;
+const GEAR = `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M43 8h14l3 12 8 3 11-6 10 10-6 11 3 8 12 3v14l-12 3-3 8 6 11-10 10-11-6-8 3-3 12H43l-3-12-8-3-11 6-10-10 6-11-3-8-12-3V49l12-3 3-8-6-11 10-10 11 6 8-3z" transform="translate(0 -6)"/><circle cx="50" cy="50" r="15"/></svg>`;
+const AG_NAME = {plan: "PLANLÆGGER", review: "REVIEWER", tip: "TÆNKER"};
+const clock = s => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+// The cards are built once and only changed, so the animations do not start over at every poll.
+function agentsDraw(box, busy){
+  if (!box.firstElementChild) box.innerHTML = `<div class="ag brain">${BRAIN}<b></b><small></small></div><div class="ag">${GEAR}<b></b><small></small></div>`;
+  const [p, w] = box.children, pl = busy.planner, wk = busy.worker;
+  const set = (el, cls, name, sub) => { if (el.className !== cls) el.className = cls;
+    el.children[1].textContent = name; el.children[2].textContent = sub; el.title = sub; };
+  set(p, "ag brain" + (pl ? " on " + pl.kind : ""), pl ? AG_NAME[pl.kind] : "PLANNER", pl ? pl.text + " · " + clock(pl.seconds) : "holder fri");
+  set(w, "ag" + (wk ? " on work" : ""), "WORKER", wk ? "arbejder på " + wk.text : "holder fri");
+}
 const infoList = (items, icon) => `<ul>${items.map((x, i) => `<li><i>${typeof icon === "function" ? icon(i) : icon}</i>${esc(x)}</li>`).join("")}</ul>`;
 const infoPart = (title, html) => html ? `<h3>${title}</h3>${html}` : "";
 function infoDraw(d){
@@ -6430,12 +6457,14 @@ function infoDraw(d){
     ${infoPart("Siden sidst", events.length ? infoList(events, "•") : "")}
     ${infoPart("Bagefter", d.next.length ? infoList(d.next, i => i + 1 + ".") : "")}</div>
     <div class="ibox${d.state === "red" ? " ask" : ""}"><h2>👤 Skal du gøre noget?</h2><p>${esc(d.action)}</p></div>`;
-  const sum = `📍 ${vur}${d.task ? " · " + d.task + " " + (d.title || "") : ""}`;
+  const who = `${d.busy.planner ? "🧠 " : ""}${d.busy.worker ? "🛠 " : ""}`;
+  const sum = `${who}📍 ${vur}${d.task ? " · " + d.task + " " + (d.title || "") : ""}`;
+  for (const id of ["agL", "agB"]) agentsDraw($("#" + id), d.busy);
   const all = sum + now + big;
   if (all === infoLast) return;   // redrawing would throw away the scroll position
   infoLast = all;
   $("#infoR").innerHTML = $("#infobR").innerHTML = now;
-  $("#infoL").innerHTML = $("#infobL").innerHTML = big;
+  $("#infoLtext").innerHTML = $("#infobL").innerHTML = big;
   $("#infosum").textContent = sum;
   document.body.classList.add("info-on");
 }

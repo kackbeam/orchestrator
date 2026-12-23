@@ -62,6 +62,23 @@ class InfoPanel(unittest.TestCase):
         info["sig"] = f["sig"]
         self.assertEqual(infopanel.view(info, f)["text"]["opgave"], "gammel")
 
+    def test_the_planner_is_busy_while_its_live_file_is_open(self):
+        import time
+        live = self.orch / "logs" / "planner-20261223-100000.live.txt"
+        live.write_text("Live: review (M1.T2) (deepseek-flash) kl. 10:00:00\n", encoding="utf-8")
+        state = {"running": True, "now": time.time()}
+        b = infopanel.busy(self.orch, state)
+        self.assertEqual((b["planner"]["kind"], b["planner"]["text"]), ("review", "review (M1.T2)"))
+        self.assertEqual(b["worker"], {"text": "M1.T2"})
+        live.write_text("Live: x (m) kl. 1\n===== slut: 3 tokens på 0.1 min =====\n", encoding="utf-8")
+        self.assertIsNone(infopanel.busy(self.orch, state)["planner"])
+        self.assertIsNone(infopanel.busy(self.orch, {**state, "question": {"text": "?"}})["worker"])
+
+    def test_a_tip_on_its_way_counts_even_when_nothing_runs(self):
+        (self.orch / "PLANNER_TIP.json").write_text(json.dumps({"status": "working", "started": 990}), encoding="utf-8")
+        b = infopanel.busy(self.orch, {"running": False, "now": 1000})
+        self.assertEqual((b["planner"]["kind"], b["planner"]["seconds"], b["worker"]), ("tip", 10, None))
+
     def test_answer_is_cut_to_fit_and_odd_types_are_dropped(self):
         out = infopanel.clean({"gjort": ["a"] * 9, "mangler": "ikke en liste", "opgave": "x" * 999})
         self.assertEqual((len(out["gjort"]), out["mangler"], len(out["opgave"])), (4, [], 300))

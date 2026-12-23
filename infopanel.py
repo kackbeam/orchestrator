@@ -15,6 +15,7 @@ QUIET_S = 900       # når workeren bare arbejder videre
 RETRY_S = 600       # efter en fejl
 WORKING_S = 300     # så længe kan et kald være i gang, før det regnes for dødt
 LOG_CHARS = 60_000
+SILENT_S = 900      # så længe må en model være tavs, før den ikke længere regnes for at arbejde
 
 EVENT_RE = re.compile(r"✔|✘|⚠|❗|↩|\breview\b|sendes tilbage|\btest:", re.I)
 STAMP_RE = re.compile(r"^\[\d\d:\d\d:\d\d\]\s*")
@@ -142,6 +143,61 @@ def clean(answer):
         v = answer.get(k)
         out[k] = [" ".join(str(x).split())[:160] for x in (v if isinstance(v, list) else []) if x][:4]
     return out
+
+
+def _planner_busy(orch, running, now):
+    """Hvad planneren laver lige nu: (slags, tekst, siden) eller None. Info-rudernes egne kald tæller ikke:
+    de har ingen live-fil."""
+    live = max((orch / "logs").glob("planner-*.live.txt"), key=lambda p: p.name, default=None)
+    if running and live:
+        try:
+            age = now - live.stat().st_mtime
+            with open(live, "rb") as f:
+                head = f.readline().decode("utf-8", "replace")
+                f.seek(max(0, f.seek(0, os.SEEK_END) - 600))
+                end = f.read().decode("utf-8", "replace")
+        except OSError:
+            age, head, end = None, "", ""
+        if age is not None and age < SILENT_S and "===== slut" not in end and "(afbrudt efter" not in end:
+            label = re.sub(r"^Live: | \([^()]*\) kl\. .*$", "", head.strip())
+            try:
+                since = time.mktime(time.strptime(live.name, "planner-%Y%m%d-%H%M%S.live.txt"))
+            except ValueError:
+                since = now
+            kind = ("review" if label.startswith("review") else
+                    "plan" if label.startswith("planlægning") else "tip")
+            return kind, label, since
+    for name, label in (("PLANNER_TIP.json", "tip til projektet"), ("QUESTION_ADVICE.json", "råd til et spørgsmål"),
+                        ("WISHES_DRAFT.json", "gør et ønske præcist"), ("PROJECT_REVIEW.json", "gennemgår ændringer")):
+        d = read_json(orch / name)
+        if isinstance(d, dict) and d.get("status") == "working":
+            since = d.get("started")
+            if not since:
+                try:
+                    since = (orch / name).stat().st_mtime
+                except OSError:
+                    continue
+            if now - since < SILENT_S:
+                return ("review" if name == "PROJECT_REVIEW.json" else "tip"), label, since
+    return None
+
+
+def busy(orch, run_state):
+    """Hvem der arbejder lige nu, til hjernen og tandhjulet."""
+    now = run_state.get("now") or time.time()
+    running = bool(run_state.get("running"))
+    planner = _planner_busy(orch, running, now)
+    _, task, _ = current(read_json(orch / "plan.json") or {})
+    worker = None
+    if running and not run_state.get("question") and (task or {}).get("in_progress"):
+        # orchestratoren skriver mindst hvert andet minut, mens en worker er i gang
+        try:
+            if now - (orch / "logs" / "orchestrator.log").stat().st_mtime < SILENT_S:
+                worker = task.get("id")
+        except OSError:
+            pass
+    return {"planner": planner and {"kind": planner[0], "text": planner[1], "seconds": max(0, int(now - planner[2]))},
+            "worker": worker and {"text": worker}}
 
 
 def view(info, f):
