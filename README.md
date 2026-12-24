@@ -309,7 +309,7 @@ running and shows all projects. The interface is in Danish.
   worker; the choice is saved at once and used from the next task, and the list shows each
   model's context window and speed from the latest speed test, for each model a 💭 badge
   with the thinking levels it allows, and for the worker its average
-  score across all projects with the number of milestones (⭐ 7,5 (4)). The worker pill also shows
+  score across all projects with the number of milestones (⭐ 7,5 (4)). In the cloud model lists the two OpenCode Go models that use least of the subscription per call are marked **billigst** (cheapest) and the two that use most **dyrest** (most expensive), and DeepSeek's own models are marked **koster kredit** (costs credit); hover a mark to see the price per million tokens in and out and how many calls the subscription lasts for. The worker pill also shows
   the worker's speed on its last model call, e.g. ⚡ 42 tok/s – with ≈ in front when it is
   approximate or comes from the speed test. If you choose another worker or model while a run
   is going, a ⏳ badge below the pill shows the chosen one until the run uses it from the next

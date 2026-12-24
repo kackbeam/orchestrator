@@ -306,7 +306,7 @@ viser alle projekter.
   worker; valget gemmes med det samme og bruges fra næste opgave, og listen viser hver models
   kontekstvindue og fart fra den seneste hastighedstest, for hver model et 💭-mærke med de
   tænkeniveauer, den tillader, og for workeren dens gennemsnitskarakter
-  på tværs af alle projekter med antal milepæle (⭐ 7,5 (4)). Worker-mærket viser også
+  på tværs af alle projekter med antal milepæle (⭐ 7,5 (4)). I cloud-modellisterne er de to OpenCode Go-modeller, der bruger mindst af abonnementet pr. kald, mærket **billigst**, og de to, der bruger mest, **dyrest**; DeepSeeks egne modeller er mærket **koster kredit**. Hold musen over et mærke for at se prisen pr. mio. tokens ind og ud og hvor mange kald, abonnementet rækker til. Worker-mærket viser også
   workerens hastighed på det seneste modelkald, fx ⚡ 42 tok/s – med ≈ foran, når den er
   omtrentlig eller kommer fra hastighedstesten. Vælger du en anden worker eller model, mens
   en kørsel er i gang, viser et ⏳-mærke under knappen den valgte, indtil kørslen tager den i
