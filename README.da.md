@@ -117,6 +117,7 @@ hvor du slap.
 |---|---|
 | 🧭 **Milepæl for milepæl** | Planlæggeren planlægger kun næste skridt og bruger det, der faktisk skete. |
 | 🧪 **Testen afgør** | En opgave er først færdig, når orchestratorens egen kørsel af testen består. Har workeren lige bestået den via test-broen, og er intet ændret siden, genbruges kørslen. |
+| 🧪 **Kør en milepæls test igen** | På en milepæl med en bestået test kører kortet **🧪 Milepælens test** på Plan-fanen dens sidste beståede test (som regel den samlede gate) eller alle dens beståede tests igen, uden for sandkassen. Det viser hver tests resultat og udskrift og de filer, testen ændrede uden at committe, og kan stoppes. En kørsel, der startes imens, venter på testen. |
 | 🔁 **Nye forsøg og eskalering** | Efter 2 lokale fejl kan cloud-workeren tage over og bygge videre på ændringerne. Er Claude Code installeret, kan Claude også tage over (standard efter 3 fejl, vælges under ⚙). Et nyt forsøg får en overlevering lavet ud fra det forrige forsøgs log (filer rettet og læst, sidste kommandoer, sidste ord og hvad der ligger ucommittet), uden et modelkald. |
 | ☁️ **Lokal, sky eller blandet** | Model i Ollama eller [Strata](#strata-som-lokal-worker) lokalt, DeepSeek i skyen, NVIDIA NIM eller Google Gemini som cloud-worker eller planlægger, eller kun sky (`--cloud-only`). Er NVIDIA eller Gemini nede, skifter cloud-workeren selv til DeepSeek resten af kørslen. Lader en cloud-model workeren vente et minut eller mere flere kald i træk, flyttes opgaven til en anden gratis cloud-model, derefter lokal Strata og først til sidst betalt DeepSeek. Et cloud-kald, der ikke giver noget nyt i 5 minutter, startes igen; sker det to gange i træk, flyttes opgaven til en anden model på samme måde. Er en cloud-models kvote brugt op (HTTP 429), flyttes opgaven på samme måde til en anden model fra puljen, ellers DeepSeek, og forsøget tæller ikke med. |
 | 🟠 **Claude Code som worker** | Vælg Claude (Opus eller Haiku) som worker til alle opgaver: den kører på dit Claude-abonnement uden API-pris. DeepSeek bruges så kun til reviews. Er abonnementets grænse nået, venter kørslen; mangler login, spørger den. |
@@ -341,7 +342,11 @@ viser alle projekter.
   Milepælene efter den går ud af planen, og den valgte køres igen eller planlægges på ny. Det gamle
   arbejde bliver i git, og en kopi af planen gemmes i `.orch/logs/`. En opgave, der ikke er begyndt,
   kan fjernes med **🗑 Slet opgave**. Mål-kortet har **✏️ Ret eller tilføj** til at ændre målet,
-  mens projektet er stoppet; ændringen gælder fra den næste milepæl, der planlægges. Se
+  mens projektet er stoppet; ændringen gælder fra den næste milepæl, der planlægges. På en
+  milepæl med en bestået test kører kortet **🧪 Milepælens test** dens sidste beståede test
+  eller alle dens beståede tests igen, uden for sandkassen, og viser udskriften og de filer,
+  testen ændrede uden at committe; det kan stoppes. En kørsel, der startes imens, venter på
+  testen. Se
   [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#plan).
 - **Orchestrator:** workerens faste regler som de står, dine egne ekstra regler (gemmes med indstillingerne og føjes til hver worker-prompt fra næste forsøg), de lærte regler pr. worker-model (et forslag venter, til du godkender det med **✔ Brug**; du kan rette eller afvise det), billed- og videomodellen til alle projekter (**👁 Billeder og video**), worker-timeout, dagsbudget for DeepSeek, milepæls-, test- og rapport-review til/fra, højst antal ☁-opgaver pr. milepæl, cloud-worker (Til / Fra / Kun sky), worker-tænkning, hvornår Claude tager over som worker efter fejlede forsøg, en cloud-modelpulje, som orchestratoren vælger model fra pr. cloud-opgave, og prompten, som hvert worker-forsøg fik.
 - **Dokumentation:** et filtræ over projektets og orchestratorens Markdown-dokumentation og wiki-kopier med en læsevisning til hver fil (se [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#dokumentation)).
@@ -654,6 +659,7 @@ tager Google penge for kaldene; se forbruget i Google AI Studio.
 | `webview.py` | Websiden (ét Python-modul med HTML, CSS og JS indbygget). |
 | `infopanel.py` | De to info-ruder på en computer: læser status, forsøg, de næste opgaver og om brugeren skal gøre noget fra projektets filer; planlæggeren skriver forklaringen i almindeligt dansk. |
 | `milestone_restart.py` | Starter en milepæl forfra fra Plan-fanen og ruller projektet en eller flere milepæle tilbage. |
+| `milestone_test.py` | Kører en milepæls sidste beståede test eller alle dens beståede tests igen fra Plan-fanen: kørslen, dens udskrift og de filer, den ændrede. |
 | `project_delete.py` | Fjerner et projekt fra listen og lægger dets mappe i Papirkurven, hvis du beder om det. |
 | `docfiles.py` | Viser og læser dokumentationsfilerne bag Dokumentation-fanen. |
 | `liveproxy.py` | Proxy mellem worker og modelserveren (Ollama, Strata eller en cloud-udbyder), så live-visningen kan se modellen skrive, og et cloud-kald, der går i stå, kan startes igen. |

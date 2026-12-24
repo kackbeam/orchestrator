@@ -119,6 +119,7 @@ left off.
 |---|---|
 | 🧭 **Milestone by milestone** | The planner only plans the next step and uses what actually happened. |
 | 🧪 **The test decides** | A task is only done when the orchestrator's own run of the test passes. If the worker just passed it via the test bridge and nothing changed since, that run is reused. |
+| 🧪 **Run a milestone's test again** | On a milestone with a passed test, the Plan tab's **🧪 Milepælens test** card runs its last passed test (usually the combined gate) or all its passed tests again, outside the sandbox. It shows each test's result and output and the files the test changed without committing, and can be stopped. A run started meanwhile waits for the test. |
 | 🔁 **Retries and escalation** | After 2 local failures, the cloud worker can take over and build on the changes. If Claude Code is installed, Claude can also take over (default after 3 failures, chosen under ⚙). A new attempt gets a handover made from the previous attempt's log (files changed and read, last commands, last words and what is uncommitted), without a model call. |
 | ☁️ **Local, cloud or mixed** | Ollama or [Strata](#strata-as-local-worker) model locally, DeepSeek in the cloud, NVIDIA NIM or Google Gemini as cloud worker or planner, or cloud only (`--cloud-only`). If NVIDIA or Gemini is down, the cloud worker switches to DeepSeek for the rest of the run. If a cloud model makes the worker wait a minute or more several calls in a row, the task moves to another free cloud model, then local Strata, and only then paid DeepSeek. A cloud call that gives nothing new for 5 minutes is restarted; when it does so twice in a row, the task moves to another model the same way. A cloud model whose quota is used up (HTTP 429) likewise moves the task to another model from the pool, else DeepSeek, and the attempt does not count. |
 | 🟠 **Claude Code as worker** | Choose Claude (Opus or Haiku) as the worker for every task: it runs on your Claude subscription, with no API cost. DeepSeek is then only used for reviews. If the subscription limit is reached, the run waits; if Claude isn't signed in, it asks you. |
@@ -347,7 +348,10 @@ running and shows all projects. The interface is in Danish.
   work stays in git, and a copy of the plan is kept in `.orch/logs/`. A task that has not begun can be
   removed with **🗑 Slet opgave** (delete task). The goal card has **✏️ Ret eller tilføj** (edit
   or add) to change the goal while the project is stopped; the change applies from the next
-  milestone planned. See
+  milestone planned. On a milestone with a passed test, the **🧪 Milepælens test** card runs its
+  last passed test or all its passed tests again, outside the sandbox, and shows the output
+  and the files the test changed without committing; it can be stopped. A run started
+  meanwhile waits for the test. See
   [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#plan).
 - **Orchestrator:** the worker's fixed rules as they are written, your own extra rules (saved with the settings and added to every worker prompt from the next attempt), the learned rules per worker model (a suggested rule waits until you approve it with **✔ Brug**; you can edit or reject it), the image and video model for all projects (**👁 Billeder og video**), the worker timeout, daily DeepSeek budget, milestone, test and report review on/off, max ☁ tasks per milestone, the cloud worker (on / off / cloud only), the worker thinking level, when Claude takes over as worker after failed attempts, a cloud model pool the orchestrator picks from per cloud task, and the prompt each worker attempt got.
 - **Dokumentation:** a file tree of the project's and the orchestrator's Markdown documentation and wiki copies, with a reader for each file (see [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#dokumentation)).
@@ -662,6 +666,7 @@ key's project, Google charges for the calls; see the usage page in Google AI Stu
 | `webview.py` | The web view (one Python module with HTML, CSS and JS built in). |
 | `infopanel.py` | The two info panels on a computer: reads status, attempts, the next tasks and whether the user must act from the project's files; the planner writes the explanation in plain Danish. |
 | `milestone_restart.py` | Starts a milestone over from the Plan tab, and rolls the project back one or more milestones. |
+| `milestone_test.py` | Runs a milestone's last passed test or all its passed tests again from the Plan tab: the run, its output and the files it changed. |
 | `project_delete.py` | Removes a project from the list, and moves its folder to the Recycle Bin if you ask for it. |
 | `docfiles.py` | Lists and reads the documentation files behind the Dokumentation tab. |
 | `liveproxy.py` | Proxy between worker and the model server (Ollama, Strata or a cloud provider), so the live view can watch the model write and a stalled cloud call can be restarted. |
