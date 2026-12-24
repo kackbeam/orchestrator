@@ -51,6 +51,21 @@ CLOUD_MODELS = {
 }
 
 
+# OpenCode Go: (USD per million tokens in, out, the calls the Go plan lasts for in 5 hours), from
+# opencode.ai/console/go, 2026-12-24. Each model has its own monthly limit, so the token price alone does not tell
+# which is cheapest: the number of calls does.
+GO_PRICES = {"deepseek-v4.1-flash": (0.15, 0.60, 43300), "glm-5.3": (1.40, 4.40, 2640), "glm-5.3-flash": (0.15, 0.50, 6320),
+             "kimi-k3.1-pro": (2.00, 10.00, 588), "hy4-flash": (0.07, 0.281, 60700), "mimo-v2.6-flash": (0.14, 0.28, 30100)}
+
+
+def go_prices():
+    """{model: {in, out, calls, mark}} for the page's model lists. mark: "low" for the two that use least of the
+    subscription for each call, "high" for the two that use most."""
+    ms = sorted((m for m in CLOUD_MODELS["opencode"] if m in GO_PRICES), key=lambda m: -GO_PRICES[m][2])
+    return {m: {"in": GO_PRICES[m][0], "out": GO_PRICES[m][1], "calls": GO_PRICES[m][2],
+                "mark": "low" if i < 2 else "high" if i >= len(ms) - 2 else ""} for i, m in enumerate(ms)}
+
+
 def provider_headers(provider, conversation=""):
     """Extra headers a provider wants on every call. OpenCode Go refuses a call without an id for its conversation
     (400 MissingSessionID) and one from a program that does not give its own name (403). The id is random, so it

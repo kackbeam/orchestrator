@@ -250,6 +250,31 @@ class WorkerTest(unittest.TestCase):
         self.assertIsNone(self.start("gemini", "1")[0])
 
 
+class PriceTest(unittest.TestCase):
+    def test_the_marks_follow_what_the_subscription_lasts_for(self):
+        p = common.go_prices()
+        self.assertEqual(set(p), set(GO), "a new Go model needs a line in GO_PRICES")
+        by = lambda mark: {m for m, x in p.items() if x["mark"] == mark}
+        self.assertEqual((by("low"), by("high")), ({"hy4-flash", "deepseek-v4.1-flash"}, {"kimi-k3.1-pro", "glm-5.3"}))
+        self.assertGreater(min(p[m]["calls"] for m in by("low")), max(p[m]["calls"] for m in by("")))
+        self.assertLess(max(p[m]["calls"] for m in by("high")), min(p[m]["calls"] for m in by("")))
+
+    @unittest.skipUnless(shutil.which("node"), "node mangler")
+    def test_the_page_shows_the_marks(self):
+        src = Path(webview.__file__).read_text(encoding="utf-8")
+        fn = re.search(r"^function priceTag\(.*?^}", src, re.S | re.M).group(0)
+        o_ = {"go_prices": common.go_prices(), "cloud_models": common.CLOUD_MODELS}
+        ask = [*GO, "deepseek-flash", "gemini-3.8-flash", "opus", ""]
+        r = subprocess.run(["node", "-"], input=f"{fn}\nconst o = {json.dumps(o_)};\nconsole.log(JSON.stringify([{json.dumps(ask)}.map(m => priceTag(m, o, 'pr')), priceTag('glm-5.3', {{}}, 'pr')]))",
+                           capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        tags, old = json.loads(r.stdout)
+        self.assertEqual([re.sub("<.*?>", "", t) for t in tags],
+                         ["billigst", "dyrest", "", "dyrest", "billigst", "", "koster kredit", "", "", ""])
+        self.assertIn("$1,4 ind og $4,4 ud", tags[1])
+        self.assertEqual(old, "")       # a web page that is newer than the server's answer
+
+
 class UsageTest(unittest.TestCase):
     def usage(self, answer, key="go-test"):
         with mock.patch.object(webview, "_user_key", return_value=key), \

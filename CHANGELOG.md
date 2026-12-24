@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The model lists show what costs most.** When you choose planner, worker, cloud model or reviewer, the two OpenCode Go models that use least
+  of the subscription are marked "billigst" and the two that use most "dyrest". It is ranked by how many calls the subscription lasts
+  for, as each model has its own limit. DeepSeek's own models are marked "koster kredit". Point at a mark to see the token prices.
 - **OpenCode Go can plan, code and review.** With a Go subscription and its key in `OPENCODE_GO_API_KEY`, choose OpenCode Go as planner,
   cloud worker, reviewer or in the model pool: DeepSeek V4.1 Flash (default), GLM 5.3, GLM 5.3 Flash, Kimi K3.1 Pro, Hy4 Flash and
   MiMo V2.6 Flash. Go has a limit for 5 hours, a week and a month. When one is reached, DeepSeek takes over with its own key, so the

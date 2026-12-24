@@ -19,7 +19,7 @@ import milestone_test
 import strata_server
 if "_LOADED_MTIME" in globals():   # hot reload of the page: take the shared rules and model lists along
     __import__("importlib").reload(orch_common)
-from orch_common import think_info, ollama_think_levels, migrate_settings, CLOUD_MODELS, CLOUD_PRESETS, FREE_PROVIDERS, provider_headers, HIDDEN_LOCAL_MODELS, VISION_MODELS, vision_choice, set_vision_choice, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
+from orch_common import think_info, ollama_think_levels, migrate_settings, CLOUD_MODELS, go_prices, CLOUD_PRESETS, FREE_PROVIDERS, provider_headers, HIDDEN_LOCAL_MODELS, VISION_MODELS, vision_choice, set_vision_choice, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
 
 HERE = Path(__file__).resolve().parent
 TOKEN_FILE = HERE / "web-token.txt"
@@ -2410,7 +2410,7 @@ def settings_options():
         loaded.append(strata_server.name_of(st))
     ds = _deepseek_ids()
     return {"ollama": ollama, "strata": strata, "dsh": dsh, "dsh_default": dsh_default, "deepseek": ds,
-            "contexts": model_contexts(), "think": think_options(ollama, ds),
+            "contexts": model_contexts(), "think": think_options(ollama, ds), "go_prices": go_prices(),
             "cloud_models": {"deepseek": ds or CLOUD_MODELS["deepseek"], **{p: CLOUD_MODELS[p] for p in FREE_PROVIDERS}},
             "info": info, "loaded": loaded, "fit": fit, "vram": round(g.get("memt") or 0, 1)}
 
@@ -3906,6 +3906,8 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #qpick .qo.off{cursor:not-allowed} #qpick .qo.off:hover{background:none} #qpick .qo.off .nm,#qpick .qo.off .cx,#qpick .qo.off em{color:#5c6470} #qpick .qo .why{display:block;margin-top:2px;color:var(--amber);font-size:11.5px}
 #qpick .qo .tk{display:block;color:#9fc9ff;font-size:11.5px;font-weight:400;margin-top:1px} #qpick .qo small{color:var(--dim);font-size:11.5px} #qpick .qr{margin-left:auto;display:flex;align-items:center;gap:10px;flex:none}
 #qpick .qo .nm{min-width:0} #qpick .qo .st{display:block;margin-top:2px;color:#f2c84b;font-size:12px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+#qpick .qo .pr{display:inline-block;padding:0 7px;border-radius:99px;font-size:11px;font-weight:600;line-height:17px;white-space:nowrap}
+#qpick .qo .pr.low{background:#1f3a29;color:var(--green)} #qpick .qo .pr.high{background:#3a2222;color:#ff9b9b} #qpick .qo .pr.usd{background:#3d3418;color:var(--amber)}
 #qpick .qo .cx{min-width:34px;text-align:right;font-size:12px;font-weight:600;color:#a9c7ee;font-variant-numeric:tabular-nums}
 @media (max-width:640px){ #qpick .qr{gap:7px} #qpick .qo em{min-width:78px} #qpick .qo small{max-width:88px;text-align:right} }
 #qpick .qo em{font-style:normal;font-size:12px;font-weight:600;min-width:86px;text-align:right;color:var(--green);font-variant-numeric:tabular-nums} #qpick .qo em.slow{color:var(--amber)} #qpick .qo em.bad{color:#ff9b9b;font-weight:400}
@@ -5250,7 +5252,7 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 .mpick .ar{margin-left:auto;color:var(--dim);flex:none}
 .mmeta{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
 .mmeta span{font-size:11.5px;padding:1px 7px;border-radius:99px;background:#262a31;color:#b9c1cc}
-.mmeta .think{background:#1f2f42;color:#9fc9ff}
+.mmeta .think{background:#1f2f42;color:#9fc9ff} .mmeta .pr.low{background:#1f3a29;color:var(--green)} .mmeta .pr.high{background:#3a2222;color:#ff9b9b} .mmeta .pr.usd{background:#3d3418;color:var(--amber)}
 .mmeta .live{background:#1f3a29;color:var(--green)} .mmeta .miss{background:#3a2222;color:#ffb3b3} .mmeta .std{background:#2a2e36;color:var(--dim)}
 #mback{position:fixed;inset:0;z-index:50;background:#000a;opacity:0;pointer-events:none;transition:opacity .25s}
 #mback.show{opacity:1;pointer-events:auto}
@@ -6844,6 +6846,11 @@ function workerSpeed(log, live, model, res){   // {v, tip} or null
   const id = m => String(m || "").replace(/:latest$/, ""), x = model && (res || []).find(r => id(r.model) === id(model)), n = x && x.now;
   return n && n.tps ? {v: n.tps, about: true, tip: `Fra hastighedstesten ${String(n.time || "").slice(0, 16)}. Modellens svar er for korte til at måle, mens den arbejder`} : null;
 }
+function priceTag(m, o, cls){   // what a cloud model costs, as a small mark after its name ("" = nothing to say)
+  const g = (o.go_prices || {})[m], usd = n => "$" + String(n).replace(".", ",");
+  if (g) return !g.mark ? "" : `<span class="${cls} ${g.mark}" title="${usd(g.in)} ind og ${usd(g.out)} ud pr. mio. tokens. Go-abonnementet rækker til ca. ${g.calls.toLocaleString("da-DK")} kald på 5 timer">${g.mark === "low" ? "billigst" : "dyrest"}</span>`;
+  return ((o.cloud_models || {}).deepseek || []).includes(m) ? `<span class="${cls} usd" title="Betales med din DeepSeek-kredit">koster kredit</span>` : "";
+}
 const ctxTxt = k => !k ? "" : k >= 1000 ? Math.round(k / 1024) + "M" : k + "k";
 function speedTxt(n){   // a model's newest speed test in a few words ("" = never tested)
   if (!n || !n.time) return "";
@@ -6932,6 +6939,8 @@ async function qpOpen(kind){
     return t ? ` <span class="st" title="Gennemsnit af ${cnt(x.n, "milepæl", "milepæle")} i alle projekter${!x.judged ? ", regnet ud fra tallene" : x.reviewed ? "" : ", uden reviews at bygge på"}">${t}</span>` : ""; };
   const revM = new Map(items.filter(x => rev && x.ch).map(x => [x.ch, x.m]));
   const modelOf = ch => revM.has(ch) ? revM.get(ch) : ch.local_model || ch.nvidia_planner_model || ch.gemini_planner_model || ch.opencode_planner_model || ch.dsh_model || ch.cloud_model || ch.claude_model || ch.claude_worker_model || (ch.planner === "deepseek" ? st.deepseek_model || "deepseek-flash" : ch.planner === "local" ? st.local_model : ch.cloud_provider === "deepseek" ? "deepseek-flash" : "");
+  const local = ch => ch.planner === "local" || ch.local_model || ch.dsh_model || ch.test_reviewer === "local" || Object.values(ch).some(v => /^local:/.test(v));
+  const priceOf = ch => { const t = local(ch) ? "" : priceTag(modelOf(ch), o, "pr"); return t ? " " + t : ""; };
   const ctxOf = ch => {   // context window; a local planner runs with 64k, on Strata with the model's own
     const m = modelOf(ch), k = ch.planner === "local" && !isStrata(m) ? 64 : (o.contexts || {})[m] || +(/-(\d+)k\b/.exec(m || "") || [])[1];
     return m || ch.planner ? `<b class="cx">${ctxTxt(k)}</b>` : "";
@@ -6943,9 +6952,9 @@ async function qpOpen(kind){
     return `<em class="${!n.tps ? "bad" : n.tps < 15 ? "slow" : ""}" title="${esc(tip)}">${speedTxt(n)}</em>`;
   };
   $("#qpb").innerHTML = `<h3>${{planner: "🧠 Vælg planlægger", cloud: "☁ Vælg, hvordan skyen bruges"}[kind] || (rev ? "🔎 Vælg " + REVS[rev][0].toLowerCase() : "🛠 Vælg worker")}</h3>` +
-    `<div class="qn">${state && state.running ? "Gemmes nu og bruges fra næste opgave. Den opgave, der kører, gøres færdig først." : "Gemmes nu og bruges, næste gang orchestratoren startes."}${rev ? ` ${REVS[rev][1]}.` : ""} 256k eller 1M er, hvor mange tokens modellen kan rumme${kind !== "planner" && !rev ? " (orchestratoren bruger højst 256k af dem hos sky-modellerne)" : ""}.${rev ? "" : ` 💭 er, hvad ⚙ → ${kind === "planner" ? "Planlægger" : "Worker"}-tænkning kan sættes til hos modellen.`}${sp.length ? " ⚡ er farten i den seneste hastighedstest." : ""}${Object.keys(wsc).length ? " ⭐ er workerens gennemsnitskarakter (antal milepæle i parentes)." : ""}</div>` +
+    `<div class="qn">${state && state.running ? "Gemmes nu og bruges fra næste opgave. Den opgave, der kører, gøres færdig først." : "Gemmes nu og bruges, næste gang orchestratoren startes."}${rev ? ` ${REVS[rev][1]}.` : ""} 256k eller 1M er, hvor mange tokens modellen kan rumme${kind !== "planner" && !rev ? " (orchestratoren bruger højst 256k af dem hos sky-modellerne)" : ""}.${rev ? "" : ` 💭 er, hvad ⚙ → ${kind === "planner" ? "Planlægger" : "Worker"}-tænkning kan sættes til hos modellen.`}${go.length ? " Billigst og dyrest gælder OpenCode Go: hvor mange kald abonnementet rækker til." : ""}${sp.length ? " ⚡ er farten i den seneste hastighedstest." : ""}${Object.keys(wsc).length ? " ⭐ er workerens gennemsnitskarakter (antal milepæle i parentes)." : ""}</div>` +
     items.map((x, i) => x.g ? `<div class="qg">${esc(x.g)}</div>` :
-      `<button class="qo${x.cur ? " cur" : ""}${x.off ? " off" : ""}" data-i="${i}"${x.off ? ' aria-disabled="true"' : ""}><span class="nm">${esc(x.label.replace(/ · \d+k\b/, ""))}${x.cur ? " ✓" : ""}${starOf(x.ch)}${thinkOf(x.ch)}${x.off ? `<span class="why">${esc(x.off)}</span>` : ""}</span><span class="qr">${x.note ? `<small>${esc(x.note)}</small>` : ""}${ctxOf(x.ch)}${tag(x.ch) || "<em></em>"}</span></button>`).join("");
+      `<button class="qo${x.cur ? " cur" : ""}${x.off ? " off" : ""}" data-i="${i}"${x.off ? ' aria-disabled="true"' : ""}><span class="nm">${esc(x.label.replace(/ · \d+k\b/, ""))}${x.cur ? " ✓" : ""}${priceOf(x.ch)}${starOf(x.ch)}${thinkOf(x.ch)}${x.off ? `<span class="why">${esc(x.off)}</span>` : ""}</span><span class="qr">${x.note ? `<small>${esc(x.note)}</small>` : ""}${ctxOf(x.ch)}${tag(x.ch) || "<em></em>"}</span></button>`).join("");
   $("#qpb").querySelectorAll(".qo").forEach(b => b.onclick = async () => {
     const x = items[+b.dataset.i];
     if (x.off && rev) { toast(x.off + ". Slå den til under Cloud-worker i ⚙, eller vælg en lokal model."); return; }
@@ -9245,7 +9254,7 @@ const PRESETS = [
 ];
 const MDESC = {"deepseek-flash": "hurtig og billig", "deepseek-v4-pro": "stærkest · dyrere",
   "gemini-3.8-flash": "Google · gratis kvote · nyeste stabile Flash",
-  "deepseek-v4.1-flash": "rækker længst for pengene · kræver, at modeller i Kina er tilladt hos OpenCode", "glm-5.3": "stærkere, men bruger mere af puljen"};
+  "deepseek-v4.1-flash": "kræver, at modeller i Kina er tilladt hos OpenCode"};
 const PLN = {deepseek: "DeepSeek", nvidia: "NVIDIA", gemini: "Gemini", opencode: "OpenCode Go", claude: "Claude", local: "Lokal"};
 function mName(v){ return String(v || "").replace(/:latest$/, ""); }
 function mDisp(v){ return v ? niceModel(v) : ""; }   // shown to the user: "qwen4-35b-64k" -> "Qwen4 35B · 64k"
@@ -9266,6 +9275,7 @@ function mMeta(kind, v){
   if (ck) t.push(`<span>📏 ${ck}k kontekst</span>`);
   if (inf.params) t.push(`<span>${esc(inf.params)}</span>`);
   if (inf.gb) t.push(`<span>${inf.gb} GB</span>`);
+  if (/^(cloudm|gom|deepseek)$/.test(kind)) t.push(priceTag(v, o, "pr"));
   if (MDESC[v]) t.push(`<span>${esc(MDESC[v])}</span>`);
   const ft = (o.fit || {})[v] || (o.fit || {})[v + ":latest"];
   if (ft && ft.gpu != null) {
