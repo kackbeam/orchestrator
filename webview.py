@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 import orch_common
+import milestone_test
 import strata_server
 if "_LOADED_MTIME" in globals():   # hot reload of the page: take the shared rules and model lists along
     __import__("importlib").reload(orch_common)
@@ -456,7 +457,8 @@ def milestone_detail(orch, number):
             "wishes": [{"text": str(texts[w["id"]])[:600], "planned": bool(w.get("planned")), "reason": w.get("reason") or ""}
                        for w in (m.get("wishes") or []) if isinstance(w, dict) and texts.get(w.get("id"))],
             "review": rv and {"summary": str(rv.get("summary") or "")[:3000], "findings": _findings(rv.get("findings"))},
-            "score": {**m["worker_score"], "reviewed": _was_reviewed(m)} if isinstance(m.get("worker_score"), dict) else None}
+            "score": {**m["worker_score"], "reviewed": _was_reviewed(m)} if isinstance(m.get("worker_score"), dict) else None,
+            "gate": milestone_test.detail(orch, number, m)}
 
 
 def _was_reviewed(m):
@@ -517,6 +519,7 @@ def project_state(orch):
         "sky_only": sky_only(orch, run if running else {}),
         "worker_next": worker_next(orch, run) if running else None,
         "reviewers": reviewers(orch, run if running else {}),
+        "milestone_test": milestone_test.state(orch),
         "now": time.time(),
     }
 
@@ -2961,6 +2964,8 @@ def remove_project(handler, pid, files):
             return 404, {"error": "ukendt projekt"}
         if project_running(target):
             return 409, {"error": f"{target.name} kører. Stop det først"}
+        if milestone_test.working(target / ".orch"):
+            return 409, {"error": milestone_test.BUSY}
         if files:
             no = pd.why_not(target, [d for i, d in lst.items() if i != pid])
             if no:
@@ -3424,6 +3429,15 @@ def _route_post(self):
         orch = self.orch
         if orch is None:
             return self._send(404, {"error": "intet projekt"})
+        if u.path == "/api/milestone-test":
+            n = body.get("number") if isinstance(body, dict) else None
+            if isinstance(body, dict) and body.get("stop"):
+                return self._send(*milestone_test.stop(orch))
+            if type(n) is not int:
+                return self._send(400, {"error": "ukendt milepæl"})
+            return self._send(*milestone_test.start(orch, n, body.get("all") is True))
+        if u.path in ("/api/answer", "/api/milestone-restart") and milestone_test.working(orch):   # the run would go on in the middle of the test
+            return self._send(409, {"error": milestone_test.BUSY})
         if u.path == "/api/answer":
             text = " ".join(str(body.get("text", "")).split())[:4000]
             q = project_state(orch)["question"]
@@ -3602,6 +3616,8 @@ def _route_projects(self, path, body):
     # /api/start
     if project_running(target):
         return self._send(409, {"error": f"{target.name} kører allerede"})
+    if milestone_test.working(target / ".orch"):
+        return self._send(409, {"error": milestone_test.BUSY})
     if outside_locked(target, fresh=True):
         return self._send(409, {"error": REVIEW_FIRST, "review": True})
     busy = [d for i, d in lst.items() if i != pid and project_running(d)]
@@ -4358,6 +4374,12 @@ b.mdl{font-weight:600}
 .mstat.s-done{background:#26364a;color:var(--blue)}
 .mredo{margin-left:auto;font:inherit;font-size:12.5px;padding:4px 11px;border-radius:99px;border:1px solid var(--line);background:none;color:var(--dim);cursor:pointer;white-space:nowrap}
 .mredo:hover{color:var(--text);border-color:var(--dim)}
+.mgb{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px} .mgb button{padding:9px 15px;font-size:14px;border-radius:10px} .mgb button:disabled{opacity:.45;cursor:not-allowed}
+.mgc{margin:6px 0 0;padding:8px 10px;border-radius:9px;background:#101318;border:1px solid var(--line);font:12.5px/1.5 ui-monospace,Consolas,monospace;color:#c4d3e2;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto}
+.mgr{margin-top:8px;padding:9px 11px;border-radius:10px;background:#1c2027;border:1px solid var(--line);border-left:3px solid #3f4550;font-size:14px;overflow-wrap:anywhere}
+.mgr>b{font-weight:600} .mgr>small{color:var(--dim);margin-left:8px;white-space:nowrap} .mgr summary{margin:5px 0 0;font-size:12.5px}
+.mgr.ok{border-left-color:var(--green)} .mgr.failed{border-left-color:var(--red)} .mgr.running{border-left-color:var(--blue)} .mgr.stopped{border-left-color:var(--amber)}
+.mgr.running>b::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--blue);margin-right:8px;animation:pulse 1.4s ease-in-out infinite}
 .gopt.armed{border-color:var(--amber);background:#3d3418} .gopt:disabled{opacity:.5}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:7px;margin-top:12px}
 .tile{transition:border-color .2s} .tile:hover{border-color:#3a4150}
@@ -7000,6 +7022,7 @@ function render(s){
       fitNext(h); } }
   state = s;
   revsDraw(s.reviewers);
+  gateTold(s.milestone_test);
   const pill = $("#pill");
   if (!s.running) { pill.className="pill off"; pill.textContent="stoppet"; }
   else if (s.question) { pill.className="pill ask"; pill.textContent="venter på dig"; }
@@ -7252,7 +7275,7 @@ function planLiveShow(s){
 async function planInfo(s, sel){   // fetches the details when something about the chosen item has changed, and draws them
   const x = (s.milestones || []).find(y => y.number === sel.n), isCur = sel.n === pCurrent(s), now = s.running && curTask(s);
   const row = sel.k === "t" && isCur ? s.milestone.tasks.find(t => t.id === sel.id) : null;
-  const key = JSON.stringify(sel.k === "o" ? ["o"] : sel.k === "m" ? ["m", x, isCur && s.milestone]
+  const key = JSON.stringify(sel.k === "o" ? ["o"] : sel.k === "m" ? ["m", x, isCur && s.milestone, s.milestone_test && s.milestone_test.number === sel.n && s.milestone_test]
     : ["t", sel.id, row || (x && x.list), now && now.id === sel.id && Math.floor(Date.now() / 20000)]);
   if (key !== pKey) {
     pKey = key;
@@ -7345,6 +7368,7 @@ function planMilestone(d, s){
     `<h2>${esc(shortTitle(d.title, d.number))}</h2><p class="plead">${esc(lead)}</p>` +
     (d.status === "proposed" ? "" : `<div class="tiles">` + pTile(`${ok.length}/${n}`, "✅ opgaver færdige") + pTile(work ? dur(work) : "–", "⏱ arbejdstid") + (eta ? pTile("≈ " + dur(eta), "⏳ tilbage", "eta") : "") +
       pTile(tries, `🔁 forsøg i alt`, tries - ok.length > 1 ? "warn" : "") + pTile(usdTxt(usd), "💰 betalt til skyen", "usd") + `</div>`) +
+    pGate(d, s) +
     pCard("💡", "Hvorfor denne milepæl?", d.rationale ? `<div class="ptx">${esc(d.rationale)}</div>` : "") +
     pCard("📋", "Opgaver", rows, "tryk på en opgave for at læse mere") +
     pCard("🙋", "Dine ønsker", d.wishes.map(w => `<div class="pwish"><b>${w.planned ? "✅ Med i milepælen" : "⏭ Udsat"}</b>${esc(w.text)}${!w.planned && w.reason ? `<small>${esc(w.reason)}</small>` : ""}</div>`).join("")) +
@@ -7352,6 +7376,40 @@ function planMilestone(d, s){
     pCard("🧐", "Gennemgang af milepælen", d.review ? (d.review.summary ? `<div class="ptx">${esc(d.review.summary)}</div>` : "") +
       (d.review.findings.length ? `<details class="pmore" data-k="rev"><summary>Se ${cnt(d.review.findings.length, "fund", "fund")}</summary>${pNotes(d.review.findings)}</details>` : "") : "") +
     pCard("🕒", "Tidslinje", gantt(d, s));
+}
+// 🧪 the milestone's last test (or all its tests) once more, outside the sandbox
+const secTxt = n => n < 60 ? `${Math.max(1, Math.round(n))} sek.` : n < 3600 ? `${Math.floor(n / 60)} min ${Math.round(n % 60)} sek.` : dur(n);
+const GATE = {ok: "✅ bestod", failed: "❌ fejlede", stopped: "⏹ stoppet", waiting: "venter", running: "kører"};
+function pGate(d, s){
+  const g = d.gate; if (!g) return "";
+  const t = s.milestone_test, busy = t && t.status === "working", mine = busy && t.number === d.number, r = g.run;
+  const why = busy && !mine ? `Testen af M${t.number} kører. Vent, til den er færdig.` : s.running && !s.question ? "Projektet arbejder lige nu, og testen ville forstyrre workeren. Sæt det på pause for at køre den." : "";
+  const rows = r ? r.items.map(x => `<div class="mgr ${esc(x.status)}"><b>${esc(x.title || x.id)}</b><small>${GATE[x.status] || ""}${x.seconds ? " · " + secTxt(x.seconds) : x.status === "running" && x.at && s.now - x.at >= 60 ? " · " + dur(s.now - x.at) : ""}</small>` +
+    (x.out ? `<details class="pmore" data-k="g${esc(r.id + x.id)}"${x.status === "failed" ? " open" : ""}><summary>Se, hvad testen skrev</summary><pre class="mgc">${esc(x.out)}</pre></details>` : "") + `</div>`).join("") : "";
+  const ch = r && r.changed || [], bad = r && r.status === "done" && r.items.some(x => x.status === "failed");
+  return pCard("🧪", "Milepælens test", `<div class="ptx sm">${d.status === "done" ? "Den sidste test, som milepælen bestod" : "Den seneste test, som milepælen har bestået"}: <b>${esc(g.last.title || g.last.id)}</b></div>` +
+    `<details class="pmore" data-k="gcmd"><summary>Se kommandoen</summary><pre class="mgc">${esc(g.last.test)}</pre></details>` +
+    `<div class="mgb">${mine ? `<button data-gate="stop">⏹ Stop testen</button>` : `<button class="pri" data-gate="last" data-num="${d.number}"${why ? " disabled" : ""}>▶ Kør den sidste test</button>` +
+      (g.count > 1 ? `<button data-gate="all" data-num="${d.number}"${why ? " disabled" : ""}>▶ Kør alle ${g.count} tests</button>` : "")}</div>` +
+    (why ? `<div class="note">${why}</div>` : "") + rows +
+    (r && r.error ? `<div class="note important"><b>Testen kunne ikke køres</b>${esc(r.error)}</div>` : "") +
+    (bad ? `<div class="phint" style="margin:9px 0 0">Testen kører på projektet, som det er nu. Den kan også fejle, fordi en senere milepæl med vilje har ændret noget.</div>` : "") +
+    (ch.length ? `<div class="note"><b>Testen ændrede ${cnt(ch.length, "fil", "filer")} i projektet, som ikke er committet</b>${ch.slice(0, 8).map(esc).join("<br>")}${ch.length > 8 ? "<br>…" : ""}</div>` : ""),
+    r && r.ended ? "sidst kørt " + pWhen(r.ended) : "kører uden for sandkassen");
+}
+$("#plan").addEventListener("click", async e => {
+  const b = e.target.closest("[data-gate]"); if (!b || b.disabled) return;
+  b.disabled = true;
+  try {
+    const r = await post("/api/milestone-test", b.dataset.gate === "stop" ? {stop: true} : {number: +b.dataset.num, all: b.dataset.gate === "all"});
+    if (r.milestone_test && state) { state.milestone_test = r.milestone_test; renderPlan(state); }
+    toast(b.dataset.gate === "stop" ? "⏹ Testen stoppes" : "🧪 Testen er startet"); }
+  catch (err) { b.disabled = false; toast(err.message); }
+});
+let gateSeen = "";   // the run seen at work, so the page can tell when it is over
+function gateTold(t){
+  if (t && t.status === "working") gateSeen = t.id;
+  else if (t && t.id === gateSeen) { gateSeen = ""; toast(`${t.status !== "done" ? "⏹" : t.ok ? "✅" : "❌"} Testen af M${t.number} ${t.status !== "done" ? "blev stoppet" : t.ok ? "bestod" : "fejlede"}`); }
 }
 const pScoreBy = sc => (sc.by ? "bedømt af " + esc(sc.by) : "regnet ud fra tallene") + (sc.reviewed ? "" : " · ingen review af arbejdet");
 function pScore(sc){   // the worker model's score for the milestone

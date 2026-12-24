@@ -2594,6 +2594,15 @@ def push_actions(prompt):
 
 
 def ask(prompt, push=None):
+    """_ask(), and then wait for a milestone's test the user started from the page while the question stood."""
+    a = _ask(prompt, push)
+    if ANSWER_DIR:
+        import milestone_test
+        milestone_test.wait(ANSWER_DIR, say)
+    return a
+
+
+def _ask(prompt, push=None):
     """Read an answer from the keyboard, or from .orch/SVAR.txt (the `svar` command), so a
     question can be answered from elsewhere. Also pushes the question to the phone."""
     global _STDIN_Q
@@ -6460,6 +6469,8 @@ def summarize_milestone(st, planner, m):
 
 
 def cmd_run(st, planner):
+    import milestone_test
+    milestone_test.wait(st.dir, say)
     global ACTIVE_PLANNER
     ACTIVE_PLANNER = planner
     while True:
@@ -6627,6 +6638,8 @@ def main():
     wb.add_argument("--port", type=int, default=None)
     wb.add_argument("--wait", action="store_true", help="vent på, at porten bliver fri (fx når en run slutter)")
     wb.add_argument("--stop", action="store_true", help="stop den fælles webside, der kører i baggrunden")
+    gt = sub.add_parser("gate", help="kør en milepæls test igen (startes fra websidens fane Plan)")
+    gt.add_argument("project"); gt.add_argument("number", type=int); gt.add_argument("--id", default="")
     sub.add_parser("notify", help="opsæt og test push-beskeder (ntfy)")
     ws = sub.add_parser("ønske", aliases=["onske", "wish"], help="ønsk en ny funktion; planlæggeren tager den med i næste milepæl")
     ws.add_argument("project"); ws.add_argument("tekst", nargs="*")
@@ -6666,6 +6679,10 @@ def main():
         exclude_pause_file(st)
         (st.dir / "PAUSE").write_text("", encoding="utf-8")
         say(f"PAUSE-fil lagt i {st.dir}. Orchestratoren stopper, når den aktuelle opgave er færdig.")
+        return
+    if a.cmd == "gate":
+        import milestone_test
+        milestone_test.run(sys.modules[__name__], st, a.number, a.id)
         return
     if a.cmd == "ønske":
         exclude_pause_file(st)

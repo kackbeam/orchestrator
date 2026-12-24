@@ -232,6 +232,20 @@ Tryk på projektnavnet øverst på websiden ("MitProjekt ▾"). Så kommer liste
 
 Et projekt kommer på listen, når du kører `init` eller `run` på det. Listen ligger i `projects.json` i orchestrator-mappen (den kommer ikke med i git).
 
+### 🧪 Kør en milepæls test igen (fanen Plan)
+
+Vælg en milepæl på fanen **Plan**. Kortet **🧪 Milepælens test** har to knapper:
+
+- **▶ Kør den sidste test:** Testen fra milepælens sidste beståede opgave. Det er ofte alle gates samlet. Åbn "Se kommandoen" for at se, hvad der køres.
+- **▶ Kør alle tests:** Testene fra alle beståede opgaver, én ad gangen. De fortsætter, selvom én fejler.
+
+Testen kører uden for sandkassen med dine rettigheder, på projektet som det er nu. En gammel milepæls test kan derfor fejle, fordi
+en senere milepæl med vilje har ændret noget. Du ser, hvad testen skrev, og hvilke filer den ændrede. Den kan stoppes, og den kører
+videre, selvom du lukker siden. En test stoppes af sig selv efter 30 minutter.
+
+Knapperne er slået fra, mens projektet arbejder, men ikke, mens det venter på et svar fra dig. Starter du projektet under en
+test, venter kørslen, til testen er færdig.
+
 ### Fælles webside, der altid kører
 
 Websiden kører i baggrunden (`pythonw.exe`, intet vindue) og viser alle projekter, også når intet projekt kører. Den startes automatisk, når du logger ind i Windows, via genvejen "Orchestrator webside" i Startup-mappen. Kører en `run` allerede siden, venter den fælles webside og overtager, når kørslen slutter.

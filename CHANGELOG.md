@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Run a milestone's test again from the Plan tab.** Each milestone has a new card, 🧪 Milepælens test: one button runs the last test the
+  milestone passed (often all gates in one), another runs all its tests. It runs outside the worker's sandbox, as the orchestrator
+  does it, on the project as it is now. You see what the test wrote and which files it changed, and you can stop it. It waits for
+  no page: close it, and the result is there later. While the project works, the buttons are off, as the test would disturb the
+  worker; a run that is started during a test waits for it.
 - **Claude gets its whole instruction, and the model you chose.** On Windows, everything after the first line of the instruction was lost when the
   orchestrator asked Claude, and so were the chosen model and thinking level. This hit Claude as planner, the cheat guard and the
   score of the worker. Claude as worker was not affected. Claude may now use more of your subscription, as it really runs with
