@@ -525,6 +525,11 @@ a short reason, never code.
 - **Sandbox.** The dsh worker runs in a sandbox. The test bridge only runs the test
   command the planner wrote. The scripts that command starts may be written by the worker, and they
   run outside the sandbox with your user's rights.
+- **It doesn't stop your programs.** A shell command that stops programs by name
+  (`Stop-Process -Name`, `taskkill /IM`, `pkill`, `killall` …) never reaches the worker's
+  harness: the live proxy replaces it with a message that the command was blocked, and the log
+  says 🛡 blokeret. The worker is told to stop only programs it started itself, by process id;
+  with Claude Code as the worker those by-name commands are disallowed.
 - **API keys are not passed to tests** or to Claude as the worker, so they don't end up in a log by
   accident. This does not stop hostile code: the keys are still in your Windows user environment.
 - **Secrets stay out of git:** `web-token.txt`, `notify.txt`, `projects.json` and everything

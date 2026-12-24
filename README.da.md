@@ -519,6 +519,11 @@ kort grund, aldrig kode.
 - **Sandkasse.** dsh-workeren kører i en sandkasse. Test-broen kører kun den
   testkommando, planlæggeren har skrevet. De scripts, kommandoen starter, kan være skrevet af
   workeren, og de kører uden for sandkassen med din brugers rettigheder.
+- **Den stopper ikke dine programmer.** En shell-kommando, der stopper programmer efter navn
+  (`Stop-Process -Name`, `taskkill /IM`, `pkill`, `killall` …), når aldrig workerens harness:
+  live-proxyen erstatter den med en besked om, at kommandoen blev blokeret, og loggen siger
+  🛡 blokeret. Workeren får besked på kun at stoppe programmer, den selv har startet, og kun
+  med deres proces-id; som Claude Code-worker er kommandoerne efter navn ikke tilladt.
 - **API-nøgler gives ikke videre til tests** eller til Claude som worker, så de ikke havner i en log
   ved et uheld. Det stopper ikke ondsindet kode: nøglerne ligger stadig i dit Windows-brugermiljø.
 - **Hemmeligheder holdes ude af git:** `web-token.txt`, `notify.txt`, `projects.json` og alt
