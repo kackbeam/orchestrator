@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The dsh worker is told more firmly to use subagents.** It must send a helper first when it would otherwise read more than
+  about 8 files, or a very long file or log, to understand something. A helper may never run the task's test: one attempt had
+  helpers run an 8-minute test four times.
 - **Ready for dsh 0.3.** Its new `apply_patch` tool changes several files in one call and names them only in the patch text.
   The log, the Live tab's plan and the handover to the next attempt now show those files.
 - **Fewer tools for the dsh worker.** `workflow`, `subagent_fork` and the browser (an MCP server called `mcp-browser`) are off

@@ -3871,13 +3871,16 @@ CRAFT ANYTHING: du har også læseværktøjer til færdige programmer (exe, dll,
 
 
 SUBAGENTS_LOCAL, SUBAGENTS_CLOUD = 1, 3   # how many at a time; a local model answers one call at a time anyway
+SUBAGENT_FILES = 8   # "you may" was as good as never followed (1 of 4 attempts, and that one only to run the test)
 SUBAGENT_TXT = """
-SUBAGENT: med værktøjet "subagent" kan du sende en hjælper af sted med sin egen, tomme kontekst. Brug den, når du
-  ellers skulle læse mange filer for at finde ét svar: hvor noget bruges, hvordan en del af koden hænger sammen,
-  eller hvad en lang log viser. Så fylder læsningen ikke i din kontekst.
+SUBAGENT: med værktøjet "subagent" sender du en hjælper af sted med sin egen, tomme kontekst. Du må altid bruge den.
+  Skal du læse mere end ca. {files} filer, eller en meget lang fil eller log, for at forstå noget, SKAL du sende en
+  hjælper først: hvor noget bruges, hvordan en del af koden hænger sammen, eller hvad loggen viser. Så fylder
+  læsningen ikke i din kontekst. Læs derefter selv kun de steder, hjælperen peger på, og de filer, du skal rette.
   - Den kender ikke opgaven. Skriv i "prompt", hvad den skal finde, og hvor den skal lede; at den kun må læse og søge
     og ikke ændre filer; og at den skal svare kort med stier og linjenumre. Skriv 3-5 ord i "description".
-  - Slå små ting op selv; en hjælper koster tid. Ret selv koden, og kør selv testen.
+  - Slå små ting op selv. Ret selv koden.
+  - Kør selv testen. En hjælper må ALDRIG køre opgavens test eller koer_test.py: det tager lang tid og giver ikke mere.
   - {limit} Er der intet andet at lave imens, så vent med wait_agent (timeout_ms 600000). Svaret kommer af sig selv.
 """
 
@@ -3893,7 +3896,7 @@ def subagent_txt(task, cloud):
     """How the worker may use dsh's subagents. Not in a model test (no base): the prompts there must stay the same."""
     if WORKER != "dsh" or not task.get("base"):
         return ""
-    return SUBAGENT_TXT.replace("{limit}", f"Højst {SUBAGENTS_CLOUD} ad gangen." if cloud
+    return SUBAGENT_TXT.replace("{files}", str(SUBAGENT_FILES)).replace("{limit}", f"Højst {SUBAGENTS_CLOUD} ad gangen." if cloud
                                 else "Kun én ad gangen: I deler det samme grafikkort.")
 
 

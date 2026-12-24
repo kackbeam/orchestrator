@@ -140,7 +140,10 @@ class Setup(unittest.TestCase):
             local, cloud = (o.subagent_txt({"id": "M1.T1", "base": "abc"}, c) for c in (False, True))
         self.assertIn("Kun én ad gangen", local)
         self.assertIn(f"Højst {o.SUBAGENTS_CLOUD} ad gangen", cloud)
-        self.assertNotIn("{limit}", local + cloud)
+        self.assertNotIn("{", local + cloud)
+        self.assertIn(f"mere end ca. {o.SUBAGENT_FILES} filer", local)
+        self.assertIn("SKAL du sende en", local)
+        self.assertIn("En hjælper må ALDRIG køre opgavens test eller koer_test.py", cloud)
         with mock.patch.object(o, "WORKER", "claude"):
             self.assertEqual(o.subagent_txt({"id": "M1.T1", "base": "abc"}, False), "")
 
