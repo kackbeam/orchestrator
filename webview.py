@@ -5356,7 +5356,7 @@ function lline(line, mode, id){   // one text line in the current section
   return lrow("k-say", "", ic, esc(line), id);
 }
 let liveTps = 0;   // tok/s of the worker's last model call, from the live file
-let lturn = null, lthk = null, lphase = "idle", lt0 = "", lstat = {}, lwait0 = null;   // lwait0: when the tool started   // current call's card / thinking group
+let lturn = null, lthk = null, lphase = "idle", lt0 = "", lstat = {}, lwait0 = null, lcalls = true;   // lwait0: when the tool started; lcalls: the call asked for a tool   // current call's card / thinking group
 function lcount(){   // the tool count and newest tool call in the current card's header; run at every insert, so a card
   if (!lturn || !lturn.isConnected) return;   // still gets them when the next one starts in the same chunk of text
   const t = lturn.parentElement, n = lturn.querySelectorAll(".k-tool").length;
@@ -5410,10 +5410,18 @@ function lnow(){
 }
 setInterval(() => { if (pane === "live") lnow(); }, 1000);
 let hsub = "";
-function hlog(){   // what the orchestrator itself is doing, from its newest log lines
+function hlog(){   // what the orchestrator itself is doing, from its newest log lines: [phase, label, tip, text]
+  let gate = "";   // the newest result while a milestone's tests run again after its documentation
   for (let i = logLines.length - 1; i >= 0 && i > logLines.length - 200; i--) {
     const l = logLines[i];
     if (/worker arbejder \.\.\./.test(l)) continue;   // heartbeats say nothing about what it is doing
+    const g = l.match(/^\[[\d:]+\]\s+gate (M\d+\.T\d+): (bestået|FEJLEDE)/);
+    if (g) { gate = gate || `Senest: ${g[1]} ${g[2].toLowerCase()}`; continue; }
+    if (/kører milepælens gate igen/.test(l)) {
+      const t0 = hms(l), d = new Date(), el = (d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds() - t0 + 86400) % 86400;
+      return ["test", `🧪 tester milepælen · ⏱ ${mmss(el)}`, "Milepælens tests køres igen, efter at dokumentationen er skrevet", gate || "Kører milepælens tests igen"]; }
+    if (/milepælens gate er stadig grøn|milepæl dokumenteret/.test(l)) return null;
+    if (/Giver workeren karakter/.test(l)) return ["plan", "⭐ bedømmer workeren", "", "Giver workeren karakter for milepælen"];
     if (/⇄ testen (bestod|fejlede|afbrudt)|▸ |» |▶ |modelkald|✔ .* bestået/.test(l)) return null;
     if (/⇄ worker bad om testkørsel/.test(l)) return ["test", "🧪 tester uden sandkasse", l.replace(/^\[[\d:]+\]\s*⇄\s*/, "")];
     if (/^\[[\d:]+\]\s+test: /.test(l)) return ["test", "🧪 kører testen", l.replace(/^\[[\d:]+\]\s+test:\s*/, "")];
@@ -5526,7 +5534,7 @@ function hnow(){
     act = /workeren venter/.test(xt.label) ? "Workeren venter på testen" : "Kører opgavens test";   // short: a phone cuts the rest
   }
   else if (xpDone()) { const r = xpDone(); ph = "test"; label = r.ok ? "✔ Test bestod" : "✘ Test fejlede"; act = "Test uden for sandkassen er slut"; }
-  else if (lg && lphase === "idle") { [ph, label, tip] = lg; act = ph === "test" ? "Tester uden for sandkassen" : "Planlægger næste skridt"; }
+  else if (lg && lphase === "idle") { [ph, label, tip] = lg; act = lg[3] || (ph === "test" ? "Tester uden for sandkassen" : "Planlægger næste skridt"); }
   else {
     ph = lphase; label = (lagent ? `🧩 subagent ${lagent}: ` : "") + (LPH[lphase] || "⏳ venter");
     const lt = [...document.querySelectorAll("#lact .k-tool .tx")].pop();
@@ -6118,7 +6126,7 @@ function liveFeed(text, reset){
       if (!m) { const w = /⚠ \[proxy\]|\[proxy[:\]]/.test(line) ? "act" : lmode; buf[w] += lline(line, w); continue; }
       if (m === "--- tænker ---") { lmode = "think"; lphase = "think"; continue; }
       if (m === "--- skriver ---") { lmode = "act"; lsay = true; lphase = "say"; continue; }
-      if (m === "--- værktøjskald ---") { lmode = "act"; lphase = "tool"; continue; }
+      if (m === "--- værktøjskald ---") { lmode = "act"; lphase = "tool"; lcalls = true; continue; }
       if ((mm = m.match(/^={5} modelkald #(\d+) kl\. ([\d:]+)\s*(?:\((.*?)\))?\s*={5}$/))) {
         flush(); lgrpN();
         const tb = $("#lthink"), ag = (mm[3] || "").match(/^🧩 subagent ([^\s:]+): (.*) · (prompt [^·]*)$/u);
@@ -6136,7 +6144,7 @@ function liveFeed(text, reset){
         const box = $("#lact"); box.querySelectorAll(".turn.on").forEach(t => { t.classList.remove("on"); const e = t.querySelector(".el"); if (e) e.textContent = ""; });
         box.insertAdjacentHTML("beforeend", `<div class="turn on${ag ? " agent" : ""}" data-n="${mm[1]}" data-t="${esc(mm[2])}" data-tools="0"><div class="th"><span>${who}</span><b>${ag ? "subagent" : "modelkald"} #${mm[1]}</b>` +
           `${about}<span class="t">${esc(mm[2])}</span><span class="el"></span><span class="sm">${esc((ag ? ag[3] : mm[3] || "").replace(/^prompt\s*/, "prompt "))}</span></div><div class="tb"></div></div>`);
-        lturn = box.lastElementChild.querySelector(".tb"); lt0 = mm[2]; lphase = "prompt"; lwait0 = null;
+        lturn = box.lastElementChild.querySelector(".tb"); lt0 = mm[2]; lphase = "prompt"; lwait0 = null; lcalls = false;
         while (box.childElementCount > 400) box.firstElementChild.remove();
         lmode = "act"; continue; }
       if ((mm = m.match(/^={5} slut:?\s*(.*?)\s*={5}$/))) {
@@ -6147,7 +6155,9 @@ function liveFeed(text, reset){
         if (lturn) { const t = lturn.parentElement; t.classList.remove("on"); const e = t.querySelector(".el"); if (e) e.textContent = ""; }
         { const t0 = hms(lt0), dm = (mm[1].match(/på ([\d.]+) min/) || [])[1];   // the tool starts when the call ends
           lwait0 = t0 == null ? null : (t0 + Math.round(+(dm || 0) * 60)) % 86400; }
-        lmode = "act"; lphase = "wait"; lagent = ""; continue; }
+        // a call that asked for no tool was the last word (the planner, a review, the worker's result): nothing runs after it.
+        // When a subagent has answered, the worker itself still waits for its tool.
+        lmode = "act"; lphase = lcalls || lagent ? "wait" : "idle"; lagent = ""; continue; }
       if (/^#{5}/.test(m)) { flush(); lgrpN(); lturn = null; lthk = null; lphase = "idle"; lt0 = "";
         continue; }   // the "Live:" line right after it names the task
       if (/^Live: /.test(m)) {

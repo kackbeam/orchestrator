@@ -16,7 +16,7 @@ class ToolMarkTest(unittest.TestCase):
         parts = [re.search(rf"^{start}.*?^{end}", page, re.S | re.M)[0] for start, end in (
             ("const TOOLICON", r"  subagent:[^\n]*"), (r"function toolName\(", ""), ("const WAITS_ON", r"let logWait[^\n]*"), (r"function reTool\(", "}"), (r"function kind\(", "}"),
             (r"function toolCls\(", "}"), ("const HDOC", r"function hdoing\(.*?^}"),
-            (r"function hms\(", ""), (r"function xpTest\(", "}"), (r"function waitsFor\(", "}"))]
+            (r"function hms\(", ""), (r"function mmss\(", ""), (r"function hlog\(", "}"), (r"function xpTest\(", "}"), (r"function waitsFor\(", "}"))]
         code = "let logLines = [];\n" + "\n".join(parts) + f"\nconsole.log(JSON.stringify({json.dumps(values)}.map(v => {expression})));"
         r = subprocess.run([NODE, "-"], input=code, capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -71,6 +71,20 @@ class ToolMarkTest(unittest.TestCase):
         started, done = "🧩 subagent agent-1 startet: find x", "🧩 subagent agent-1 færdig (0:42 min): svaret"
         self.assertEqual(self.header(started, wait), [False, "Venter på sin subagent"])
         self.assertEqual(self.header(started, done, wait), [False, "Venter på et baggrundsjob"])
+
+    def test_the_milestones_own_tests_are_not_a_tool(self):
+        """After the documentation no worker is at it: the orchestrator runs the milestone's tests again."""
+        hlog = lambda *steps: self.js("(logLines = v, hlog())", [f"[23:44:{i:02}] {x}" for i, x in enumerate(steps)])[0]
+        docs, again = "Dokumenterer milepælen ...", "  kører milepælens gate igen efter dokumentationen ..."
+        self.assertEqual(hlog(docs)[0], "plan")
+        self.assertEqual((hlog(docs, again)[0], hlog(docs, again)[3]), ("test", "Kører milepælens tests igen"))
+        r = hlog(docs, again, "  gate M15.T1: bestået", "  gate M15.T3: bestået")
+        self.assertIn("tester milepælen", r[1])
+        self.assertEqual(r[3], "Senest: M15.T3 bestået")
+        green = ("  gate M15.T3: bestået", "  ✔ milepælens gate er stadig grøn efter dokumentationen")
+        self.assertIsNone(hlog(docs, again, *green))
+        self.assertEqual(hlog(docs, again, *green, "✔ milepæl dokumenteret og committet", "Giver workeren karakter for milepælen ...")[3],
+                         "Giver workeren karakter for milepælen")
 
     def waits(self, *lines):
         """What a pause of 300 s after these log lines says."""
