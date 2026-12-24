@@ -203,9 +203,15 @@ class Setup(unittest.TestCase):
         self.assertNotIn("{", local + cloud)
         self.assertIn(f"mere end ca. {o.SUBAGENT_FILES} filer", local)
         self.assertIn("SKAL du sende en", local)
+        self.assertIn("ud over dem, opgaven nævner", local)
         self.assertIn("En hjælper må ALDRIG køre opgavens test eller koer_test.py", cloud)
         with mock.patch.object(o, "WORKER", "claude"):
             self.assertEqual(o.subagent_txt({"id": "M1.T1", "base": "abc"}, False), "")
+
+    def test_large_files_are_read_in_parts(self):
+        self.assertIn(f"over ca. {o.BIG_FILE_LINES} linjer", o.BIG_FILE_TXT)
+        self.assertIn(f'"limit": {o.BIG_FILE_LINES}', o.BIG_FILE_TXT)
+        self.assertNotIn("{", o.BIG_FILE_TXT)
 
     def test_overlay(self):
         self.assertEqual(o.subagent_patch(False), "\n- id: subagent\n  config:\n    maxActiveSubagents: 1\n")

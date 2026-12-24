@@ -91,7 +91,7 @@ flowchart TD
    instructions (**🧭 Stående instrukser** under ⚙ › Kørsel, saved in `.orch/USER_NOTE.txt`) are
    included every time.
 2. **Approval.** You answer yes, stop, or write corrections, and it plans again.
-3. **Execution.** Each task runs in a new worker session with an empty context. With the dsh worker, the worker can send a helper subagent with its own empty context to look something up in many files; its model calls show in Log and Live with 🧩, and at most one runs at a time locally (up to three in the cloud). A worker that has read 8 files itself without a helper gets one reminder while it works.
+3. **Execution.** Each task runs in a new worker session with an empty context. With the dsh worker, the worker can send a helper subagent with its own empty context to look something up in many files; its model calls show in Log and Live with 🧩, and at most one runs at a time locally (up to three in the cloud). A worker that has read 8 files the task does not name, without a helper, gets one reminder while it works. It is also told to search large files first and read only the lines it needs.
 4. **Test.** The orchestrator runs the test itself. If it passes, the changes are reviewed
    and committed.
 5. **Failure.** The worker gets a new attempt with the test failure. If it fails again, a

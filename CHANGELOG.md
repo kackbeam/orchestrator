@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **The reminder about subagents comes only when it fits.** It also counted the files that the task itself names, and the worker
+  has to read those to change them. In one night it came five times, and the worker ignored it every time. Now only files the
+  task does not name count.
+- **The dsh worker reads large files in parts.** It read several of them whole at once, dsh then removed most of the text from the
+  context again, and the worker had to read it once more. The prompt now says: above about 400 lines, search first and read only
+  those lines.
 - **The log says that the worker waits for a test.** It said "worker arbejder … mellem modelkald" while the test ran. Now the
   order says how long the test may take, and a line each minute says how long the worker has waited for the test or its review.
 - **A subagent cannot run the task's test.** The rule in the prompt was not enough: five of the first seven were sent to run

@@ -13,7 +13,7 @@ Usage:
   python orchestrator.py notify            # opsæt/test push-beskeder til telefonen (ntfy)
   python orchestrator.py web    <project>   # webside til telefonen (starter også selv med 'run')
 """
-import base64, argparse, datetime, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, urllib.error, urllib.request
+import base64, argparse, datetime, fnmatch, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, urllib.error, urllib.request
 from pathlib import Path
 import urllib.parse
 import attempt_notes, craft_proxy, report_review, strata_server
@@ -3927,9 +3927,9 @@ SUBAGENTS_LOCAL, SUBAGENTS_CLOUD = 1, 3   # how many at a time; a local model an
 SUBAGENT_FILES = 8   # "you may" was as good as never followed (1 of 4 attempts, and that one only to run the test)
 SUBAGENT_TXT = """
 SUBAGENT: med værktøjet "subagent" sender du en hjælper af sted med sin egen, tomme kontekst. Du må altid bruge den.
-  Skal du læse mere end ca. {files} filer, eller en meget lang fil eller log, for at forstå noget, SKAL du sende en
-  hjælper først: hvor noget bruges, hvordan en del af koden hænger sammen, eller hvad loggen viser. Så fylder
-  læsningen ikke i din kontekst. Læs derefter selv kun de steder, hjælperen peger på, og de filer, du skal rette.
+  Skal du læse mere end ca. {files} filer ud over dem, opgaven nævner, for at forstå noget, eller ved du ikke, hvor i
+  en meget lang fil eller log svaret står, SKAL du sende en hjælper først: hvor noget bruges, hvordan en del af koden
+  hænger sammen, eller hvad loggen viser. Så fylder læsningen ikke i din kontekst. Læs derefter selv kun de steder, hjælperen peger på, og de filer, du skal rette.
   - Den kender ikke opgaven. Skriv i "prompt", hvad den skal finde, og hvor den skal lede; at den kun må læse og søge
     og ikke ændre filer; og at den skal svare kort med stier og linjenumre. Skriv 3-5 ord i "description".
   - Slå små ting op selv. Ret selv koden.
@@ -3938,12 +3938,20 @@ SUBAGENT: med værktøjet "subagent" sender du en hjælper af sted med sin egen,
   - {limit} Er der intet andet at lave imens, så vent med wait_agent (timeout_ms 600000).
   - Svaret kommer af sig selv som en besked fra hjælperen. Den er ikke et baggrundsjob: job_output kender den ikke, og en
     fejl derfra betyder ikke, at hjælperen er væk.
-  - Har du læst {files} filer uden en hjælper, minder orchestratoren dig om det undervejs.
+  - Har du læst {files} filer, som opgaven ikke nævner, uden en hjælper, minder orchestratoren dig om det undervejs.
+"""
+BIG_FILE_LINES = 400   # read takes 2000 lines when no limit is given
+BIG_FILE_TXT = f"""
+STORE FILER: læs ikke en fil på over ca. {BIG_FILE_LINES} linjer fra en ende af, heller ikke når opgaven nævner den. Find først
+  stedet med grep, og læs så kun de linjer med read og både "offset" og "limit". Uden "limit" får du op til 2000 linjer.
+  Kender du ikke filens længde, så begynd med "limit": {BIG_FILE_LINES}.
+  Læser du flere store filer på én gang, bliver din kontekst fyldt, det læste bliver fjernet igen, og du må læse det om.
+  Skal du skrive nederst i en lang fil, så læs kun slutningen af den.
 """
 HELPER_TIP_STEPS = 3   # the reminder goes with the model calls of this many steps; the first may be under way already
-HELPER_TIP = """[PÅMINDELSE FRA ORCHESTRATOREN {code}: du har nu selv læst {n} forskellige filer uden en hjælper. Skal du
-undersøge flere filer for at forstå noget, så send en hjælper med værktøjet "subagent" nu, og skriv i "prompt", hvad den
-skal finde, og hvor. Den må kun læse og søge, og den må ikke køre testen. Ved du allerede nok til at skrive løsningen, så
+HELPER_TIP = """[PÅMINDELSE FRA ORCHESTRATOREN {code}: du har nu selv læst {n} forskellige filer, som opgaven
+ikke nævner, uden en hjælper. Skal du undersøge flere filer for at forstå noget, så send en hjælper med værktøjet
+"subagent" nu, og skriv i "prompt", hvad den skal finde, og hvor. Den må kun læse og søge, og den må ikke køre testen. Ved du allerede nok til at skrive løsningen, så
 fortsæt uden hjælper, og svar ikke på denne påmindelse.]"""
 
 
@@ -3962,9 +3970,21 @@ def subagent_txt(task, cloud):
                                 else "Kun én ad gangen: I deler det samme grafikkort.")
 
 
+def named_in_task(task, path):
+    """Whether the task itself points at the file (an absolute path): in its list of files, or by name in its text."""
+    root = norm_path(str(LOOP_STATE.proj)).rstrip("/") + "/" if LOOP_STATE else ""
+    path = norm_path(path).removeprefix(root)
+    for f in (norm_path(str(x)).removeprefix(root).rstrip("/") for x in (task or {}).get("files") or []):
+        if f and (path == f or path.startswith(f + "/") or fnmatch.fnmatchcase(path, f)):
+            return True
+    text = " ".join(str((task or {}).get(k) or "") for k in ("title", "prompt", "done_when", "test")).lower()
+    return bool(re.search(rf"(?<![\w.-]){re.escape(path.rsplit('/', 1)[-1])}(?![\w-])", text))
+
+
 def helper_watch(final, name, args):
     """Remind a worker once in an attempt when it has read many files itself: the rule in the prompt alone was
-    not followed. final["helper_may"] is set when the prompt has that rule."""
+    not followed. Files the task points at do not count: the worker has to read those itself.
+    final["helper_may"] is set when the prompt has that rule."""
     if not final.get("helper_may"):
         return
     if name in ("subagent", "subagent_fork"):   # it knows how: no reminder in this attempt
@@ -3976,12 +3996,15 @@ def helper_watch(final, name, args):
         return
     files = final.setdefault("read_files", set())
     root = str(LOOP_STATE.proj) if LOOP_STATE else ""
-    files.add(os.path.normcase(os.path.normpath(os.path.join(root, path))))
+    path = os.path.normcase(os.path.normpath(os.path.join(root, path)))
+    if named_in_task(CURRENT_TASK, path):
+        return
+    files.add(path)
     if len(files) >= SUBAGENT_FILES:
         final["helper_told"] = True
         final["helper_left"] = HELPER_TIP_STEPS
         final["helper_tip"] = HELPER_TIP.replace("{code}", TIP_CODE).replace("{n}", str(len(files)))
-        say(f"    🧩 workeren har selv læst {len(files)} filer og bliver mindet om at bruge en hjælper")
+        say(f"    🧩 workeren har selv læst {len(files)} filer, opgaven ikke nævner, og bliver mindet om at bruge en hjælper")
 
 
 def helper_step(final):
@@ -4091,7 +4114,7 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
     if WORKER == "dsh" and task.get("base"):   # not in a model test: the prompts there must stay the same
         prompt += TIP_LIVE_TXT.replace("{code}", TIP_CODE)
     helper_txt = subagent_txt(task, WORKER == "dsh" and is_cloud(task))
-    prompt += helper_txt
+    prompt += helper_txt + (BIG_FILE_TXT if helper_txt else "")
     # the learned rules belong to the model, so they go in once it is chosen
     prompt += worker_lessons_block(CLOUD_MODEL if WORKER == "dsh" and is_cloud(task) else worker_model_name(), task)
     log(".prompt.txt").write_text(prompt, encoding="utf-8")
