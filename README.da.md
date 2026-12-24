@@ -65,7 +65,7 @@ Orchestratoren løser det ved at dele arbejdet op:
 
 ```mermaid
 flowchart TD
-    G[Målfil: mål.md] --> P[Planlægger<br/>DeepSeek / NVIDIA / Gemini / Claude / lokal]
+    G[Målfil: mål.md] --> P[Planlægger<br/>DeepSeek / NVIDIA / Gemini / OpenCode Go / Claude / lokal]
     P -->|én milepæl med 2-8 opgaver| A{Du godkender<br/>eller retter}
     A -->|rettelser| P
     A -->|ja| W[Worker<br/>dsh, Hermes eller Claude, frisk kontekst]
@@ -119,10 +119,10 @@ hvor du slap.
 | 🧪 **Testen afgør** | En opgave er først færdig, når orchestratorens egen kørsel af testen består. Har workeren lige bestået den via test-broen, og er intet ændret siden, genbruges kørslen. |
 | 🧪 **Kør en milepæls test igen** | På en milepæl med en bestået test kører kortet **🧪 Milepælens test** på Plan-fanen dens sidste beståede test (som regel den samlede gate) eller alle dens beståede tests igen, uden for sandkassen. Det viser hver tests resultat og udskrift og de filer, testen ændrede uden at committe, og kan stoppes. En kørsel, der startes imens, venter på testen. |
 | 🔁 **Nye forsøg og eskalering** | Efter 2 lokale fejl kan cloud-workeren tage over og bygge videre på ændringerne. Er Claude Code installeret, kan Claude også tage over (standard efter 3 fejl, vælges under ⚙). Et nyt forsøg får en overlevering lavet ud fra det forrige forsøgs log (filer rettet og læst, sidste kommandoer, sidste ord og hvad der ligger ucommittet), uden et modelkald. |
-| ☁️ **Lokal, sky eller blandet** | Model i Ollama eller [Strata](#strata-som-lokal-worker) lokalt, DeepSeek i skyen, NVIDIA NIM eller Google Gemini som cloud-worker eller planlægger, eller kun sky (`--cloud-only`). Er NVIDIA eller Gemini nede, skifter cloud-workeren selv til DeepSeek resten af kørslen. Lader en cloud-model workeren vente et minut eller mere flere kald i træk, flyttes opgaven til en anden gratis cloud-model, derefter lokal Strata og først til sidst betalt DeepSeek. Et cloud-kald, der ikke giver noget nyt i 5 minutter, startes igen; sker det to gange i træk, flyttes opgaven til en anden model på samme måde. Er en cloud-models kvote brugt op (HTTP 429), flyttes opgaven på samme måde til en anden model fra puljen, ellers DeepSeek, og forsøget tæller ikke med. |
+| ☁️ **Lokal, sky eller blandet** | Model i Ollama eller [Strata](#strata-som-lokal-worker) lokalt, DeepSeek i skyen, NVIDIA NIM, Google Gemini eller OpenCode Go som cloud-worker eller planlægger, eller kun sky (`--cloud-only`). Er NVIDIA, Gemini eller OpenCode Go nede (eller er Go-loftet nået), skifter cloud-workeren selv til DeepSeek resten af kørslen; en OpenCode Go-planlægger lader også DeepSeek planlægge, mens loftet er nået. Lader en cloud-model workeren vente et minut eller mere flere kald i træk, flyttes opgaven til en anden model uden ekstra pris, derefter lokal Strata og først til sidst betalt DeepSeek. Et cloud-kald, der ikke giver noget nyt i 5 minutter, startes igen; sker det to gange i træk, flyttes opgaven til en anden model på samme måde. Er en cloud-models kvote brugt op (HTTP 429), flyttes opgaven på samme måde til en anden model fra puljen, ellers DeepSeek, og forsøget tæller ikke med. |
 | 🟠 **Claude Code som worker** | Vælg Claude (Opus eller Haiku) som worker til alle opgaver: den kører på dit Claude-abonnement uden API-pris. DeepSeek bruges så kun til reviews. Er abonnementets grænse nået, venter kørslen; mangler login, spørger den. |
 | 🕵️ **Snyd-vagt** | Stopper, hvis testfiler ændres uden lov, en test slettes (også en, opgaven selv nævner) eller omdøbes væk, slås fra eller mister alle sine tjek, eller der dukker diagnose- og mock-kode op. En dommer afgør selv de klare sager: modellen, der er valgt til vagten, ellers planlæggeren (eller Claude når planlæggeren er lokal); en lokal dommer kan kun anbefale. Den committer eller sender ændringen tilbage uden at vente på dig og spørger dig ved tvivl. |
-| 🔍 **Review** | Nye tests gennemgås, så snart de består, mens workeren stadig har opgaven i hovedet, af DeepSeek (med en DeepSeek-model for sig, hvis den er valgt), Claude, NVIDIA, Gemini eller en lokal model. Et fund, workeren ikke har løst, sendes tilbage én gang til; nye fund venter så på milepæls-reviewet. Test- og fejl-reviewene får brugerens beskeder til workeren at vide. I reverse engineering-projekter gennemgås analyserapporterne også mod koden (til i nye projekter). En model gennemgår også hver færdig milepæl (DeepSeek som standard) og en worker, der går i ring. Hver review-opgave kan få sin egen model, valgt under ⚙ → Kontrol eller ved at klikke på dens linje i toppen: milepæl, fejlet test (også når workeren går i ring), worker-karakter og vagtens dommer. Uden et valg er alt som før. Et fund tæller kun som vigtigt, hvis det beskriver, hvornår fejlen sker; milepæls-reviewet får også de ændrede filer i fuld længde, så vidt der er plads. |
+| 🔍 **Review** | Nye tests gennemgås, så snart de består, mens workeren stadig har opgaven i hovedet, af DeepSeek (med en DeepSeek-model for sig, hvis den er valgt), Claude, NVIDIA, Gemini, OpenCode Go eller en lokal model. Et fund, workeren ikke har løst, sendes tilbage én gang til; nye fund venter så på milepæls-reviewet. Test- og fejl-reviewene får brugerens beskeder til workeren at vide. I reverse engineering-projekter gennemgås analyserapporterne også mod koden (til i nye projekter). En model gennemgår også hver færdig milepæl (DeepSeek som standard) og en worker, der går i ring. Hver review-opgave kan få sin egen model, valgt under ⚙ → Kontrol eller ved at klikke på dens linje i toppen: milepæl, fejlet test (også når workeren går i ring), worker-karakter og vagtens dommer. Uden et valg er alt som før. Et fund tæller kun som vigtigt, hvis det beskriver, hvornår fejlen sker; milepæls-reviewet får også de ændrede filer i fuld længde, så vidt der er plads. |
 | 🔧 **Nyt arbejde eller reparation** | Plan-fanen viser, hvor meget af tiden der gik til nyt arbejde, og hvor meget til at reparere tidligere arbejde. Efter to reparationsmilepæle i træk får planlæggeren besked på at flytte målet fremad, og du bliver advaret, hvis den ikke gør det. |
 | ⭐ **Worker-karakter** | Efter hver milepæl får worker-modellen et kort review og en karakter fra 1 til 10, vist på Plan-fanen med tallene bag, i spørgsmålet når milepælen er færdig, og under ⚙ (modeller i praksis) med hver milepæls karakter og review i en liste, der kan foldes ud. Claude bedømmer som standard (`ORCH_WORKER_SCORE`, eller under ⚙); en anden model kan vælges til karakteren, og et projekt, der kun kører lokalt, får en karakter regnet ud fra tallene, medmindre en lokal dommer er valgt. Dommeren ser hele workerens resumé og får at vide, når ingen har reviewet arbejdet; karakterer uden review holdes adskilt fra dem med i gennemsnittet, og en beregnet karakter tæller kun for en model, ingen dommer har bedømt. Modellens gennemsnit på tværs af alle projekter vises ved den i worker-listerne. Fanen **⭐ Reviews** viser hver models karakterer med hvert review på tværs af alle projekter, nyeste først, filtreret efter model, projekt eller karakterer under 6. |
 | 🎓 **Lærte regler** | Når test-reviewet, eller rapport-reviewet i reverse engineering-projekter, bliver ved med at sende worker-modellens opgaver tilbage for den samme slags fejl (mindst tre opgaver fra to milepæle), eller den samme svaghed går igen i modellens review i mindst to milepæle, foreslås en kort regel mod det. En regel må skærpe en af workerens faste regler, men aldrig lempe en; en regel, der nævner en fil, et navn, en milepæl eller et af projektets egne udtryk, eller bruger et eksempel fra et projekt, afvises. En regel kan begrænses til opgaver om reverse engineering eller firmware. Reglen bruges først, når du godkender den under 🎓 Lærte regler på Orchestrator-fanen, og følger så modellen i alle projekter, uanset kontekststørrelse eller placering (Ollama, Strata eller skyen). En regel fra test-reviewene viser, hvor mange opgaver der blev sendt tilbage før og efter den; den anden slags viser modellens gennemsnitskarakter før og efter, kun blandt milepæle af samme slags (med eller uden review). Slås fra under ⚙ → Kontrol; modeltesten bruger dem aldrig. |
@@ -165,11 +165,13 @@ hvor du slap.
   - DeepSeek API, med `DEEPSEEK_API_KEY` (standard; billig)
   - NVIDIA NIM, med `NVIDIA_API_KEY` (`--planner nvidia`; standard Nemotron 3.5 Super)
   - Google Gemini, med `GEMINI_API_KEY` (`--planner gemini`; standard Gemini 3.8 Flash). Har en gratis kvote med loft pr. minut og pr. dag
+  - OpenCode Go, med `OPENCODE_GO_API_KEY` (`--planner opencode`; standard `deepseek-v4.1-flash`). Det er et abonnement med loft pr. 5 timer, uge og måned; DeepSeek planlægger, når loftet er nået
   - Claude: Claude Code CLI (abonnement) først, ellers `ANTHROPIC_API_KEY`
   - en lokal model i Ollama eller Strata (`--planner local`; gratis, men svagere)
 - **Valgfrit:**
   - `NVIDIA_API_KEY` hvis cloud-workeren eller planlæggeren skal køre på NVIDIA NIM i stedet for DeepSeek
   - `GEMINI_API_KEY` hvis de skal køre på Google Gemini (lav nøglen i [Google AI Studio](https://aistudio.google.com/api-keys))
+  - `OPENCODE_GO_API_KEY` hvis de skal køre på OpenCode Go
   - Claude Code CLI (`claude`) hvis Claude skal være worker (`--worker claude`), lave test-review eller tage over ved eskalering
   - [Ollama](https://ollama.com) til lokale worker-modeller og billedmodellen
   - `opencv-python-headless` (pip), hvis workeren skal kunne se video med billedværktøjet
@@ -257,7 +259,7 @@ Der er et kort eksempel i [examples/mål-eksempel.md](examples/mål-eksempel.md)
 
 ```powershell
 python orchestrator.py init   <projekt> --goal-file mål.md [--offset N]
-python orchestrator.py run    <projekt> [--planner deepseek|nvidia|gemini|claude|local] [--worker dsh|hermes|claude] [--no-cloud | --cloud-only]
+python orchestrator.py run    <projekt> [--planner deepseek|nvidia|gemini|opencode|claude|local] [--worker dsh|hermes|claude] [--no-cloud | --cloud-only]
 python orchestrator.py status <projekt>
 python orchestrator.py pause  <projekt>
 python orchestrator.py svar   <projekt> <tekst>
@@ -266,8 +268,8 @@ python orchestrator.py live   <projekt>
 python orchestrator.py web    [<projekt>] [--port N] [--wait] [--stop]
 python orchestrator.py notify
 
-python bench.py planner --kind deepseek|claude|nvidia|gemini|local [--model M] [--cases quick|full]
-python bench.py worker  --kind cloud|nvidia|gemini|local [--model M] [--cases quick|full]
+python bench.py planner --kind deepseek|claude|nvidia|gemini|opencode|local [--model M] [--cases quick|full]
+python bench.py worker  --kind cloud|nvidia|gemini|opencode|local [--model M] [--cases quick|full]
 ```
 
 | Kommando | Gør |
@@ -351,7 +353,7 @@ viser alle projekter.
 - **Orchestrator:** workerens faste regler som de står, dine egne ekstra regler (gemmes med indstillingerne og føjes til hver worker-prompt fra næste forsøg), de lærte regler pr. worker-model (et forslag venter, til du godkender det med **✔ Brug**; du kan rette eller afvise det), billed- og videomodellen til alle projekter (**👁 Billeder og video**), worker-timeout, dagsbudget for DeepSeek, milepæls-, test- og rapport-review til/fra, højst antal ☁-opgaver pr. milepæl, cloud-worker (Til / Fra / Kun sky), worker-tænkning, hvornår Claude tager over som worker efter fejlede forsøg, en cloud-modelpulje, som orchestratoren vælger model fra pr. cloud-opgave, og prompten, som hvert worker-forsøg fik.
 - **Dokumentation:** et filtræ over projektets og orchestratorens Markdown-dokumentation og wiki-kopier med en læsevisning til hver fil (se [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#dokumentation)).
 - **👾 Crew:** profiler for de tre figurer, der spiller workerens subagenter – BitCruncher, J-Rod og Boo – med level, titel, tal og badges på tværs af alle projekter. Kun for sjov: intet ændrer, hvad en subagent gør, eller hvad den får at vide (se [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#crew)).
-- **⚙ Indstillinger:** cloud-worker, planlægger (DeepSeek, Claude, NVIDIA, Gemini eller lokal), Claude-model til planlæggeren, worker (dsh, Hermes eller Claude med Opus eller Haiku), modeller, planlæggerens og workerens tænkeniveau, reviews, karakteren til workeren, timeouts og dagsbudget. Planlæggeren og
+- **⚙ Indstillinger:** cloud-worker, planlægger (DeepSeek, Claude, NVIDIA, Gemini, OpenCode Go eller lokal), Claude-model til planlæggeren, worker (dsh, Hermes eller Claude med Opus eller Haiku), modeller, planlæggerens og workerens tænkeniveau, reviews, karakteren til workeren, timeouts og dagsbudget. Planlæggeren og
   workeren kan også vælges med de to knapper øverst, mens et projekt kører, og med de tre knapper
   øverst på ⚙ (planlægger, worker og sky), som åbner samme vælger; ugemte ændringer i formularen
   bliver stående. Forvalgene (Kun lokalt, Standard, Maks kvalitet) sætter også planlæggeren; Maks kvalitet sætter også Planlægger-tænkning og Worker-tænkning til Maks. Fanerne øverst deler dem i ⚙ Kørsel, 🧪 Modeller og test og 🖥 System (eller Alle). Ændringer
@@ -544,10 +546,10 @@ kort grund, aldrig kode.
 - **Hemmeligheder holdes ude af git:** `web-token.txt`, `notify.txt`, `projects.json` og alt
   under `.orch/logs/`.
 - **Cloud betyder deling.** I cloud-opgaver bliver projektets kode sendt til cloud-workeren
-  (DeepSeek, NVIDIA NIM eller Google Gemini); planlæggeren bruger en af de samme tre, og
-  reviews bruger DeepSeek som standard (test- og rapport-reviewet, milepæls-reviewet,
-  fejl-reviewet, worker-karakteren og vagtens dommer kan hver få en anden valgt model:
-  Claude, NVIDIA, Gemini eller en lokal). På Geminis
+  (DeepSeek, NVIDIA NIM, Google Gemini eller OpenCode Go); planlæggeren bruger en af de samme
+  udbydere, og reviews bruger DeepSeek som standard (test- og rapport-reviewet,
+  milepæls-reviewet, fejl-reviewet, worker-karakteren og vagtens dommer kan hver få en anden
+  valgt model: Claude, NVIDIA, Gemini, OpenCode Go eller en lokal). På Geminis
   gratis kvote må Google bruge indholdet til at forbedre deres produkter. En ændring,
   snyd-vagten markerer, bliver også læst af dens dommer: den valgte dommer til vagten, ellers
   planlæggeren, eller Claude når planlæggeren er lokal. Brug `--no-cloud`, hvis koden ikke må
@@ -588,22 +590,24 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `DEEPSEEK_API_KEY` | | Nøgle til DeepSeek (planlægger, review og cloud-worker med DeepSeek) |
 | `NVIDIA_API_KEY` | | Nøgle til NVIDIA NIM (cloud-worker og `--planner nvidia`) |
 | `GEMINI_API_KEY` | | Nøgle til Google Gemini (cloud-worker og `--planner gemini`) |
+| `OPENCODE_GO_API_KEY` | | Nøgle til OpenCode Go (cloud-workeren, `--planner opencode` og test-reviewet) |
 | `ANTHROPIC_API_KEY` | | Nøgle til `--planner claude` og Claude-analyse |
 | `ORCH_DEEPSEEK_MODEL` | `deepseek-flash` | Planlæggerens model |
 | `ORCH_NVIDIA_PLANNER_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | Planlæggerens model med `--planner nvidia` |
 | `ORCH_GEMINI_PLANNER_MODEL` | `gemini-3.8-flash` | Planlæggerens model med `--planner gemini` |
+| `ORCH_OPENCODE_PLANNER_MODEL` | `deepseek-v4.1-flash` | Planlæggerens model med `--planner opencode` |
 | `ORCH_CLAUDE_MODEL` | | Planlæggerens model med `--planner claude`, Claude-analyse og Claude-worker ved eskalering (worker = dsh): `opus`, `sonnet` eller `haiku`. Tom = Claude Codes egen standard |
 | `ORCH_CLAUDE_WORKER_MODEL` | `opus` | Claude Code-modellen når `--worker claude`: `opus` eller `haiku` |
 | `ORCH_CLAUDE_ESCALATE_AFTER` | 3 | Efter så mange fejlede forsøg på én opgave kører næste forsøg på Claude Code (kun med worker = dsh, og hvis `claude` er installeret). `0` = aldrig |
-| `ORCH_CLOUD_PROVIDER` | `deepseek` | Cloud-workerens API: `deepseek`, `nvidia` (NVIDIA NIM) eller `gemini` (Google Gemini) |
-| `ORCH_NO_FALLBACK` | | `1`: cloud-workeren skifter ikke fra NVIDIA eller Gemini til DeepSeek, når de er nede, og en opgave bliver på en cloud-model, der er for langsom |
+| `ORCH_CLOUD_PROVIDER` | `deepseek` | Cloud-workerens API: `deepseek`, `nvidia` (NVIDIA NIM), `gemini` (Google Gemini) eller `opencode` (OpenCode Go) |
+| `ORCH_NO_FALLBACK` | | `1`: cloud-workeren skifter ikke fra NVIDIA, Gemini eller OpenCode Go til DeepSeek, når de er nede (eller Go-loftet er nået), en OpenCode Go-planlægger falder ikke tilbage til DeepSeek, og en opgave bliver på en cloud-model, der er for langsom |
 | `ORCH_SLOW_WAIT_S` | 60 | En cloud-model, der venter mindst så mange sekunder med sit første output fire kald i træk, er for langsom: opgaven flyttes til en anden model, og forsøget tæller ikke med. Det kan også være lokal Strata ved kun sky. `0` = aldrig |
 | `ORCH_STALL_S` | 300 | Et cloud-kald, der ikke har givet noget nyt i så mange sekunder, stoppes og spørges igen af live-proxyen; sker det to gange i træk, flyttes opgaven til en anden model. `0` = aldrig |
-| `ORCH_CLOUD_MODEL` | `deepseek-flash` | Cloud-workerens model (ved NVIDIA: `nvidia/nemotron-3.5-super-vl-120b-a12b`, ved Gemini: `gemini-3.8-flash`) |
+| `ORCH_CLOUD_MODEL` | `deepseek-flash` | Cloud-workerens model (ved NVIDIA: `nvidia/nemotron-3.5-super-vl-120b-a12b`, ved Gemini: `gemini-3.8-flash`, ved OpenCode Go: `deepseek-v4.1-flash`) |
 | `ORCH_CLOUD_ONLY` | | `1`: alle opgaver i skyen |
 | `ORCH_CLOUD_MAX` | 4 | ☁-opgaver pr. milepæl |
 | `ORCH_WORKER_EFFORT` | | Hvor meget workeren tænker: `off`, `low`, `medium`, `high`, `max` (⚙ → Worker-tænkning). Virker med lokale modeller (Ollama, Strata, Hermes), Claude og sky-modellerne. En model uden niveauet bruger sit nærmeste. Et lavere niveau gælder ikke svære opgaver, der sendes videre til skyen eller Claude. Tom = modellens egen standard. Det gamle navn `ORCH_CLOUD_EFFORT` virker stadig |
-| `ORCH_PLANNER_EFFORT` | | Hvor meget planlæggeren tænker, når den planlægger en milepæl: `off`, `low`, `medium`, `high`, `max` (⚙ → Planlægger-tænkning). Virker med DeepSeek, Claude, NVIDIA, Gemini og lokale modeller. En model uden niveauet bruger sit nærmeste, og afviser udbyderen det, planlægges der med modellens egen standard; 💭-mærket på modellisten viser, hvad hver model kan sættes til. Tom = modellens egen standard |
+| `ORCH_PLANNER_EFFORT` | | Hvor meget planlæggeren tænker, når den planlægger en milepæl: `off`, `low`, `medium`, `high`, `max` (⚙ → Planlægger-tænkning). Virker med DeepSeek, Claude, NVIDIA, Gemini, OpenCode Go og lokale modeller. En model uden niveauet bruger sit nærmeste, og afviser udbyderen det, planlægges der med modellens egen standard; 💭-mærket på modellisten viser, hvad hver model kan sættes til. Tom = modellens egen standard |
 | `ORCH_WORKER_TIMEOUT_MIN` | 150 / 90 | Maks. minutter pr. worker-forsøg (dsh/hermes). En dsh-worker, der er ved at skrive, når tiden er gået, får en tredjedel mere, mindst 10 minutter, én gang pr. forsøg |
 | `ORCH_LOOP_ABORT` | 8 | Stopper workeren, når den kalder det samme værktøj med de samme argumenter så mange gange i træk, eller skifter frem og tilbage mellem de samme to kald i så mange runder. Et tip fra vagten får først nogle kald til at virke; det dobbelte af grænsen stopper altid, og gentagen venten på et baggrundsjob (`job_output`, `wait_agent`) stopper først ved fem gange grænsen, og kun når den samme venten også har varet mindst 30 minutter. `0` = aldrig |
 | `ORCH_LOOP_REVIEWS` | 2 | Reviews, når workeren går i ring, pr. forsøg (fejl-revieweren, DeepSeek som standard) |
@@ -612,10 +616,11 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_SCOUT_MIN_KB` | 100 | Hvor mange KB tekst opgavens filer skal fylde, før hjælperen sendes ud |
 | `ORCH_REVIEW_REPORTS` | 0 | `1` slår review af analyserapporterne i reverse engineering-projekter til (til i nye reverse engineering-projekter, der må bruge skyen) |
 | `ORCH_CRAFT_ANYTHING` | 0 | `1` giver workeren Craft Anythings læseværktøjer til programmer (til i nye reverse engineering-projekter, ikke for Amiga-programmer) |
-| `ORCH_TEST_REVIEWER` | `deepseek` | Hvem der laver test- og rapport-review: `deepseek`, `claude`, `nvidia`, `gemini` eller `local` (Claude bruger dit abonnement og falder tilbage til DeepSeek, når den ikke svarer; lokal virker også med `--no-cloud`) |
+| `ORCH_TEST_REVIEWER` | `deepseek` | Hvem der laver test- og rapport-review: `deepseek`, `claude`, `nvidia`, `gemini`, `opencode` eller `local` (Claude bruger dit abonnement og falder tilbage til DeepSeek, når den ikke svarer; lokal virker også med `--no-cloud`) |
 | `ORCH_TEST_REVIEW_DEEPSEEK_MODEL` | | DeepSeek-modellen, når DeepSeek laver test-reviewet; tom = samme som planlæggerens DeepSeek-model |
 | `ORCH_TEST_REVIEW_NVIDIA_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | Modellen, når NVIDIA laver test-reviewet |
 | `ORCH_TEST_REVIEW_GEMINI_MODEL` | `gemini-3.8-flash` | Modellen, når Gemini laver test-reviewet |
+| `ORCH_TEST_REVIEW_OPENCODE_MODEL` | `deepseek-v4.1-flash` | Modellen, når OpenCode Go laver test-reviewet |
 | `ORCH_TEST_REVIEW_LOCAL_MODEL` | `qwen4-35b-64k:latest` | Ollama-modellen, når en lokal model laver test-reviewet |
 | `ORCH_TEST_REVIEW_CLAUDE_MODEL` | `sonnet` | Claude-modellen, når Claude laver test-reviewet: `opus`, `sonnet` eller `haiku` |
 | `ORCH_STRATA_PORT` | `8090` | Porten, Strata svarer på |
@@ -644,7 +649,8 @@ Med DeepSeek er det billigt:
 
 En hel milepæl, hvor alle opgaver kører i skyen, koster typisk mellem $0,20 og $1.
 Prisen vises efter hvert kald og logges i `.orch/logs/cloud-usage.jsonl`. Med NVIDIA NIM
-som cloud-worker står der gratis i loggen, og med Gemini pris ukendt; totalen i loggen tæller
+som cloud-worker står der gratis i loggen, med OpenCode Go på Go-abonnementet (kaldene tæller
+mod dets loft pr. 5 timer, uge og måned), og med Gemini pris ukendt; totalen i loggen tæller
 kun DeepSeek. Er der sat betaling op for Gemini-nøglens projekt,
 tager Google penge for kaldene; se forbruget i Google AI Studio.
 
