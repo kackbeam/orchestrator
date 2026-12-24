@@ -90,7 +90,7 @@ flowchart TD
    instrukser (**🧭 Stående instrukser** under ⚙ › Kørsel, gemt i `.orch/USER_NOTE.txt`) kommer
    med hver gang.
 2. **Godkendelse.** Du svarer ja, stop eller skriver rettelser, og så planlægger den igen.
-3. **Udførelse.** Hver opgave kører i en ny worker-session med tom kontekst. Med dsh-workeren kan workeren sende en hjælper-subagent af sted med sin egen, tomme kontekst til at lede i mange filer; dens kald vises i Log og Live med 🧩, og der kører højst én ad gangen lokalt (op til tre i skyen). Har workeren uden en hjælper læst 8 filer, som opgaven ikke nævner, får den én påmindelse, mens den arbejder. Den får også besked på at søge i store filer først og kun læse de linjer, den skal bruge.
+3. **Udførelse.** Hver opgave kører i en ny worker-session med tom kontekst. Med dsh-workeren kan workeren sende en hjælper-subagent af sted med sin egen, tomme kontekst til at lede i mange filer; en hjælper kan kun læse og søge, uden shell og uden noget, der skriver. Dens kald vises i Log og Live med 🧩, og der kører højst én ad gangen lokalt (op til tre i skyen). Har workeren uden en hjælper læst 8 filer, som opgaven ikke nævner, får den én påmindelse, mens den arbejder. Den får også besked på at søge i store filer først og kun læse de linjer, den skal bruge.
 4. **Test.** Orchestratoren kører selv testen. Består den, bliver ændringerne gennemgået og
    committet.
 5. **Fejl.** Workeren får et nyt forsøg med testfejlen. Fejler den igen, kan en stærkere
