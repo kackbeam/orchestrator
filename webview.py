@@ -5202,6 +5202,7 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 .bent>summary::-webkit-details-marker{display:none} .bent>summary::before{content:none!important}
 .bent .rk{font-weight:700;color:var(--dim);text-align:center} .bent.r1 .rk{color:#f2c14e}
 .bent .nm{min-width:0} .bent .nm b{font-size:14px;overflow-wrap:anywhere} .bent .nm .ch{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.bpv{font-size:11.5px;font-weight:600;padding:1px 7px;border-radius:99px;background:#2c2540;color:#c9b6ff;white-space:nowrap}
 .bent .ch span{font-size:11.5px;padding:1px 7px;border-radius:99px;background:#262a31;color:#c9d1db}
 .bent .ch .bnow{background:#26364a;color:var(--blue)} .bent summary .bre.busy{color:var(--blue);border-color:#3b5f8a}
 .bent .ch .g{background:#1f3a29;color:var(--green)} .bent .ch .y{background:#3d3418;color:var(--amber)} .bent .ch .r{background:#3a2222;color:#ff9b9b}
@@ -6921,11 +6922,12 @@ async function qpOpen(kind){
     g("Claude Code (alle opgaver, dit abonnement)");
     for (const [k, n, t] of [["opus", "Opus", "stærkest"], ["haiku", "Haiku", "hurtigst"]])
       add("🟠 Claude · " + n, {worker: "claude", claude_worker_model: k}, onC && (st.claude_worker_model || "opus") === k, t);
-    g("Sky (alle opgaver)");
+    g("Sky · DeepSeek (alle opgaver)");
     add("☁ DeepSeek Flash", {worker: "dsh", cloud: "only", cloud_provider: "deepseek", cloud_model: ""}, cl === "only" && pr === "deepseek");
-    for (const m of nv) add("☁ " + niceModel(m), {worker: "dsh", cloud: "only", cloud_provider: "nvidia", cloud_model: m}, cl === "only" && pr === "nvidia" && cloudModelOf(st) === m, "NVIDIA");
-    for (const m of gm) add("☁ " + niceModel(m), {worker: "dsh", cloud: "only", cloud_provider: "gemini", cloud_model: m}, cl === "only" && pr === "gemini" && cloudModelOf(st) === m, "gratis kvote");
-    for (const m of go) add("☁ " + niceModel(m), {worker: "dsh", cloud: "only", cloud_provider: "opencode", cloud_model: m}, cl === "only" && pr === "opencode" && cloudModelOf(st) === m, "Go-abonnement");
+    for (const [k, n, ms] of [["opencode", "OpenCode Go (abonnement, alle opgaver)", go], ["nvidia", "NVIDIA (gratis, alle opgaver)", nv], ["gemini", "Google Gemini (gratis kvote, alle opgaver)", gm]]) {
+      if (ms.length) g("Sky · " + n);
+      for (const m of ms) add("☁ " + niceModel(m), {worker: "dsh", cloud: "only", cloud_provider: k, cloud_model: m}, cl === "only" && pr === k && cloudModelOf(st) === m);
+    }
     g("Lokal (dit grafikkort)");
     for (const m of (o.dsh || [])) add("🖥 " + niceModel(m), {cloud: "off", worker: "dsh", dsh_model: m}, cl === "off" && st.dsh_model === m);
     for (const m of (o.dsh || []).slice(0, 3)) add("🖥 " + niceModel(m) + " + sky ved fejl", {cloud: "auto", worker: "dsh", dsh_model: m}, cl === "auto" && st.dsh_model === m, "skyen tager over");
@@ -8809,14 +8811,18 @@ function bsortFn(a, b){
   if (bsort === "secs") return (a.secs || 1e9) - (b.secs || 1e9);
   return b.avg - a.avg;
 }
+const BPROV = {nvidia: "NVIDIA", gemini: "Google", opencode: "OpenCode Go", cloud: "DeepSeek", deepseek: "DeepSeek"};   // a test's kind -> who ran the model
+const withProv = m => m.name.replace(/^☁ /, "") + (m.prov ? ` (${m.prov})` : "");
 function benchAgg(type){
   const by = {};
   for (const e of (benchData && benchData.results || []).filter(x => x.type === type && (type !== "worker" || suiteOf(x) === bsuite))) {
     const k = e.kind === "local" ? "🖥 " + mDisp(e.model) : (e.kind === "claude" ? "🟠 Claude" + (e.model && e.model !== "claude" ? " · " + hcap(e.model) : "") : "☁ " + (e.model ? mDisp(e.model) : "DeepSeek"));
-    (by[k] = by[k] || {name: k, kind: e.kind, all: [], last: {}, stop: {}}).all.push(e);
-    if (e.stopped) { by[k].stop[e.case] = e; continue; }   // shown, but never replaces a real result
-    by[k].last[e.case] = e;   // the newest result per test task counts
-    delete by[k].stop[e.case];
+    const prov = BPROV[e.kind] || "", id = prov + "|" + k;   // the same model can be at two providers
+    const m = by[id] = by[id] || {name: k, prov, id, kind: e.kind, all: [], last: {}, stop: {}};
+    m.all.push(e);
+    if (e.stopped) { m.stop[e.case] = e; continue; }   // shown, but never replaces a real result
+    m.last[e.case] = e;   // the newest result per test task counts
+    delete m.stop[e.case];
   }
   return Object.values(by).map(m => {
     const L = Object.values(m.last).filter(e => !e.down), n = L.length, avg = n ? L.reduce((a, e) => a + (e.score || 0), 0) / n : 0;
@@ -8837,11 +8843,11 @@ function benchBest(type){
 }
 function benchCompareHtml(){
   const P = benchAgg("planner"), W = benchAgg("worker"), rows = {};
-  const key = n => n.replace(/^☁ /, "");
-  for (const m of P) (rows[key(m.name)] = rows[key(m.name)] || {name: key(m.name), kind: m.kind}).p = m;
-  for (const m of W) (rows[key(m.name)] = rows[key(m.name)] || {name: key(m.name), kind: m.kind}).w = m;
+  const row = m => rows[m.id] = rows[m.id] || {name: m.name.replace(/^☁ /, ""), prov: m.prov, kind: m.kind};
+  for (const m of P) row(m).p = m;
+  for (const m of W) row(m).w = m;
   for (const sp of (speedData && speedData.results) || []) {
-    const r = rows[mDisp(sp.model)]; if (r && sp.tps) r.tps = sp.tps;
+    const pv = {"DeepSeek (sky)": "DeepSeek", Gemini: "Google"}[sp.provider] || sp.provider, r = rows[pv + "|☁ " + mDisp(sp.model)]; if (r && sp.tps) r.tps = sp.tps;
   }
   const list = Object.values(rows);
   if (!list.length) return "";
@@ -8852,10 +8858,10 @@ function benchCompareHtml(){
   return `<details class="bq bcmp"><summary>📊 Sammenligning af alle testede modeller</summary>` +
     `<div class="bhint">Point fra modeltesten (nyeste resultat pr. opgave), tok/s fra hastighedstesten hvis den er kørt, ellers fra worker-testen. ★ = bedst i sin kategori.</div>` +
     `<div class="bcmpw"><table><thead><tr><th>Model</th><th>🧠 Planlægger</th><th>🛠 Worker</th><th>⚡ tok/s</th><th>⏱ pr. opgave</th></tr></thead><tbody>` +
-    list.map(r => `<tr><td>${r.kind === "local" || r.kind === "claude" ? "" : "☁ "}${esc(r.name)}${r.p && r.p === bp ? " ★🧠" : ""}${r.w && r.w === bw ? " ★🛠" : ""}</td>` +
+    list.map(r => `<tr><td>${r.kind === "local" || r.kind === "claude" ? "" : "☁ "}${esc(r.name)}${r.prov ? ` <small class="bpv">${esc(r.prov)}</small>` : ""}${r.p && r.p === bp ? " ★🧠" : ""}${r.w && r.w === bw ? " ★🛠" : ""}</td>` +
       `<td>${sc(r.p)}</td><td>${sc(r.w)}</td><td>${r.tps || (r.w && r.w.tps) ? Math.round(r.tps || r.w.tps) : "–"}</td><td>${t(r.w)}</td></tr>`).join("") +
     `</tbody></table></div>` +
-    (bp || bw ? `<div class="brow"><button type="button" id="bbest">✨ Brug de bedste</button><small>${bp ? "🧠 " + esc(key(bp.name)) : ""}${bp && bw ? " · " : ""}${bw ? "🛠 " + esc(key(bw.name)) : ""}</small></div>` : "") +
+    (bp || bw ? `<div class="brow"><button type="button" id="bbest">✨ Brug de bedste</button><small>${bp ? "🧠 " + esc(withProv(bp)) : ""}${bp && bw ? " · " : ""}${bw ? "🛠 " + esc(withProv(bw)) : ""}</small></div>` : "") +
     `</details>`;
 }
 function bestChanges(type, m){
@@ -8877,7 +8883,7 @@ async function benchApplyBest(){
   const bp = benchBest("planner"), bw = benchBest("worker");
   const ch = Object.assign({}, bp ? bestChanges("planner", bp) : {}, bw ? bestChanges("worker", bw) : {});
   if (!Object.keys(ch).length) { toast("Intet at ændre"); return; }
-  const what = [bp ? "planlægger: " + bp.name.replace(/^☁ /, "") : "", bw ? "worker: " + bw.name.replace(/^☁ /, "") : ""].filter(Boolean).join(" og ");
+  const what = [bp ? "planlægger: " + withProv(bp) : "", bw ? "worker: " + withProv(bw) : ""].filter(Boolean).join(" og ");
   if (!confirm("Sæt " + what + " i indstillingerne for dette projekt? Det gælder fra næste start af kørslen.")) return;
   try {
     const j = await post("/api/settings", {changes: ch});
@@ -9012,9 +9018,9 @@ function renderBench(){
       if (m.tps) ch.push(`<span title="${m.tpsOld ? "Gammel måling, hvor ventetid er regnet med" : "Tokens pr. sekund"}">⚡ ${Math.round(m.tps)} tok/s${m.tpsOld ? "*" : ""}</span>`);
       if (m.usd) ch.push(`<span>💰 $${m.usd.toFixed(3)}</span>`);
       if (rs) ch.unshift(`<span class="bnow">${rs}</span>`);
-      const key = benchType + ":" + m.name, top = m === ag[0];
+      const key = benchType + ":" + m.id, top = m === ag[0];
       return `<details class="bent${top ? " r1" : ""}" data-bk="${esc(key)}"${benchOpen[key] ? " open" : ""}><summary><span class="rk">${top ? "🏆" : ix + 1}</span>` +
-        `<span class="nm"><b>${esc(m.name)}</b><span class="ch">${ch.join("")}</span></span>` +
+        `<span class="nm"><b>${esc(m.name)}</b>${m.prov ? ` <small class="bpv" title="Udbyderen, som modellen blev testet hos">${esc(m.prov)}</small>` : ""}<span class="ch">${ch.join("")}</span></span>` +
         `<button type="button" class="bre${rs ? " busy" : ""}" data-rs="${esc(rs)}" data-bre="${encodeURIComponent(JSON.stringify({kind: m.all[0].kind || "", model: m.all[0].model || "", cases: "full"}))}" title="${rs ? esc(rs) : "Test igen (fuld test, sættes i køen)"}">` +
         `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-14.3 4.9"/><path d="M4 12a8 8 0 0 1 14.3-4.9"/><path d="M18.5 3v4.2h-4.2"/><path d="M5.5 21v-4.2h4.2"/></svg></button>` +
         `<span class="sc ${scCls(m.avg)}">${Math.round(m.avg)}<small>${m.n}/3 opgaver</small></span></summary>` +

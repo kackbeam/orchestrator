@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The model test says which provider ran the model.** Some models are at more than one provider, such as Kimi K3.1 Pro at NVIDIA and OpenCode Go.
+  Each result now shows it, also in the comparison of all models. The same model at two providers is two rows, where the results were put together before.
+- **OpenCode Go has its own heading when you choose worker.** Its models were far down one long list that never said "OpenCode". The list now has a
+  heading for each provider, as for the planner, and OpenCode Go comes right after DeepSeek.
 - **The model lists show what costs most.** When you choose planner, worker, cloud model or reviewer, the two OpenCode Go models that use least
   of the subscription are marked "billigst" and the two that use most "dyrest". It is ranked by how many calls the subscription lasts
   for, as each model has its own limit. DeepSeek's own models are marked "koster kredit". Point at a mark to see the token prices.
