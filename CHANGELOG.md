@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Your message to the worker is less in the way.** It goes with every model call of the task, because dsh does not keep it.
+  After the first three calls only the message itself is sent, and the worker is told not to mention it again; before, it
+  commented on the message in almost every call. The Live tab no longer calls a reminder from the orchestrator a message
+  from the user.
 - **The dsh worker is reminded of its subagents.** When it has read 8 different files itself without sending a helper, the
   orchestrator adds a short reminder to its next model calls, once in an attempt. The rule in the prompt alone was not
   followed. The log shows a 🧩 line when it happens.

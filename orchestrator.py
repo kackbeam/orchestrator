@@ -3727,6 +3727,8 @@ def last_review(st):
 # adds it to each model call (dsh only), so the worker sees it from its next step on.
 TIPS_FILE = None     # set in main
 ATTEMPT_TIPS = set() # tip ids already in the running attempt's prompt
+TIP_SHOWN = {}       # tip id -> how many model calls of this attempt had it
+TIP_FULL_CALLS = 3   # so many with the whole order; then only the message, or the model comments on it in every call
 TIP_CODE = ""        # new for each attempt and told in the prompt: text in a file cannot pretend to be the user
 TIP_ORDER = """Brugeren har selv skrevet til dig gennem orchestratoren, så en besked går forud for opgaven og "færdig når": siger
 den noget andet, så gør det, beskeden siger. Er to beskeder uenige, gælder den nyeste. REGLER (sandkassen, ingen commit,
@@ -3829,7 +3831,13 @@ def live_tip():
         return guard or None
     tips_mark_seen({x.get("id") for x in new})
     user, planner = tip_text(new, t["id"])
-    if user:
+    ids = [x.get("id") for x in new if x.get("by") != "planner"]
+    known = all(TIP_SHOWN.get(i, 0) >= TIP_FULL_CALLS for i in ids)
+    TIP_SHOWN.update({i: TIP_SHOWN.get(i, 0) + 1 for i in ids})
+    if user and known:   # the text itself must stay: dsh does not keep it, so the model has no other copy
+        guard += (f"\n\n[BESKED FRA BRUGEREN {TIP_CODE}: ingen ny besked, den gælder bare stadig. Følg den, men nævn den ikke "
+                  f"igen, heller ikke i dine tanker, medmindre du ikke kan følge den:\n{user}]")
+    elif user:
         guard += (f"\n\n[BESKED FRA BRUGEREN {TIP_CODE}, skrevet mens du arbejder (gentages i hvert kald, så længe opgaven "
                   f"kører).\n{TIP_ORDER}\n{user}]")
     if planner:
@@ -3968,6 +3976,7 @@ def run_worker(st, task, note=""):
     retry = f"\nTIDLIGERE FORSØG FEJLEDE. Bemærkning fra orchestratoren:\n{note}\n" if note else ""
     tips = tips_for(task["id"], claim=True)
     ATTEMPT_TIPS.clear()
+    TIP_SHOWN.clear()
     ATTEMPT_TIPS.update(x.get("id") for x in tips)
     tips_mark_seen(set(ATTEMPT_TIPS))
     global TIP_CODE

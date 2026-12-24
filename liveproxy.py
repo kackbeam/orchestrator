@@ -437,7 +437,7 @@ class LiveProxy:
                 who = f"🧩 subagent {agent['name']}: {agent['title'].replace('=====', '')} · " if agent else ""
                 self._out(me, f"\n\n===== modelkald #{n} kl. {time.strftime('%H:%M:%S')} "
                               f"({who}prompt {len(body or b'')//1024} KB) =====\n"
-                              + ("📝 [besked fra brugeren sendt med til modellen]\n" if note else ""), head=True)
+                              + (f"📝 [{'besked fra brugeren' if 'BESKED FRA BRUGEREN' in note else 'påmindelse'} sendt med til modellen]\n" if note else ""), head=True)
             self._tell(started)
         # Ask for an uncompressed body: the proxy reads the stream to show the text
         # (Ollama never compresses; DeepSeek's API does when the client allows it).
