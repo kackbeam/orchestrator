@@ -3821,6 +3821,9 @@ def live_tip():
         return None
     guard = (LOOP_FINAL or {}).get("guard_tip")
     guard = f"\n\n[TIP FRA VAGTEN: {guard}]" if guard else ""
+    helper = (LOOP_FINAL or {}).get("helper_tip")
+    if helper:
+        guard += f"\n\n{helper}"
     new = [x for x in tips_for(t["id"]) if x.get("id") not in ATTEMPT_TIPS]
     if not new:
         return guard or None
@@ -3882,7 +3885,13 @@ SUBAGENT: med værktøjet "subagent" sender du en hjælper af sted med sin egen,
   - Slå små ting op selv. Ret selv koden.
   - Kør selv testen. En hjælper må ALDRIG køre opgavens test eller koer_test.py: det tager lang tid og giver ikke mere.
   - {limit} Er der intet andet at lave imens, så vent med wait_agent (timeout_ms 600000). Svaret kommer af sig selv.
+  - Har du læst {files} filer uden en hjælper, minder orchestratoren dig om det undervejs.
 """
+HELPER_TIP_STEPS = 3   # the reminder goes with the model calls of this many steps; the first may be under way already
+HELPER_TIP = """[PÅMINDELSE FRA ORCHESTRATOREN {code}: du har nu selv læst {n} forskellige filer uden en hjælper. Skal du
+undersøge flere filer for at forstå noget, så send en hjælper med værktøjet "subagent" nu, og skriv i "prompt", hvad den
+skal finde, og hvor. Den må kun læse og søge, og den må ikke køre testen. Ved du allerede nok til at skrive løsningen, så
+fortsæt uden hjælper, og svar ikke på denne påmindelse.]"""
 
 
 TIP_LIVE_TXT = """
@@ -3898,6 +3907,36 @@ def subagent_txt(task, cloud):
         return ""
     return SUBAGENT_TXT.replace("{files}", str(SUBAGENT_FILES)).replace("{limit}", f"Højst {SUBAGENTS_CLOUD} ad gangen." if cloud
                                 else "Kun én ad gangen: I deler det samme grafikkort.")
+
+
+def helper_watch(final, name, args):
+    """Remind a worker once in an attempt when it has read many files itself: the rule in the prompt alone was
+    not followed. final["helper_may"] is set when the prompt has that rule."""
+    if not final.get("helper_may"):
+        return
+    if name in ("subagent", "subagent_fork"):   # it knows how: no reminder in this attempt
+        final["helper_may"] = False
+        final.pop("helper_tip", None)
+        return
+    path = (args.get("path") or args.get("file_path") or args.get("filePath")) if isinstance(args, dict) else None
+    if name != "read" or not isinstance(path, str) or final.get("helper_told"):
+        return
+    files = final.setdefault("read_files", set())
+    root = str(LOOP_STATE.proj) if LOOP_STATE else ""
+    files.add(os.path.normcase(os.path.normpath(os.path.join(root, path))))
+    if len(files) >= SUBAGENT_FILES:
+        final["helper_told"] = True
+        final["helper_left"] = HELPER_TIP_STEPS
+        final["helper_tip"] = HELPER_TIP.replace("{code}", TIP_CODE).replace("{n}", str(len(files)))
+        say(f"    🧩 workeren har selv læst {len(files)} filer og bliver mindet om at bruge en hjælper")
+
+
+def helper_step(final):
+    """A step of the worker is over: the reminder goes away after a few."""
+    if final.get("helper_tip"):
+        final["helper_left"] -= 1
+        if final["helper_left"] <= 0:
+            final.pop("helper_tip", None)
 
 
 def subagent_patch(cloud):
@@ -3997,7 +4036,8 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
         choose_cloud(st)
     if WORKER == "dsh" and task.get("base"):   # not in a model test: the prompts there must stay the same
         prompt += TIP_LIVE_TXT.replace("{code}", TIP_CODE)
-    prompt += subagent_txt(task, WORKER == "dsh" and is_cloud(task))
+    helper_txt = subagent_txt(task, WORKER == "dsh" and is_cloud(task))
+    prompt += helper_txt
     # the learned rules belong to the model, so they go in once it is chosen
     prompt += worker_lessons_block(CLOUD_MODEL if WORKER == "dsh" and is_cloud(task) else worker_model_name(), task)
     log(".prompt.txt").write_text(prompt, encoding="utf-8")
@@ -4055,7 +4095,7 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
             cmd += ["--patch", str(craft_patch)]
         cmd += ["--permission-mode", "workspace-write", "--approval-policy", "never", "--json", "-"]
     live = WORKER == "dsh"
-    final = {"slow_moves": task.get("slow_moves", 0)}
+    final = {"slow_moves": task.get("slow_moves", 0), "helper_may": bool(helper_txt)}
     global LOOP_FINAL, LOOP_STATE
     LOOP_FINAL, LOOP_STATE = final, st
     STRATA_BUSY = strata
@@ -4636,6 +4676,8 @@ def follow_events(stream, path, final):
                 continue
             final["_last_event"] = time.time()
             t = ev.get("type")
+            if t == "status" and ev.get("phase") == "step_end":
+                helper_step(final)
             if t == "status" and ev.get("phase") == "step_end" and ev.get("usage"):
                 u = ev["usage"]
                 # inputTokens excludes tokens served from the prompt cache; the context
@@ -4655,6 +4697,7 @@ def follow_events(stream, path, final):
                 args = ev.get("input", ev.get("arguments", ""))
                 worker_acts(name, args)
                 say(f"    ▸ {name}: {_args_summary(args)}{ctx}")
+                helper_watch(final, name, args)
                 sig = json.dumps([name, args], sort_keys=True, default=str)
                 before = final.get("_rep", 0)
                 rep = loop_count(final, name, sig, f"{name} {_args_summary(args)[:160]}")

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The dsh worker is reminded of its subagents.** When it has read 8 different files itself without sending a helper, the
+  orchestrator adds a short reminder to its next model calls, once in an attempt. The rule in the prompt alone was not
+  followed. The log shows a 🧩 line when it happens.
 - **The number on 📝 Tip no longer hangs.** It counted messages for tasks that were finished or skipped, which the
   worker never gets. A message sent between two tasks could also land on an old skipped task; now the next task gets it.
   The list now says when a message never reached the worker, and it can be removed there.
