@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The Log shows which agent is at work.** Every line from an agent now has its name, such as Boo, where it said only "spejder" and looked like a kind
+  of tool call. Its first and last line say "agent · spejder".
 - **The chosen failure reviewer is no longer shown as an error.** At start the Log says who reviews failures, and the line was red and counted under
   "Fejl" only because its name has the word in it. The lines for the milestone, failure and worker reviewer and the cheat guard now look like the
   one for the test reviewer.

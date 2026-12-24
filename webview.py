@@ -6613,6 +6613,13 @@ function toolCls(t){
   return /^(read|glob|grep|ls|list|find|search)$/.test(t) ? "t-read" : /^(edit|write|multiedit|apply_patch|patch)$/.test(t) ? "t-edit"
        : /^(pwsh|bash|shell|powershell|cmd)$/.test(t) ? "t-run" : t === "ghidra" ? "t-gh" : t === "rea" ? "t-rea" : "t-oth";
 }
+// Whose row it is. The job alone ("spejder") read as a kind of tool call, so the rows of an agent carry its name.
+function whoTag(k, cb){
+  if (!k.who) return "";
+  const job = esc(crewIs(k.who).n);
+  if (!cb) return `<span class="who">${k.tag ? "" : "agent · "}${job}</span>`;
+  return `<b class="crn" style="color:${cb.c}">${cb.name}</b>` + (k.tag ? "" : `<span class="who">agent · ${job}</span>`);
+}
 function logRow(line){
   line = line.replace(/\r/g, "");
   if (!line.trim()) return `<div class="lr blank"></div>`;
@@ -6646,9 +6653,9 @@ function logRow(line){
   if (tm && ind <= 1 && /^k-(ok|err|warn)/.test(k.c)) extra = " bn";
   const hm = tm.slice(0, 5), beat = /worker arbejder|mellem modelkald/.test(body), again = hm && hm === logMin;
   if (hm && !beat) logMin = hm;   // a heartbeat row is replaced later, so it must not carry the minute alone
-  const cr = k.who ? crewWho[k.who] : null, cb = CREW[cr];   // the subagent's character; its name only where it starts and ends
+  const cr = k.who ? crewWho[k.who] : null, cb = CREW[cr];   // the subagent's character: its name on every row, its job where it starts and ends
   return `<div class="lr ${k.c}${extra}${tm ? "" : " cont"}"><span class="tm${again ? " rep" : ""}">${hm}<i>${tm.slice(5)}</i></span><span class="ic">${cb ? crewIcon(cr) : k.i}</span>` +
-    `<span class="tx"${pad}>${cb && !k.tag ? `<b class="crn" style="color:${cb.c}">${cb.name}</b>` : ""}${k.who ? `<span class="who">${esc(crewIs(k.who).n)}</span>` : ""}${k.tag ? `<span class="tag ${toolCls(k.tag)}">${esc(k.tag)}</span><span class="tt">${html}</span>` : html}${ctx}</span></div>`;
+    `<span class="tx"${pad}>${whoTag(k, cb)}${k.tag ? `<span class="tag ${toolCls(k.tag)}">${esc(k.tag)}</span><span class="tt">${html}</span>` : html}${ctx}</span></div>`;
 }
 // Start-up blocks and review reports are folded into cards; everything else is a row.
 let logGrp = null, curSec = null, logCnt = {w: 0, e: 0};

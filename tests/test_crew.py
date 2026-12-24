@@ -68,6 +68,16 @@ class Crew(unittest.TestCase):
         self.assertEqual(got[6]["agent-1"], 2)                                  # its own is taken now
         self.assertEqual(got[9]["agent-2"], 1)                                  # goes on as the same, though 0 is free
 
+    def test_every_row_says_which_agent(self):
+        """The Log said only "spejder" on each row, and that looked like a kind of tool call."""
+        page = check.page_script((ROOT / "webview.py").read_text(encoding="utf-8"))
+        code = re.search(r"^function esc\([^\n]*", page, re.M)[0] + "\n" + re.search(r"^function whoTag\(.*?^}", page, re.S | re.M)[0]
+        text = lambda who, tag, crew: re.sub(r"<[^>]*>", "|", self.js(f"(() => {{ {code}\nreturn whoTag({{who: {json.dumps(who)}, tag: {json.dumps(tag)}}}, {crew}); }})()"))
+        self.assertEqual(text("spejder/Boo", "read", "CREW[2]"), "|Boo|")
+        self.assertEqual(text("spejder/Boo", "", "CREW[2]"), "|Boo||agent · spejder|")
+        self.assertEqual(text("doc-checker", "read", "null"), "|doc-checker|")      # more agents than characters
+        self.assertEqual(text("doc-checker", "", "null"), "|agent · doc-checker|")
+
     def test_the_run_says_who_it_is(self):
         """The name in the log decides, also when the page has not seen the line where the subagent started."""
         got = self.who(sub("1/Boo", "▸ read: a.py"), sub("2/J-Rod", "startet: B"), sub("1/Boo", "færdig (0:05 min): x"))
