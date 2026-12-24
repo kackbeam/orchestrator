@@ -374,6 +374,9 @@ running and shows all projects. The interface is in Danish.
   process in `.orch/RUN.json` is still the orchestrator that wrote the file (its start time),
   so a pid Windows gave to another program after a run is neither shown as running nor
   killed. `RUN.json` is removed when the run ends.
+- **Subagents in the footer:** while the worker's subagents work, up to three small pixel
+  characters stand in the bottom bar – Bit, Zorg and Boo – one for each subagent. Each says
+  what it is doing, and a tap shows its task. They disappear when the attempt ends.
 
 The page follows along while the model works, and reloads itself when `webview.py` changes.
 It is built phone-first but also works on a big screen. On a wide screen all tabs share one

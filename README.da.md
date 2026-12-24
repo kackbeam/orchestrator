@@ -367,6 +367,9 @@ viser alle projekter.
   i `.orch/RUN.json` stadig er den orchestrator, der skrev filen (dens starttid), så et pid,
   Windows har givet til et andet program efter en kørsel, hverken vises som "kører" eller
   bliver dræbt. `RUN.json` fjernes, når kørslen slutter.
+- **Subagenter i bunden:** mens workerens subagenter arbejder, står op til tre små
+  pixel-figurer i bunden – Bit, Zorg og Boo – én pr. subagent. Hver siger, hvad den laver, og
+  et tryk viser dens opgave. De forsvinder, når forsøget slutter.
 
 Siden følger med, mens modellen arbejder, og opdaterer sig selv, når `webview.py` ændres.
 Den er bygget til telefonen først, men fungerer også på en stor skærm. På en bred skærm står
