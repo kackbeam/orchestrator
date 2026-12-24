@@ -1,6 +1,7 @@
 # Milestone check: agreement between the orchestrator and PeekaBug
 
-Status: **approved by the user 2026-12-24, not built.** The measurements in "Before it is built" come first. Sketch of the page: `milestone-check-sketch.html` (open it in a browser).
+Status: **approved by the user 2026-12-24, not built.** The measurements in "Before it is built" come first.
+Revised the same day after PeekaBug had read it. Sketch of the page: `milestone-check-sketch.html` (open it in a browser).
 
 The user presses a button in the orchestrator. PeekaBug then checks whether the finished milestones of a project still meet what
 was ordered, in the code as it is today. The orchestrator shows the progress and the result.
@@ -28,7 +29,7 @@ All run without a window, from PeekaBug's folder, as `.venv\Scripts\python.exe -
 |---|---|
 | `info` | Prints one JSON object and ends within 10 seconds. Loads no model |
 | `start --order FILE` | Copies the order, checks it, and works until it is done. The orchestrator starts it detached |
-| `stop --id ID` | Asks a running check to stop. It releases the graphics card and ends within 30 seconds |
+| `stop --id ID` | Asks a running check to stop. It releases the graphics card and ends within 30 seconds, except while the model is loading: that can take minutes |
 | `resume --id ID` | Goes on with a stopped or interrupted check. Finished tasks are kept when their files are unchanged |
 
 Exit codes: 0 done or stopped as asked, 1 unexpected error, 2 the order cannot be used, 3 the graphics card is in use. The result
@@ -36,8 +37,13 @@ file has the same in `state` and `error`; the orchestrator only trusts the file.
 
 ```json
 {"protocol": 1, "version": "0.2", "ready": true, "why_not": "", "model": "Qwen4 35B", "results": "C:\\...\\PeekaBug\\data\\checks",
- "card": {"free": true, "used_by": ""}, "seconds_per_task": 115}
+ "card": {"free": true, "used_by": ""}, "seconds_per_task": 0}
 ```
+
+- `seconds_per_task` is 0 until PeekaBug has measured it for this kind of check. The page then shows no estimate.
+- `model` is always the local Qwen4, whatever is chosen in PeekaBug's window.
+- `card.free` is also false while PeekaBug's own window runs an analysis or a model test, and the window refuses to start one while a
+  check runs. PeekaBug keeps the two apart with a lock of its own, so that one never releases the card under the other.
 
 ## The order
 The orchestrator writes `.orch\CHECK_ORDER.json` (UTF-8 without BOM, kept out of git). PeekaBug does not need to know the format of `plan.json`.
@@ -54,14 +60,17 @@ The orchestrator writes `.orch\CHECK_ORDER.json` (UTF-8 without BOM, kept out of
     "tasks": [{
       "id": "M3.T2", "title": "...", "prompt": "...", "done_when": "...",
       "files": ["src/input.js"], "commit": "<commit that finished it, or empty>",
-      "later": [{"id": "M7.T1", "title": "...", "prompt": "...", "done_when": "...", "files": ["src/input.js"]}]
+      "later": [{"id": "M7.T1", "title": "...", "prompt": "...", "done_when": "...", "files": ["src/input.js"], "why": "named"}]
     }]
   }]
 }
 ```
 
 - Only tasks with status `done`, in finished milestones. The id uses only letters, digits, `_` and `-`.
-- `later` holds the later finished tasks that name one of the same files. See "Changed on purpose".
+- All paths are relative to `root` and written with `/`. The orchestrator normalises them first, since some plans use `\`; otherwise later
+  tasks are lost. PeekaBug refuses a path outside `root`.
+- `later` holds all later finished tasks, oldest first, that touch one of the same files. `why` is `named` when the task lists the file, and
+  `changed` when only its commit does (a task's commit starts with its id). See "Changed on purpose".
 - The code to judge is the one in the project folder. There is no field for a cloud model: this way of starting never uses one.
 
 ## The result
@@ -93,6 +102,10 @@ before the model is loaded, then after every task, and at least every 30 seconds
 | `verdict` | `met`, `missing`, `unsure`, `replaced` (with the later task in `replaced_by`) |
 
 - `missing` is only used when a second question could not disprove it (`checked: true`). Otherwise it is `unsure`.
+- **`met` is not proof.** It means that the model found no gap, and it has called a requirement met that really fails. The page says "no gap
+  found", never "fulfilled".
+- A file that no longer exists: `replaced` when a later task orders it, otherwise `unsure`. Never `missing` only because the file is gone.
+- `now.step` says when the model is loading, and `at` is kept fresh meanwhile. `seconds_left` is 0 when it is not known.
 - A `quote` that is not in the order word for word (spaces apart) makes the requirement `unsure`.
 - What was not checked is always said: a task with only documents or tests is `skipped`, and an unreadable answer is `failed`.
   The page must never show those as met.
@@ -102,7 +115,13 @@ before the model is loaded, then after every task, and at least every 30 seconds
 An old task is often followed by one that changes the same file. In one real project, a later task
 names the same code file for 80 of the 104 finished tasks with code. So "the
 code no longer does what the order says" is often right and wanted. PeekaBug gets those tasks in `later` and answers `replaced`
-when one of them orders the change. **This is the largest risk of false alarms, and the trial so far does not cover it.**
+when one of them orders the change.
+
+- The texts can be long: in two real projects the median for a task is 10,000 to 13,000 characters, and the largest about 100,000. PeekaBug may
+  shorten them or choose among them. A `missing` that was not held against all of `later` becomes `unsure`, and `reason` says so.
+- Not covered: changes made outside the orchestrator, and code that was moved to a file the old task does not name.
+
+**This is the largest risk of false alarms, and the trial so far does not cover it.**
 
 ## When may what start?
 The orchestrator runs one project at a time. A check counts as one, for every project:
@@ -132,11 +151,15 @@ these choices in `.orch\CHECKS.json`.
 PeekaBug's trial (`tools/goal_trial.py`) shows one file from the commit that finished the task. The real check reads several files in today's
 code. Measure first, on finished tasks from real projects, judged by hand:
 
-1. **Today's code with `later`**, on at least 10 old tasks. At most 1 in 5 of the shown `missing` may be a false alarm.
-2. **Several files in one task**: how many fit in one question, and is anything missed when they are split?
-3. **The time per task** with several files, for the estimate on the page.
+1. **False alarms: today's code with `later`**, on at least 20 old tasks. At most 1 in 5 of the shown `missing` may be a false alarm. Few may be
+   shown, so also count the false alarms per task.
+2. **Gaps found:** remove known requirements from today's code, in memory only, and count how many are found. A check that says nothing has
+   no false alarms either.
+3. **The quote:** how often is it not word for word? Each such miss becomes `unsure`, and the trial so far has not asked for a quote.
+4. **Several files in one task**: how many fit in one question, and is anything missed when they are split?
+5. **The time per task** with several files, for the estimate on the page.
 
-If the first cannot be met, the check should only offer the newest milestones, or not be built.
+If the first two cannot be met, the check should only offer the newest milestones, or not be built.
 
 ## Order of work
 1. PeekaBug: the measurements above.
