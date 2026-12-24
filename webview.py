@@ -6592,7 +6592,7 @@ function kind(t){
   if (/worker arbejder|mellem modelkald/.test(t)) return {i:"⏳", c:"k-dim", t: t.replace(/^worker arbejder \.\.\. \d+ min · (?=venter på )/, "")};
   if (/^(review kostede|deepseek: \d|worker brugte|worker fik|\(i alt)/i.test(t)) return {i:"📊", c:"k-dim", t};
   if (/^(planlægning|planlægger|DeepSeek-planner|Claude-planner|lokal planlægger)/i.test(t)) return {i:"🧠", c:"k-plan", t};
-  if (/^(Test-review|Rapport-review|Review af milepælen|test-reviewet|reviewet)/i.test(t)) return {i:"🔎", c:"k-cloud", t};
+  if (/^(Test-review|Rapport-review|Review af milepælen|test-reviewet|reviewet|(Milepæl-review|Fejl-review|Karakter til workeren|Snydvagt):)/i.test(t)) return {i:"🔎", c:"k-cloud", t};
   if (/^(Worker:|Push-beskeder|Cloud-|Live-visning|dsh-worker bruger)/.test(t)) return {i:"⚙️", c:"k-dim", t};
   if (/^\[\w\] /.test(t) || /\? \[\w\]/.test(t) || /\[\w\] [^\[]+\/ \[\w\]/.test(t)) return {i:"❓", c:"k-ask", t};
   if (/^={3,}.*={3,}$/.test(t)) return {i:"🚀", c:"k-start", t: t.replace(/^=+\s*|\s*=+$/g, "")};

@@ -14,7 +14,7 @@ class ToolMarkTest(unittest.TestCase):
     def js(self, expression, *values):
         page = check.page_script((ROOT / "webview.py").read_text(encoding="utf-8"))
         parts = [re.search(rf"^{start}.*?^{end}", page, re.S | re.M)[0] for start, end in (
-            ("const TOOLICON", r"  subagent:[^\n]*"), (r"function toolName\(", ""), ("const WAITS_ON", r"let logWait[^\n]*"), (r"function reTool\(", "}"), (r"function kind\(", "}"),
+            ("const TOOLICON", r"  subagent:[^\n]*"), (r"function toolName\(", ""), ("const WAITS_ON", r"let logWait[^\n]*"), (r"function reTool\(", "}"), (r"function cls\(", "}"), (r"function kind\(", "}"),
             (r"function toolCls\(", "}"), ("const HDOC", r"function hdoing\(.*?^}"),
             (r"function hms\(", ""), (r"function mmss\(", ""), (r"function hlog\(", "}"), (r"function xpTest\(", "}"), (r"function waitsFor\(", "}"))]
         code = "let logLines = [];\n" + "\n".join(parts) + f"\nconsole.log(JSON.stringify({json.dumps(values)}.map(v => {expression})));"
@@ -47,6 +47,14 @@ class ToolMarkTest(unittest.TestCase):
                                  ["rea", "work\\rea-overview.txt"], ["pwsh", "git log"]),
                          ["Slår op i Ghidra", "Slår op i Ghidra", "Læser REA's overblik", "Kigger i git-historikken"])
         self.assertEqual(self.js("toolCls(v)", "ghidra", "rea", "pwsh"), ["t-gh", "t-rea", "t-run"])
+
+    def test_chosen_reviewers_are_not_errors(self):
+        """"Fejl-review: DeepSeek" only says who reviews failures; the word made it a red error in the Log."""
+        rows = self.js("(k => [k.i, k.c])(kind(v))", "Test-review: Claude (sonnet), på dit abonnement", "Milepæl-review: OpenCode Go (glm-5.3), på Go-abonnementet",
+                       "Fejl-review: OpenCode Go (deepseek-v4.1-flash), på Go-abonnementet", "Fejl-review: slået fra",
+                       "Karakter til workeren: Claude (haiku), på dit abonnement", "Snydvagt: slået fra")
+        self.assertEqual(rows, [["🔎", "k-cloud"]] * 6)
+        self.assertEqual(self.js("kind(v).c", "✘ test fejlede:", "gate M3.T2: FEJLEDE", "Fejl i planen"), ["k-err"] * 3)   # real ones stay red
 
     def test_subagents(self):
         self.assertEqual(self.js("(k => [k.i, k.who || '', k.tag || '', k.t])(kind(v))", "▸ subagent: Find X", "🧩 subagent agent-1 startet: Find X",

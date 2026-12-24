@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The chosen failure reviewer is no longer shown as an error.** At start the Log says who reviews failures, and the line was red and counted under
+  "Fejl" only because its name has the word in it. The lines for the milestone, failure and worker reviewer and the cheat guard now look like the
+  one for the test reviewer.
 - **The model test says which provider ran the model.** Some models are at more than one provider, such as Kimi K3.1 Pro at NVIDIA and OpenCode Go.
   Each result now shows it, also in the comparison of all models. The same model at two providers is two rows, where the results were put together before.
 - **OpenCode Go has its own heading when you choose worker.** Its models were far down one long list that never said "OpenCode". The list now has a
