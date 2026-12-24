@@ -105,8 +105,10 @@ flowchart TD
    section for the same milestone is replaced, so there are no duplicates) and only what
    changed in `HANDOVER.md`: the milestone's section, corrected general sections and the next
    steps; all other text stays word for word. Afterwards the
-   milestone's whole gate runs again; if the new text breaks it, the old text is put back, and
-   that is noted in the commit message and sent as a push. Then the next milestone is planned.
+   milestone's whole gate runs again; a test that fails is tried once more before the new
+   text is blamed, so a test that fails only now and then does not cost the new text. If the
+   new text breaks the gate, the old text is put back, and that is noted in the commit
+   message and sent as a push. Then the next milestone is planned.
 
 All state lives in `<project>/.orch/`. You can stop at any time and continue later where you
 left off.

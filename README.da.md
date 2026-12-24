@@ -104,8 +104,9 @@ flowchart TD
    for samme milepæl erstattes, så der ikke kommer dubletter) og kun det, der ændres, i
    `HANDOVER.md`: milepælens afsnit, rettede generelle afsnit og de næste skridt; resten af
    teksten bliver ord for ord. Bagefter køres hele milepælens gate
-   igen; bryder den nye tekst den, lægges den gamle tilbage, og det står i commit-beskeden og
-   sendes som push. Så planlægges næste milepæl.
+   igen; en test, der fejler, køres én gang til, før den nye tekst får skylden, så en test, der
+   kun fejler en gang imellem, ikke koster den nye tekst. Bryder den nye tekst den, lægges den
+   gamle tilbage, og det står i commit-beskeden og sendes som push. Så planlægges næste milepæl.
 
 Al tilstand ligger i `<projekt>/.orch/`. Du kan stoppe når som helst og fortsætte senere,
 hvor du slap.
