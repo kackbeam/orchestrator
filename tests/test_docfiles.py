@@ -42,6 +42,17 @@ class DocFilesTest(unittest.TestCase):
         self.assertEqual(docfiles.read_doc(self.orch, "project-wiki", "Home.md")["text"], "wiki")
         self.assertEqual(docfiles.read_image(self.orch, "project", "docs/pic.png"), (b"png", "image/png"))
 
+    def test_a_file_that_disappears_is_skipped(self):
+        inside = docfiles._inside
+
+        def deleted_right_after(root, path):
+            real = inside(root, path)
+            if real and path == "docs/a.md":
+                real.unlink()
+            return real
+        with mock.patch.object(docfiles, "_inside", deleted_right_after):
+            self.assertEqual(self.paths()["project"], ["LICENSE", "README.md"])
+
     def test_nothing_else_can_be_read(self):
         outside = str(self.project.parent / "outside.md")
         for root, path in (("orch", "web-token.txt"), ("orch", "notify.txt"), ("project", "main.py"), ("project", ".orch/note.md"),

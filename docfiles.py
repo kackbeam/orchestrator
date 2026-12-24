@@ -71,7 +71,10 @@ def list_files(root):
         if n and is_doc(n):
             real = _inside(root, n)
             if real:
-                st = real.stat()
+                try:
+                    st = real.stat()
+                except OSError:      # deleted while the list was being made
+                    continue
                 out.append({"path": n, "size": st.st_size, "mtime": st.st_mtime})
                 if len(out) >= MAX_FILES:
                     break
