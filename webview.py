@@ -911,7 +911,8 @@ def planner_tip_state(orch, name="PLANNER_TIP.json"):
         t = {**t, "waited": max(0, round(time.time() - float(t.get("started") or time.time())))}
     if t.get("sent"):   # the id of the message to the worker; False once the user has taken it back
         lst = read_json(orch / "TIPS.json")
-        t = {**t, "sent": any(x.get("id") == t["sent"] for x in lst if isinstance(x, dict)) if isinstance(lst, list) else False}
+        mine = [x for x in lst if isinstance(x, dict) and x.get("id") == t["sent"]] if isinstance(lst, list) else []
+        t = {**t, "sent": bool(mine), "delivered": any(x.get("seen") for x in mine)}
     return t
 
 
@@ -9185,10 +9186,10 @@ function tipList(s){
   const e = $("#tipl"); if (!e) return;
   const lst = (s.tips || []).slice().reverse();
   e.innerHTML = lst.length ? `<h4>Sendte beskeder</h4>` + lst.map(t => {
-    const st = t.refused ? [`✋ workeren følger den ikke${t.task ? " · " + esc(t.task) : ""}: ${esc(t.refused)}`, "no"] : t.task_done ? [`✓ ${esc(t.task || "")} er færdig`, ""] : t.seen ? [`👁 givet til modellen${t.task ? " · " + esc(t.task) : ""} kl. ${hhmm(t.seen)}`, "seen"]
+    const st = t.refused ? [`✋ workeren følger den ikke${t.task ? " · " + esc(t.task) : ""}: ${esc(t.refused)}`, "no"] : t.task_done ? [t.seen ? `✓ ${esc(t.task || "")} er færdig` : `⚠ ${esc(t.task || "")} er færdig: aldrig givet til workeren`, ""] : t.seen ? [`👁 givet til modellen${t.task ? " · " + esc(t.task) : ""} kl. ${hhmm(t.seen)}`, "seen"]
       : [`⏳ venter${t.task ? " · " + esc(t.task) : " på næste opgave"}`, "wait"];
     return `<div class="tipr"><span class="tx3">${esc(t.text)}<span class="ts ${st[1]}">${st[0]} · skrevet kl. ${hhmm(t.at)}</span></span>` +
-      (!t.seen ? `<button data-rm="${esc(t.id)}">Fortryd</button>` : "") + `</div>`; }).join("") : "";
+      (!t.seen ? `<button data-rm="${esc(t.id)}">${t.task_done ? "Fjern" : "Fortryd"}</button>` : "") + `</div>`; }).join("") : "";
   e.querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => {
     try { const r = await post("/api/tip", {remove: b.dataset.rm}); state.tips = r.tips; tipList(state); } catch (err) { toast("Fejl: " + err.message); } });
 }
@@ -9212,7 +9213,7 @@ function ptipRender(s){
   if (t.status === "error") { e.innerHTML = `<div class="gnote">⚠ ${esc(who)} kunne ikke give et tip: ${esc(t.error || "")}</div>`; return; }
   const msg = (t.worker_message || t.tip || "").trim();
   const head = `<div class="tipr"><span class="tx3"><b>${esc(t.tip || "")}</b><span class="ts">${esc(t.why || "")}</span></span></div>`;
-  if (t.sent) { e.innerHTML = head + `<div class="ptipmsg"><span class="ptiplbl">✓ Sendt til workeren:</span>${esc(msg)}</div>`; return; }
+  if (t.sent) { e.innerHTML = head + `<div class="ptipmsg"><span class="ptiplbl">${t.delivered ? "✓ Givet til workeren:" : "⏳ Lagt i kø til workeren (se Sendte beskeder nedenfor):"}</span>${esc(msg)}</div>`; return; }
   const kept = {no_message: "Tippet er til dig og ikke til workeren, så det er ikke sendt.", other_task: "Workeren gik i gang med en anden opgave imens, så tippet er ikke sendt."}[t.kept];
   e.innerHTML = head + (kept ? `<div class="gnote">${kept}</div>` : "") +
     (msg && msg !== (t.tip || "").trim() ? `<div class="ptipmsg"><span class="ptiplbl">📨 Sendes til workeren:</span>${esc(msg)}</div>` : "") +
