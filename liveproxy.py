@@ -50,6 +50,84 @@ def fix_tool_names(chunk):
     return _TOOL_ALIAS.sub(b'"name":"pwsh"', chunk) if b'"name"' in chunk else chunk
 
 
+# A worker that cleaned up after its test browsers stopped every process called "chrome", also the user's own
+# browser. The sandbox does not prevent that, so such a command is replaced before the worker's harness gets it.
+SHELL_TOOLS = ("pwsh", "bash", "powershell", "shell", "run_shell", "execute_command")
+_KILL = r"(?:\bStop-Process\b|\bspps\b|\btaskkill\b|\|\s*kill\b|\.Kill\(|\bTerminate\b)"
+_KILL_NAMED = re.compile(r"\btaskkill(?:\.exe)?\b[^;\n|&]*?[/-]IM\b|\btaskkill(?:\.exe)?\b[^;\n|&]*?\b(?:IMAGENAME|WINDOWTITLE)\b"
+                         r"|\b(?:Stop-Process|spps|kill)\b[^;\n|&]*?\s-(?:N|Name|ProcessName)\b"
+                         r"|\bwmic\b[^;\n|&]*?\bprocess\b[^;\n|&]*?\bname\b[^;\n|&]*?\b(?:delete|terminate)\b"
+                         r"|(?:^|[;\n|&])\s*(?:sudo\s+)?(?:pkill|killall)\s", re.I)
+_FIND_NAMED = re.compile(r"\b(?:Get-Process|gps)\b(?!\s+-(?:Id|InputObject)\b)"
+                         r"|\b(?:Get-CimInstance|gcim|Get-WmiObject|gwmi)\b[^;\n|]*Win32_Process\b", re.I)
+_OWN_ONLY = re.compile(r"CommandLine|ParentProcessId|cmdline", re.I)   # it looks at more than the name
+_ONLY_TEXT = re.compile(r"^\s*(?:Select-String|sls|rg|grep|findstr|git|echo|Write-Output|Write-Host)\b.*$", re.I | re.M)
+
+
+def kills_by_name(command):
+    """Does this shell command stop programs by their name, and so also those the worker did not start?"""
+    if not isinstance(command, str):
+        return False
+    text = "\n".join(_ONLY_TEXT.sub("", s) for s in re.split(r"[;\n]", command))
+    if _KILL_NAMED.search(text):
+        return True
+    if _OWN_ONLY.search(text):
+        return False
+    started = set(re.findall(r"\$(\w+)\s*=\s*Start-Process\b", text, re.I))
+    def own(m):   # a number, or a process this same command started
+        return "" if m[1] is None or m[1] in started else m[0]
+    text = re.sub(r"\b(?:Stop-Process|spps)\b[^;\n|&}]*?-Id\s+(?:\d+|\$(\w+)\.Id)", own, text, flags=re.I)
+    text = re.sub(r"\btaskkill\b[^;\n|&}]*?/PID\s+(?:\d+|\$(\w+)\.Id)", own, text, flags=re.I)
+    text = re.sub(r"\$(\w+)\.Kill\(", own, text, flags=re.I)
+    if _FIND_NAMED.search(text) and re.search(_KILL, text, re.I):
+        return True
+    return "process_iter" in text and bool(re.search(r"\.(?:kill|terminate)\(", text))
+
+
+BLOCKED_CMD = ("Write-Output 'BLOKERET AF ORCHESTRATOREN: kommandoen ville stoppe programmer efter navn, og brugeren har de samme "
+               "programmer aabne. Den blev ikke koert. Stop kun en proces, du selv har startet, med dens proces-id, eller lad den koere og gaa videre med opgaven.'; "
+               "exit 1")
+
+
+def blocked_calls(calls):
+    """{place in `calls`: new arguments} for the shell calls that must not run."""
+    out = {}
+    for i, (name, args, _) in enumerate(calls):
+        if name not in SHELL_TOOLS:
+            continue
+        try:
+            a = json.loads(args)
+        except ValueError:
+            continue
+        key = next((k for k in ("command", "cmd", "script") if isinstance(a, dict) and k in a), None)
+        if key and kills_by_name(a[key]):
+            out[i] = json.dumps({**a, key: BLOCKED_CMD}, ensure_ascii=False)
+    return out
+
+
+def replace_calls(data, new):
+    """The same piece of the event stream with other arguments for some tool calls (see blocked_calls)."""
+    calls, sent, lines = [], set(), []
+    for line in data.split(b"\n"):
+        raw = line.strip()
+        if raw.startswith(b"data:") and b"tool_calls" in raw:
+            try:
+                ev = json.loads(raw[5:])
+                for ch in ev.get("choices") or []:
+                    for tc in (ch.get("delta") or {}).get("tool_calls") or []:
+                        fn = tc.setdefault("function", {})
+                        cur = add_tool_call(calls, tc, fn)
+                        i = next((k for k, c in enumerate(calls) if c is cur), None)
+                        if i in new:
+                            fn["arguments"] = "" if i in sent else new[i]
+                            sent.add(i)
+                line = b"data: " + json.dumps(ev, ensure_ascii=False).encode("utf-8") + (b"\r" if line.endswith(b"\r") else b"")
+            except (ValueError, AttributeError, TypeError):
+                pass
+        lines.append(line)
+    return b"\n".join(lines)
+
+
 SUBAGENT_TOOLS = ("subagent", "subagent_fork")
 AGENT_TITLE_MAX, AGENT_ANSWER_MAX = 90, 300
 _ARG_KEYS = ("command", "path", "file_path", "pattern", "query", "url", "description")   # what a tool call is about
@@ -61,7 +139,7 @@ def new_call(n=0, q=None):
     phase, tokens, usage, start, first and last: its own numbers, since calls may overlap. head, held and said: its
     place in the live file (_out)."""
     return {"n": n, "queue": q, "fixed": False, "text": "", "checked": 0, "warned": False,
-            "agent": None, "tools": [], "answer": "", "phase": None, "tokens": 0, "usage": None,
+            "agent": None, "sent": False, "tools": [], "answer": "", "phase": None, "tokens": 0, "usage": None,
             "over": False, "start": None, "first": None, "last": None, "head": "", "held": [], "said": False}
 
 
@@ -96,6 +174,7 @@ class LiveProxy:
         self.events = []          # short notices for the orchestrator (aborted calls etc.)
         self.inject = None        # callable -> text to add to the next chat request, or None
         self.on_agent = None      # callable(text): what a subagent does, for the orchestrator's log
+        self.on_block = None      # callable(command): a command that would stop programs by name was held back
         self.stall_s = 0          # ask again when a call has given nothing new for this long; 0 = never
         self.extra = None         # fields for the worker's own chat requests (the thinking level), or None
         self.running = {}         # call number -> its new_call(); the worker's side calls may overlap its own
@@ -482,16 +561,39 @@ class LiveProxy:
 
         def ask_again(new, why):
             # Drop the request under way and send `new` in its place, inside the same answer to the worker.
-            nonlocal src, buf, up, asked
+            nonlocal src, buf, up, asked, part
             cut.add(src)
             # Closed in its own thread: close() waits for the read that is under way.
             threading.Thread(target=hang_up, args=(up,), daemon=True).start()
             src += 1
-            buf = b""
+            buf = part = b""
             with self.lock:
                 me.update(text="", checked=0, warned=False, answer="", phase=None)
                 self._out(me, f"\n\n===== modelkald #{n} {why} =====\n")
             up, asked = ask(new, src), time.time()
+
+        part = held = b""   # a line that is not whole yet; tool calls that are not checked yet
+
+        def send(data):
+            nonlocal at_boundary
+            if data:
+                h.wfile.write(fix_tool_names(data))
+                h.wfile.flush()
+                at_boundary = data.endswith(b"\n\n") or data.endswith(b"\r\n\r\n")
+
+        def checked(data):
+            # The whole answer is here: the worker gets it, but not a command that stops programs by name.
+            new = blocked_calls(me["tools"])
+            for i in new:
+                command = tool_about(me["tools"][i][1])
+                with self.lock:
+                    self._out(me, "\n[blokeret af orchestratoren: kommandoen ville stoppe programmer efter navn]\n")
+                try:
+                    if self.on_block:
+                        self.on_block(command)
+                except Exception:
+                    pass
+            return replace_calls(data, new) if new else data
 
         cut = set()   # the requests that were cut off
         src, tips, again = 0, 0, False   # requests sent before this one, those with a tip; again: a restart waits for a whole event
@@ -580,16 +682,29 @@ class LiveProxy:
                     if err_status:
                         errbuf += val
                         continue
+                    if is_chat:
+                        buf = self._parse_sse(buf, val, me)
                     try:
-                        h.wfile.write(fix_tool_names(val) if is_chat else val)
-                        h.wfile.flush()
+                        if streaming:   # whole lines only, and tool calls only when all of them are here
+                            whole, nl, part = (part + val).rpartition(b"\n")
+                            held += whole + nl
+                            if me["over"] or not me["tools"]:
+                                data, held = held, b""
+                                send(checked(data) if me["over"] and not me["sent"] else data)
+                                me["sent"] = me["over"]
+                        else:
+                            h.wfile.write(fix_tool_names(val) if is_chat else val)
+                            h.wfile.flush()
                     except OSError:
                         aborted = True    # dsh hung up
                         break
-                    at_boundary = val.endswith(b"\n\n") or val.endswith(b"\r\n\r\n")
-                    if is_chat:
-                        buf = self._parse_sse(buf, val, me)
                 elif kind == "end":
+                    if held or part:
+                        try:
+                            send(checked(held + part))
+                        except OSError:
+                            aborted = True
+                            break
                     if is_chat and not err_status:
                         with self.lock:
                             self.stalls = 0
@@ -658,6 +773,7 @@ def add_tool_call(calls, tc, fn):
         calls.append(cur)
     if cur is not None:
         cur[1] += fn.get("arguments") or ""
+    return cur
 
 
 def tool_about(args):

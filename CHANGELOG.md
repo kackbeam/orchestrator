@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A worker may not stop your programs.** One that cleaned up after its test browsers stopped every process called "chrome",
+  also the user's own browser. The rules now say: only what you started yourself, by process id. For the dsh worker and its
+  subagents, a command that stops programs by name is also held back before it runs (🛡 in the log). A script file that does
+  it is not seen.
 - **The subagents have faces.** While a subagent works, a small pixel character stands in the bottom bar and says what it does:
   Bit (an 8-bit man), Zorg (an alien) or Boo (a ghost), one for each. Tap it to see its task.
 - **Your message to the worker is less in the way.** It goes with every model call of the task, because dsh does not keep it.

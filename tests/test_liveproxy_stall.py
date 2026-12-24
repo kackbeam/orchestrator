@@ -111,8 +111,13 @@ class StallTest(unittest.TestCase):
         self.assertIn("connection timed out", error)
         self.assertEqual((len(self.bodies), self.p.stalls, self.p.active), (1, 1, False))
 
-    def test_half_an_event_ends_with_an_error(self):
+    def test_half_a_line_never_reached_the_worker_so_it_is_asked_again(self):
         self.first = sse(content="x")[:20]
+        self.assertEqual(self.ask(), ("FÆRDIG", ""))
+        self.assertEqual(len(self.bodies), 2)
+
+    def test_half_an_event_ends_with_an_error(self):
+        self.first = sse(content="x")[:-1]     # the line is whole, the empty line after it is missing
         req = urllib.request.Request(self.p.url + "/v1/chat/completions", method="POST", data=json.dumps(
             {"stream": True, "messages": [{"role": "user", "content": "opgave"}]}).encode())
         with urllib.request.urlopen(req, timeout=10) as r:

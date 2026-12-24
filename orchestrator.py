@@ -747,7 +747,7 @@ def start_cloud(st, enabled):
             if LIVE_CLOUD is not None:
                 LIVE_CLOUD.close()   # the old proxy is replaced, so it must stop listening
             LIVE_CLOUD = liveproxy.LiveProxy(base)
-            LIVE_CLOUD.inject, LIVE_CLOUD.on_agent = live_tip, say_agent
+            LIVE_CLOUD.inject, LIVE_CLOUD.on_agent, LIVE_CLOUD.on_block = live_tip, say_agent, say_block
             LIVE_CLOUD.stall_s = STALL_S   # not for a local model: it may be silent while it writes a whole file
             # Keep the API path prefix (NVIDIA NIM needs /v1/chat/completions) behind the proxy.
             base = LIVE_CLOUD.url + urllib.parse.urlsplit(cfg["base_url"]).path.rstrip("/")
@@ -4319,7 +4319,10 @@ def run_claude_worker(st, task, prompt, log):
            "--disallowedTools", "WebFetch", "WebSearch", "Bash(git commit:*)", "Bash(git push:*)",
            "Bash(git reset:*)", "Bash(git rebase:*)", "Bash(git checkout:*)",
            "PowerShell(git commit:*)", "PowerShell(git push:*)", "PowerShell(git reset:*)",
-           "PowerShell(git rebase:*)", "PowerShell(git checkout:*)"]
+           "PowerShell(git rebase:*)", "PowerShell(git checkout:*)",
+           # programs by name could be the user's own; by process id it is allowed
+           "Bash(taskkill /IM:*)", "Bash(taskkill //IM:*)", "Bash(taskkill /F /IM:*)", "Bash(taskkill //F //IM:*)", "Bash(pkill:*)",
+           "Bash(killall:*)", "PowerShell(Stop-Process -Name:*)", "PowerShell(taskkill /IM:*)", "PowerShell(taskkill /F /IM:*)"]
     if craft_on():
         cmd[cmd.index("--disallowedTools"):cmd.index("--disallowedTools")] = [f"mcp__{craft_proxy.NAME}"]
         cmd += ["--mcp-config", craft_proxy.claude_config(st.proj)]
@@ -4409,6 +4412,11 @@ def say_agent(text):
     m = re.match(r"subagent \S+ ▸ ([\w-]+)", text)
     if m:
         worker_acts(m[1])
+
+
+def say_block(command):
+    """The live proxy held back a command that would stop programs by name (liveproxy.kills_by_name)."""
+    say(f"    🛡 blokeret: workeren ville stoppe programmer efter navn: {_short(command, 160)}")
 
 
 def worker_writing():
@@ -4535,7 +4543,7 @@ def start_live(st, standin=False):
             LIVE.close()
         if not no_live:
             LIVE = liveproxy.LiveProxy(strata_server.URL, server) if strata else liveproxy.LiveProxy()
-            LIVE.inject, LIVE.on_agent = live_tip, say_agent
+            LIVE.inject, LIVE.on_agent, LIVE.on_block = live_tip, say_agent, say_block
             level = local_level() if worker_effort() and (standin or not CLOUD_ONLY) else None
             LIVE.extra = think_fields(level) if level else None
         st.logs.mkdir(parents=True, exist_ok=True)

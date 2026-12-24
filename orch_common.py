@@ -328,6 +328,9 @@ WORKER_RULES = """REGLER:
   i stedet billedværktøjet (se "SE ET BILLEDE" ovenfor), testens tal, eller et lille
   script, der måler pixels og printer resultatet som tekst.
 - Lav IKKE git commit og slet ikke data; orchestratoren committer.
+- Stop kun programmer, du selv har startet i dette forsøg, og kun med deres proces-id. Luk
+  ALDRIG noget efter navn (Stop-Process -Name, taskkill /IM, Get-Process chrome | Stop-Process):
+  brugeren har de samme programmer åbne. Kan en midlertidig fil ikke slettes, så lad den ligge.
 - Rør kun de filer, opgaven nævner (plus findings\\*.txt).
 - Når opgaven laver eller ændrer en test:
   - Gå opgavens "færdig når" igennem punkt for punkt. Hvert krav skal have mindst ét
