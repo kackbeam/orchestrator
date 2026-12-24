@@ -4674,6 +4674,7 @@ footer .sp{flex:1}
 .cwp h3{margin:0;font-size:21px;color:var(--c)} .cwp h3 small{display:block;font-size:13.5px;font-weight:500;color:var(--dim)}
 .cwp q{font-style:italic;quotes:"»" "«"} .cwp p{margin:0;color:var(--dim)}
 .cwl{height:9px;border-radius:9px;background:#14161a;overflow:hidden} .cwl i{display:block;height:100%;border-radius:9px;background:var(--c)}
+.cwt{font-size:14px} .cwt b{font-size:20px;color:var(--c)}
 .cwp .cwx{font-size:12.5px;color:var(--dim);margin-top:4px}
 .cwn{padding:8px 11px;border-radius:10px;font-size:13.5px;background:color-mix(in srgb,var(--c) 14%,transparent);overflow-wrap:anywhere}
 .cwp dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13.5px} .cwp dt{color:var(--dim)} .cwp dd{margin:0}
@@ -5805,6 +5806,7 @@ function crewCard(p, k){
     [num(s.reads), "filer åbnet"], [num(s.searches), "søgninger"], [num(s.tokens), "tokens skrevet"], [num(s.night), "nattevagter"]];
   return `<section class="cwp b${k}${now ? " on" : ""}${crewHit === k ? " hit" : ""}" id="cw${k}" style="--c:${b.c}"><div class="cwf">${crewSvg(b, b.emoji ? crewHat(p.level) : 0)}</div>` +
     `<h3>${esc(p.name)}<small>Level ${p.level} · ${esc(p.title)}</small></h3>` +
+    `<div class="cwt">Har været på arbejde <b>${num(s.started)}</b> ${s.started === 1 ? "gang" : "gange"}</div>` +
     `<div><div class="cwl"><i style="width:${Math.round(100 * (s.done - p.from) / (p.next - p.from))}%"></i></div><div class="cwx">${p.next - s.done === 1 ? "1 opgave" : `${num(p.next - s.done)} opgaver`} til level ${p.level + 1}</div></div>` +
     (now ? `<div class="cwn">🟢 <b>På arbejde nu:</b> ${esc(now[1].title || "ukendt opgave")}${now[1].tool ? `<br>${esc(now[1].tool.slice(0, 120))}` : ""}</div>` : "") +
     `<q>${esc(p.motto)}</q><p>${esc(p.bio)}</p><dl>${p.facts.map(([a, t]) => `<dt>${esc(a)}</dt><dd>${esc(t)}</dd>`).join("")}</dl>` +

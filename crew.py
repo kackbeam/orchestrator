@@ -5,7 +5,7 @@ gets and puts it after the subagent's name in the log ("agent-1/J-Rod"), so the 
 always agree. The numbers are shared by all projects and kept in crew.json next to this file. A problem with that file
 must never disturb a run.
 """
-import json, os, re, threading, time
+import json, os, random, re, threading, time
 from pathlib import Path
 
 FILE = Path(__file__).resolve().parent / "crew.json"
@@ -128,9 +128,9 @@ class Crew:
                 pass
 
     def _pick(self):
-        """The free one with the fewest missions, so that they take turns."""
+        """A free one, by chance. Always the one with the fewest missions kept the three numbers the same, as if they shared one."""
         free = [n for n in NAMES if n not in {m["who"] for m in self.busy.values()}]
-        return min(free, key=lambda n: self.stats[n]["started"], default=None)
+        return random.choice(free) if free else None
 
     def _start(self, name, title):
         try:

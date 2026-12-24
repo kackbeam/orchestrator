@@ -18,6 +18,9 @@ class Numbers(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.file = Path(tmp.name) / "crew.json"
         self.c = crew.Crew(self.file, "Demo")
+        luck = mock.patch.object(crew.random, "choice", lambda free: free[0])   # the first free one, so that a test knows who it is
+        luck.start()
+        self.addCleanup(luck.stop)
 
     def say(self, name, text):
         return self.c.note(f"subagent {name} {text}")
@@ -34,21 +37,34 @@ class Numbers(unittest.TestCase):
         self.assertEqual([s[k] for k in ("started", "done", "failed", "reads", "searches", "tokens", "fast")], [1, 1, 0, 1, 1, 1200, 20])
         self.assertEqual([s["last"][k] for k in ("title", "project", "secs", "ok")], ["Find X", "Demo", 20, True])
 
-    def test_they_take_turns(self):
-        for _ in range(6):
-            self.say("spejder", "startet: x")
+    def test_each_has_its_own_number(self):
+        for who in ("Boo", "J-Rod", "Boo", "Boo"):
+            with mock.patch.object(crew.random, "choice", lambda free: who):
+                self.say("spejder", "startet: x")
             self.say("spejder", done())
             self.c.over()
-        self.assertEqual([self.saved(n)["done"] for n in crew.NAMES], [2, 2, 2])
+        for key in ("started", "done"):
+            self.assertEqual([self.saved(n)[key] for n in crew.NAMES], [0, 1, 3])
 
-    def test_turns_go_on_in_the_next_run(self):
+    def test_the_draw_is_among_all_the_free_ones(self):
+        seen = []
+        with mock.patch.object(crew.random, "choice", lambda free: seen.append(list(free)) or free[-1]):
+            self.say("agent-1", "startet: x")
+            self.say("agent-2", "startet: x")
+            self.say("agent-1", done())
+            self.say("agent-3", "startet: x")
+        self.assertEqual(seen, [["BitCruncher", "J-Rod", "Boo"], ["BitCruncher", "J-Rod"], ["BitCruncher", "Boo"]])
+
+    def test_numbers_go_on_in_the_next_run(self):
         self.say("agent-1", "startet: x")
-        self.assertIn("/J-Rod ", crew.Crew(self.file).note("subagent agent-1 startet: y"))
+        self.assertIn("/BitCruncher ", crew.Crew(self.file).note("subagent agent-1 startet: y"))
+        self.assertEqual(self.saved("BitCruncher")["started"], 2)
 
     def test_no_answer_and_never_back_are_failures(self):
         self.say("agent-1", "startet: x")
         self.say("agent-1", done(answer="intet svar"))
-        self.say("agent-2", "startet: y")
+        with mock.patch.object(crew.random, "choice", lambda free: "J-Rod"):
+            self.say("agent-2", "startet: y")
         self.c.over()
         self.c.over()
         self.assertEqual([(self.saved(n)["done"], self.saved(n)["failed"]) for n in crew.NAMES], [(0, 1), (0, 1), (0, 0)])
@@ -106,7 +122,8 @@ class Numbers(unittest.TestCase):
             for i in range(3):
                 got.append(c.note("subagent a startet: x").split()[1])
                 c.over()
-        self.assertEqual(got, ["a/BitCruncher", "a/J-Rod", "a/Boo"])
+        self.assertEqual(got, ["a/BitCruncher"] * 3)
+        self.assertEqual(c.stats["BitCruncher"]["started"], 3)      # still counted while it runs
         save.assert_not_called()
         self.assertIsNone(o.CREW.file)       # so the tests never touch the real numbers
 

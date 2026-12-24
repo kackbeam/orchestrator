@@ -46,7 +46,8 @@
 - **The crew has a page of its own (👾 Crew).** BitCruncher, J-Rod and Boo each have a profile: a big picture, a made-up story,
   a level with a title, badges, and numbers from their real work: tasks solved and failed, files opened, tokens, the fastest task
   and how often they were caught wanting to do more than read and search. J-Rod is now 👽, also in the log, and his tinfoil hat grows
-  with his level. They take turns, so all three get work. A tap on a character in the bottom bar or the log opens its profile; the
+  with his level. Each card says how many times that one has been at work. Who gets a job is drawn by chance: at first the one with
+  the fewest got it, and the three numbers stayed the same. A tap on a character in the bottom bar or the log opens its profile; the
   tab itself is only on the computer. It is only for fun: nothing in it changes what a subagent does or is told. The numbers are
   shared by all projects, start at zero and are kept in `crew.json`.
 - **A helper goes out before a big task.** When the files a task names hold 50 KB of text or more, the orchestrator first sends out
