@@ -4530,6 +4530,20 @@ footer .sp{flex:1}
   border:1px solid #7a6520;border-radius:10px;padding:7px 12px;cursor:pointer}
 #note[hidden]{display:none} #note small{margin-left:8px;font-weight:400;font-size:12px;color:#c9b56a;white-space:nowrap}
 #foot{display:flex;flex-wrap:wrap;gap:5px;min-width:0}
+/* the three little characters: one for each subagent that works now */
+#crew{display:flex;gap:6px;min-width:0;flex:0 1 auto} #crew[hidden]{display:none}
+#crew button{display:flex;align-items:center;gap:7px;min-width:0;padding:3px 10px 3px 7px;border-radius:12px;background:#14161a;
+  border:1px solid color-mix(in srgb,var(--c) 45%,transparent);text-align:left}
+#crew svg{height:34px;width:auto;flex:none;shape-rendering:crispEdges;animation:crew0 .7s steps(2,jump-none) infinite}
+#crew .b1 svg{animation:crew1 1.8s ease-in-out infinite} #crew .b2 svg{animation:crew2 2.6s ease-in-out infinite}
+#crew .done svg{animation:crewd .45s ease-out 3}
+#crew span{min-width:0;font:400 12px/1.25 system-ui,sans-serif;color:var(--dim)}
+#crew b{display:block;font-size:12.5px;color:var(--c)} #crew i{display:block;font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@keyframes crew0{from{transform:none}to{transform:translateY(-3px)}}
+@keyframes crew1{0%,100%{transform:translateX(-2px) rotate(-5deg)}50%{transform:translateX(2px) rotate(5deg)}}
+@keyframes crew2{0%,100%{transform:translateY(2px);opacity:1}50%{transform:translateY(-3px);opacity:.65}}
+@keyframes crewd{50%{transform:translateY(-7px) scale(1.08)}}
+@media (prefers-reduced-motion:reduce){#crew button svg{animation:none}}
 footer #pause{white-space:nowrap;flex:none}
 #fbtn{display:flex;gap:8px;align-items:center;flex:none}
 /* phone: the chips stand beside the buttons when there is room for them on one line, else on a line of their own above */
@@ -4539,6 +4553,7 @@ footer #pause{white-space:nowrap;flex:none}
   #foot{flex:1 0 auto;max-width:100%;gap:3px 5px}
   #fbtn{gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:100%}
   footer{flex-wrap:wrap;justify-content:flex-end} #note{order:-1;flex:0 0 100%;font-size:14px}
+  #crew{order:-1;flex:0 0 100%} #crew button{flex:1 1 0;padding:3px 6px;gap:5px} #crew svg{height:28px} #crew span{font-size:11px} #crew i{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
   footer #pause{padding:8px 11px;font-size:13.5px}
 }
 /* wide screens: keep reading width sane instead of stretching cards across the monitor */
@@ -5230,7 +5245,7 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
       <button class="pri" id="setsave" disabled>Gem</button></div></div></div>
   <button id="jump">↓ nyeste</button>
 </main>
-<footer><div id="foot">–</div><button id="note" type="button" hidden></button><span class="sp"></span><div id="fbtn"><button id="wishb" title="Ønsk en ny funktion: planlæggeren tager den med i næste milepæl">💡 Ønske</button><button id="tipb" title="Send en besked til workeren">📝 Tip</button><button class="warn" id="pause">⏸ Pause</button><button class="warn" id="kill" style="display:none">⛔ Nødstop</button></div></footer>
+<footer><div id="foot">–</div><button id="note" type="button" hidden></button><div id="crew" hidden></div><span class="sp"></span><div id="fbtn"><button id="wishb" title="Ønsk en ny funktion: planlæggeren tager den med i næste milepæl">💡 Ønske</button><button id="tipb" title="Send en besked til workeren">📝 Tip</button><button class="warn" id="pause">⏸ Pause</button><button class="warn" id="kill" style="display:none">⛔ Nødstop</button></div></footer>
 <div id="toast"></div>
 <div id="mback"></div>
 <div id="gsheet"><span class="qgrab"></span><div class="mh"><b id="gtitle"></b><button id="gclose">✕</button></div><div id="gbody"></div></div>
@@ -5520,6 +5535,70 @@ function waitsFor(){   // what the worker waits for when it is not a test: a sub
   }
   return "Venter på et baggrundsjob";
 }
+// The subagents as three small characters in the bottom bar, while they work. Drawn here as pixels: a letter is a colour.
+const CREW = [
+  {name: "Bit", c: "#7db7ff", px: ["...HHHHHH...", "..HHHHHHHH..", "..HSSSSSSH..", "..SSKSSKSS..", "..SSKSSKSS..", "..SSSSSSSS..", "...SSMMSS...",
+    "..TTTTTTTT..", ".STTYTTYTTS.", ".S.TTTTTT.S.", "...PPPPPP...", "...PP..PP...", "..KKK..KKK.."],
+   pal: {H: "#8a4b22", S: "#f2bd8c", K: "#1b1e24", M: "#c0504d", T: "#3f8cff", Y: "#ffd84d", P: "#5566aa"},
+   say: {think: "indlæser næste bane", read: "loader en fil", find: "leder efter mønter", run: "trykker A+B", write: "bygger blokke", web: "warper ud på nettet", other: "er i gang", done: "1UP! Færdig"}},
+  {name: "Zorg", c: "#6fe08a", px: ["..G......G..", "...G....G...", "...GGGGGG...", "..GGGGGGGG..", ".GGKKGGKKGG.", ".GGKWGGKWGG.", ".GGKKGGKKGG.",
+    "..GGGGGGGG..", "...GGDDGG...", "....GGGG....", "..GGGGGGGG..", ".G..G..G..G.", "....G..G...."],
+   pal: {G: "#6fe08a", K: "#10131a", W: "#ffffff", D: "#2c7a45"},
+   say: {think: "modtager signaler", read: "scanner jordboernes fil", find: "søger intelligent liv", run: "tænder traktorstrålen", write: "skriver til hjemplaneten", web: "aflytter jordens net", other: "undersøger", done: "Mission fuldført"}},
+  {name: "Boo", c: "#cdb4ff", px: ["....LLLL....", "..LLLLLLLL..", ".LLLLLLLLLL.", ".LLWWLLWWLL.", ".LLWKLLWKLL.", ".LLWKLLWKLL.", ".LLLLLLLLLL.",
+    ".LPLLKKLLPL.", ".LLLLKKLLLL.", ".LLLLLLLLLL.", ".LLLLLLLLLL.", ".LL.LLLL.LL.", ".L...LL...L."],
+   pal: {L: "#cdb4ff", W: "#ffffff", K: "#1b1e24", P: "#ff9ec4"},
+   say: {think: "svæver og tænker", read: "spøger i en fil", find: "kigger gennem vægge", run: "rasler med kæderne", write: "skriver med usynligt blæk", web: "hjemsøger nettet", other: "spøger", done: "Bøh! Færdig"}}];
+const CREW_DO = [[/^(read|read_image)$/, "read"], [/^(grep|glob|ls|list)$/, "find"], [/^(pwsh|bash|powershell|shell)$/, "run"],
+  [/^(write|edit|apply_patch)$/, "write"], [/^web/, "web"]];
+const CREW_DONE_MS = 7000;
+let crewOn = {}, crewHtml = "";   // subagent name -> {slot, title, what, tool, done}
+function crewSvg(b){
+  return `<svg viewBox="0 0 12 13" aria-hidden="true">` + b.px.map((r, y) => [...r].map((p, x) => p === "." ? "" :
+    `<rect x="${x}" y="${y}" width="1.03" height="1.03" fill="${b.pal[p]}"/>`).join("")).join("") + "</svg>";
+}
+function crewRead(lines){   // the subagents at work, from the log; empty when the attempt is over
+  let on = {};
+  for (const l of lines) {
+    if (/^=====|^\[[\d:]+\]\s*(▶ |worker brugte |worker stoppet |✔ .* bestået)/.test(l)) { on = {}; continue; }
+    const m = l.match(/🧩 subagent (\S+) (startet|fortsætter|færdig|▸)(?::\s*|\s*)(.*)/);
+    if (!m) continue;
+    if (m[2] === "færdig") { delete on[m[1]]; continue; }
+    const a = on[m[1]] = on[m[1]] || {title: "", what: "think", tool: ""};
+    if (m[2] === "startet") a.title = m[3];
+    if (m[2] === "▸") { const t = m[3].split(":")[0].trim().toLowerCase();
+      a.tool = m[3]; a.what = (CREW_DO.find(d => d[0].test(t)) || [0, "other"])[1]; }
+  }
+  return on;
+}
+function crewStep(on, now){   // each keeps its character while it works; one that just got done says so for a moment
+  const next = {};
+  for (const [n, a] of Object.entries(crewOn)) {
+    if (on[n]) next[n] = {...a, ...on[n], title: on[n].title || a.title, done: 0};
+    else if (now - (a.done || now) < CREW_DONE_MS) next[n] = {...a, done: a.done || now};
+  }
+  for (const [n, a] of Object.entries(on)) if (!next[n]) {
+    const used = Object.values(next).map(x => x.slot);
+    let k = [0, 1, 2].find(i => !used.includes(i));
+    if (k == null) { const old = Object.keys(next).find(x => next[x].done); if (!old) continue; k = next[old].slot; delete next[old]; }
+    next[n] = {...a, slot: k, done: 0};
+  }
+  return crewOn = next;
+}
+function crewDraw(){
+  const e = $("#crew"), run = state && state.running;
+  if (!run) crewOn = {};
+  const l = run ? Object.entries(crewStep(crewRead(logLines), Date.now())).sort((a, b) => a[1].slot - b[1].slot) : [];
+  const q = s => esc(s).replace(/"/g, "&quot;"), h = l.map(([n, a]) => { const b = CREW[a.slot];
+    return `<button type="button" class="b${a.slot}${a.done ? " done" : ""}" style="--c:${b.c}" data-n="${q(n)}" title="${q(`${b.name} er subagent ${n}: ${a.title || "ukendt opgave"}`)}">` +
+      `${crewSvg(b)}<span><b>${b.name}</b><i>${esc(b.say[a.done ? "done" : a.what])}</i></span></button>`; }).join("");
+  if (h === crewHtml) return;
+  crewHtml = e.innerHTML = h; e.hidden = !h;
+  document.documentElement.style.setProperty("--fh", document.querySelector("footer").offsetHeight + "px");
+  e.querySelectorAll("button").forEach(x => x.onclick = () => { const a = crewOn[x.dataset.n]; if (!a) return;
+    toast(`${CREW[a.slot].name} er subagent ${x.dataset.n}: ${a.title || "ukendt opgave"}` + (a.tool && !a.done ? ` · nu: ${a.tool.slice(0, 120)}` : "")); });
+}
+setInterval(() => { if (state) crewDraw(); }, 1000);
 function hnow(){
   const s = state, card = $("#hnow"); if (!s || !card) return;
   const run = !!s.running, t = curTask(s), lg = run ? hlog() : null;

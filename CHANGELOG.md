@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The subagents have faces.** While a subagent works, a small pixel character stands in the bottom bar and says what it does:
+  Bit (an 8-bit man), Zorg (an alien) or Boo (a ghost), one for each. Tap it to see its task.
 - **Your message to the worker is less in the way.** It goes with every model call of the task, because dsh does not keep it.
   After the first three calls only the message itself is sent, and the worker is told not to mention it again; before, it
   commented on the message in almost every call. The Live tab no longer calls a reminder from the orchestrator a message
