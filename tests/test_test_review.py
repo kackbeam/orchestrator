@@ -241,8 +241,29 @@ class ChooseReviewer(unittest.TestCase):
         r = self.start("local", cloud=False, reviewer=None, ORCH_TEST_REVIEW_LOCAL_MODEL="qwen:x")
         self.assertEqual((type(r), r.model), (o.LocalReviewer, "qwen:x"))
 
+    def test_claude_reviews_on_the_subscription(self):
+        r = self.start("claude", ORCH_TEST_REVIEW_CLAUDE_MODEL="")
+        self.assertEqual((type(r), r.model), (o.ClaudeReviewer, "sonnet"))
+        self.assertEqual(self.start("claude", ORCH_TEST_REVIEW_CLAUDE_MODEL="opus").model, "opus")
+        logged = []
+        def cli(system, user, schema, on_result=None, **kw):
+            on_result({"usage": {"input_tokens": 5, "cache_read_input_tokens": 100, "output_tokens": 7}})
+            return {"summary": "s", "findings": [IMPORTANT]}
+        with mock.patch.object(o, "claude_cli_call", side_effect=cli) as call, mock.patch.object(o, "ledger", logged.append), \
+                mock.patch.object(o, "say"):
+            self.assertEqual(len(r.review(None, "x", "s", "u", o.TEST_FINDINGS_SCHEMA)["findings"]), 1)
+        self.assertEqual(call.call_args.kwargs["model"], "sonnet")
+        self.assertEqual([(e["model"], e["in"], e["out"], e["usd"]) for e in logged], [("sonnet", 105, 7, 0)])
+
+    def test_claude_at_its_limit_falls_back_to_deepseek(self):
+        r, ds = self.start("claude"), Reviewer([IMPORTANT])
+        with mock.patch.object(o, "claude_cli_call", side_effect=RuntimeError("limit")), mock.patch.object(o, "REVIEWER", ds), \
+                mock.patch.object(o, "say"):
+            self.assertEqual(len(r.review(None, "x", "s", "u", o.TEST_FINDINGS_SCHEMA)["findings"]), 1)
+
     def test_code_stays_home_without_cloud(self):
         self.assertIsNone(self.start("nvidia", cloud=False))
+        self.assertIsNone(self.start("claude", cloud=False))
 
     def test_nvidia_without_a_key_uses_deepseek(self):
         self.assertEqual(self.start("nvidia", key=""), "ds")
@@ -275,6 +296,9 @@ class ChooseReviewer(unittest.TestCase):
         self.assertEqual(s["test_reviewer"], "nvidia")
         self.assertTrue(all(k in o.SETTINGS_ENV for k in s))
         self.assertIsNotNone(webview.clean_settings({"test_reviewer": "gpt"})[1])
+        s, err = webview.clean_settings({"test_reviewer": "claude", "test_review_claude_model": "opus"})
+        self.assertEqual((err, s), (None, {"test_reviewer": "claude", "test_review_claude_model": "opus"}))
+        self.assertTrue(all(k in o.SETTINGS_ENV for k in s))
 
 
 class TestRuns(Project):

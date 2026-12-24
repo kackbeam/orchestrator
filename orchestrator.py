@@ -38,7 +38,7 @@ SETTINGS_ENV = {
     "notify_hours": "ORCH_NOTIFY_HOURS", "vision_model": "ORCH_VISION_MODEL",
     "test_reviewer": "ORCH_TEST_REVIEWER", "test_review_nvidia_model": "ORCH_TEST_REVIEW_NVIDIA_MODEL",
     "test_review_gemini_model": "ORCH_TEST_REVIEW_GEMINI_MODEL",
-    "test_review_local_model": "ORCH_TEST_REVIEW_LOCAL_MODEL",
+    "test_review_local_model": "ORCH_TEST_REVIEW_LOCAL_MODEL", "test_review_claude_model": "ORCH_TEST_REVIEW_CLAUDE_MODEL",
     "worker_score": "ORCH_WORKER_SCORE", "worker_extra_rules": "ORCH_WORKER_EXTRA_RULES", "worker_lessons": "ORCH_WORKER_LESSONS", "guard_auto": "ORCH_GUARD_AUTO", "cloud_pool": "ORCH_CLOUD_POOL",
 }
 
@@ -215,7 +215,7 @@ REVIEW_TESTS = os.environ.get("ORCH_REVIEW_TESTS", "1") != "0"
 # older projects never agreed to send their code to a reviewer.
 REVIEW_REPORTS = os.environ.get("ORCH_REVIEW_REPORTS", "0") == "1"
 REVIEWER = None      # CloudReviewer when the cloud is on
-# Who reviews the tests: deepseek (default, the REVIEWER above) | nvidia | gemini | local. Milestone and failure
+# Who reviews the tests: deepseek (default, the REVIEWER above) | claude | nvidia | gemini | local. Milestone and failure
 # reviews stay on DeepSeek. A local reviewer also works with the cloud off.
 TEST_REVIEWER = None # set in start_test_reviewer
 CLOUD_SPENT = {"in": 0, "cache": 0, "out": 0, "usd": 0.0}
@@ -685,6 +685,11 @@ def start_test_reviewer(cloud_allowed):
     who = os.environ.get("ORCH_TEST_REVIEWER", "").strip().lower() or "deepseek"
     if who == "local":
         TEST_REVIEWER = LocalReviewer()
+    elif who == "claude" and not cloud_allowed:
+        say("Test-review: slået fra (Claude er valgt, men cloud er slået fra)")
+        return
+    elif who == "claude":
+        TEST_REVIEWER = ClaudeReviewer()
     elif who in FREE_PROVIDERS and not cloud_allowed:
         say(f"Test-review: slået fra ({CLOUD_PRESETS[who]['label']} er valgt, men cloud er slået fra)")
         return
@@ -697,7 +702,7 @@ def start_test_reviewer(cloud_allowed):
         TEST_REVIEWER = REVIEWER
         return   # start_reviews has said it
     if TEST_REVIEWER is not REVIEWER:
-        say(f"Test-review: {TEST_REVIEWER.label} ({TEST_REVIEWER.model}), gratis")
+        say(f"Test-review: {TEST_REVIEWER.label} ({TEST_REVIEWER.model}), {'på dit abonnement' if who == 'claude' else 'gratis'}")
 
 
 def worker_effort(handed_on=False):
@@ -1242,14 +1247,18 @@ def claude_live_line(live, line):
 
 def claude_cli_call(system, user, schema, timeout=600, model=None, live=True, on_result=None, effort=None):
     """One question to Claude through the Claude Code CLI (claude -p), which runs on the user's
-    Claude subscription. No tools, no MCP, no session saved; the prompt goes in on stdin.
+    Claude subscription. No tools, no MCP, no session saved; the prompt goes in on stdin, and the instruction
+    as a file: on Windows claude is a .cmd file, and cmd.exe drops everything after the first line break of an
+    argument, so the rest of the instruction and the options after it (model, effort) were lost.
     Returns the parsed JSON answer, or raises RuntimeError. on_result gets Claude Code's whole result (tokens, model)."""
     exe = shutil.which("claude")
     if not exe:
         raise RuntimeError("Claude Code (claude) er ikke installeret")
-    with tempfile.TemporaryDirectory() as tmp:   # empty folder: no project files or CLAUDE.md
+    with tempfile.TemporaryDirectory() as tmp:   # a folder of its own: no project files or CLAUDE.md
+        rules = Path(tmp) / "system.txt"
+        rules.write_text(system, encoding="utf-8")
         cmd = ([exe, "-p", "--tools", "", "--no-session-persistence",
-                "--strict-mcp-config", "--json-schema", json.dumps(schema), "--system-prompt", system]
+                "--strict-mcp-config", "--json-schema", json.dumps(schema), "--system-prompt-file", str(rules)]
                + (["--model", model] if model else []) + (["--effort", effort] if effort else []))
         kw = dict(stdin_text=user, cwd=tmp, env=claude_cli_env())
         if live and planner_live_on():   # the last line is the same result object as with plain json
@@ -3555,6 +3564,26 @@ class NvidiaReviewer(NvidiaPlanner):
 class GeminiReviewer(GeminiLimits, NvidiaReviewer):
     """Test reviews on Gemini's free tier; DeepSeek takes over when Gemini fails, as with NVIDIA."""
     name = "gemini-review"
+
+
+class ClaudeReviewer(NvidiaReviewer):
+    """Test reviews by Claude through Claude Code: only on the user's subscription, never on an API key, which costs
+    money. DeepSeek takes over when Claude does not answer (not installed, the limit is reached), as with NVIDIA."""
+    name = "claude-review"
+    label = "Claude"
+
+    def __init__(self):
+        self.model = os.environ.get("ORCH_TEST_REVIEW_CLAUDE_MODEL", "").strip() or "sonnet"
+        self.last_usage = {}
+
+    def call(self, system, user, schema):
+        self.last_usage = {}
+        return claude_cli_call(system, user, schema, timeout=self.TIMEOUT, model=self.model, on_result=self.count)
+
+    def count(self, result):
+        u = result.get("usage") or {}
+        self.last_usage = {"prompt_tokens": sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")),
+                           "completion_tokens": u.get("output_tokens") or 0}
 
 
 class LocalReviewer(LocalPlanner):

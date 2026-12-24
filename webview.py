@@ -1172,9 +1172,9 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "review_milestone": ("choice", ["", "1", "0"]), "review_tests": ("choice", ["", "1", "0"]),
     "review_reports": ("choice", ["", "1", "0"]),   # analysis reports against the code (report_review.py)
     "craft_anything": ("choice", ["", "1", "0"]),   # reading tools for programs (craft_proxy.py)
-    "test_reviewer": ("choice", ["", "deepseek", "nvidia", "gemini", "local"]),   # who reviews the tests
+    "test_reviewer": ("choice", ["", "deepseek", "claude", "nvidia", "gemini", "local"]),   # who reviews the tests
     "test_review_nvidia_model": ("model", None), "test_review_gemini_model": ("model", None),
-    "test_review_local_model": ("model", None),
+    "test_review_local_model": ("model", None), "test_review_claude_model": ("choice", ["", "opus", "sonnet", "haiku"]),
     "worker_score": ("choice", ["", "claude", "deepseek", "0"]),   # who grades the worker after a milestone
     "worker_lessons": ("choice", ["", "1", "0"]),   # rules learned from the worker's weaknesses (worker_lessons.py)
     "guard_auto": ("choice", ["", "1", "0"]),   # a judge settles the clear cases the cheat guard stops
@@ -1222,6 +1222,7 @@ def reviewers(orch, run):
     reviewer = deepseek if not no_cloud and (tests or milestones or get("review_reports") == "1") else off
     who = get("test_reviewer", "deepseek")
     test = off if not tests else reviewer if who == "deepseek" else off if no_cloud and who != "local" else \
+        ("claude", "claude-" + get("test_review_claude_model", "sonnet")) if who == "claude" else \
         (who, get(f"test_review_{who}_model", models[who]))
     grade = get("worker_score", "claude")
     asks = planner != "local" or worker == "claude" or not no_cloud
@@ -8255,7 +8256,8 @@ const SET = [
   ["review_tests", "🧪", "Review af tests", "seg", [["1","Til"],["0","Fra"]], "Tjekker, at testene faktisk tester noget. Vigtige fund om selve programmet sendes til workeren én gang; fund om test af dokumentation noteres kun. Standard: Til."],
   ["review_reports", "🔬", "Review af rapporter", "seg", [["1","Til"],["0","Fra"]], "Kun reverse engineering: tjekker, at rapporternes konklusioner passer til koden. Rapporten og de metoder, den nævner, sendes til modellen nedenfor, og vigtige fund sendes til workeren én gang. Virker kun, når programmet har kildekode (fx C# og Java), ikke for maskinkode. Ca. 1-3 cent pr. rapport hos DeepSeek. Standard: Fra, men til i nye reverse engineering-projekter, der må bruge skyen."],
   ["craft_anything", "🧰", "Craft Anything til workeren", "seg", [["1","Til"],["0","Fra"]], "Giver workeren læseværktøjer til færdige programmer (exe, dll, apk, arkiver), kun til filer i projektmappen. Koster ca. 4.300 tokens ekstra i hvert modelkald. Virker med dsh og Claude, ikke Hermes, og kræver, at Craft Anything er installeret. Standard: Fra, men til i nye reverse engineering-projekter."],
-  ["test_reviewer", "🧑‍⚖️", "Hvem laver test- og rapport-review", "seg", [["deepseek","DeepSeek"],["nvidia","NVIDIA"],["gemini","Gemini"],["local","Lokal"]], "DeepSeek koster ca. en cent pr. review. NVIDIA og Geminis kvote er gratis, men kan være langsomme, nede eller brugt op; så tager DeepSeek reviewet. Lokal er gratis, og koden bliver på pc'en; det virker også uden sky. Standard: DeepSeek."],
+  ["test_reviewer", "🧑‍⚖️", "Hvem laver test- og rapport-review", "seg", [["deepseek","DeepSeek"],["claude","Claude"],["nvidia","NVIDIA"],["gemini","Gemini"],["local","Lokal"]], "DeepSeek koster ca. en cent pr. review. Claude bruger af dit abonnement; er det brugt op, tager DeepSeek reviewet. NVIDIA og Geminis kvote er gratis, men kan være langsomme, nede eller brugt op; så tager DeepSeek reviewet. Lokal er gratis, og koden bliver på pc'en; det virker også uden sky. Standard: DeepSeek."],
+  ["test_review_claude_model", "🧑‍⚖️", "Test-review-model (Claude)", "seg", [["opus","Opus"],["sonnet","Sonnet"],["haiku","Haiku"]], "Kun når Claude laver test-reviewet. Opus er stærkest og bruger mest af abonnementet, Haiku mindst. Standard: Sonnet."],
   ["test_review_nvidia_model", "🧑‍⚖️", "Test-review-model (NVIDIA)", "nvm", null, "Kun når NVIDIA laver test-reviewet. Standard: Nemotron 3.5 Super."],
   ["test_review_gemini_model", "🧑‍⚖️", "Test-review-model (Gemini)", "gmm", null, "Kun når Gemini laver test-reviewet. Standard: Gemini 3.8 Flash."],
   ["test_review_local_model", "🧑‍⚖️", "Test-review-model (lokal)", "ollama", null, "Kun når en lokal model laver test-reviewet. Workerens egen model er hurtigst, for så skal der ikke skiftes model på grafikkortet. Standard: Qwen4 35B · 64k."],

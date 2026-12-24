@@ -1,5 +1,6 @@
 """The review and 1-10 score of the worker model after a milestone."""
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -149,6 +150,22 @@ class RunTest(unittest.TestCase):
         with mock.patch.object(o.shutil, "which", return_value="claude"), \
                 mock.patch.object(o, "run_capped", return_value=(0, json.dumps({"type": "result", "is_error": True, "result": "limit"}), "")):
             self.assertRaises(RuntimeError, o.claude_cli_call, "s", "u", {}, live=False)
+
+    @unittest.skipUnless(os.name == "nt", "cmd.exe")
+    def test_the_whole_instruction_and_the_model_reach_claude(self):
+        """claude is a .cmd file on Windows, and cmd.exe cuts an argument at its first line break."""
+        import orchestrator as o
+        with tempfile.TemporaryDirectory() as d:
+            fake = Path(d) / "fake.py"
+            fake.write_text("import json, sys\na = sys.argv\n"
+                            "rules = open(a[a.index('--system-prompt-file') + 1], encoding='utf-8').read()\n"
+                            "print(json.dumps({'type': 'result', 'structured_output': {'rules': rules, 'model': a[a.index('--model') + 1],"
+                            " 'effort': a[a.index('--effort') + 1], 'asked': sys.stdin.buffer.read().decode('utf-8')}}))\n", encoding="utf-8")
+            cmd = Path(d) / "claude.cmd"
+            cmd.write_text(f'@"{sys.executable}" "{fake}" %*\n', encoding="utf-8")
+            with mock.patch.object(o.shutil, "which", return_value=str(cmd)):
+                r = o.claude_cli_call("første\nanden\n", "spørgsmål\nmere", {"type": "object"}, live=False, model="opus", effort="max")
+        self.assertEqual(r, {"rules": "første\nanden\n", "model": "opus", "effort": "max", "asked": "spørgsmål\nmere"})
 
     def test_scores_from_outside_are_saved_by_the_run(self):
         import orchestrator as o

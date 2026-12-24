@@ -477,9 +477,10 @@ orchestratoren skriver sin egen `.orch\logs\dsh-cloud.patch.yml`.
 ## Cloud-review af tests og milepæle
 
 Når cloud-workeren er slået til, laver DeepSeek også to slags review. Test-reviewet kan i stedet
-laves af NVIDIA (gratis) eller en lokal model (gratis, også uden sky): vælg under ⚙ → Kontrol →
-Hvem laver test-reviewet, eller med `ORCH_TEST_REVIEWER` = `deepseek`, `nvidia` eller `local`. Er
-NVIDIA nede, tager DeepSeek reviewet. Det er almindelige API-kald, så reviewet kan ikke ændre noget i projektet:
+laves af Claude (på dit abonnement, aldrig på en API-nøgle), NVIDIA eller Gemini (gratis) eller en lokal model
+(gratis, også uden sky): vælg under ⚙ → Kontrol → Hvem laver test- og rapport-review, eller med
+`ORCH_TEST_REVIEWER` = `deepseek`, `claude`, `nvidia`, `gemini` eller `local`. Claude-modellen er Sonnet, eller den, du vælger
+samme sted (`ORCH_TEST_REVIEW_CLAUDE_MODEL`). Svarer Claude, NVIDIA eller Gemini ikke, tager DeepSeek reviewet. Det er almindelige API-kald, så reviewet kan ikke ændre noget i projektet:
 - **Test-review:** Skriver eller ændrer en opgave en test (testkommandoens script, eller
   `test_*`, `selftest_*`, `check_*`, `tests/`), gennemgås testen, så snart den består hos workeren: tester den virkelig
   "færdig når", kan den bestå selvom koden ikke virker, er den ustabil, er der rester af

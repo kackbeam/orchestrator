@@ -24,6 +24,12 @@ class Reviewers(unittest.TestCase):
         self.assertEqual((r["test"], r["worker"], r["guard"]), ("nvidia", "deepseek", "claude"))
         self.assertEqual((self.models["test"], self.models["guard"]), ("a/b", "claude-opus"))
 
+    def test_claude_as_test_reviewer(self):
+        self.assertEqual((self.ask({"test_reviewer": "claude"})["test"], self.models["test"]), ("claude", "claude-sonnet"))
+        self.ask({"test_reviewer": "claude", "test_review_claude_model": "haiku"})
+        self.assertEqual(self.models["test"], "claude-haiku")
+        self.assertEqual(self.ask({"test_reviewer": "claude", "cloud": "off"})["test"], "off")
+
     def test_a_local_project_shows_no_cloud_reviewer(self):
         r = self.ask({"planner": "local", "cloud": "off", "guard_auto": "0"})
         self.assertEqual(r, {"test": "off", "milestone": "off", "fail": "off", "worker": "calc", "guard": "you"})

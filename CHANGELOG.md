@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Claude gets its whole instruction, and the model you chose.** On Windows, everything after the first line of the instruction was lost when the
+  orchestrator asked Claude, and so were the chosen model and thinking level. This hit Claude as planner, the cheat guard and the
+  score of the worker. Claude as worker was not affected. Claude may now use more of your subscription, as it really runs with
+  the model and level you have chosen.
+- **Claude can review tests and reports.** Choose it under ⚙ → Kontrol → Hvem laver test- og rapport-review, and Opus, Sonnet (default)
+  or Haiku below it. It runs on your subscription, never on an API key. When Claude does not answer, or the limit is reached,
+  DeepSeek takes the review.
 - **The top of the page shows who reviews what.** On a wide screen, the empty space left of the project's name has five lines: test, milestone,
   failure and worker reviewer, and the cheat guard, each with its model. The one at work is blue, and pointing at a line tells what
   it does. A running project shows what it runs with, not what is saved for later.

@@ -12,6 +12,9 @@ Why the code is as it is. Read this before changing the worker, the cloud calls,
 - NVIDIA can also be up but very slow (over a minute before the first word of each call, nothing from the cache), which looks like a task that is too big. `slow_cloud()` moves the task to another model; the log line starts with 🐢.
 - dsh's own events say that a subagent was started and what it answered, but not what it does. Only the live proxy sees its calls. How many may work at a time is set in the overlay (`subagent_patch`): one on the local model, three in the cloud.
 - "You can use a subagent" was not enough: of the first four attempts that had the text, one used it, and only to run the long test four times. Since 2026-12-24 the text (`SUBAGENT_TXT`) says must above about 8 files, and never for the test. Whether that saves context is not measured yet.
+- `claude` is a `.cmd` file on Windows, and cmd.exe cuts the command line at the first line break. `--system-prompt` with several lines gave Claude
+  only the first one, and every option after it was lost (`--model`, `--effort`, `--output-format`). Nothing failed: the answers were only
+  worse, and came as bare JSON without a token count. Long or multi-line text goes to a command on stdin or in a file, never as an argument.
 - Tools that are scripts are out of a subagent's reach, as it has no shell. In a machine code project it could therefore do nothing: `ghidra.py`
   is a script, and `facts.json` is one long line. So the import saves the code as files (`save_code()` in `reverse_template/tools/ghidra.py`).
   Starting Ghidra takes 7-10 s, decompiling 614 functions about 5 s more: never start it for one function when all can be done at once.
