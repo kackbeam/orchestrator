@@ -29,6 +29,7 @@ STATUS = BENCH / "status.json"
 sys.path.insert(0, str(HERE))
 import bench_cases as bc   # noqa: E402
 import strata_server   # noqa: E402
+from orch_common import FREE_PROVIDERS   # noqa: E402
 import watch   # noqa: E402
 
 o = None   # orchestrator module, imported after the environment is set up
@@ -180,7 +181,7 @@ def call_planner(kind, model, system, user):
         return plan, {"secs": round(secs, 1), "tokens": n, "tps": round(n / secs, 1) if secs else None,
                       "usd": round(usd, 4), "model": p.model}
     if kind in o.FREE_PROVIDERS:
-        p = (o.GeminiPlanner if kind == "gemini" else o.NvidiaPlanner)(model or None)   # the line it prints names the model under test
+        p = {"nvidia": o.NvidiaPlanner, "gemini": o.GeminiPlanner, "opencode": o.OpenCodePlanner}[kind](model or None)   # the line it prints names the model under test
         plan = p.call(system, user, o.PLAN_SCHEMA)
         secs = time.time() - t0
         return plan, {"secs": round(secs, 1), "tokens": None, "tps": None, "usd": 0, "model": p.model}
@@ -413,7 +414,7 @@ def run_worker_bench(args, cases, run_id):
             if CLOUD_RUN:
                 o.start_cloud(st, True)
                 if not o.CLOUD:
-                    name = {"nvidia": "NVIDIA", "gemini": "Gemini"}.get(args.kind, "DeepSeek")
+                    name = {"nvidia": "NVIDIA", "gemini": "Gemini", "opencode": "OpenCode Go"}.get(args.kind, "DeepSeek")
                     raise SystemExit(f"{name}-workeren kunne ikke startes (se linjen ovenfor)")
                 o.CLOUD_ONLY = True
             else:
@@ -534,13 +535,13 @@ def main():
     global o
     ap = argparse.ArgumentParser()
     ap.add_argument("type", choices=["planner", "worker"])
-    ap.add_argument("--kind", required=True, choices=["local", "deepseek", "claude", "cloud", "nvidia", "gemini"])
+    ap.add_argument("--kind", required=True, choices=["local", "deepseek", "claude", "cloud", *FREE_PROVIDERS])
     ap.add_argument("--model", default="")
     ap.add_argument("--cases", default="quick", choices=["quick", "full"])
     args = ap.parse_args()
-    if args.type == "worker" and args.kind not in ("local", "cloud", "nvidia", "gemini"):
-        raise SystemExit("worker-test: --kind local, cloud, nvidia eller gemini")
-    free = args.kind in ("nvidia", "gemini")
+    if args.type == "worker" and args.kind not in ("local", "cloud", *FREE_PROVIDERS):
+        raise SystemExit("worker-test: --kind local, cloud, nvidia, gemini eller opencode")
+    free = args.kind in FREE_PROVIDERS
     if free and not args.model:
         raise SystemExit(f"--kind {args.kind} kræver --model")
     if args.type == "planner" and free:
@@ -621,7 +622,7 @@ def main():
     pool = bc.PLANNER_CASES if args.type == "planner" else bc.WORKER_CASES
     cases = pool[:1] if args.cases == "quick" else pool
     label = {"local": args.model, "deepseek": args.model or "DeepSeek", "claude": "Claude" + (f" {args.model}" if args.model else ""),
-             "cloud": "DeepSeek (sky)", "nvidia": args.model, "gemini": args.model}[args.kind]
+             "cloud": "DeepSeek (sky)", **dict.fromkeys(FREE_PROVIDERS, args.model)}[args.kind]
     write_status(running=True, pending=None, type=args.type, kind=args.kind, model=label, cases=args.cases, run=run_id,
                  started=time.time(), i=0, n=len(cases), case="", phase="starter …")
     def _activity():   # time of the model's last output (cloud or local proxy), if any

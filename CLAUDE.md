@@ -14,7 +14,7 @@ Personal paths and setup are in `CLAUDE.local.md` (not in git).
 ## The parts
 
 - **Run loop**: `orchestrator.py` (`python orchestrator.py run <project>`). **Web page**: `webview.py`, one HTML/CSS/JS string + HTTP API.
-- **Planner**: DeepSeek API (default), NVIDIA NIM, Google Gemini, Claude Code or a local Ollama model.
+- **Planner**: DeepSeek API (default), NVIDIA NIM, Google Gemini, OpenCode Go, Claude Code or a local Ollama model.
 - **Worker**: `dsh` (DeepSeek Harness) with a local model (Ollama or Strata) or a cloud model through `liveproxy.py`;
   else Hermes or Claude Code. A task that keeps failing can be escalated to Claude Code.
 - **Reviews**: DeepSeek reviews tests, failed tests and whole milestones; the test review can use another model.
@@ -31,7 +31,7 @@ Personal paths and setup are in `CLAUDE.local.md` (not in git).
 - POST requests to the web API need the header `X-Orch: 1`.
 - Commit and push each finished change. `docs_sync.py` then updates the READMEs and the wiki by itself.
 - Add user-visible changes to `CHANGELOG.md` under "Unreleased".
-- Never print or write API key values (`DEEPSEEK_API_KEY`, `NVIDIA_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`).
+- Never print or write API key values (`DEEPSEEK_API_KEY`, `NVIDIA_API_KEY`, `GEMINI_API_KEY`, `OPENCODE_GO_API_KEY`, `ANTHROPIC_API_KEY`).
   Read them from user environment variables only.
 - Stop only processes you started, by pid.
 

@@ -10,7 +10,7 @@ import webview
 class SettingButtons(unittest.TestCase):
     def chips(self, *settings):
         src = Path(webview.__file__).read_text(encoding="utf-8")
-        fns = "\n".join(re.search(rf"^function {n}\(.*?^}}", src, re.S | re.M).group(0) for n in ("cloudModelOf", "statChips"))
+        fns = "\n".join(re.search(rf"^function {n}\(.*?^}}", src, re.S | re.M).group(0) for n in ("isGo", "cloudModelOf", "statChips"))
         esc = re.search(r"^(?:const esc\b|function esc\().*$", src, re.M).group(0)   # the page's own: it takes only text
         js = f"{esc}\nconst mDisp = x => x;\n{fns}\n" \
              f"console.log(JSON.stringify({json.dumps(settings)}.map(v => statChips(v, {{dsh_default: 'std'}}, {{}}))));"

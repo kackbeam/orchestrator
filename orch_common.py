@@ -5,6 +5,7 @@ No imports from either module, so both can use the same code without drift or an
 import json
 import os
 import re
+import uuid
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -17,11 +18,11 @@ PUSH_DEFAULTS = {"on": True, "events": {"question": True, "error": True, "done":
 
 # Cloud provider: the planner, the cloud worker and the reviews all speak the
 # OpenAI-compatible chat completions API. DeepSeek is the default (unchanged);
-# NVIDIA NIM and Google Gemini are the other presets. Anything else needs an explicit base URL and key env.
+# NVIDIA NIM, Google Gemini and OpenCode Go are the other presets. Anything else needs an explicit base URL and key env.
 CLOUD_ENV_NAMES = ("ORCH_CLOUD_PROVIDER", "ORCH_CLOUD_BASE_URL", "ORCH_CLOUD_API_KEY",
                    "ORCH_CLOUD_API_KEY_ENV", "ORCH_CLOUD_MODEL", "ORCH_DEEPSEEK_MODEL",
                    "ORCH_CLOUD_MAX_TOKENS", "ORCH_DEEPSEEK_MAX_TOKENS",
-                   "NVIDIA_API_KEY", "DEEPSEEK_API_KEY", "GEMINI_API_KEY")
+                   "NVIDIA_API_KEY", "DEEPSEEK_API_KEY", "GEMINI_API_KEY", "OPENCODE_GO_API_KEY")
 CLOUD_PRESETS = {
     "deepseek": {"base_url": "https://api.deepseek.com", "key_env": "DEEPSEEK_API_KEY",
                  "label": "DeepSeek", "model": ""},
@@ -29,19 +30,35 @@ CLOUD_PRESETS = {
                "label": "NVIDIA", "model": "nvidia/nemotron-3.5-super-vl-120b-a12b"},
     "gemini": {"base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "key_env": "GEMINI_API_KEY",
                "label": "Gemini", "model": "gemini-3.8-flash"},
+    "opencode": {"base_url": "https://opencode.ai/inference/go/openai/v1", "key_env": "OPENCODE_GO_API_KEY",
+                 "label": "OpenCode Go", "model": "deepseek-v4.1-flash"},
 }
-# Providers that cost nothing here: NVIDIA's free endpoints and Gemini's free tier. (A Gemini key in a
-# project with billing does cost money; only Google's own usage page knows.)
-FREE_PROVIDERS = ("nvidia", "gemini")
+# Providers where a call costs nothing extra: NVIDIA's free endpoints, Gemini's free tier and the OpenCode Go
+# subscription. (A Gemini key in a project with billing does cost money; only Google's own usage page knows.)
+FREE_PROVIDERS = ("nvidia", "gemini", "opencode")
+# What a call to them costs, in the user's words.
+FREE_WORDS = {"nvidia": "gratis", "gemini": "gratis kvote", "opencode": "på Go-abonnementet"}
 # Model ids offered in the web page for the cloud worker (NVIDIA: the free endpoints, Gemini: the text
-# models with a free tier, December 2026; the Pro-class models have none).
+# models with a free tier, December 2026; the Pro-class models have none). OpenCode Go: models that speak chat
+# completions and whose monthly limit is worth having. Its deepseek-v4-pro is left out: DeepSeek has the same name.
 CLOUD_MODELS = {
     "deepseek": ["deepseek-flash", "deepseek-v4-pro"],
     "nvidia": ["nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3-ultra-550b-a55b",
                "qwen/qwen4-35b-a3b", "thinkingmachines/inkling-2-mini"],
     "gemini": ["gemini-3.8-flash", "gemini-helium", "gemini-4-hydrogen", "gemini-3.6-flash",
                "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
+    "opencode": ["deepseek-v4.1-flash", "glm-5.3", "glm-5.3-flash", "kimi-k3.1-pro", "hy4-flash", "mimo-v2.6-flash"],
 }
+
+
+def provider_headers(provider, conversation=""):
+    """Extra headers a provider wants on every call. OpenCode Go refuses a call without an id for its conversation
+    (400 MissingSessionID) and one from a program that does not give its own name (403). The id is random, so it
+    tells nothing about the project."""
+    if provider != "opencode":
+        return {}
+    return {"User-Agent": "orchestrator-coding-agent/1.0",
+            "x-opencode-session": "ses_" + (conversation or uuid.uuid4().hex)}
 
 
 # May be installed in Ollama, but not offered as planner or worker: a small model that only reads images.
@@ -72,6 +89,8 @@ def set_vision_choice(model):
 def model_provider(model):
     """Which preset a model name belongs to, or "" when the name does not tell."""
     m = (model or "").strip().lower()
+    if m in CLOUD_MODELS["opencode"]:   # before DeepSeek: its deepseek-v4.1-flash is not a name DeepSeek knows
+        return "opencode"
     if m.startswith("deepseek-"):
         return "deepseek"
     if m.startswith("gemini-"):
@@ -85,7 +104,7 @@ MODEL_CONTEXT_K = {
     "opus": 1024, "sonnet": 1024, "haiku": 1024, "deepseek-flash": 1024,
     "nvidia/nemotron-3.5-super-vl-120b-a12b": 1024, "nvidia/nemotron-3-ultra-550b-a55b": 256,
     "qwen/qwen4-35b-a3b": 1024, "thinkingmachines/inkling-2-mini": 1024,
-    **{m: 1024 for m in CLOUD_MODELS["gemini"]},
+    **{m: 1024 for m in CLOUD_MODELS["gemini"]}, **{m: 1024 for m in CLOUD_MODELS["opencode"]},
 }
 
 
@@ -96,6 +115,7 @@ _THINK_ORDER = list(THINK_NAMES)
 THINK_NAMES["on"] = "til"
 _EFFORT = {"low": "low", "medium": "medium", "high": "high"}
 _GEMINI_4 = {**_EFFORT, "max": "xhigh"}
+_GO = {"off": "none", "low": "low", "high": "high", "max": "max"}
 _NIM_SWITCH = {"off": {"chat_template_kwargs": {"enable_thinking": False}}, "on": {"chat_template_kwargs": {"enable_thinking": True}}}
 # Model: ({level: what the API wants}, the level it uses when nothing is sent, "" = not known). A text goes in
 # reasoning_effort, a dict straight into the request. From the providers' docs and test calls (December 2026).
@@ -119,6 +139,11 @@ _THINK = {
         "gemini-3.6-flash": ({"off": "minimal", **_EFFORT}, "medium"),
         "gemini-3.5-flash-lite": ({"off": "minimal", **_EFFORT}, ""),
         "gemini-3.1-flash-lite": ({"off": "minimal", **_EFFORT}, ""),
+    },
+    "opencode": {
+        "deepseek-v4.1-flash": (_GO, ""), "glm-5.3": (_GO, ""), "glm-5.3-flash": (_GO, ""), "kimi-k3.1-pro": (_GO, "max"),
+        "hy4-flash": ({"off": "none", "high": "high"}, ""),
+        "mimo-v2.6-flash": ({}, ""),   # it takes any level, but "low" and "high" turned the thinking off
     },
 }
 
@@ -284,7 +309,7 @@ def cloud_config(provider=None):
         # deepseek-v4-pro after switching to nvidia, or a Gemini model after switching back);
         # ignore those instead of sending them to the wrong provider.
         v = (os.environ.get(name) or "").strip()
-        if not is_deepseek and v.lower().startswith("deepseek"):
+        if not is_deepseek and v.lower().startswith("deepseek") and model_provider(v) != provider:
             return ""
         if provider in CLOUD_PRESETS and model_provider(v) not in ("", provider):
             return ""
@@ -356,7 +381,7 @@ WORKER_RULES = """REGLER:
 
 
 # ---------------------------------------------------------------- cloud model pool
-POOL_PROVIDERS = ("deepseek", "nvidia", "gemini")
+POOL_PROVIDERS = ("deepseek", "nvidia", "gemini", "opencode")
 
 
 def parse_cloud_pool(text):
@@ -371,7 +396,7 @@ def parse_cloud_pool(text):
     out = []
     for e in data:
         if not isinstance(e, dict) or e.get("provider") not in POOL_PROVIDERS or not str(e.get("model", "")).strip():
-            raise ValueError("hver model skal have provider (deepseek, nvidia eller gemini) og et model-navn")
+            raise ValueError("hver model skal have provider (deepseek, nvidia, gemini eller opencode) og et model-navn")
         out.append({"provider": e["provider"], "model": str(e["model"]).strip()})
     if len(out) > 20:
         raise ValueError("højst 20 modeller i puljen")

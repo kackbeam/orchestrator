@@ -19,7 +19,7 @@ import milestone_test
 import strata_server
 if "_LOADED_MTIME" in globals():   # hot reload of the page: take the shared rules and model lists along
     __import__("importlib").reload(orch_common)
-from orch_common import think_info, ollama_think_levels, migrate_settings, CLOUD_MODELS, CLOUD_PRESETS, FREE_PROVIDERS, HIDDEN_LOCAL_MODELS, VISION_MODELS, vision_choice, set_vision_choice, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
+from orch_common import think_info, ollama_think_levels, migrate_settings, CLOUD_MODELS, CLOUD_PRESETS, FREE_PROVIDERS, provider_headers, HIDDEN_LOCAL_MODELS, VISION_MODELS, vision_choice, set_vision_choice, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
 
 HERE = Path(__file__).resolve().parent
 TOKEN_FILE = HERE / "web-token.txt"
@@ -960,7 +960,7 @@ def planner_tip_working(orch, question):
     so the previous tip and its send button disappear immediately. The subprocess overwrites this, as long as the
     file still has the id returned here: an answer to a tip that was stopped or asked for again is thrown away."""
     s = read_json(orch / "settings.json") or {}
-    planner = s.get("planner") if s.get("planner") in ("claude", "deepseek", "local", "nvidia", "gemini") else "deepseek"
+    planner = s.get("planner") if s.get("planner") in ("claude", "deepseek", "local", "nvidia", "gemini", "opencode") else "deepseek"
     data = {"id": secrets.token_hex(4), "started": time.time(), "planner": planner, "question": question, "status": "working"}
     try:
         tmp = orch / "PLANNER_TIP.tmp"
@@ -987,7 +987,7 @@ def planner_tip_stop(orch):
 def ask_planner(orch, *args, **extra_env):
     """Start `orchestrator.py tip` in the background with the project's chosen planner."""
     s = read_json(orch / "settings.json") or {}
-    planner = s.get("planner") if s.get("planner") in ("claude", "deepseek", "local", "nvidia", "gemini") else "deepseek"
+    planner = s.get("planner") if s.get("planner") in ("claude", "deepseek", "local", "nvidia", "gemini", "opencode") else "deepseek"
     # ORCH_CHILD makes the child read the project's settings, as a run does.
     env = {**os.environ, "ORCH_CHILD": "1", "PYTHONIOENCODING": "utf-8", **extra_env}
     script = str(Path(__file__).resolve().with_name("orchestrator.py"))
@@ -1159,15 +1159,15 @@ def newest_live(logs):
 # "" always means "default" (the run's own flags / environment).
 MODEL_RE = re.compile(r"^[\w.:/@-]{1,120}\Z")
 SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
-    "planner": ("choice", ["", "deepseek", "claude", "local", "nvidia", "gemini"]),
-    "nvidia_planner_model": ("model", None), "gemini_planner_model": ("model", None),
+    "planner": ("choice", ["", "deepseek", "claude", "local", "nvidia", "gemini", "opencode"]),
+    "nvidia_planner_model": ("model", None), "gemini_planner_model": ("model", None), "opencode_planner_model": ("model", None),
     "claude_model": ("choice", ["", "opus", "sonnet", "haiku"]),
     "planner_effort": ("choice", ["", "off", "low", "medium", "high", "max"]),   # a model without the level gets the nearest
     "claude_escalate": ("choice", ["", "0", "2", "3", "4", "5"]),
     "worker": ("choice", ["", "dsh", "hermes", "claude"]),
     "claude_worker_model": ("choice", ["", "opus", "haiku"]),   # with worker = claude; "" = opus
     "cloud": ("choice", ["", "auto", "off", "only"]),
-    "cloud_provider": ("choice", ["", "deepseek", "nvidia", "gemini"]),
+    "cloud_provider": ("choice", ["", "deepseek", "nvidia", "gemini", "opencode"]),
     "dsh_model": ("model", None), "hermes_model": ("model", None), "local_model": ("model", None),
     "deepseek_model": ("model", None), "cloud_model": ("model", None),
     "worker_effort": ("choice", ["", "off", "low", "medium", "high", "max"]),
@@ -1175,8 +1175,8 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "review_milestone": ("choice", ["", "1", "0"]), "review_tests": ("choice", ["", "1", "0"]),
     "review_reports": ("choice", ["", "1", "0"]),   # analysis reports against the code (report_review.py)
     "craft_anything": ("choice", ["", "1", "0"]),   # reading tools for programs (craft_proxy.py)
-    "test_reviewer": ("choice", ["", "deepseek", "claude", "nvidia", "gemini", "local"]),   # who reviews the tests
-    "test_review_nvidia_model": ("model", None), "test_review_gemini_model": ("model", None),
+    "test_reviewer": ("choice", ["", "deepseek", "claude", "nvidia", "gemini", "opencode", "local"]),   # who reviews the tests
+    "test_review_nvidia_model": ("model", None), "test_review_gemini_model": ("model", None), "test_review_opencode_model": ("model", None),
     "test_review_local_model": ("model", None), "test_review_claude_model": ("choice", ["", "opus", "sonnet", "haiku"]),
     "test_review_deepseek_model": ("model", None),   # "" = the same DeepSeek model as the planner's
     # who does the other reviews: "provider" or "provider:model", or one of the words given here
@@ -1237,7 +1237,7 @@ def _reviewers(s, run):
     no_cloud = bool(run["no_cloud"]) if "no_cloud" in run else get("cloud") == "off"
     planner, worker = run.get("planner") or get("planner", "deepseek"), run.get("worker") or get("worker", "dsh")
     models = {"deepseek": get("deepseek_model", "deepseek-flash"), "claude": "claude-" + get("claude_model", "opus"),
-              "nvidia": CLOUD_PRESETS["nvidia"]["model"], "gemini": CLOUD_PRESETS["gemini"]["model"],
+              **{p: CLOUD_PRESETS[p]["model"] for p in FREE_PROVIDERS},
               "local": get("local_model", "qwen4-35b-64k")}
     off = ("off", "")
     tests, milestones = get("review_tests", "1") != "0", get("review_milestone", "1") != "0"
@@ -1263,7 +1263,7 @@ def _reviewers(s, run):
         chosen("worker_score", plain if ":" in grade else ("claude", "claude-sonnet"), True)
     judge = "claude" if planner == "local" else planner
     guard = ("you", "") if get("guard_auto") == "0" else chosen("guard_judge",
-        (judge, get(f"{judge}_planner_model", models.get(judge, "")) if judge in ("nvidia", "gemini") else models.get(judge, "")), True)
+        (judge, get(f"{judge}_planner_model", models.get(judge, "")) if judge in FREE_PROVIDERS else models.get(judge, "")), True)
     return [{"key": k, "who": w, "model": m} for k, (w, m) in
             (("test", test), ("milestone", chosen("milestone_reviewer", reviewer) if milestones else off),
              ("fail", chosen("fail_reviewer", reviewer)), ("worker", score), ("guard", guard))]
@@ -1332,19 +1332,37 @@ def _http_json(url, headers=None, timeout=4):
         return json.loads(r.read())
 
 
-def _ds_key():
-    key = os.environ.get("DEEPSEEK_API_KEY", "")
+def _user_key(name):
+    key = os.environ.get(name, "")
     if not key and os.name == "nt":
         try:
             import winreg
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as h:
-                key = winreg.QueryValueEx(h, "DEEPSEEK_API_KEY")[0]
+                key = winreg.QueryValueEx(h, name)[0]
         except OSError:
             pass
     return key
 
 
-_SYS = {"t": 0, "v": None, "bt": 0, "bal": None}
+def _ds_key():
+    return _user_key("DEEPSEEK_API_KEY")
+
+
+def go_usage():
+    """How much of the OpenCode Go subscription is used, in percent: {"h5", "week", "month"}, and "full" when a limit is
+    reached. None without a key or an answer."""
+    key = _user_key("OPENCODE_GO_API_KEY").strip()
+    if not key:
+        return None
+    try:
+        u = _http_json("https://opencode.ai/inference/go/v1/usage", {"Authorization": f"Bearer {key}", **provider_headers("opencode")}, 6)["usage"]
+        parts = {"h5": u["rolling"], "week": u["weekly"], "month": u["monthly"]}
+        return {**{k: round(float(v["percent"])) for k, v in parts.items()}, "full": any(v.get("status") != "ok" for v in parts.values())}
+    except Exception:
+        return None
+
+
+_SYS = {"t": 0, "v": None, "bt": 0, "bal": None, "go": None}
 _SHOW = {}            # model name -> architecture facts from Ollama /api/show
 _WARM = {}            # model name -> {"state": loading|ok|error, "t": time, "act": warm|free}
 _MEM_FILE = Path(__file__).with_name("model-mem.json")   # sizes Ollama reported for loaded models
@@ -1712,7 +1730,7 @@ def bench_start(body):
         return 400, "ugyldigt modelnavn"
     elif kind in FREE_PROVIDERS:
         if model not in CLOUD_MODELS[kind]:
-            return 400, "ukendt NVIDIA-model" if kind == "nvidia" else "ukendt Gemini-model"
+            return 400, f"ukendt {CLOUD_PRESETS[kind]['label']}-model"
     elif kind == "claude":
         if model not in ("", "opus", "sonnet", "haiku"):
             return 400, "ukendt Claude-model"
@@ -1899,8 +1917,8 @@ def system_info():
                            "ok": bool(j.get("is_available", True))}
             except Exception:
                 bal = _SYS["bal"]
-        _SYS.update(bt=now, bal=bal)
-    out["balance"] = _SYS["bal"]
+        _SYS.update(bt=now, bal=bal, go=go_usage())
+    out["balance"], out["go"] = _SYS["bal"], _SYS["go"]
     try:
         r = subprocess.run(["nvidia-smi", "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw",
                             "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=4,
@@ -2726,7 +2744,7 @@ def reverse_info(handler):
     base = str(reverse.HERE.parent)
     roots = [str(d.parent) for _, d in projects() if d.parent.is_dir() and "\\Temp\\" not in str(d)]
     return {"tools": reverse.tools_info(), "job": reverse_job(), "here": on_this_pc(handler),
-            "nvidia": list(CLOUD_MODELS["nvidia"]), "gemini": list(CLOUD_MODELS["gemini"]), "dsh": worker_models(), "contexts": model_contexts(), "scores": worker_scores(handler.orch_default),
+            "nvidia": list(CLOUD_MODELS["nvidia"]), "gemini": list(CLOUD_MODELS["gemini"]), "opencode": list(CLOUD_MODELS["opencode"]), "dsh": worker_models(), "contexts": model_contexts(), "scores": worker_scores(handler.orch_default),
             "speed": {r["model"]: r["now"] for r in speed_info()["results"]}, "rules": WORKER_RULES, "root": base, "roots": list(dict.fromkeys([base, *roots])),
             "types": reverse.PROGRAMS, "head": reverse.HEAD, "folder_max": reverse.FOLDER_PROGRAMS}
 
@@ -5979,7 +5997,7 @@ async function reviewOpen(id, name, d){
       return;
     }
   }
-  const r = d.review || {}, who = {claude: "Claude", deepseek: "DeepSeek", local: "Den lokale planlægger", nvidia: "NVIDIA", gemini: "Gemini"}[r.planner] || "Planlæggeren";
+  const r = d.review || {}, who = {claude: "Claude", deepseek: "DeepSeek", local: "Den lokale planlægger", nvidia: "NVIDIA", gemini: "Gemini", opencode: "OpenCode Go"}[r.planner] || "Planlæggeren";
   const v = x => { const [t, ok] = ORV[x] || ORV.unknown; return `<span class="v${ok ? " ok" : ""}">${t}</span>`; };
   const more = (n, l) => n > l.length ? `<div>… og ${n - l.length} mere</div>` : "";
   const changes = d.status ? `<details class="orvd"><summary>Ændret siden sidste kørsel${outCount(d.n_commits, d.n_files) || ": projektet står på en anden commit"}</summary>` +
@@ -6273,7 +6291,7 @@ function revDraw(d){
     e.target.disabled = false;
   };
   const lc = $("#rvlocal"), ps = $("#rvplan"), op = (v, t, star) => {   // name · (a worker's average score) · context · newest speed test
-    const m = v === "deepseek" ? "deepseek-flash" : v.replace(/^(claude|nvidia|gemini|local):/, ""), c = ctxTxt((d.contexts || {})[m]);
+    const m = v === "deepseek" ? "deepseek-flash" : v.replace(/^(claude|nvidia|gemini|opencode|local):/, ""), c = ctxTxt((d.contexts || {})[m]);
     return `<option value="${esc(v)}">${esc([t, / \d+k$/.test(t) ? "" : c, speedTxt((d.speed || {})[m])].filter(Boolean).concat(star === true ? scoreTxt(d.scores, v.startsWith("claude:") ? "claude-" + m : m) || [] : []).join(" · "))}</option>`; };
   const opw = (v, t) => op(v, t, true);
   if (revKeep.planner == null) { try { revKeep.planner = localStorage.orchRevPlanner || "deepseek"; } catch (e) { revKeep.planner = "deepseek"; } }
@@ -6282,7 +6300,7 @@ function revDraw(d){
   const drawP = () => {
     const lo = lc.checked, has = v => [...ps.options].some(o => o.value === v);
     ps.innerHTML = (lo ? "" : op("deepseek", "☁ DeepSeek") + `<optgroup label="Claude (dit abonnement)">${[["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]].map(([k, n]) => op("claude:" + k, "🟠 Claude · " + n)).join("")}</optgroup>` +
-      `<optgroup label="NVIDIA (gratis)">${d.nvidia.map(m => op("nvidia:" + m, "☁ " + niceModel(m))).join("")}</optgroup><optgroup label="Google Gemini (gratis kvote)">${d.gemini.map(m => op("gemini:" + m, "☁ " + niceModel(m))).join("")}</optgroup>`) +
+      `<optgroup label="NVIDIA (gratis)">${d.nvidia.map(m => op("nvidia:" + m, "☁ " + niceModel(m))).join("")}</optgroup><optgroup label="Google Gemini (gratis kvote)">${d.gemini.map(m => op("gemini:" + m, "☁ " + niceModel(m))).join("")}</optgroup><optgroup label="OpenCode Go (abonnement)">${d.opencode.map(m => op("opencode:" + m, "☁ " + niceModel(m))).join("")}</optgroup>`) +
       `<optgroup label="Lokal (dit grafikkort)">${locs.map(l => op(...l)).join("")}</optgroup>`;
     if (lo) { if (!has(revKeep.plannerLocal)) revKeep.plannerLocal = has(revKeep.planner) ? revKeep.planner : localP(); }
     else if (!has(revKeep.planner)) revKeep.planner = revKeep.planner === "local" ? localP() : "deepseek";   // a remembered model that is gone
@@ -6291,7 +6309,7 @@ function revDraw(d){
   const drawW = () => {   // with "only the local model" the list holds nothing else
     const lo = lc.checked, has = v => [...ws.options].some(o => o.value === v);
     ws.innerHTML = (lo ? "" : opw("deepseek", "☁ DeepSeek Flash") + `<optgroup label="Claude (dit abonnement)">${opw("claude:opus", "🟠 Claude · Opus")}${opw("claude:haiku", "🟠 Claude · Haiku")}</optgroup>` +
-      `<optgroup label="NVIDIA (gratis)">${d.nvidia.map(m => opw("nvidia:" + m, "☁ " + niceModel(m))).join("")}</optgroup><optgroup label="Google Gemini (gratis kvote)">${d.gemini.map(m => opw("gemini:" + m, "☁ " + niceModel(m))).join("")}</optgroup>`) +
+      `<optgroup label="NVIDIA (gratis)">${d.nvidia.map(m => opw("nvidia:" + m, "☁ " + niceModel(m))).join("")}</optgroup><optgroup label="Google Gemini (gratis kvote)">${d.gemini.map(m => opw("gemini:" + m, "☁ " + niceModel(m))).join("")}</optgroup><optgroup label="OpenCode Go (abonnement)">${d.opencode.map(m => opw("opencode:" + m, "☁ " + niceModel(m))).join("")}</optgroup>`) +
       `<optgroup label="Lokal (dit grafikkort)">${locs.map(l => opw(...l)).join("")}</optgroup>`;
     if (lo) { if (!has(revKeep.workerLocal)) revKeep.workerLocal = has(revKeep.worker) ? revKeep.worker : locs[0][0]; }
     else if (!has(revKeep.worker)) revKeep.worker = "deepseek";
@@ -6300,7 +6318,7 @@ function revDraw(d){
   };
   const noteW = () => { const v = ws.value;
     $("#rvwknote").textContent = "Undersøger koden og løser opgaverne i planen. " + (v.startsWith("claude") ? "Bruger dit abonnement, og Claude kører uden sandkasse."
-      : v.startsWith("nvidia") ? "Gratis, men modellerne kan være langsomme eller nede." : v.startsWith("gemini") ? "Gratis kvote med loft pr. minut og dag, og Google må bruge indholdet til at forbedre deres produkter." : v.startsWith("local") ? "Kører på dit grafikkort." : "Koster lidt API-kredit."); };
+      : v.startsWith("nvidia") ? "Gratis, men modellerne kan være langsomme eller nede." : v.startsWith("gemini") ? "Gratis kvote med loft pr. minut og dag, og Google må bruge indholdet til at forbedre deres produkter." : v.startsWith("opencode") ? "Bruger dit Go-abonnement, som har loft pr. 5 timer, uge og måned." : v.startsWith("local") ? "Kører på dit grafikkort." : "Koster lidt API-kredit."); };
   if (revKeep.worker == null) { try { revKeep.worker = localStorage.orchRevWorker || "deepseek"; } catch (e) { revKeep.worker = "deepseek"; } }
   ws.onchange = () => { revKeep[lc.checked ? "workerLocal" : "worker"] = ws.value; noteW(); };
   const plan = () => { drawP(); drawW();
@@ -6641,13 +6659,15 @@ function niceModel(m){
     if (/^\d+k$/i.test(w)) { ctx = w.toLowerCase(); return ""; }
     if (/^\d+(\.\d+)?b$/i.test(w)) return w.toUpperCase();
     if (/^deepseek$/i.test(w)) return "DeepSeek";
+    if (/^glm$/i.test(w)) return "GLM";
+    if (/^mimo$/i.test(w)) return "MiMo";
     if (/^v\d/i.test(w)) return w.toUpperCase();
     return w.charAt(0).toUpperCase() + w.slice(1);
   }).filter(Boolean);
   return parts.join(" ") + (ctx ? " · " + ctx : "");
 }
 function tsecs(t){ const m = t.match(/^(\d\d):(\d\d):(\d\d)$/); return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : null; }
-const CFG_RE = /^(Worker:|Push-beskeder|Live-visning|Cloud-review|Cloud-worker|(?:DeepSeek|NVIDIA|Gemini)-planner bruger|Claude-planner|Lokal planlægger bruger|dsh-worker bruger|⚙|↻|python .*orchestrator\.py live)/i;
+const CFG_RE = /^(Worker:|Push-beskeder|Live-visning|Cloud-review|Cloud-worker|(?:DeepSeek|NVIDIA|Gemini|OpenCode Go)-planner bruger|Claude-planner|Lokal planlægger bruger|dsh-worker bruger|⚙|↻|python .*orchestrator\.py live)/i;
 function logPlace(el, line){
   const raw = line.replace(/\r/g, ""), m = raw.match(/^\[(\d\d:\d\d:\d\d)\]\s?(.*)$/);
   const tm = m ? m[1] : "", body = (m ? m[2] : raw).trim();
@@ -6845,7 +6865,7 @@ function strataInUse(st, lastRun){
 }
 async function qpOpen(kind){
   if (!setData) { try { setData = await (await fetch("/api/settings", {cache:"no-store"})).json(); } catch (e) { toast("Kunne ikke hente indstillinger"); return; } }
-  const o = setData.options || {}, st = setData.settings || {}, nv = (o.cloud_models || {}).nvidia || [], gm = (o.cloud_models || {}).gemini || [], items = [];
+  const o = setData.options || {}, st = setData.settings || {}, nv = (o.cloud_models || {}).nvidia || [], gm = (o.cloud_models || {}).gemini || [], go = (o.cloud_models || {}).opencode || [], items = [];
   const g = t => items.push({g: t}), add = (label, ch, cur, note) => items.push({label, ch, cur, note});
   const rev = /^rev:/.test(kind) ? kind.slice(4) : "";
   if (rev) items.push(...revItems(rev, st, o, lastRun));
@@ -6859,6 +6879,8 @@ async function qpOpen(kind){
     for (const m of nv) add("☁ " + niceModel(m), {planner: "nvidia", nvidia_planner_model: m}, p === "nvidia" && (st.nvidia_planner_model || "") === m);
     g("Google Gemini (gratis kvote)");
     for (const m of gm) add("☁ " + niceModel(m), {planner: "gemini", gemini_planner_model: m}, p === "gemini" && (st.gemini_planner_model || "") === m);
+    g("OpenCode Go (abonnement)");
+    for (const m of go) add("☁ " + niceModel(m), {planner: "opencode", opencode_planner_model: m}, p === "opencode" && (st.opencode_planner_model || "deepseek-v4.1-flash") === m);
     g("Lokal");
     const lm = (o.strata || []).concat((o.ollama || []).filter(m => !/embed/i.test(m))), base = m => String(m || "").replace(/:latest$/, ""), lcur = base(st.local_model || "qwen4-35b-64k");
     const used = strataInUse(st, lastRun).worker;
@@ -6879,7 +6901,7 @@ async function qpOpen(kind){
       add("🖥 Når den lokale model fejler", {cloud: "auto"}, cl === "auto", "lokal først");
       add("🚫 Slet ikke", {cloud: "off"}, cl === "off", "kun lokal");
       const on = cl === "off" ? {cloud: "auto"} : {};   // choosing a cloud model turns the cloud on
-      for (const [k, n] of [["deepseek", "DeepSeek"], ["nvidia", "NVIDIA"], ["gemini", "Google Gemini (gratis kvote)"]]) {
+      for (const [k, n] of [["deepseek", "DeepSeek"], ["nvidia", "NVIDIA"], ["gemini", "Google Gemini (gratis kvote)"], ["opencode", "OpenCode Go (abonnement)"]]) {
         const ms = (o.cloud_models || {})[k] || []; if (ms.length) g("Sky-model · " + n);
         for (const m of ms) add("☁ " + niceModel(m), {...on, cloud_provider: k, cloud_model: m}, pr === k && cm === m);
       }
@@ -6894,6 +6916,7 @@ async function qpOpen(kind){
     add("☁ DeepSeek Flash", {worker: "dsh", cloud: "only", cloud_provider: "deepseek", cloud_model: ""}, cl === "only" && pr === "deepseek");
     for (const m of nv) add("☁ " + niceModel(m), {worker: "dsh", cloud: "only", cloud_provider: "nvidia", cloud_model: m}, cl === "only" && pr === "nvidia" && cloudModelOf(st) === m, "NVIDIA");
     for (const m of gm) add("☁ " + niceModel(m), {worker: "dsh", cloud: "only", cloud_provider: "gemini", cloud_model: m}, cl === "only" && pr === "gemini" && cloudModelOf(st) === m, "gratis kvote");
+    for (const m of go) add("☁ " + niceModel(m), {worker: "dsh", cloud: "only", cloud_provider: "opencode", cloud_model: m}, cl === "only" && pr === "opencode" && cloudModelOf(st) === m, "Go-abonnement");
     g("Lokal (dit grafikkort)");
     for (const m of (o.dsh || [])) add("🖥 " + niceModel(m), {cloud: "off", worker: "dsh", dsh_model: m}, cl === "off" && st.dsh_model === m);
     for (const m of (o.dsh || []).slice(0, 3)) add("🖥 " + niceModel(m) + " + sky ved fejl", {cloud: "auto", worker: "dsh", dsh_model: m}, cl === "auto" && st.dsh_model === m, "skyen tager over");
@@ -6908,7 +6931,7 @@ async function qpOpen(kind){
   const starOf = ch => { const m = ch.claude_worker_model ? "claude-" + ch.claude_worker_model : modelOf(ch), t = scoreTxt(wsc, m), x = wsc[String(m).replace(/:latest$/, "")];
     return t ? ` <span class="st" title="Gennemsnit af ${cnt(x.n, "milepæl", "milepæle")} i alle projekter${!x.judged ? ", regnet ud fra tallene" : x.reviewed ? "" : ", uden reviews at bygge på"}">${t}</span>` : ""; };
   const revM = new Map(items.filter(x => rev && x.ch).map(x => [x.ch, x.m]));
-  const modelOf = ch => revM.has(ch) ? revM.get(ch) : ch.local_model || ch.nvidia_planner_model || ch.gemini_planner_model || ch.dsh_model || ch.cloud_model || ch.claude_model || ch.claude_worker_model || (ch.planner === "deepseek" ? st.deepseek_model || "deepseek-flash" : ch.planner === "local" ? st.local_model : ch.cloud_provider === "deepseek" ? "deepseek-flash" : "");
+  const modelOf = ch => revM.has(ch) ? revM.get(ch) : ch.local_model || ch.nvidia_planner_model || ch.gemini_planner_model || ch.opencode_planner_model || ch.dsh_model || ch.cloud_model || ch.claude_model || ch.claude_worker_model || (ch.planner === "deepseek" ? st.deepseek_model || "deepseek-flash" : ch.planner === "local" ? st.local_model : ch.cloud_provider === "deepseek" ? "deepseek-flash" : "");
   const ctxOf = ch => {   // context window; a local planner runs with 64k, on Strata with the model's own
     const m = modelOf(ch), k = ch.planner === "local" && !isStrata(m) ? 64 : (o.contexts || {})[m] || +(/-(\d+)k\b/.exec(m || "") || [])[1];
     return m || ch.planner ? `<b class="cx">${ctxTxt(k)}</b>` : "";
@@ -7012,7 +7035,7 @@ function revItems(role, st, o, run){
   const asks = !noSky || (st.planner || (run && run.planner)) !== "local" || (st.worker || (run && run.worker)) === "claude";
   const why = who => !noSky || who === "local" || (who === "claude" && (role === "guard" || (role === "worker" && asks))) ? "" : "Skyen er slået fra";
   const row = (who, label, ch, cur, note, m) => items.push({label, ch: {...on, ...ch}, cur: !isOff && cur, note, m: m || "", off: who ? why(who) : ""});
-  const tWho = st.test_reviewer || "deepseek", tDef = {claude: "sonnet", nvidia: (cm.nvidia || [])[0], gemini: "gemini-3.8-flash", local: "qwen4-35b-64k"};
+  const tWho = st.test_reviewer || "deepseek", tDef = {claude: "sonnet", nvidia: (cm.nvidia || [])[0], gemini: "gemini-3.8-flash", opencode: "deepseek-v4.1-flash", local: "qwen4-35b-64k"};
   const pick = (who, icon, name, m, note) => role === "test"
     ? row(who, `${icon} ${name}`, {test_reviewer: who, [`test_review_${who}_model`]: m}, tWho === who && base(st[`test_review_${who}_model`] || tDef[who]) === base(m), note, m)
     : row(who, `${icon} ${name}`, {[key]: role === "worker" && who === "claude" && m === "sonnet" ? "claude" : `${who}:${m}`},
@@ -7023,7 +7046,7 @@ function revItems(role, st, o, run){
     role === "test" ? tWho === "deepseek" && !st.test_review_deepseek_model : val === "deepseek" || (!val && role !== "worker"), "følger modellen i ⚙", st.deepseek_model || "deepseek-flash");
   items.push({g: "Claude (dit abonnement)"});
   for (const [k, n, t] of [["opus", "Opus", "stærkest"], ["sonnet", "Sonnet", role === "worker" ? "standard" : ""], ["haiku", "Haiku", "hurtigst"]]) pick("claude", "🟠", "Claude · " + n, k, t);
-  for (const [k, n] of [["deepseek", "DeepSeek (altid denne model)"], ["nvidia", "NVIDIA (gratis)"], ["gemini", "Google Gemini (gratis kvote)"]]) {
+  for (const [k, n] of [["deepseek", "DeepSeek (altid denne model)"], ["nvidia", "NVIDIA (gratis)"], ["gemini", "Google Gemini (gratis kvote)"], ["opencode", "OpenCode Go (abonnement)"]]) {
     if ((cm[k] || []).length) items.push({g: n});
     for (const m of cm[k] || []) pick(k, "☁", niceModel(m), m);
   }
@@ -7770,7 +7793,7 @@ function qadvRender(s){
   if (sig === qadvSig) return;
   qadvSig = sig;
   $("#qbtns").querySelectorAll("button").forEach(b => { b.classList.remove("rec"); const t = b.querySelector(".rtag"); if (t) t.remove(); });
-  const who = {claude: "Claude", deepseek: "DeepSeek", local: "Den lokale planlægger", nvidia: "NVIDIA", gemini: "Gemini"}[a && a.planner] || "Planlæggeren";
+  const who = {claude: "Claude", deepseek: "DeepSeek", local: "Den lokale planlægger", nvidia: "NVIDIA", gemini: "Gemini", opencode: "OpenCode Go"}[a && a.planner] || "Planlæggeren";
   const ask = async () => {
     e.querySelectorAll("button").forEach(b => b.disabled = true);
     try { const r = await post("/api/question_advice", {asked: q.asked, note: $("#qin").value.trim()});
@@ -8124,7 +8147,7 @@ function renderOrch(){
     <section class="osec" id="ovision">${visionHtml(d.vision)}</section>
     <section class="osec" id="olessons">${lessonsHtml(d)}</section>
     <section class="osec"><h3><i>☁️</i>Cloud-modelpulje</h3>
-      <div class="ogn">Modeller orchestratoren vælger imellem til cloud-opgaver, én ad gangen. Den vælger den bedste ud fra modeltesten, og ved lige score først en gratis model (NVIDIA eller Gemini). En model, der fejler, springes over i 30 min. En langsom model bruges sidst. Tom liste = kun den valgte cloud-model.</div>
+      <div class="ogn">Modeller orchestratoren vælger imellem til cloud-opgaver, én ad gangen. Den vælger den bedste ud fra modeltesten, og ved lige score først en model uden pris pr. kald (NVIDIA, Gemini eller OpenCode Go). En model, der fejler, springes over i 30 min. En langsom model bruges sidst. Tom liste = kun den valgte cloud-model.</div>
       <div class="olist" id="opool">${orchPool.map((e, i) => {
         const st = e.state || "klar", cls = st === "klar" ? "" : " warn";
         const info = `${e.score != null ? "test " + e.score : "ikke testet"} · ${e.provider === "deepseek" ? "betalt" : "gratis"}` +
@@ -8133,8 +8156,8 @@ function renderOrch(){
           `<span class="otag${cls}">${st}</span><small>${esc(info)}</small>` +
           `<span class="obtns"><button data-pa="up" data-i="${i}" title="Højere">▲</button><button data-pa="down" data-i="${i}" title="Lavere">▼</button><button data-pa="del" data-i="${i}" title="Fjern">✕</button></span></div>`;
       }).join("") || `<div class="ogn">Ingen modeller i puljen endnu.</div>`}</div>
-      <div class="onew"><label for="opmodel">Tilføj en model</label><div class="oadd"><select id="opprov"><option value="nvidia">NVIDIA (gratis)</option><option value="gemini">Gemini (gratis kvote)</option><option value="deepseek">DeepSeek (betalt)</option></select>
-        <input id="opmodel" list="opsug" placeholder="modelnavn" maxlength="120"><datalist id="opsug">${[...(d.cloud_models.nvidia || []), ...(d.cloud_models.gemini || []), ...(d.cloud_models.deepseek || [])].map(m => `<option value="${esc(m)}">`).join("")}</datalist>
+      <div class="onew"><label for="opmodel">Tilføj en model</label><div class="oadd"><select id="opprov"><option value="nvidia">NVIDIA (gratis)</option><option value="gemini">Gemini (gratis kvote)</option><option value="opencode">OpenCode Go (abonnement)</option><option value="deepseek">DeepSeek (betalt)</option></select>
+        <input id="opmodel" list="opsug" placeholder="modelnavn" maxlength="120"><datalist id="opsug">${[...(d.cloud_models.nvidia || []), ...(d.cloud_models.gemini || []), ...(d.cloud_models.opencode || []), ...(d.cloud_models.deepseek || [])].map(m => `<option value="${esc(m)}">`).join("")}</datalist>
         <button id="opadd">Tilføj</button></div></div>
       <div class="obar"><span id="opn">${orchPool.length} modeller</span><button id="opsave" class="pri" ${orchPoolDirty ? "" : "disabled"}>Gem pulje</button></div></section>
     </div>
@@ -8377,7 +8400,7 @@ $("#jump").onclick = () => { if (pane === "live") { lfollow.think = lfollow.act 
 // kind: seg (buttons), rev (picker for a reviewer, as in the header), dsh/ollama/deepseek (model list), int/num (stepper). "" = standard.
 const SET = [
   ["👥", "Hvem gør arbejdet"],
-  ["planner", "🧠", "Planlægger", "seg", [["deepseek","DeepSeek"],["claude","Claude"],["nvidia","NVIDIA"],["gemini","Gemini"],["local","Lokal"]], "Laver milepæle og opgaver. Claude bruger dit abonnement (Claude Code), DeepSeek koster API-kredit, NVIDIA og Lokal er gratis, og Gemini har en gratis kvote. Mens et projekt kører, kan du også vælge planlægger i toppen."],
+  ["planner", "🧠", "Planlægger", "seg", [["deepseek","DeepSeek"],["claude","Claude"],["nvidia","NVIDIA"],["gemini","Gemini"],["opencode","OpenCode Go"],["local","Lokal"]], "Laver milepæle og opgaver. Claude bruger dit abonnement (Claude Code), DeepSeek koster API-kredit, NVIDIA og Lokal er gratis, Gemini har en gratis kvote, og OpenCode Go bruger dit Go-abonnement. Mens et projekt kører, kan du også vælge planlægger i toppen."],
   ["claude_model", "🟠", "Claude-model som planlægger", "seg", [["opus","Opus"],["sonnet","Sonnet"],["haiku","Haiku"]], "Bruges med planlægger = Claude, og når Claude tager over efter fejl. Standard: den model, Claude Code selv står til."],
   ["worker", "🛠", "Worker", "seg", [["dsh","dsh"],["hermes","Hermes"],["claude","Claude"]], "dsh: lokal model eller sky. Claude: Claude Code løser alle opgaver på dit abonnement (ingen API-pris). Mens et projekt kører, kan du også vælge worker i toppen."],
   ["claude_worker_model", "🟠", "Claude-model som worker", "seg", [["opus","Opus"],["haiku","Haiku"]], "Kun med worker = Claude. Opus er stærkest, Haiku er hurtigst og bruger mindst af abonnementet. Standard: Opus."],
@@ -8387,11 +8410,12 @@ const SET = [
   ["deepseek_model", "🧠", "Planlægger-model (DeepSeek)", "deepseek", null, "Standard: DeepSeek Flash."],
   ["nvidia_planner_model", "🧠", "Planlægger-model (NVIDIA)", "nvm", null, "Kun med planlægger = NVIDIA. Standard: Nemotron 3.5 Super."],
   ["gemini_planner_model", "🧠", "Planlægger-model (Gemini)", "gmm", null, "Kun med planlægger = Gemini. Standard: Gemini 3.8 Flash. Kræver GEMINI_API_KEY."],
+  ["opencode_planner_model", "🧠", "Planlægger-model (OpenCode Go)", "gom", null, "Kun med planlægger = OpenCode Go. Er loftet nået, planlægger DeepSeek imens (koster API-kredit). Standard: DeepSeek V4.1 Flash. Kræver OPENCODE_GO_API_KEY."],
   ["planner_effort", "💭", "Planlægger-tænkning", "seg", [["off","Fra"],["low","Lav"],["medium","Mellem"],["high","Høj"],["max","Maks"]], "Hvor meget planlæggeren tænker, når den planlægger en milepæl. Mere tænkning tager længere tid og bruger flere tokens. 💭 på modellisten viser, hvad hver model kan sættes til; mangler niveauet, bruges det nærmeste. Standard: modellens eget niveau."],
   ["claude_escalate", "🟠", "Claude som worker efter fejl", "seg", [["0","Aldrig"],["2","2"],["3","3"],["4","4"],["5","5"]], "Efter så mange fejlede forsøg på én opgave tager Claude Code over som worker (dit abonnement, ingen API-pris). Bruger den model, du vælger under »Claude-model som planlægger«. Standard: 3."],
   ["local_model", "🏠", "Planlægger-model (lokal)", "ollama", null, "Kun med planlægger = Lokal. Standard: Qwen4 35B · 64k."],
-  ["cloud_provider", "☁️", "Cloud-worker-leverandør", "seg", [["deepseek","DeepSeek"],["nvidia","NVIDIA"],["gemini","Gemini"]], "Hvilken API cloud-workeren bruger. Planlæggeren vælges for sig under »Planlægger«; reviews laves af DeepSeek, men test-reviewet kan flyttes under »Kontrol«."],
-  ["cloud_model", "☁️", "Cloud-worker-model", "cloudm", null, "Standard: DeepSeek Flash, ved NVIDIA Nemotron 3.5 Super, ved Gemini 3.8 Flash. Geminis gratis kvote har loft pr. minut og dag, og Google må bruge indholdet til at forbedre deres produkter."],
+  ["cloud_provider", "☁️", "Cloud-worker-leverandør", "seg", [["deepseek","DeepSeek"],["nvidia","NVIDIA"],["gemini","Gemini"],["opencode","OpenCode Go"]], "Hvilken API cloud-workeren bruger. Planlæggeren vælges for sig under »Planlægger«; reviews laves af DeepSeek, men test-reviewet kan flyttes under »Kontrol«."],
+  ["cloud_model", "☁️", "Cloud-worker-model", "cloudm", null, "Standard: DeepSeek Flash, ved NVIDIA Nemotron 3.5 Super, ved Gemini 3.8 Flash, ved OpenCode Go DeepSeek V4.1 Flash. OpenCode Go har loft pr. 5 timer, uge og måned; er det nået, tager DeepSeek over. Geminis gratis kvote har loft pr. minut og dag, og Google må bruge indholdet til at forbedre deres produkter."],
   ["worker_effort", "💭", "Worker-tænkning", "seg", [["off","Fra"],["low","Lav"],["medium","Mellem"],["high","Høj"],["max","Maks"]], "Hvor meget workeren tænker, uanset om den er lokal, i skyen eller Claude. Mindre er hurtigere, mere er grundigere, men en lokal model kan blive meget langsom på Maks. 💭 på modellisten viser, hvad hver model kan sættes til; mangler niveauet, bruges det nærmeste. Skruer du ned, gælder det ikke svære opgaver, der sendes videre til skyen eller Claude. Standard: modellens eget niveau."],
   ["cloud_max", "🔢", "Højst ☁-opgaver pr. milepæl", "int", [0, 50, 1], "Standard: 4."],
   ["budget_day", "💰", "Dagsbudget for DeepSeek ($)", "num", [0, 1000, 0.5], "Når det er brugt, kører resten af døgnet lokalt: ingen ☁-opgaver, ingen eskalering og ingen reviews (med »Kun sky« stopper kørslen). Tæller alle projekter. Tom = intet loft."],
@@ -8402,11 +8426,12 @@ const SET = [
   ["craft_anything", "🧰", "Craft Anything til workeren", "seg", [["1","Til"],["0","Fra"]], "Giver workeren læseværktøjer til færdige programmer (exe, dll, apk, arkiver), kun til filer i projektmappen. Koster ca. 4.300 tokens ekstra i hvert modelkald. Virker med dsh og Claude, ikke Hermes, og kræver, at Craft Anything er installeret. Standard: Fra, men til i nye reverse engineering-projekter."],
   ["milestone_reviewer", "🔎", "Hvem gennemgår milepælen", "rev", "milestone", "Svarer en valgt model ikke, tager DeepSeek reviewet, undtagen når den valgte er lokal. Uden sky virker kun en lokal model. Gemmes med det samme. Standard: DeepSeek."],
   ["fail_reviewer", "🧯", "Hvem hjælper, når en test fejler", "rev", "fail", "Ser på en fejlet test, eller når workeren går i ring, og giver den et tip. Den kører, mens workeren arbejder, så en lokal model kan ikke vælges. Gemmes med det samme. Standard: DeepSeek."],
-  ["test_reviewer", "🧑‍⚖️", "Hvem laver test- og rapport-review", "seg", [["deepseek","DeepSeek"],["claude","Claude"],["nvidia","NVIDIA"],["gemini","Gemini"],["local","Lokal"]], "DeepSeek koster ca. en cent pr. review. Claude bruger af dit abonnement; er det brugt op, tager DeepSeek reviewet. NVIDIA og Geminis kvote er gratis, men kan være langsomme, nede eller brugt op; så tager DeepSeek reviewet. Lokal er gratis, og koden bliver på pc'en; det virker også uden sky. Standard: DeepSeek."],
+  ["test_reviewer", "🧑‍⚖️", "Hvem laver test- og rapport-review", "seg", [["deepseek","DeepSeek"],["claude","Claude"],["nvidia","NVIDIA"],["gemini","Gemini"],["opencode","OpenCode Go"],["local","Lokal"]], "DeepSeek koster ca. en cent pr. review. Claude bruger af dit abonnement; er det brugt op, tager DeepSeek reviewet. NVIDIA og Geminis kvote er gratis, men kan være langsomme, nede eller brugt op; så tager DeepSeek reviewet. Det gør den også, når loftet på OpenCode Go er nået. Lokal er gratis, og koden bliver på pc'en; det virker også uden sky. Standard: DeepSeek."],
   ["test_review_deepseek_model", "🧑‍⚖️", "Test-review-model (DeepSeek)", "deepseek", null, "Kun når DeepSeek laver test-reviewet. Standard: samme model som under Planlægger-model (DeepSeek)."],
   ["test_review_claude_model", "🧑‍⚖️", "Test-review-model (Claude)", "seg", [["opus","Opus"],["sonnet","Sonnet"],["haiku","Haiku"]], "Kun når Claude laver test-reviewet. Opus er stærkest og bruger mest af abonnementet, Haiku mindst. Standard: Sonnet."],
   ["test_review_nvidia_model", "🧑‍⚖️", "Test-review-model (NVIDIA)", "nvm", null, "Kun når NVIDIA laver test-reviewet. Standard: Nemotron 3.5 Super."],
   ["test_review_gemini_model", "🧑‍⚖️", "Test-review-model (Gemini)", "gmm", null, "Kun når Gemini laver test-reviewet. Standard: Gemini 3.8 Flash."],
+  ["test_review_opencode_model", "🧑‍⚖️", "Test-review-model (OpenCode Go)", "gom", null, "Kun når OpenCode Go laver test-reviewet. Standard: DeepSeek V4.1 Flash."],
   ["test_review_local_model", "🧑‍⚖️", "Test-review-model (lokal)", "ollama", null, "Kun når en lokal model laver test-reviewet. Workerens egen model er hurtigst, for så skal der ikke skiftes model på grafikkortet. Standard: Qwen4 35B · 64k."],
   ["guard_auto", "🛡️", "Vagten afgør klare sager selv", "seg", [["1","Til"],["0","Fra"]], "Når snyd-vagten finder noget mistænkeligt, ser en dommer på det, og er den sikker, bliver ændringen godkendt eller sendt tilbage uden at vente på dig. Du bliver spurgt ved tvivl, noget alvorligt, eller når en test er slettet eller slået fra. Planlæggeren er dommer; er den lokal, er det Claude, og så sendes ændringen til skyen. Standard: Til."],
   ["guard_judge", "🛡️", "Hvem er dommer for vagten", "rev", "guard", "Bruges, når vagten må afgøre klare sager selv. Kan den valgte model ikke svare, spørges planlæggeren og så Claude. En lokal model giver kun et råd, og du afgør. Gemmes med det samme. Standard: samme som planlæggeren."],
@@ -8633,20 +8658,20 @@ async function loadSpeed(){
   try { const r = await fetch("/api/speed", {cache: "no-store"}); if (r.ok) { speedData = await r.json(); renderSpeed(); } } catch (e) {}
 }
 setInterval(() => { if (pane === "set" && !document.hidden) loadSpeed(); }, 3000);
-const spName = (m, cloud) => m === "deepseek-flash" ? "☁ DeepSeek Flash" : (m.startsWith("gemini-") ? "☁ " : cloud.includes(m) ? "☁ NVIDIA · " : "🖥 ") + hcap((m.split("/").pop() || m).replace(/-/g, " "));
+const spName = (m, cloud) => m === "deepseek-flash" ? "☁ DeepSeek Flash" : (m.startsWith("gemini-") ? "☁ " : isGo(m) ? "☁ OpenCode Go · " : cloud.includes(m) ? "☁ NVIDIA · " : "🖥 ") + hcap((m.split("/").pop() || m).replace(/-/g, " "));
 // ⚡ One model, right now: three runs, compared with what the model usually does.
 function speed1Tick(){ const t = $("#s1t"); if (t && speedData) t.textContent = "⏱ " + mmss(Date.now() / 1000 - speedData.started); }
 setInterval(speed1Tick, 1000);
 function renderSpeed1(){
   const e = $("#speed1"); if (!e || !setData || !speedData) return;
   if (document.activeElement && document.activeElement.id === "s1m") return;   // the list is open
-  const cms = (setData.options || {}).cloud_models || {}, nv = cms.nvidia || [], gm = cms.gemini || [], all = nv.concat(gm, "deepseek-flash");
+  const cms = (setData.options || {}).cloud_models || {}, nv = cms.nvidia || [], gm = cms.gemini || [], all = nv.concat(gm, cms.opencode || [], "deepseek-flash");
   let m = ""; try { m = localStorage.orchSpeed1 || ""; } catch (x) {}
   if (!all.includes(m)) m = all[0];
   const res = speedData.results || [], of = x => res.find(r => r.model === x), nm = x => spName(x, all);
   const num = v => String(Math.round(v * 10) / 10).replace(".", ","), dm = d => `${+d.slice(8, 10)}/${+d.slice(5, 7)}`;
   const run = speedData.running, mine = run && (speedData.models || []).length === 1 && speedData.models[0] === m;
-  const o = x => { const r = of(x), n = r && r.now; return `<option value="${esc(x)}"${x === m ? " selected" : ""}>${esc(nm(x).replace(/^☁ (NVIDIA · )?/, ""))}${n ? n.tps ? ` · sidst ${num(n.tps)} tok/s` : " · svarede ikke sidst" : ""}</option>`; };
+  const o = x => { const r = of(x), n = r && r.now; return `<option value="${esc(x)}"${x === m ? " selected" : ""}>${esc(nm(x).replace(/^☁ (NVIDIA · |OpenCode Go · )?/, ""))}${n ? n.tps ? ` · sidst ${num(n.tps)} tok/s` : " · svarede ikke sidst" : ""}</option>`; };
   let h = `<h4>⚡ Hvor hurtig er modellen nu?</h4><div class="bhint">Sender den samme tekst-opgave 3 gange og måler tokens pr. sekund. Tager typisk under et minut, med en langsom model et par minutter.</div>` +
     `<div class="s1r"><select id="s1m" aria-label="Model"${mine ? " disabled" : ""}><optgroup label="Gratis (NVIDIA)">${nv.map(o).join("")}</optgroup><optgroup label="Gratis kvote (Google)">${gm.map(o).join("")}</optgroup><optgroup label="Betalt">${o("deepseek-flash")}</optgroup></select>` +
     (mine ? `<button class="warn" id="s1stop">⛔ Stop</button>` : `<button class="pri" id="s1go"${run ? " disabled" : ""}>⚡ Test nu</button>`) + `</div>`;
@@ -8657,7 +8682,7 @@ function renderSpeed1(){
   } else {
     if (run) {
       const ms = speedData.models || [], one = ms.length === 1 && all.includes(ms[0]);
-      h += `<div class="s1run"><i class="spin"></i><span><b>${ms.length === 1 ? `Tester ${esc(nm(ms[0]).replace(/^☁ (NVIDIA · )?/, ""))}` : `Tester ${ms.length} modeller`}</b>` +
+      h += `<div class="s1run"><i class="spin"></i><span><b>${ms.length === 1 ? `Tester ${esc(nm(ms[0]).replace(/^☁ (NVIDIA · |OpenCode Go · )?/, ""))}` : `Tester ${ms.length} modeller`}</b>` +
         `<small>Du kan teste denne model, når den er færdig.</small></span><time id="s1t"></time>${one ? `<button id="s1see">Vis</button>` : ""}</div>`;
     }
     const r = of(m), n = r && r.now;
@@ -8706,9 +8731,9 @@ function renderSpeed(){
   const e = $("#speed"); if (!e || !setData || !speedData) return;
   if (e.contains(document.activeElement) && document.activeElement.tagName === "SELECT") return;
   const cm = (setData.options && setData.options.cloud_models) || {};
-  const cloud = ["deepseek-flash"].concat(cm.nvidia || [], cm.gemini || []);
+  const cloud = ["deepseek-flash"].concat(cm.nvidia || [], cm.gemini || [], cm.opencode || []);
   const ol = ((setData.options && setData.options.ollama) || []).filter(m => !/vl:|vision/i.test(m));
-  if (!speedSel) speedSel = new Set(cloud.filter(m => !m.startsWith("gemini-")));   // Gemini's free quota is small: only when chosen
+  if (!speedSel) speedSel = new Set(cloud.filter(m => !m.startsWith("gemini-") && !isGo(m)));   // Gemini's quota is small and Go has a limit: only when chosen
   const run = speedData.running;
   const nm = m => spName(m, cloud), many = run && (speedData.models || []).length > 1;   // a test of one model shows in the card above
   let h = `<details class="bq" id="spdet"${speedOpen || many ? " open" : ""}><summary>⚡ Hastighedstest af flere modeller${run ? " · kører" : ""}</summary>`;
@@ -8758,14 +8783,14 @@ function benchOpts(){
     const t = !f || f.gpu == null ? "" : f.gpu >= 98 ? " · helt på GPU" : ` · ${f.measured ? "" : "~"}${f.gpu} % på GPU`;
     return [`local:${m}`, `${g}${mDisp(m)}${t}`]; });
   loc.unshift(...((setData.options || {}).strata || []).map(m => [`local:${m}`, `⚡ ${mDisp(m)}`]));
-  const cms = (setData.options || {}).cloud_models || {}, nv = cms.nvidia || [], gm = cms.gemini || [];
+  const cms = (setData.options || {}).cloud_models || {}, nv = cms.nvidia || [], gm = cms.gemini || [], go = cms.opencode || [];
   // every entry says whether it is tested as a planner or as a worker
   const role = benchType === "planner" ? "planlægger" : "worker";
   const tag = (lbl) => `${lbl} · ${role}`;
   const locR = loc.map(([k, l]) => [k, tag(l)]);
-  return benchType === "planner" ? [["deepseek:", tag("☁ DeepSeek (sky)")], ...nv.map(m => [`nvidia:${m}`, tag(`☁ NVIDIA · ${mDisp(m)}`)]), ...gm.map(m => [`gemini:${m}`, tag(`☁ ${mDisp(m)}`)]), ["claude:", tag("🟠 Claude · standard")], ["claude:opus", tag("🟠 Claude · Opus")], ["claude:sonnet", tag("🟠 Claude · Sonnet")], ["claude:haiku", tag("🟠 Claude · Haiku")], ...locR]
+  return benchType === "planner" ? [["deepseek:", tag("☁ DeepSeek (sky)")], ...nv.map(m => [`nvidia:${m}`, tag(`☁ NVIDIA · ${mDisp(m)}`)]), ...gm.map(m => [`gemini:${m}`, tag(`☁ ${mDisp(m)}`)]), ...go.map(m => [`opencode:${m}`, tag(`☁ OpenCode Go · ${mDisp(m)}`)]), ["claude:", tag("🟠 Claude · standard")], ["claude:opus", tag("🟠 Claude · Opus")], ["claude:sonnet", tag("🟠 Claude · Sonnet")], ["claude:haiku", tag("🟠 Claude · Haiku")], ...locR]
                                  : [["cloud:", tag("☁ DeepSeek (sky)")],
-                                    ...nv.map(m => [`nvidia:${m}`, tag(`☁ NVIDIA · ${mDisp(m)}`)]), ...gm.map(m => [`gemini:${m}`, tag(`☁ ${mDisp(m)}`)]), ...locR];
+                                    ...nv.map(m => [`nvidia:${m}`, tag(`☁ NVIDIA · ${mDisp(m)}`)]), ...gm.map(m => [`gemini:${m}`, tag(`☁ ${mDisp(m)}`)]), ...go.map(m => [`opencode:${m}`, tag(`☁ OpenCode Go · ${mDisp(m)}`)]), ...locR];
 }
 let bsort = localStorage.orchBenchSort || "score", bview = localStorage.orchBenchView || "loc";
 function bsortFn(a, b){
@@ -8827,11 +8852,12 @@ function bestChanges(type, m){
   if (type === "planner") {
     if (k === "nvidia") return {planner: "nvidia", nvidia_planner_model: model};
     if (k === "gemini") return {planner: "gemini", gemini_planner_model: model};
+    if (k === "opencode") return {planner: "opencode", opencode_planner_model: model};
     if (k === "claude") return {planner: "claude", claude_model: /^(opus|sonnet|haiku)$/.test(model) ? model : ""};
     if (k === "local") return {planner: "local", local_model: model};
     return {planner: "deepseek", deepseek_model: model && model !== "deepseek" && model !== "cloud" ? model : ""};
   }
-  if (k === "nvidia" || k === "gemini") return {worker: "dsh", cloud_provider: k, cloud_model: model};
+  if (k === "nvidia" || k === "gemini" || k === "opencode") return {worker: "dsh", cloud_provider: k, cloud_model: model};
   if (k === "local") return {worker: "dsh", dsh_model: model};
   if (k === "claude") return {};
   return {worker: "dsh", cloud_provider: "deepseek", cloud_model: model && model !== "deepseek" && model !== "cloud" ? model : ""};
@@ -8947,7 +8973,7 @@ function renderBench(){
     for (let k = 1; k <= n; k++) bars.push(`<i class="${k < i || (!run && k <= i) ? "d" : k === i && run ? "c" : ""}"></i>`);
     const el = st.started ? Math.max(0, (run ? Date.now() / 1000 : st.ended || Date.now() / 1000) - st.started) : 0;
     const timedOut = !run && /tidsgrænse/.test(st.phase || "");
-    const where = st.kind === "local" ? "🖥 Lokal · " : st.kind === "nvidia" ? "☁ NVIDIA · " : st.kind === "gemini" ? "☁ Google · " : st.kind === "claude" ? "🟠 Claude · " : "☁ ";
+    const where = st.kind === "local" ? "🖥 Lokal · " : st.kind === "nvidia" ? "☁ NVIDIA · " : st.kind === "gemini" ? "☁ Google · " : st.kind === "opencode" ? "☁ OpenCode Go · " : st.kind === "claude" ? "🟠 Claude · " : "☁ ";
     h += `<div class="brun"><div class="bt">${run ? "⏳" : timedOut ? "⏱" : "✔"} <b>${esc(st.type === "worker" ? "Worker" : "Planlægger")}: ${esc(where)}${esc(/^(deepseek|cloud|claude)$/.test(st.model || "") ? hcap(st.model).replace(/^Deepseek/, "DeepSeek") : mDisp(st.model || ""))}</b>` +
       `<span>${n ? `opgave ${i}/${n}` : ""}</span><span class="el">⏱ ${dur(el)}</span></div>` +
       (n ? `<div class="bp">${bars.join("")}</div>` : "") +
@@ -9151,6 +9177,10 @@ function renderSys(){
       `<b>${b.cur === "USD" ? "$" : ""}${b.amount.toFixed(2)}${b.cur !== "USD" ? " " + esc(b.cur) : ""}</b>` +
       `<small>${!b.ok ? "DeepSeek: ikke nok saldo" : per ? "≈ " + Math.floor(b.amount / per) + " betalte opgaver" : "DeepSeek-saldo"}</small></div></div>`;
   }
+  const q = d.go;
+  if (q) { const top = Math.max(q.h5, q.week, q.month);
+    h += `<div class="syt ${q.full || top >= 95 ? "low" : top >= 75 ? "mid" : "good"}" title="OpenCode Go: hvor meget af abonnementets loft der er brugt"><span class="i">🎟</span><div style="min-width:0">` +
+      `<b>${q.full ? "Loft nået" : `Go ${top} %`}</b><small>5 t ${q.h5} % · uge ${q.week} % · md. ${q.month} %</small></div></div>`; }
   const g = d.gpu;
   if (g) h += `<div class="syt ${g.temp >= 83 ? "low" : g.temp >= 75 ? "mid" : ""}"><span class="i">🎮</span><div style="min-width:0">` +
     `<b>${g.util != null ? Math.round(g.util) + " %" : "–"}${g.temp != null ? ` <span class="tc">${Math.round(g.temp)}°C</span>` : ""}</b><small>${esc(g.name)}` +
@@ -9214,8 +9244,9 @@ const PRESETS = [
     review_milestone: "1", review_tests: "1", review_reports: "1"}],
 ];
 const MDESC = {"deepseek-flash": "hurtig og billig", "deepseek-v4-pro": "stærkest · dyrere",
-  "gemini-3.8-flash": "Google · gratis kvote · nyeste stabile Flash"};
-const PLN = {deepseek: "DeepSeek", nvidia: "NVIDIA", gemini: "Gemini", claude: "Claude", local: "Lokal"};
+  "gemini-3.8-flash": "Google · gratis kvote · nyeste stabile Flash",
+  "deepseek-v4.1-flash": "rækker længst for pengene · kræver, at modeller i Kina er tilladt hos OpenCode", "glm-5.3": "stærkere, men bruger mere af puljen"};
+const PLN = {deepseek: "DeepSeek", nvidia: "NVIDIA", gemini: "Gemini", opencode: "OpenCode Go", claude: "Claude", local: "Lokal"};
 function mName(v){ return String(v || "").replace(/:latest$/, ""); }
 function mDisp(v){ return v ? niceModel(v) : ""; }   // shown to the user: "qwen4-35b-64k" -> "Qwen4 35B · 64k"
 const THINK = {off: "fra", low: "lav", medium: "mellem", high: "høj", max: "maks", on: "til"};
@@ -9227,7 +9258,7 @@ function thinkTip(m){
   const t = thinkInfo(m); return !t ? "" : !t.levels.length ? "Modellens tænkning kan ikke indstilles" :
     `Tænkning kan sættes til: ${t.levels.map(l => THINK[l]).join(", ")}.` + (t.std ? ` Modellens egen standard: ${THINK[t.std]}.` : "");
 }
-const THINK_KEYS = ["deepseek_model", "nvidia_planner_model", "gemini_planner_model", "local_model", "dsh_model", "hermes_model", "cloud_model"];   // planner and worker have a setting, the reviewers do not
+const THINK_KEYS = ["deepseek_model", "nvidia_planner_model", "gemini_planner_model", "opencode_planner_model", "local_model", "dsh_model", "hermes_model", "cloud_model"];   // planner and worker have a setting, the reviewers do not
 function mThink(k, v){ const t = THINK_KEYS.includes(k) && thinkTxt(v); return t ? `<span class="think" title="${esc(thinkTip(v))}">${esc(t)}</span>` : ""; }
 function mMeta(kind, v){
   const o = setData.options || {}, inf = (o.info || {})[v] || (o.info || {})[v + ":latest"] || {}, t = [];
@@ -9257,8 +9288,9 @@ function cloudProvider(){   // the provider picked in the form (not necessarily 
 }
 function mDefault(k){
   const o = setData.options || {};
-  if (k === "cloud_model") return {nvidia: "nvidia/nemotron-3.5-super-vl-120b-a12b", gemini: "gemini-3.8-flash"}[cloudProvider()] || "deepseek-flash";
+  if (k === "cloud_model") return {nvidia: "nvidia/nemotron-3.5-super-vl-120b-a12b", gemini: "gemini-3.8-flash", opencode: "deepseek-v4.1-flash"}[cloudProvider()] || "deepseek-flash";
   return {dsh_model: o.dsh_default, deepseek_model: "deepseek-flash", nvidia_planner_model: "nvidia/nemotron-3.5-super-vl-120b-a12b", gemini_planner_model: "gemini-3.8-flash", test_review_gemini_model: "gemini-3.8-flash",
+          opencode_planner_model: "deepseek-v4.1-flash", test_review_opencode_model: "deepseek-v4.1-flash",
           test_review_nvidia_model: "nvidia/nemotron-3.5-super-vl-120b-a12b", test_review_local_model: "qwen4-35b-64k",
           local_model: "qwen4-35b-64k", hermes_model: "qwen4-35b-64k"}[k] || "";
 }
@@ -9274,7 +9306,7 @@ function openPick(btn){
   const inp = $("#setform").querySelector(`[data-k="${k}"]`), cur = inp.value;
   let list = kind === "dsh" ? (o.dsh || []) : kind === "deepseek" ? (o.deepseek || []) :
     kind === "cloudm" ? ((o.cloud_models || {})[cloudProvider()] || []) :
-    kind === "nvm" ? ((o.cloud_models || {}).nvidia || []) : kind === "gmm" ? ((o.cloud_models || {}).gemini || []) : (o.ollama || []);
+    kind === "nvm" ? ((o.cloud_models || {}).nvidia || []) : kind === "gmm" ? ((o.cloud_models || {}).gemini || []) : kind === "gom" ? ((o.cloud_models || {}).opencode || []) : (o.ollama || []);
   if (k === "local_model") list = (o.strata || []).concat(list);
   const val = key => ($("#setform").querySelector(`[data-k="${key}"]`) || {}).value || "";
   const used = k === "local_model" ? strataInUse({worker: val("worker"), cloud: val("cloud"), dsh_model: val("dsh_model")}, lastRun).worker : "";
@@ -9361,7 +9393,7 @@ function markSet(){
     const row = SET.find(r => r[0] === k);
     if (row && row[3] === "seg") { const o = row[4].find(x => x[0] === v); return o ? o[1] : v; }
     if (row && row[3] === "rev") return revChoice(row[4], {...saved, [k]: v});
-    if (row && /^(dsh|ollama|deepseek|cloudm|nvm)$/.test(row[3])) return mDisp(v);
+    if (row && /^(dsh|ollama|deepseek|cloudm|nvm|gmm|gom)$/.test(row[3])) return mDisp(v);
     return v;
   };
   const ch = Object.keys(cur).filter(k => cur[k] !== String(saved[k] ?? ""));
@@ -9401,13 +9433,16 @@ function renderNote(){
   };
 }
 function cloudModelOf(v){   // the model the cloud worker really gets: as cloud_config() in orch_common.py, a model from another provider is ignored
-  const p = v.cloud_provider || "deepseek", of = m => /^deepseek/i.test(m) ? "deepseek" : /^gemini/i.test(m) ? "gemini" : m.includes("/") ? "nvidia" : p;
-  return [v.cloud_model, p === "deepseek" && v.deepseek_model].find(m => m && of(m) === p) || {nvidia: "nvidia/nemotron-3.5-super-vl-120b-a12b", gemini: "gemini-3.8-flash"}[p] || "deepseek-flash";
+  const p = v.cloud_provider || "deepseek", of = m => isGo(m) ? "opencode" : /^deepseek/i.test(m) ? "deepseek" : /^gemini/i.test(m) ? "gemini" : m.includes("/") ? "nvidia" : p;
+  return [v.cloud_model, p === "deepseek" && v.deepseek_model].find(m => m && of(m) === p) || {nvidia: "nvidia/nemotron-3.5-super-vl-120b-a12b", gemini: "gemini-3.8-flash", opencode: "deepseek-v4.1-flash"}[p] || "deepseek-flash";
+}
+function isGo(m){   // is it one of OpenCode Go's names? (CLOUD_MODELS in orch_common.py)
+  return /^(deepseek-v4\.1-|glm-|kimi-|hy4-|mimo-)/i.test(m || "");
 }
 function statChips(v, o, run){   // planner, worker and cloud as saved: [picker, text] for the buttons at the top of ⚙
   const pl = v.planner || run.planner || "deepseek", wk = v.worker || run.worker || "dsh";
-  const PLN = {deepseek: "DeepSeek", nvidia: "NVIDIA", gemini: "Gemini", claude: "Claude", local: "Lokal"};
-  const plm = pl === "deepseek" ? (v.deepseek_model || "deepseek-flash") : pl === "nvidia" ? (v.nvidia_planner_model || "nvidia/nemotron-3.5-super-vl-120b-a12b") : pl === "gemini" ? (v.gemini_planner_model || "gemini-3.8-flash") : pl === "local" ? (v.local_model || "qwen4-35b-64k") : pl === "claude" ? (v.claude_model || "") : "";
+  const PLN = {deepseek: "DeepSeek", nvidia: "NVIDIA", gemini: "Gemini", opencode: "OpenCode Go", claude: "Claude", local: "Lokal"};
+  const plm = pl === "deepseek" ? (v.deepseek_model || "deepseek-flash") : pl === "nvidia" ? (v.nvidia_planner_model || "nvidia/nemotron-3.5-super-vl-120b-a12b") : pl === "gemini" ? (v.gemini_planner_model || "gemini-3.8-flash") : pl === "opencode" ? (v.opencode_planner_model || "deepseek-v4.1-flash") : pl === "local" ? (v.local_model || "qwen4-35b-64k") : pl === "claude" ? (v.claude_model || "") : "";
   const cl = v.cloud || (run.cloud_only ? "only" : run.no_cloud ? "off" : "auto");
   // with "kun sky" the local model is not used, so the worker is the cloud model
   const wm = wk === "claude" ? "claude-" + (v.claude_worker_model || "opus") : cl === "only" ? cloudModelOf(v) : wk === "hermes" ? (v.hermes_model || "qwen4-35b-64k") : (v.dsh_model || o.dsh_default || "");
@@ -9596,7 +9631,7 @@ function ptipRender(s){
   const e = $("#ptip"); if (!e) return;
   const t = s.planner_tip;
   if (!t) { e.innerHTML = ""; if ($("#ptipask")) $("#ptipask").hidden = false; return; }
-  const who = {claude: "Claude", deepseek: "DeepSeek", local: "Den lokale planlægger", nvidia: "NVIDIA", gemini: "Gemini"}[t.planner] || "Planlæggeren";
+  const who = {claude: "Claude", deepseek: "DeepSeek", local: "Den lokale planlægger", nvidia: "NVIDIA", gemini: "Gemini", opencode: "OpenCode Go"}[t.planner] || "Planlæggeren";
   if ($("#ptipask")) $("#ptipask").hidden = t.status === "working";
   if (t.status === "working") {
     const w = t.waited || 0, slow = w >= 20 ? (t.planner === "local" ? " Den lokale model svarer på én ting ad gangen, så tippet kan stå i kø bag workeren, planlæggeren eller et andet program på pc'en. Det kan tage flere minutter." : w >= 90 ? " Det tager længere tid end normalt." : "") : "";
@@ -9668,7 +9703,7 @@ function wishDraft(s){
   if (e.dataset.sig === sig) return;
   e.dataset.sig = sig;
   if (!d) { e.innerHTML = ""; return; }
-  const who = {claude: "Claude", deepseek: "DeepSeek", local: "Den lokale planlægger", nvidia: "NVIDIA", gemini: "Gemini"}[d.planner] || "Planlæggeren";
+  const who = {claude: "Claude", deepseek: "DeepSeek", local: "Den lokale planlægger", nvidia: "NVIDIA", gemini: "Gemini", opencode: "OpenCode Go"}[d.planner] || "Planlæggeren";
   if (busy) { e.innerHTML = `<div class="gnote">⏳ ${esc(who)} gør ønsket mere præcist … Du kan lukke vinduet imens.</div>`; return; }
   if (d.status === "error") { e.innerHTML = `<div class="gnote">⚠ ${esc(who)} kunne ikke hjælpe: ${esc(d.error || "")}. Dit ønske er ikke sendt.</div>`; return; }
   const list = (h, l, c) => (l || []).length ? `<h6${c}>${h}</h6><ul>${l.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";

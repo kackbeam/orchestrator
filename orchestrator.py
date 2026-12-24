@@ -13,11 +13,11 @@ Usage:
   python orchestrator.py notify            # opsæt/test push-beskeder til telefonen (ntfy)
   python orchestrator.py web    <project>   # webside til telefonen (starter også selv med 'run')
 """
-import base64, argparse, datetime, fnmatch, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, types, urllib.error, urllib.request
+import base64, argparse, datetime, fnmatch, functools, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, types, urllib.error, urllib.request, uuid
 from pathlib import Path
 import urllib.parse
 import attempt_notes, craft_proxy, crew, report_review, scout, strata_server
-from orch_common import cloud_config, patch_files, vision_choice, VISION_SMALL, model_provider, CLOUD_PRESETS, FREE_PROVIDERS, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, think_levels, ollama_think_levels, openai_think, pick_think, migrate_settings, THINK_NAMES, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
+from orch_common import cloud_config, patch_files, vision_choice, VISION_SMALL, model_provider, CLOUD_PRESETS, FREE_PROVIDERS, FREE_WORDS, provider_headers, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, think_levels, ollama_think_levels, openai_think, pick_think, migrate_settings, THINK_NAMES, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
 
 # ---------------------------------------------------------------- settings from the web page
 # The phone page's ⚙ tab saves <project>/.orch/settings.json. The `run` child reads it here,
@@ -29,7 +29,7 @@ SETTINGS_ENV = {
     "local_model": "ORCH_LOCAL_MODEL", "deepseek_model": "ORCH_DEEPSEEK_MODEL",
     "cloud_model": "ORCH_CLOUD_MODEL", "worker_effort": "ORCH_WORKER_EFFORT",
     "cloud_provider": "ORCH_CLOUD_PROVIDER", "nvidia_planner_model": "ORCH_NVIDIA_PLANNER_MODEL",
-    "gemini_planner_model": "ORCH_GEMINI_PLANNER_MODEL",
+    "gemini_planner_model": "ORCH_GEMINI_PLANNER_MODEL", "opencode_planner_model": "ORCH_OPENCODE_PLANNER_MODEL",
     "planner_effort": "ORCH_PLANNER_EFFORT",
     "claude_model": "ORCH_CLAUDE_MODEL", "claude_escalate": "ORCH_CLAUDE_ESCALATE_AFTER",
     "claude_worker_model": "ORCH_CLAUDE_WORKER_MODEL",
@@ -37,7 +37,7 @@ SETTINGS_ENV = {
     "review_tests": "ORCH_REVIEW_TESTS", "review_reports": "ORCH_REVIEW_REPORTS", "craft_anything": "ORCH_CRAFT_ANYTHING", "worker_timeout_min": "ORCH_WORKER_TIMEOUT_MIN",
     "notify_hours": "ORCH_NOTIFY_HOURS", "vision_model": "ORCH_VISION_MODEL",
     "test_reviewer": "ORCH_TEST_REVIEWER", "test_review_nvidia_model": "ORCH_TEST_REVIEW_NVIDIA_MODEL",
-    "test_review_gemini_model": "ORCH_TEST_REVIEW_GEMINI_MODEL",
+    "test_review_gemini_model": "ORCH_TEST_REVIEW_GEMINI_MODEL", "test_review_opencode_model": "ORCH_TEST_REVIEW_OPENCODE_MODEL",
     "test_review_local_model": "ORCH_TEST_REVIEW_LOCAL_MODEL", "test_review_claude_model": "ORCH_TEST_REVIEW_CLAUDE_MODEL",
     "test_review_deepseek_model": "ORCH_TEST_REVIEW_DEEPSEEK_MODEL",
     "milestone_reviewer": "ORCH_MILESTONE_REVIEWER", "fail_reviewer": "ORCH_FAIL_REVIEWER", "guard_judge": "ORCH_GUARD_JUDGE",
@@ -205,7 +205,7 @@ CLOUD_CONTEXT = int(os.environ.get("ORCH_CLOUD_CONTEXT_K", "256")) * 1024
 # How much the worker thinks: "" (the model's own default) or a level in THINK_NAMES. ORCH_CLOUD_EFFORT is its old name.
 WORKER_EFFORT = (os.environ.get("ORCH_WORKER_EFFORT") or os.environ.get("ORCH_CLOUD_EFFORT") or "").strip().lower()
 CLOUD_LABEL = "DeepSeek"      # the cloud worker's provider name, set by start_cloud
-CLOUD_PROVIDER = "deepseek"   # deepseek | nvidia | gemini (the cloud worker only; planner and reviews have their own choice)
+CLOUD_PROVIDER = "deepseek"   # deepseek | nvidia | gemini | opencode (the cloud worker only; planner and reviews have their own choice)
 CLOUD_PATCH = None
 LIVE_CLOUD = None
 # Reviews by the cloud model (plain API calls; the reviewer cannot change the project):
@@ -217,7 +217,7 @@ REVIEW_TESTS = os.environ.get("ORCH_REVIEW_TESTS", "1") != "0"
 # older projects never agreed to send their code to a reviewer.
 REVIEW_REPORTS = os.environ.get("ORCH_REVIEW_REPORTS", "0") == "1"
 REVIEWER = None      # CloudReviewer when the cloud is on
-# Who reviews the tests: deepseek (default, the REVIEWER above) | claude | nvidia | gemini | local.
+# Who reviews the tests: deepseek (default, the REVIEWER above) | claude | nvidia | gemini | opencode | local.
 # A local reviewer also works with the cloud off.
 TEST_REVIEWER = None # set in start_test_reviewer
 # The other jobs a model can be chosen for, as "provider" or "provider:model": {job: (variable, name in the log)}.
@@ -671,7 +671,7 @@ def price_text(usd, provider):
     """The price of one cloud attempt for the log. Only DeepSeek's prices are known (cloud_price)."""
     if provider == "deepseek":
         return f"ca. ${usd:.3f}"
-    return "gratis" if provider == "nvidia" else "pris ukendt"
+    return FREE_WORDS[provider] if provider in ("nvidia", "opencode") else "pris ukendt"
 
 
 def start_reviews():
@@ -704,7 +704,7 @@ def start_test_reviewer(cloud_allowed):
         say(f"Test-review: {CLOUD_PRESETS[who]['key_env']} mangler" + ("; bruger DeepSeek" if REVIEWER else ", så det er slået fra"))
         TEST_REVIEWER = REVIEWER
     elif who in FREE_PROVIDERS:
-        TEST_REVIEWER = GeminiReviewer() if who == "gemini" else NvidiaReviewer()
+        TEST_REVIEWER = FREE_REVIEWERS[who]()
     elif REVIEWER and os.environ.get("ORCH_TEST_REVIEW_DEEPSEEK_MODEL", "").strip():
         TEST_REVIEWER = CloudReviewer(os.environ["ORCH_TEST_REVIEW_DEEPSEEK_MODEL"].strip())
     else:
@@ -715,7 +715,7 @@ def start_test_reviewer(cloud_allowed):
 
 
 def reviewer_price(who):
-    return {"claude": "på dit abonnement", "deepseek": "koster API-kredit"}.get(who, "gratis")
+    return {"claude": "på dit abonnement", "deepseek": "koster API-kredit", "opencode": FREE_WORDS["opencode"]}.get(who, "gratis")
 
 
 def make_reviewer(choice):
@@ -729,7 +729,7 @@ def make_reviewer(choice):
         r = CloudReviewer(model)
         return r if r.key else None
     if who in FREE_PROVIDERS and cloud_config(who)["key"]:
-        return (GeminiReviewer if who == "gemini" else NvidiaReviewer)(model)
+        return FREE_REVIEWERS[who](model)
     return None
 
 
@@ -803,7 +803,7 @@ def start_cloud(st, enabled):
             CLOUD_MODEL = cfg["cloud_model"]
         if not CLOUD_MODEL:
             req = urllib.request.Request(cfg["base_url"] + "/models",
-                                         headers={"Authorization": f"Bearer {key}"})
+                                         headers={"Authorization": f"Bearer {key}", **provider_headers(cfg["provider"])})
             with urllib.request.urlopen(req, timeout=30) as r:
                 ids = [m["id"] for m in json.loads(r.read()).get("data", [])]
             CLOUD_MODEL = next((i for i in ids if "flash" in i), ids[0])
@@ -812,11 +812,14 @@ def start_cloud(st, enabled):
         home = Path(os.environ.get("DSH_HOME") or Path.home() / ".dsh")
         user_patch = read(home / "profiles" / "headless" / "cordis.patch.yml")
         base = cfg["base_url"]
-        if not os.environ.get("ORCH_NO_LIVE"):
+        wants = bool(provider_headers(cfg["provider"]))   # dsh does not send them, so the proxy must
+        if wants or not os.environ.get("ORCH_NO_LIVE"):
             if LIVE_CLOUD is not None:
                 LIVE_CLOUD.close()   # the old proxy is replaced, so it must stop listening
             LIVE_CLOUD = liveproxy.LiveProxy(base)
             LIVE_CLOUD.inject, LIVE_CLOUD.on_agent, LIVE_CLOUD.on_block = live_tip, say_agent, say_block
+            if wants:
+                LIVE_CLOUD.headers = functools.partial(provider_headers, cfg["provider"])
             LIVE_CLOUD.stall_s = STALL_S   # not for a local model: it may be silent while it writes a whole file
             # Keep the API path prefix (NVIDIA NIM needs /v1/chat/completions) behind the proxy.
             base = LIVE_CLOUD.url + urllib.parse.urlsplit(cfg["base_url"]).path.rstrip("/")
@@ -859,7 +862,7 @@ def probe_cloud(provider, model):
                            "max_tokens": 5}).encode()
         req = urllib.request.Request(cfg["base_url"] + "/chat/completions", body,
                                      {"Content-Type": "application/json",
-                                      "Authorization": "Bearer " + cfg["key"]})
+                                      "Authorization": "Bearer " + cfg["key"], **provider_headers(cfg["provider"])})
         urllib.request.urlopen(req, timeout=60).read()
         return None
     except urllib.error.HTTPError as e:
@@ -869,7 +872,7 @@ def probe_cloud(provider, model):
 
 
 def cloud_fallback(st, why):
-    """NVIDIA or Gemini does not work right now: move the cloud worker to DeepSeek for the rest of this
+    """NVIDIA, Gemini or OpenCode Go does not work right now: move the cloud worker to DeepSeek for the rest of this
     run, and tell the user. The saved settings are not changed. Returns True if it switched."""
     global CLOUD_MODEL, CLOUD_FELL_BACK
     if CLOUD_PROVIDER == "deepseek" or CLOUD_FELL_BACK or os.environ.get("ORCH_NO_FALLBACK"):
@@ -894,7 +897,7 @@ def cloud_fallback(st, why):
 
 # ---------------------------------------------------------------- cloud model pool
 # The Orchestrator tab's list of cloud models. For each task the orchestrator picks one of them:
-# healthy models first, ranked by test score, free NVIDIA and Gemini before paid DeepSeek. A model that
+# healthy models first, ranked by test score, those that cost nothing extra (FREE_PROVIDERS) before paid DeepSeek. A model that
 # errors is left alone for POOL_DOWN_MIN minutes; a slow one (below POOL_MIN_TPS) is used last.
 POOL_DOWN_MIN = float(os.environ.get("ORCH_POOL_DOWN_MIN", "30"))
 POOL_MIN_TPS = float(os.environ.get("ORCH_POOL_MIN_TPS", "8"))
@@ -960,7 +963,7 @@ def pick_cloud(without=None):
     if slow:
         skipped.append(f"{e['model']} er langsom")
     why = [f"test-score {score}" if score is not None else "ikke testet",
-           "gratis" if e["provider"] in FREE_PROVIDERS else "betalt DeepSeek"]
+           FREE_WORDS.get(e["provider"], "betalt DeepSeek")]
     if tps is not None:
         why.append(f"{tps:.0f} tok/s")
     return (e["provider"], e["model"], ", ".join(why)), skipped
@@ -1352,7 +1355,7 @@ def claude_cli_call(system, user, schema, timeout=600, model=None, live=True, on
 
 ACTIVE_PLANNER = None   # the planner chosen for this run (set in cmd_run); the guard review uses it
 PLANNER_NAMES = {"claude": "Claude", "deepseek": "DeepSeek", "local": "Lokal planlægger", "nvidia": "NVIDIA",
-                 "gemini": "Gemini"}
+                 "gemini": "Gemini", "opencode": "OpenCode Go"}
 
 
 def planner_label():
@@ -3342,6 +3345,7 @@ class DeepSeekPlanner:
     max_tokens = None  # set in __init__; None = DEEPSEEK_MAX_TOKENS
     ERROR_CHARS = 300  # of the API's error text
     PROVIDER = "deepseek"
+    conversation = ""  # the id of the call under way, for a provider that wants one (provider_headers)
 
     def __init__(self):
         load_user_env("DEEPSEEK_API_KEY")
@@ -3353,8 +3357,8 @@ class DeepSeekPlanner:
 
     def _req(self, path, body=None):
         req = urllib.request.Request(self.URL + path, json.dumps(body).encode() if body else None,
-                                     {"Authorization": f"Bearer {self.key}",
-                                      "Content-Type": "application/json"})
+                                     {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json",
+                                      **provider_headers(self.PROVIDER, self.conversation)})
         try:
             with urllib.request.urlopen(req, timeout=self.TIMEOUT) as r:
                 return json.loads(r.read())
@@ -3369,7 +3373,8 @@ class DeepSeekPlanner:
         req = urllib.request.Request(self.URL + "/chat/completions", json.dumps(body).encode(),
                                      {"Authorization": f"Bearer {self.key}",
                                       "Content-Type": "application/json",
-                                      "Accept-Encoding": "identity"})
+                                      "Accept-Encoding": "identity",
+                                      **provider_headers(self.PROVIDER, self.conversation)})
         content, usage, finish = [], {}, None
         with PlannerLive(self.model) as live:
             try:
@@ -3409,6 +3414,7 @@ class DeepSeekPlanner:
         return ids[0]
 
     def call(self, system, user, schema, effort=None, think=""):
+        self.conversation = uuid.uuid4().hex   # the retries below belong to the same one
         level = think_value(think_levels(self.PROVIDER, self.model), self.model, think) if think else None
         sys_msg = (system + "\n\nAnswer with one JSON object only (no markdown), matching "
                    "this JSON schema exactly:\n" + json.dumps(schema))
@@ -3527,6 +3533,38 @@ def gemini_wait(error):
 class GeminiPlanner(GeminiLimits, NvidiaPlanner):
     """The planner on Gemini. As with NVIDIA, the prompt asks for JSON."""
     name = "gemini"
+
+
+class OpenCodeGo:
+    """The OpenCode Go subscription (OpenAI-compatible, key in OPENCODE_GO_API_KEY). It has a limit for 5 hours, a week
+    and a month."""
+    label = "OpenCode Go"
+    PROVIDER = "opencode"
+    DEFAULT_MODEL = "deepseek-v4.1-flash"
+    TIMEOUT = 1800
+    MODEL_ENV, REVIEW_MODEL_ENV = "ORCH_OPENCODE_PLANNER_MODEL", "ORCH_TEST_REVIEW_OPENCODE_MODEL"
+
+
+class OpenCodePlanner(OpenCodeGo, NvidiaPlanner):
+    """The planner on OpenCode Go. When the limit is reached, DeepSeek plans until there is room again."""
+    name = "opencode"
+    told = False   # the user has had the push about the limit in this run
+
+    def call(self, *args, **kw):
+        try:
+            return super().call(*args, **kw)
+        except RuntimeError as e:
+            if not QUOTA_RE.search(str(e)) or os.environ.get("ORCH_NO_FALLBACK") or over_budget() \
+                    or not cloud_config("deepseek")["key"]:
+                raise
+            say(f"  🔀 {self.label} kan ikke svare nu ({_short(str(e), 160)}): DeepSeek tager dette kald")
+            if not self.told:
+                self.told = True
+                notify("🔀 OpenCode Go har nået sit loft. DeepSeek planlægger (koster penge), til der er plads igen.", 4, "error")
+            backup = DeepSeekPlanner()
+            out = backup.call(*args, **kw)
+            self.last_usage, self.context = backup.last_usage, backup.context
+            return out
 
 
 class CloudReviewer(DeepSeekPlanner):
@@ -3654,6 +3692,14 @@ class NvidiaReviewer(NvidiaPlanner):
 class GeminiReviewer(GeminiLimits, NvidiaReviewer):
     """Reviews on Gemini's free tier; DeepSeek takes over when Gemini fails, as with NVIDIA."""
     name = "gemini-review"
+
+
+class OpenCodeReviewer(OpenCodeGo, NvidiaReviewer):
+    """Reviews on the OpenCode Go subscription; DeepSeek takes over when it fails, as with NVIDIA."""
+    name = "opencode-review"
+
+
+FREE_REVIEWERS = {"nvidia": NvidiaReviewer, "gemini": GeminiReviewer, "opencode": OpenCodeReviewer}
 
 
 class ClaudeReviewer(NvidiaReviewer):
@@ -4466,7 +4512,7 @@ def _claude_tool_line(name, inp):
 # Keys the orchestrator itself uses. A test runs outside the sandbox and may be a script the worker
 # wrote, and test output goes to the logs and the reviews, so tests and Claude workers do not get them.
 # ORCH_TEST_KEYS="NAME,NAME" lets a project's tests have some of them after all.
-SECRET_ENV = {"DEEPSEEK_API_KEY", "NVIDIA_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTHROPIC_API_KEY", "OLLAMA_API_KEY", "ORCH_CLOUD_API_KEY",
+SECRET_ENV = {"DEEPSEEK_API_KEY", "NVIDIA_API_KEY", "GEMINI_API_KEY", "OPENCODE_GO_API_KEY", "GOOGLE_API_KEY", "ANTHROPIC_API_KEY", "OLLAMA_API_KEY", "ORCH_CLOUD_API_KEY",
               "ORCH_NTFY"}
 
 
@@ -5687,7 +5733,7 @@ def cmd_tip(st, planner_name, question):
     import webview
     task = webview.running_task(st.dir) if tip_id else None
     planner = {"claude": ClaudePlanner, "deepseek": DeepSeekPlanner, "local": LocalPlanner,
-               "nvidia": NvidiaPlanner, "gemini": GeminiPlanner}[planner_name]()
+               "nvidia": NvidiaPlanner, "gemini": GeminiPlanner, "opencode": OpenCodePlanner}[planner_name]()
     log_path = st.logs / "orchestrator.log"
     log_text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
     system = ("Du er en erfaren udvikler, der hjælper en bruger, som ikke er programmør. Giv ét konkret tip "
@@ -5759,7 +5805,7 @@ def cmd_info_panel(st, planner_name):
         keep(error="dagsbudgettet er brugt", tried=time.time())
         return
     planner = {"claude": ClaudePlanner, "deepseek": DeepSeekPlanner, "local": LocalPlanner,
-               "nvidia": NvidiaPlanner, "gemini": GeminiPlanner}[planner_name]()
+               "nvidia": NvidiaPlanner, "gemini": GeminiPlanner, "opencode": OpenCodePlanner}[planner_name]()
     try:
         r = pcall(planner, "info-rude", infopanel.SYSTEM, infopanel.prompt(st.dir, f), infopanel.SCHEMA, effort="low")
         if not isinstance(r, dict):
@@ -5810,7 +5856,7 @@ def cmd_wish_draft(st, planner_name):
     user = f"{project_context(st, 20000)}\n\n# BRUGERENS ØNSKE\n{text}"
     try:
         planner = {"claude": ClaudePlanner, "deepseek": DeepSeekPlanner, "local": LocalPlanner,
-                   "nvidia": NvidiaPlanner, "gemini": GeminiPlanner}[planner_name]()
+                   "nvidia": NvidiaPlanner, "gemini": GeminiPlanner, "opencode": OpenCodePlanner}[planner_name]()
         r = pcall(planner, "ønske", system, user, WISH_DRAFT_SCHEMA, effort="medium")
         wish = " ".join(str(r.get("wish") or "").split())[:2000] if isinstance(r, dict) else ""
         if not wish:
@@ -5912,7 +5958,7 @@ def cmd_question_advice(st, planner_name):
         parts.append(f"# BRUGEREN TILFØJER\n{req['note']}")
     try:
         planner = {"claude": ClaudePlanner, "deepseek": DeepSeekPlanner, "local": LocalPlanner,
-                   "nvidia": NvidiaPlanner, "gemini": GeminiPlanner}[planner_name]()
+                   "nvidia": NvidiaPlanner, "gemini": GeminiPlanner, "opencode": OpenCodePlanner}[planner_name]()
         r = pcall(planner, "anbefaling til spørgsmål", system, "\n\n".join(parts), QUESTION_ADVICE_SCHEMA, effort="medium")
         if not isinstance(r, dict) or not str(r.get("recommendation") or "").strip():
             raise RuntimeError("planlæggeren gav intet brugbart svar")
@@ -5950,7 +5996,7 @@ def cmd_outside_review(st, planner_name):
         user = (f"{project_context(st, 20000)}\n\n{ow.plan_text(st.data)}\n\n"
                 f"# ÆNDRET UDEN OM ORCHESTRATOREN SIDEN SIDSTE KØRSEL\n{ow.changes_text(st.proj, req)}")
         planner = {"claude": ClaudePlanner, "deepseek": DeepSeekPlanner, "local": LocalPlanner,
-                   "nvidia": NvidiaPlanner, "gemini": GeminiPlanner}[planner_name]()
+                   "nvidia": NvidiaPlanner, "gemini": GeminiPlanner, "opencode": OpenCodePlanner}[planner_name]()
         r = ow.clean_answer(pcall(planner, "review før start", ow.SYSTEM, user, ow.SCHEMA, effort="medium"), st.data)
         if write(status="done", **r):
             say(f"🔍 Review før start fra {planner_name}: {r['summary'][:200]}")
@@ -6005,9 +6051,11 @@ def review_failure(st, planner, m, task, result, test_out):
 INFRA_RE = re.compile(r"SERVER: 5\d\d|SERVER: 429|(?:Ollama|Strata) ikke tilg|ECONNREFUSED|WinError 10061|"
                       r"fetch failed|intet svar fra (?:Claude-)?worker|DEGRADED|Function not found|"
                       r"Gateway Time-?out|Service Unavailable|Too Many Requests", re.I)
-# The provider refuses more calls (Gemini's free tier allows few per day). dsh says so in the reason of its
+# The provider refuses more calls (Gemini's free tier allows few per day, OpenCode Go has a limit for 5 hours, a week
+# and a month, and answers EntitlementError when the subscription has ended). dsh says so in the reason of its
 # final event, not in an error event, and the worker may already have changed files when it happens.
-QUOTA_RE = re.compile(r"\b429\b|RESOURCE_EXHAUSTED|exceeded your current quota|Too Many Requests", re.I)
+QUOTA_RE = re.compile(r"\b429\b|RESOURCE_EXHAUSTED|exceeded your current quota|Too Many Requests|"
+                      r"UsageLimitError|usage limit reached|EntitlementError", re.I)
 
 
 def leave_quota_cloud(st, why):
@@ -6028,7 +6076,7 @@ def leave_quota_cloud(st, why):
 
 
 CLOUD_INFRA_STREAK = 0   # cloud attempts in a row that never got going
-CLOUD_FELL_BACK = False  # switched from NVIDIA or Gemini to DeepSeek in this run
+CLOUD_FELL_BACK = False  # switched from NVIDIA, Gemini or OpenCode Go to DeepSeek in this run
 INFRA_MAX = 3   # infrastructure retries per task before it counts as a normal failure
 
 
@@ -6692,7 +6740,7 @@ def main():
                    help="antal milepæle der allerede er lavet uden orchestratoren")
     r = sub.add_parser("run")
     r.add_argument("project")
-    r.add_argument("--planner", choices=["claude", "deepseek", "local", "nvidia", "gemini"], default="deepseek")
+    r.add_argument("--planner", choices=["claude", "deepseek", "local", "nvidia", "gemini", "opencode"], default="deepseek")
     r.add_argument("--worker", choices=["dsh", "hermes", "claude"], default="dsh")
     r.add_argument("--no-cloud", action="store_true",
                    help="kør alle opgaver på den lokale model (ingen DeepSeek-worker)")
@@ -6707,7 +6755,7 @@ def main():
     sv.add_argument("tekst", nargs="+")
     tp = sub.add_parser("tip", help="bed planlæggeren om et tip til projektet")
     tp.add_argument("project")
-    tp.add_argument("--planner", choices=["claude", "deepseek", "local", "nvidia", "gemini"], default=None)
+    tp.add_argument("--planner", choices=["claude", "deepseek", "local", "nvidia", "gemini", "opencode"], default=None)
     tp.add_argument("--wish-draft", action="store_true", help=argparse.SUPPRESS)   # used by the web page's 💡 sheet
     tp.add_argument("--question-advice", action="store_true", help=argparse.SUPPRESS)   # used by the question sheet
     tp.add_argument("--outside-review", action="store_true", help=argparse.SUPPRESS)   # used by "Review og vis"
@@ -6787,7 +6835,7 @@ def main():
         return
     if a.cmd == "tip":
         planner = a.planner or (SETTINGS.get("planner") if SETTINGS.get("planner") in
-                                ("claude", "deepseek", "local", "nvidia", "gemini") else "deepseek")
+                                ("claude", "deepseek", "local", "nvidia", "gemini", "opencode") else "deepseek")
         if a.wish_draft:
             cmd_wish_draft(st, planner)
             return
@@ -6822,7 +6870,7 @@ def main():
     global WORKER, CODE_SIG, ANSWER_DIR, CLOUD_ONLY
     CODE_SIG = code_sig()
     ANSWER_DIR = st.dir
-    if SETTINGS.get("planner") in ("claude", "deepseek", "local", "nvidia", "gemini"):
+    if SETTINGS.get("planner") in ("claude", "deepseek", "local", "nvidia", "gemini", "opencode"):
         a.planner = SETTINGS["planner"]
     if SETTINGS.get("worker") in ("dsh", "hermes", "claude"):
         a.worker = SETTINGS["worker"]
@@ -6875,7 +6923,7 @@ def main():
             sys.exit(1)
         say(f"Cloud-only: alle opgaver kører på {CLOUD_MODEL}; den lokale model bruges ikke.")
     planner = {"claude": ClaudePlanner, "deepseek": DeepSeekPlanner, "local": LocalPlanner,
-               "nvidia": NvidiaPlanner, "gemini": GeminiPlanner}[a.planner]()
+               "nvidia": NvidiaPlanner, "gemini": GeminiPlanner, "opencode": OpenCodePlanner}[a.planner]()
     try:
         cmd_run(st, planner)
     except KeyboardInterrupt:

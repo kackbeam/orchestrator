@@ -15,7 +15,7 @@ dsh's subagents talk to the model through the same proxy, but dsh's own events o
 proxy sees the worker start it and knows its calls again by their first message, so it can name them in the live
 file and tell the log what the subagent does (`on_agent`). Calls that overlap are written one after the other.
 """
-import http.client, json, queue, re, socket, threading, time
+import http.client, json, queue, re, socket, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
@@ -224,6 +224,7 @@ class LiveProxy:
         self.on_block = None      # callable(command, why, subagent's name): a command was held back; why: see BLOCK_WHY
         self.stall_s = 0          # ask again when a call has given nothing new for this long; 0 = never
         self.extra = None         # fields for the worker's own chat requests (the thinking level), or None
+        self.headers = None       # callable(conversation id) -> headers the provider wants on each call, or None
         self.running = {}         # call number -> its new_call(); the worker's side calls may overlap its own
         self.reset()
         proxy = self
@@ -259,6 +260,7 @@ class LiveProxy:
     # ------------------------------------------------------------ state
     def reset(self, log_path=None):
         with self.lock:
+            self.session = uuid.uuid4().hex   # the worker's conversation: a new one for each attempt
             self.log_path = log_path
             self.calls = 0
             self.active = False
@@ -353,6 +355,14 @@ class LiveProxy:
         return (next((a for a in hits if ids & a["ids"]), None)
                 or (next((a for a in hits if not a["calls"]), None) if not answers else None)
                 or max((a for a in hits if a["calls"]), key=lambda a: a["t0"], default=hits[-1]))
+
+    def _conversation(self, agent, helper):
+        """The id of the conversation a request belongs to. Each subagent has a conversation of its own."""
+        if not helper:
+            return self.session
+        with self.lock:
+            i = next((i for i, a in enumerate(self.agents, 1) if a is agent), 0)   # 0: a subagent _agent_of does not know
+        return f"{self.session}-{i}"
 
     @staticmethod
     def _is_helper(body):
@@ -598,6 +608,10 @@ class LiveProxy:
         headers = {k: v for k, v in headers.items() if k.lower() not in ("host", "accept-encoding")}
         headers["Accept-Encoding"] = "identity"
         headers["Host"] = self.up_host if self.up_port in (80, 443) else f"{self.up_host}:{self.up_port}"
+        if self.headers:
+            own = self.headers(self._conversation(agent, helper))
+            taken = {k.lower() for k in own}
+            headers = {**{k: v for k, v in headers.items() if k.lower() not in taken}, **own}
         conn = http.client.HTTPSConnection if self.https else http.client.HTTPConnection
         streaming = is_chat and b'"stream":true' in (body or b"").replace(b" ", b"")
 

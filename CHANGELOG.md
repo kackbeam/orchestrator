@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **OpenCode Go can plan, code and review.** With a Go subscription and its key in `OPENCODE_GO_API_KEY`, choose OpenCode Go as planner,
+  cloud worker, reviewer or in the model pool: DeepSeek V4.1 Flash (default), GLM 5.3, GLM 5.3 Flash, Kimi K3.1 Pro, Hy4 Flash and
+  MiMo V2.6 Flash. Go has a limit for 5 hours, a week and a month. When one is reached, DeepSeek takes over with its own key, so the
+  run goes on, and that costs DeepSeek credit; `ORCH_NO_FALLBACK=1` prevents it. ⚙ → System shows how much of the limits is used.
+  Nothing changes until you choose it.
 - **Click a reviewer to choose its model.** The five lines left of the project's name open the same kind of picker as Planner and Worker: test,
   milestone, failure and worker reviewer, and the cheat guard. Each can have its own model: Claude Opus, Sonnet or Haiku, DeepSeek Flash or
   Pro, NVIDIA, Gemini or a local model (not for failures, as the worker's model is on the graphics card then), and each can be turned

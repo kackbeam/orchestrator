@@ -81,6 +81,18 @@ python orchestrator.py web <projekt>
   `ANTHROPIC_API_KEY`, som kræver kredit på API-kontoen. `--planner local` bruger
   din lokale qwen og er gratis, men er svagere til at dele svære opgaver op.
 
+- `--planner opencode` bruger dit OpenCode Go-abonnement med `OPENCODE_GO_API_KEY` (se nedenfor).
+
+## OpenCode Go
+
+Med et Go-abonnement kan OpenCode være planlægger, cloud-worker og reviewer. Lav en nøgle hos OpenCode, gem den som
+brugervariablen `OPENCODE_GO_API_KEY`, og vælg OpenCode Go under ⚙.
+- Standardmodellen er `deepseek-v4.1-flash`. Den kræver, at modeller i Kina er tilladt i OpenCodes indstillinger under Privatliv.
+- Go har et loft for 5 timer, en uge og en måned. ⚙ → System viser, hvor meget der er brugt. Er loftet nået, tager DeepSeek
+  over med `DEEPSEEK_API_KEY`, og det koster DeepSeek-kredit. `ORCH_NO_FALLBACK=1` forhindrer det.
+- Modellen vælges under ⚙ eller med `ORCH_OPENCODE_PLANNER_MODEL` (planlægger), `ORCH_CLOUD_PROVIDER=opencode` og
+  `ORCH_CLOUD_MODEL` (worker) og `ORCH_TEST_REVIEW_OPENCODE_MODEL` (test-review).
+
 ## Indstillinger (miljøvariabler)
 
 | Variabel | Standard | Betydning |
@@ -491,10 +503,10 @@ orchestratoren skriver sin egen `.orch\logs\dsh-cloud.patch.yml`.
 ## Cloud-review af tests og milepæle
 
 Når cloud-workeren er slået til, laver DeepSeek også to slags review. Test-reviewet kan i stedet
-laves af Claude (på dit abonnement, aldrig på en API-nøgle), NVIDIA eller Gemini (gratis) eller en lokal model
+laves af Claude (på dit abonnement, aldrig på en API-nøgle), NVIDIA eller Gemini (gratis), OpenCode Go (dit abonnement) eller en lokal model
 (gratis, også uden sky): vælg under ⚙ → Kontrol → Hvem laver test- og rapport-review, eller med
-`ORCH_TEST_REVIEWER` = `deepseek`, `claude`, `nvidia`, `gemini` eller `local`. Claude-modellen er Sonnet, eller den, du vælger
-samme sted (`ORCH_TEST_REVIEW_CLAUDE_MODEL`). Svarer Claude, NVIDIA eller Gemini ikke, tager DeepSeek reviewet. Det er almindelige API-kald, så reviewet kan ikke ændre noget i projektet:
+`ORCH_TEST_REVIEWER` = `deepseek`, `claude`, `nvidia`, `gemini`, `opencode` eller `local`. Claude-modellen er Sonnet, eller den, du vælger
+samme sted (`ORCH_TEST_REVIEW_CLAUDE_MODEL`). Svarer Claude, NVIDIA, Gemini eller OpenCode ikke, tager DeepSeek reviewet. Det er almindelige API-kald, så reviewet kan ikke ændre noget i projektet:
 - **Test-review:** Skriver eller ændrer en opgave en test (testkommandoens script, eller
   `test_*`, `selftest_*`, `check_*`, `tests/`), gennemgås testen, så snart den består hos workeren: tester den virkelig
   "færdig når", kan den bestå selvom koden ikke virker, er den ustabil, er der rester af

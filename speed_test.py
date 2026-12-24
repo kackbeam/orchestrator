@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from orch_common import cloud_config, CLOUD_MODELS, FREE_PROVIDERS  # noqa: E402
+from orch_common import cloud_config, provider_headers, CLOUD_MODELS, FREE_PROVIDERS  # noqa: E402
 import strata_server  # noqa: E402
 
 RESULTS = HERE / "bench" / "speed_results.jsonl"
@@ -18,14 +18,14 @@ MAX_TOKENS = 600
 TIMEOUT = 90   # no data for this long = the model does not answer
 
 
-def stream_chat(base, key, model, hidden=False):
+def stream_chat(base, key, model, hidden=False, provider=""):
     """`hidden`: the model thinks without streaming it (Gemini), so its thinking gets room and is not counted."""
     body = json.dumps({"model": model, "messages": [{"role": "user", "content": PROMPT}],
                        "max_tokens": MAX_TOKENS * (5 if hidden else 1), "stream": True,
                        **({"reasoning_effort": "low"} if hidden else {}),
                        "stream_options": {"include_usage": True}}).encode()
     req = urllib.request.Request(base + "/chat/completions", body,
-                                 {"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
+                                 {"Content-Type": "application/json", "Authorization": f"Bearer {key}", **provider_headers(provider)})
     t0 = time.time(); first = None; last = None; chunks = 0; usage = None; chars = 0
     with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
         for raw in r:
@@ -72,7 +72,7 @@ def targets(only):
         if p != "nvidia" and not c["key"]:
             continue   # no key, so nothing to measure
         for m in CLOUD_MODELS[p]:
-            t.append((c["label"], m, lambda m_, m=m, c=c: stream_chat(c["base_url"], c["key"], m, c["provider"] == "gemini")))
+            t.append((c["label"], m, lambda m_, m=m, c=c: stream_chat(c["base_url"], c["key"], m, c["provider"] == "gemini", c["provider"])))
     return [x for x in t if not only or x[1] in only]
 
 

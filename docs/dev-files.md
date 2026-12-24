@@ -42,13 +42,13 @@ What each file does. The rules for working on the project are in `CLAUDE.md`.
 - Claude Code as planner is `claude -p`, on the subscription.
 - After N failed attempts a task can be escalated to Claude Code as worker (`claude_escalate`), or Claude Code does every task
   (`worker` = `claude`, model in `claude_worker_model`: `opus` or `haiku`). Then `CLOUD` is off and DeepSeek only reviews.
-- The test review runs in the test bridge while the worker is at it, and can use Claude, NVIDIA, Gemini or a local model instead
+- The test review runs in the test bridge while the worker is at it, and can use Claude, NVIDIA, Gemini, OpenCode Go or a local model instead
   of DeepSeek (`test_reviewer`).
 
 ## Settings
 
 `<project>\.orch\settings.json`, edited from ⚙ or the header (click Planner / Worker).
-Keys: `planner`, `claude_model`, `nvidia_planner_model`, `gemini_planner_model`, `planner_effort`, `worker_effort` (levels per model: `_THINK` in `orch_common.py`), `deepseek_model`, `worker`, `cloud` (`auto`/`off`/`only`),
-`cloud_provider`, `cloud_model`, `dsh_model`, `cloud_max`, `claude_escalate`, `claude_worker_model`, `review_*`, `milestone_reviewer`, `fail_reviewer`, `guard_judge`, `worker_score` (each `provider:model`; `ROLE_ENV` in `orchestrator.py`, `revItems` in `webview.py`), `test_reviewer`, `test_review_deepseek_model`, `test_review_claude_model`, `test_review_nvidia_model`, `test_review_gemini_model`, `test_review_local_model`, `worker_timeout_min`, ...
+Keys: `planner`, `claude_model`, `nvidia_planner_model`, `gemini_planner_model`, `opencode_planner_model`, `planner_effort`, `worker_effort` (levels per model: `_THINK` in `orch_common.py`), `deepseek_model`, `worker`, `cloud` (`auto`/`off`/`only`),
+`cloud_provider`, `cloud_model`, `dsh_model`, `cloud_max`, `claude_escalate`, `claude_worker_model`, `review_*`, `milestone_reviewer`, `fail_reviewer`, `guard_judge`, `worker_score` (each `provider:model`; `ROLE_ENV` in `orchestrator.py`, `revItems` in `webview.py`), `test_reviewer`, `test_review_deepseek_model`, `test_review_claude_model`, `test_review_nvidia_model`, `test_review_gemini_model`, `test_review_opencode_model`, `test_review_local_model`, `worker_timeout_min`, ...
 They map to `ORCH_*` environment variables (`SETTINGS_ENV` in `orchestrator.py`).
 **A saved change is picked up between tasks**: the run restarts itself (`RELOAD_EXIT`) when the settings hash changes.
