@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The guard knows the test's real result.** Its tip to a worker that repeats itself once said that a failed test had passed:
+  it had seen exit code 0 from the worker's own background job. The tip and the review behind it now get the result of the
+  newest sandbox-less test run from the orchestrator itself, and whether files have changed since.
 - **A worker may not stop your programs.** One that cleaned up after its test browsers stopped every process called "chrome",
   also the user's own browser. The rules now say: only what you started yourself, by process id. For the dsh worker and its
   subagents, a command that stops programs by name is also held back before it runs (🛡 in the log). A script file that does

@@ -2265,7 +2265,9 @@ LOOP_REVIEW_SYSTEM = """A coding worker (an AI model with tools) is going round 
 task below: it repeats the same tool call or the same text. Look at its latest steps and the current
 changes, find out what it is trying to achieve and why it gets no further, and give it one concrete
 way forward: another command, the exact file or line to look at, or the next step of the task.
-Say it if the task already looks done and it only has to run the test and finish. Shell commands are
+Say it if the task already looks done and it only has to run the test and finish. "TESTENS RESULTAT" is
+what the orchestrator itself saw, and it is a fact: never say that the test passed when it says otherwise,
+whatever the steps show. An exit code 0 from a job, a pipe or a redirected command is not the test's. Shell commands are
 Windows PowerShell. Never suggest weakening, skipping or mocking the test, and never suggest reading
 screenshots. summary: what it is stuck on, in one sentence. At most 2 findings, best first; put the
 instruction to the worker in "fix". Your advice must not break the worker's own rules (last in the
@@ -2275,6 +2277,26 @@ WAIT_LIMIT_X = 5     # so they are stopped only after this many times the limit 
 WAIT_STUCK_S = 1800  # ... and only when the same wait has also lasted this long: polls can come seconds apart
 LOOP_TIP_WAIT_S = 60   # an answer that goes round in circles is cut off at the latest after this
 LOOP_STATE = None    # the running attempt's State (set by run_worker)
+BRIDGE_TEST = {}     # the newest sandbox-less test run: {"key": (task id, attempt), "n", "at", "state", "out", "tree"}
+
+
+def test_state(st, task):
+    """(one line, output) about the newest sandbox-less test run in this attempt: what the orchestrator itself knows."""
+    b = dict(BRIDGE_TEST)
+    if b.get("key") != (task.get("id"), task.get("attempts", 0)):
+        return "testen er ikke kørt uden for sandkassen i dette forsøg", ""
+    if b["state"] == "running":
+        return f"testkørsel #{b['n']} (startet kl. {b['at']}) er ikke færdig endnu", ""
+    line = f"testkørsel #{b['n']} kl. {b['at']} " + {
+        "failed": "FEJLEDE", "passed": "bestod", "todo": "bestod, men et review fandt noget, der skal rettes"}[b["state"]]
+    try:
+        if tree_fingerprint(st) != b.get("tree"):
+            line += "; filer er ændret siden, så testen skal køres igen"
+    except Exception:   # only an extra
+        pass
+    return line, b.get("out") or ""
+
+
 LOOP_FINAL = None    # the running attempt's `final` dict; live_tip reads the guard's tip from it
 
 
@@ -2287,8 +2309,9 @@ def loop_help(final, what, path, call=0):
     if not (LOOP_STATE and LIVE and task and task.get("base")):
         return False
     final["loop_what"] = what
+    fact = f"Orchestratoren ved, at {test_state(LOOP_STATE, task)[0]}."
     final["guard_tip"] = (f"Du går i ring: {what}. Resultatet bliver det samme. Gentag det ikke. Brug det svar, "
-                          "du allerede har, eller prøv en anden fremgangsmåde (et andet værktøj, en anden fil).")
+                          f"du allerede har, eller prøv en anden fremgangsmåde (et andet værktøj, en anden fil). {fact}")
     final["guard_other"] = 0
     say("    🛡 vagtens tip til workeren følger med næste modelkald: gentag ikke det samme"
         + (" (svaret, der er i gang, afbrydes)" if call else ""))
@@ -2319,8 +2342,10 @@ def loop_note(final):
 def _loop_review(st, task, final, what, path):
     try:
         steps = "\n".join(_short(l, 700) for l in read(Path(path)).splitlines()[-60:])
+        result, out = test_state(st, task)
         user = (f"# OPGAVE {task['id']}: {task['title']}\n{task['prompt'][:6000]}\n\n"
                 f"# FÆRDIG NÅR\n{task['done_when']}\n\n# TESTKOMMANDO\n{task['test']}\n\n"
+                f"# TESTENS RESULTAT (set af orchestratoren selv)\n{result}\n{out[-3000:]}\n\n"
                 f"# WORKEREN GÅR I RING\n{what}\n\n# DENS SENESTE TRIN (nyeste sidst)\n{steps}\n\n"
                 f"# ÆNDRINGER INDTIL NU\n{work_diff(st, task['base'], 30000)}\n\n"
                 f"# WORKERENS REGLER\n{with_ctx(WORKER_RULES)}")
@@ -2331,7 +2356,8 @@ def _loop_review(st, task, final, what, path):
         text = " ".join([str(r.get("summary") or "").strip()] + [f"Gør dette: {x}" for x in fixes if x and x != "(intet forslag)"]).strip()
         if text:
             final["loop_review"] = text[:1500]
-            final["guard_tip"] = f"Du går i ring: {what}. Gentag det ikke. {text}"[:1900]
+            # the result once more, read now: the test may have ended during the review, and the review may be wrong
+            final["guard_tip"] = f"Du går i ring: {what}. Gentag det ikke. Orchestratoren ved, at {test_state(st, task)[0]}. {text}"[:1900]
             final["guard_other"] = 0
             final["tip_rep"] = final.get("_rep", 0)
             say(f"    🛡 vagtens tip til workeren: {_short(text, 300)}")
@@ -5222,6 +5248,10 @@ class TestBridge:
         else:
             say(f"    ⇄ worker bad om testkørsel uden sandkasse (#{self.runs})")
             self.tree, acts = tree_fingerprint(self.st), WORKER_ACTS
+            global BRIDGE_TEST
+            earlier = BRIDGE_TEST
+            BRIDGE_TEST = {"key": (self.task["id"], self.task.get("attempts", 0)), "n": self.runs, "at": time.strftime("%H:%M"),
+                           "state": "running", "tree": self.tree}
             try:
                 ok, out = exec_test(self.st, self.task, f"bridge{self.runs}", cancel)
             except Exception as e:   # never let the bridge thread die silently
@@ -5231,6 +5261,7 @@ class TestBridge:
             LAST_BRIDGE_PASS = ((self.task["id"], self.task.get("attempts", 0), after if after == self.tree or acts == WORKER_ACTS else None,
                                  f"bridge{self.runs}", out) if ok else None)
             code = 0 if ok else 1
+            BRIDGE_TEST = earlier if dropped else {**BRIDGE_TEST, "state": "passed" if ok else "failed", "out": out}
             if dropped:
                 code, out = 2, "Testkørslen blev afbrudt, fordi du bestilte en ny. Brug resultatet af den nye."
                 say("    ⇄ testen afbrudt: workeren ventede ikke længere på den og bestilte en ny")
@@ -5240,6 +5271,7 @@ class TestBridge:
                     todo = bridge_test_review(self.st, self.task)
                     if todo:
                         code, out = 4, out + todo
+                        BRIDGE_TEST = {**BRIDGE_TEST, "state": "todo", "out": out}
                 except Exception as e:   # a review must never break the bridge
                     say(f"    review sprunget over: {e}")
             else:
