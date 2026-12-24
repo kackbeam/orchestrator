@@ -7,7 +7,7 @@ What each file does. The rules for working on the project are in `CLAUDE.md`.
 | File | What |
 |---|---|
 | `orchestrator.py` | The run loop: planner classes, `run_worker`, test bridge, reviews, questions, cloud fallback, Claude worker. `python orchestrator.py run <project>`; subcommands `web`, `pause`, `svar`, `status`, `live`, `notify`. |
-| `webview.py` | The web page (one HTML/CSS/JS string + HTTP API). Tabs Log, Live, To-do (phone), Plan, Orchestrator, Dokumentation (computer), ⚙. `read_plan()` is cached and shared: do not change what it returns. |
+| `webview.py` | The web page (one HTML/CSS/JS string + HTTP API). Tabs Log, Live, To-do (phone), Plan, Orchestrator, Dokumentation (computer), 👾 Crew (tab on the computer, else by a tap on a character), ⚙. `read_plan()` is cached and shared: do not change what it returns. |
 | `milestone_restart.py` | "↺ Start forfra" and "⏪ Rul tilbage hertil": runs a milestone again or has it planned anew, with the files rolled back; later milestones leave the plan. |
 | `project_delete.py` | "🗑 Slet" in the project list: off the list, or the folder to the Recycle Bin. `why_not()` lists folders that are never deleted. |
 | `outside_work.py` | "🔍 Review og vis" in the project list: finds commits and files changed outside the orchestrator since the last run (logs + git reflog) and holds the prompt for the review of the plan. `/api/start` answers 409 until `PROJECT_REVIEW.json` is done for those changes. `python orchestrator.py run` in a terminal is not blocked. |
@@ -22,6 +22,7 @@ What each file does. The rules for working on the project are in `CLAUDE.md`.
 | `orch_common.py` | Shared config: `CLOUD_MODELS`, `CLOUD_PRESETS`, `cloud_config()`. |
 | `strata_server.py` | Strata (faster local server than Ollama) as worker: `start()`/`release()` make the two take turns on the graphics card, `ask()` answers local reviews while the worker is on Strata. Models in `MODELS`, chosen as `dsh_model` = `strata-…`; never downloads anything. Tests run with `ORCH_STRATA_PORT=1`, so they cannot touch a real server. |
 | `liveproxy.py` | Proxy between dsh and Ollama/cloud; live text, token counts, tool-name rewriting (`shell`/`bash` → `pwsh`). It also knows dsh's subagents by their first message: their model calls are marked 🧩 in the live file, `on_agent` tells the log what they do, and calls that overlap are written one after the other. |
+| `crew.py` | 👾 Crew, only for fun: which character plays which subagent (`CREW` in `orchestrator.py`; the log line gets it as `agent-1/J-Rod`), the numbers in `crew.json` (git-ignored, all projects), levels, badges and profile texts. `NAMES` must match `CREW` in `webview.py`. Nothing is saved in tests and model tests. |
 | `scout.py` | Spejderen før en stor opgave (`ORCH_SCOUT`, `ORCH_SCOUT_MIN_KB`): et eget dsh-forløb, som liveproxy låser til at læse og søge. Oversigten gemmes som `.orch/logs/scout-<opgave>-<base>.md` og genbruges ved næste forsøg. |
 | `attempt_notes.py` | Overlevering til næste forsøg: rettede og læste filer, sidste kommandoer og workerens sidste ord fra det forrige forsøgs `events.jsonl` plus `git status`, uden et modelkald. |
 | `bench.py`, `bench_cases.py`, `bench_cases_v2.py` | Model test (planner P1–P3, worker W1–W3, v2: W4–W6), results in `bench\results.jsonl`, queue in `bench\queue.json`. |

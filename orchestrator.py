@@ -16,7 +16,7 @@ Usage:
 import base64, argparse, datetime, fnmatch, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, urllib.error, urllib.request
 from pathlib import Path
 import urllib.parse
-import attempt_notes, craft_proxy, report_review, scout, strata_server
+import attempt_notes, craft_proxy, crew, report_review, scout, strata_server
 from orch_common import cloud_config, patch_files, vision_choice, VISION_SMALL, model_provider, CLOUD_PRESETS, FREE_PROVIDERS, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, think_levels, ollama_think_levels, openai_think, pick_think, migrate_settings, THINK_NAMES, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
 
 # ---------------------------------------------------------------- settings from the web page
@@ -232,7 +232,7 @@ PLANNER_LIVE_DIR = None   # set in main for `run` (st.logs); None = no streaming
 RELOAD_EXIT = 75
 CODE_FILES = [Path(__file__).resolve(), Path(__file__).resolve().parent / "liveproxy.py", Path(strata_server.__file__).resolve(),
               Path(__file__).resolve().parent / "worker_score.py", Path(__file__).resolve().parent / "worker_lessons.py", Path(__file__).resolve().parent / "orch_common.py",
-              Path(scout.__file__).resolve(), Path(report_review.__file__).resolve(), Path(report_review.check_report.__file__).resolve()]
+              Path(scout.__file__).resolve(), Path(crew.__file__).resolve(), Path(report_review.__file__).resolve(), Path(report_review.check_report.__file__).resolve()]
 CODE_SIG = None      # set at start of the child
 BAD_SIG = None       # new code that did not compile (warned once)
 # Review of failed test runs: when a test the worker asked for fails (and when the
@@ -250,6 +250,7 @@ PLANNER_LABEL = "planlægger"
 WEB_ON = os.environ.get("ORCH_WEB", "1") != "0"
 LOG_TEE = None       # _Tee on stdout/stderr in the child
 LIVE = None          # liveproxy.LiveProxy while running
+CREW = crew.Crew()   # which character plays which subagent; its numbers are saved only in `run` (set in main)
 LIVE_PATCH = None    # dsh --patch overlay that points dsh at the proxy
 
 
@@ -4210,11 +4211,13 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
     bridge.start()
     try:
         found = scout_report(st, task, cmd, final)
+        CREW.over()   # a scout that was stopped does not keep its character
         if found:
             prompt += found
             log(".prompt.txt").write_text(prompt, encoding="utf-8")
         _drive_worker(cmd, prompt, live, final, log, st)
     finally:
+        CREW.over()
         runs = bridge.stop()
         if runs:
             say(f"    worker fik testen kørt uden sandkasse {runs} gang(e)")
@@ -4511,7 +4514,7 @@ def run_claude_worker(st, task, prompt, log):
 
 def say_agent(text):
     """What a subagent does, from the live proxy: dsh's own events only tell that it was started."""
-    say(f"    🧩 {text}")
+    say(f"    🧩 {CREW.note(text)}")
     m = re.match(r"subagent \S+ ▸ ([\w-]+)", text)
     if m:
         worker_acts(m[1])
@@ -4519,7 +4522,7 @@ def say_agent(text):
 
 def say_block(command, why="kill", agent=""):
     """The live proxy held back a tool call: it would stop programs by name, or a subagent would do more than read."""
-    who = f"subagent {agent}" if agent else "workeren"
+    who = f"subagent {CREW.caught(agent)}" if agent else "workeren"
     say(f"    🛡 blokeret: {who} {'ville bruge' if why == 'helper' else 'ville stoppe programmer efter navn:'} {_short(command, 160)}{', men en hjælper kan kun læse og søge' if why == 'helper' else ''}")
 
 
@@ -6723,6 +6726,7 @@ def main():
             say("En gammel PAUSE-fil er fjernet ved start.")
     global PLANNER_LIVE_DIR, SPENT_FILE, TIPS_FILE
     PLANNER_LIVE_DIR = st.logs
+    CREW.file, CREW.project = crew.FILE, st.proj.name
     TIPS_FILE = st.dir / "TIPS.json"
     WISHES_FILE = st.dir / "WISHES.json"
     SPENT_FILE = st.logs / "cloud-spent.json"

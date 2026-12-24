@@ -3251,6 +3251,12 @@ def _route_get(self):
             return self._send(200, bench_info())
         if u.path == "/api/worker-scores":
             return self._send(200, worker_scores(self.orch_default))
+        if u.path == "/api/crew":
+            import crew
+            try:
+                return self._send(200, {"crew": crew.info()})
+            except OSError as e:
+                return self._send(503, {"error": str(e)})
         if u.path == "/api/worker-reviews":
             return self._send(200, worker_scores(self.orch_default, items=True))
         if u.path == "/api/speed":
@@ -4537,6 +4543,7 @@ footer .sp{flex:1}
   border:1px solid color-mix(in srgb,var(--c) 45%,transparent);text-align:left}
 #crew svg{height:34px;width:auto;flex:none;shape-rendering:crispEdges;animation:crew0 .7s steps(2,jump-none) infinite}
 #crew .b1 svg{animation:crew1 1.8s ease-in-out infinite} #crew .b2 svg{animation:crew2 2.6s ease-in-out infinite}
+#crew .b1 svg{height:47px;margin:-13px 0 0;overflow:visible}   /* his hat sticks out above the button */
 #crew .done svg{animation:crewd .45s ease-out 3}
 #crew span{min-width:0;font:400 12px/1.25 system-ui,sans-serif;color:var(--dim)}
 #crew b{display:block;font-size:12.5px;color:var(--c)} #crew i{display:block;font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -4544,7 +4551,30 @@ footer .sp{flex:1}
 @keyframes crew1{0%,100%{transform:translateX(-2px) rotate(-5deg)}50%{transform:translateX(2px) rotate(5deg)}}
 @keyframes crew2{0%,100%{transform:translateY(2px);opacity:1}50%{transform:translateY(-3px);opacity:.65}}
 @keyframes crewd{50%{transform:translateY(-7px) scale(1.08)}}
-@media (prefers-reduced-motion:reduce){#crew button svg{animation:none}}
+@media (prefers-reduced-motion:reduce){#crew button svg,.cwp .cwf svg{animation:none!important}}
+/* 👾 Crew: a profile for each of them */
+#p-crew{padding:14px} #crewp{max-width:1240px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
+.cwp{display:flex;flex-direction:column;gap:12px;min-width:0;padding:0 16px 16px;border-radius:16px;overflow:hidden;background:var(--panel);
+  border:1px solid color-mix(in srgb,var(--c) 35%,var(--line))}
+.cwp.hit{box-shadow:0 0 0 2px var(--c)}
+.cwp .cwf{height:236px;margin:0 -16px;padding-bottom:14px;display:flex;align-items:flex-end;justify-content:center;
+  background:radial-gradient(circle at 50% 75%,color-mix(in srgb,var(--c) 28%,transparent),transparent 65%),#14161a}
+.cwp .cwf svg{width:120px;height:auto;overflow:visible;shape-rendering:crispEdges}
+.cwp.on .cwf svg{animation:crew0 .7s steps(2,jump-none) infinite}
+.cwp.on.b1 .cwf svg{animation:crew1 1.8s ease-in-out infinite} .cwp.on.b2 .cwf svg{animation:crew2 2.6s ease-in-out infinite}
+.cwp h3{margin:0;font-size:21px;color:var(--c)} .cwp h3 small{display:block;font-size:13.5px;font-weight:500;color:var(--dim)}
+.cwp q{font-style:italic;quotes:"»" "«"} .cwp p{margin:0;color:var(--dim)}
+.cwl{height:9px;border-radius:9px;background:#14161a;overflow:hidden} .cwl i{display:block;height:100%;border-radius:9px;background:var(--c)}
+.cwp .cwx{font-size:12.5px;color:var(--dim);margin-top:4px}
+.cwn{padding:8px 11px;border-radius:10px;font-size:13.5px;background:color-mix(in srgb,var(--c) 14%,transparent);overflow-wrap:anywhere}
+.cwp dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13.5px} .cwp dt{color:var(--dim)} .cwp dd{margin:0}
+.cws{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+.cws span{padding:8px 4px;border-radius:10px;background:#14161a;text-align:center;font-size:11.5px;line-height:1.25;color:var(--dim);min-width:0}
+.cws b{display:block;font-size:17px;color:var(--text);white-space:nowrap}
+.cwb{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+.cwb button{padding:7px 2px;border-radius:10px;background:#14161a;border:1px solid color-mix(in srgb,var(--c) 45%,transparent);font-size:11px;line-height:1.2;color:var(--text);min-width:0}
+.cwb i{display:block;font-style:normal;font-size:22px;line-height:1.35} .cwb .no{border-color:transparent;color:var(--dim)} .cwb .no i{filter:grayscale(1);opacity:.3}
+#log .cri{cursor:pointer}
 footer #pause{white-space:nowrap;flex:none}
 #fbtn{display:flex;gap:8px;align-items:center;flex:none}
 /* phone: the chips stand beside the buttons when there is room for them on one line, else on a line of their own above */
@@ -4554,7 +4584,7 @@ footer #pause{white-space:nowrap;flex:none}
   #foot{flex:1 0 auto;max-width:100%;gap:3px 5px}
   #fbtn{gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:100%}
   footer{flex-wrap:wrap;justify-content:flex-end} #note{order:-1;flex:0 0 100%;font-size:14px}
-  #crew{order:-1;flex:0 0 100%} #crew button{flex:1 1 0;padding:3px 6px;gap:5px} #crew svg{height:28px} #crew span{font-size:11px} #crew i{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+  #crew{order:-1;flex:0 0 100%} #crew button{flex:1 1 0;padding:3px 6px;gap:5px} #crew svg{height:28px} #crew .b1 svg{height:38px;margin-top:-10px} #crew span{font-size:11px} #crew i{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
   footer #pause{padding:8px 11px;font-size:13.5px}
 }
 /* wide screens: keep reading width sane instead of stretching cards across the monitor */
@@ -4604,6 +4634,7 @@ footer #pause{white-space:nowrap;flex:none}
   #lsplit .grip{display:none}
   html,body{overscroll-behavior-x:none}
   nav button[data-p="docs"]{display:none}   /* too much to read on a small screen */
+  nav button[data-p="crew"]{display:none}   /* a tap on a character opens it */
   #lb-think{display:none}
   #lb-act{flex:1}
   #p-todo #lb-todo{width:auto!important;flex:none;height:auto;overflow:visible;background:var(--bg)}
@@ -5216,7 +5247,7 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 </div>
 <div id="rep"></div>
 <button id="other"><span></span><b>👁 Vis</b></button>
-<nav><button data-p="log" class="on">Log</button><button data-p="live">Live</button><button data-p="todo">📋 To-do</button><button data-p="plan">Plan</button><button data-p="orch">Orchestrator</button><button data-p="reviews">⭐ Reviews</button><button data-p="docs">Dokumentation</button><button data-p="set">⚙</button></nav>
+<nav><button data-p="log" class="on">Log</button><button data-p="live">Live</button><button data-p="todo">📋 To-do</button><button data-p="plan">Plan</button><button data-p="orch">Orchestrator</button><button data-p="reviews">⭐ Reviews</button><button data-p="docs">Dokumentation</button><button data-p="crew">👾 Crew</button><button data-p="set">⚙</button></nav>
 <main>
   <div class="pane on" id="p-log"><div id="logbar"><span class="seg"><button data-f="all">Alle</button><button data-f="imp">Vigtige</button>
     <button data-f="err">Fejl<b class="c" id="lcw" title="Advarsler"></b><b class="c bad" id="lce" title="Fejl"></b></button></span><input id="lq" placeholder="Søg i loggen …" autocomplete="off" enterkeyhint="search">
@@ -5239,6 +5270,7 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
     <div id="revcard"><i>🔬</i><div><h3>Reverse engineering</h3><p>Vælg et program på pc'en eller telefonen, og skriv, hvad du vil vide om det. Værktøjet vælges automatisk: Ghidra, REA, ILSpy, jadx eller 7-Zip.</p></div><button id="revbtn2">Vælg et program</button></div>
     <div id="orchc"></div></div>
   <div class="pane" id="p-reviews"><div id="rvw"></div></div>
+  <div class="pane" id="p-crew"><div id="crewp"></div></div>
   <div class="pane" id="p-set"><div id="set"><div id="setstat"><span class="si">⏳</span><span>Henter indstillinger …</span></div>
     <div id="setgrp"><button data-g="run">⚙ Kørsel</button><button data-g="test">🧪 Modeller og test</button><button data-g="sys">🖥 System</button><button data-g="all">Alle</button></div>
     <div id="sysc" data-g="sys"></div><div id="push" data-g="sys"></div><div id="spend" data-g="sys"></div><div id="mstat" data-g="sys"></div><div id="bench" data-g="test"></div><div id="speed1" data-g="test"></div><div id="speed" data-g="test"></div><div class="presets" id="presets" data-g="run"></div><div id="setform" data-g="run"></div><div id="notec" data-g="run"></div><div id="setdiff"></div><button class="sreset" id="setreset">Nulstil alt til standard</button>
@@ -5543,9 +5575,7 @@ const CREW = [
     "..TTTTTTTT..", ".STTYTTYTTS.", ".S.TTTTTT.S.", "...PPPPPP...", "...PP..PP...", "..KKK..KKK.."],
    pal: {H: "#8a4b22", S: "#f2bd8c", K: "#1b1e24", M: "#c0504d", T: "#3f8cff", Y: "#ffd84d", P: "#5566aa"},
    say: {think: "indlæser næste bane", read: "loader en fil", find: "leder efter mønter", run: "trykker A+B", write: "bygger blokke", web: "warper ud på nettet", other: "er i gang", done: "1UP! Færdig"}},
-  {name: "J-Rod", c: "#6fe08a", px: ["..G......G..", "...G....G...", "...GGGGGG...", "..GGGGGGGG..", ".GGKKGGKKGG.", ".GGKWGGKWGG.", ".GGKKGGKKGG.",
-    "..GGGGGGGG..", "...GGDDGG...", "....GGGG....", "..GGGGGGGG..", ".G..G..G..G.", "....G..G...."],
-   pal: {G: "#6fe08a", K: "#10131a", W: "#ffffff", D: "#2c7a45"},
+  {name: "J-Rod", c: "#6fe08a", emoji: "👽",
    say: {think: "modtager signaler", read: "scanner jordboernes fil", find: "søger intelligent liv", run: "tænder traktorstrålen", write: "skriver til hjemplaneten", web: "aflytter jordens net", other: "undersøger", done: "Mission fuldført"}},
   {name: "Boo", c: "#cdb4ff", px: ["....LLLL....", "..LLLLLLLL..", ".LLLLLLLLLL.", ".LLWWLLWWLL.", ".LLWKLLWKLL.", ".LLWKLLWKLL.", ".LLLLLLLLLL.",
     ".LPLLKKLLPL.", ".LLLLKKLLLL.", ".LLLLLLLLLL.", ".LLLLLLLLLL.", ".LL.LLLL.LL.", ".L...LL...L."],
@@ -5555,7 +5585,18 @@ const CREW_DO = [[/^(read|read_image)$/, "read"], [/^(grep|glob|ls|list)$/, "fin
   [/^(write|edit|apply_patch)$/, "write"], [/^web/, "web"]];
 const CREW_DONE_MS = 7000;
 let crewOn = {}, crewHtml = "";   // subagent name -> {slot, title, what, tool, done}
-function crewSvg(b){
+// The run writes the character after the subagent's name: "agent-1/J-Rod". k is null in logs from before that.
+function crewIs(name){
+  const m = String(name).match(/^(.+)\/([^\/]+)$/), k = m ? CREW.findIndex(b => b.name === m[2]) : -1;
+  return k < 0 ? {n: name, k: null} : {n: m[1], k};
+}
+const crewHat = level => Math.min(2.5 + (level - 1) * .8, 12);   // J-Rod's tinfoil hat grows with his level
+function crewSvg(b, hat = 0){
+  if (b.emoji) return `<svg viewBox="0 ${-hat} 12 ${13 + hat}" aria-hidden="true"><text x="6" y="11.2" font-size="11" text-anchor="middle" ` +
+    `font-family="'Segoe UI Emoji','Apple Color Emoji','Noto Color Emoji',sans-serif">${b.emoji}</text>` + (hat ? `<g shape-rendering="auto">` +
+    [["2,3 4.4,3.5 5.6,", "#aeb7c2"], ["4.4,3.5 7.2,3.5 5.6,", "#eef2f6"], ["7.2,3.5 10,3 5.6,", "#8b95a3"]].map(([p, f]) =>
+      `<polygon points="${p}${(3 - hat).toFixed(2)}" fill="${f}"/>`).join("") +
+    `<polygon points="1.2,3.1 4.4,2.7 7.2,3 10.8,2.8 10.2,4 6.8,4.3 4,4.1 1.7,4.2" fill="#cfd6de"/></g>` : "") + "</svg>";
   return `<svg viewBox="0 0 12 13" aria-hidden="true">` + b.px.map((r, y) => [...r].map((p, x) => p === "." ? "" :
     `<rect x="${x}" y="${y}" width="1.03" height="1.03" fill="${b.pal[p]}"/>`).join("")).join("") + "</svg>";
 }
@@ -5566,7 +5607,9 @@ function crewNote(line){
   if (CREW_END.test(line)) { crewBusy = {}; return; }
   const m = line.match(/🧩 subagent (\S+) (startet|fortsætter|færdig|▸)/);
   if (!m) return;
-  if (!(m[1] in crewBusy)) {
+  const said = crewIs(m[1]).k;
+  if (said != null) crewWho[m[1]] = crewBusy[m[1]] = said;
+  else if (!(m[1] in crewBusy)) {   // an older log: the first free one
     const free = CREW.map((_, i) => i).filter(i => !Object.values(crewBusy).includes(i)), was = crewWho[m[1]];
     const k = m[2] !== "startet" && free.includes(was) ? was : free[0];   // one that goes on is still the same
     if (k == null) { delete crewWho[m[1]]; return; }
@@ -5600,19 +5643,61 @@ function crewDraw(){
   if (!run) crewOn = {};
   const l = run ? Object.entries(crewStep(crewRead(logLines), Date.now())).sort((a, b) => a[1].slot - b[1].slot) : [];
   const q = s => esc(s).replace(/"/g, "&quot;"), h = l.map(([n, a]) => { const b = CREW[a.slot];
-    return `<button type="button" class="b${a.slot}${a.done ? " done" : ""}" style="--c:${b.c}" data-n="${q(n)}" title="${q(`${b.name} er subagent ${n}: ${a.title || "ukendt opgave"}`)}">` +
-      `${crewSvg(b)}<span><b>${b.name}</b><i>${esc(b.say[a.done ? "done" : a.what])}</i></span></button>`; }).join("");
+    return `<button type="button" class="b${a.slot}${a.done ? " done" : ""}" style="--c:${b.c}" data-n="${q(n)}" title="${q(`${b.name} er subagent ${crewIs(n).n}: ${a.title || "ukendt opgave"}`)}">` +
+      `${crewSvg(b, b.emoji && crewData ? Math.min(crewHat(crewData[a.slot].level), 4) : 0)}<span><b>${b.name}</b><i>${esc(b.say[a.done ? "done" : a.what])}</i></span></button>`; }).join("");
   if (h === crewHtml) return;
   crewHtml = e.innerHTML = h; e.hidden = !h;
+  crewLoad();   // someone came, did something or left: the numbers may be new
   document.documentElement.style.setProperty("--fh", document.querySelector("footer").offsetHeight + "px");
-  e.querySelectorAll("button").forEach(x => x.onclick = () => { const a = crewOn[x.dataset.n]; if (!a) return;
-    toast(`${CREW[a.slot].name} er subagent ${x.dataset.n}: ${a.title || "ukendt opgave"}` + (a.tool && !a.done ? ` · nu: ${a.tool.slice(0, 120)}` : "")); });
+  e.querySelectorAll("button").forEach(x => x.onclick = () => { const a = crewOn[x.dataset.n]; if (a) crewOpen(a.slot); });
 }
+// ---------------------------------------------------------------- 👾 Crew: the profiles, only for fun
+let crewData = null, crewBusyLoad = false, crewHit = -1;
+async function crewLoad(){
+  if (crewBusyLoad) return;
+  crewBusyLoad = true;
+  try {
+    const r = await fetch("/api/crew", {cache: "no-store"}), was = crewData;
+    if (r.ok) { crewData = (await r.json()).crew;
+      if (was) crewData.forEach((p, i) => { if (p.level > was[i].level) toast(`🎉 ${p.name} er steget til level ${p.level}: ${p.title}`); }); }
+  } catch (e) {}
+  crewBusyLoad = false;
+  if (pane === "crew") crewPage();
+}
+function crewOpen(k){   // from a character in the bottom bar or the log
+  crewHit = k; setTimeout(() => { crewHit = -1; if (pane === "crew") crewPage(); }, 3000);   // framed for a moment
+  document.querySelector('nav button[data-p="crew"]').click();
+  const c = $("#cw" + k); if (c) c.scrollIntoView({block: "start", behavior: "smooth"});
+}
+function crewCard(p, k){
+  const b = CREW[k], s = p.stats, num = n => Number(n || 0).toLocaleString("da-DK"), l = s.last;
+  const now = Object.entries(crewOn).find(([, a]) => a.slot === k && !a.done), time = n => n < 60 ? `${n} s` : `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
+  const nums = [[num(s.done), "løst"], [num(s.failed), "fejlet"], [num(s.caught), "gange taget på fersk gerning"], [s.fast == null ? "–" : time(s.fast), "hurtigste opgave"],
+    [num(s.reads), "filer åbnet"], [num(s.searches), "søgninger"], [num(s.tokens), "tokens skrevet"], [num(s.night), "nattevagter"]];
+  return `<section class="cwp b${k}${now ? " on" : ""}${crewHit === k ? " hit" : ""}" id="cw${k}" style="--c:${b.c}"><div class="cwf">${crewSvg(b, b.emoji ? crewHat(p.level) : 0)}</div>` +
+    `<h3>${esc(p.name)}<small>Level ${p.level} · ${esc(p.title)}</small></h3>` +
+    `<div><div class="cwl"><i style="width:${Math.round(100 * (s.done - p.from) / (p.next - p.from))}%"></i></div><div class="cwx">${p.next - s.done === 1 ? "1 opgave" : `${num(p.next - s.done)} opgaver`} til level ${p.level + 1}</div></div>` +
+    (now ? `<div class="cwn">🟢 <b>På arbejde nu:</b> ${esc(now[1].title || "ukendt opgave")}${now[1].tool ? `<br>${esc(now[1].tool.slice(0, 120))}` : ""}</div>` : "") +
+    `<q>${esc(p.motto)}</q><p>${esc(p.bio)}</p><dl>${p.facts.map(([a, t]) => `<dt>${esc(a)}</dt><dd>${esc(t)}</dd>`).join("")}</dl>` +
+    `<div class="cws">${nums.map(([n, t]) => `<span><b>${n}</b>${t}</span>`).join("")}</div>` +
+    `<div class="cwb">${p.badges.map(x => `<button type="button" class="${x.got ? "" : "no"}" title="${esc(x.how)}" data-how="${esc(`${x.icon} ${x.name}: ${x.how}${x.got ? " ✔" : ""}`)}"><i>${x.icon}</i>${esc(x.name)}</button>`).join("")}</div>` +
+    (l ? `<div class="cwx">Seneste opgave: ${l.ok ? "✅" : "❌"} ${esc(l.title || "ukendt")}${l.project ? ` · ${esc(l.project)}` : ""} · ${new Date(l.at * 1000).toLocaleString("da-DK", {dateStyle: "medium", timeStyle: "short"})}</div>`
+       : `<div class="cwx">Har ikke været på opgave endnu.</div>`) + "</section>";
+}
+let crewPageHtml = "";
+function crewPage(){
+  const h = crewData ? crewData.map(crewCard).join("") : `<div class="sub">Henter profilerne …</div>`;
+  if (h !== crewPageHtml) $("#crewp").innerHTML = crewPageHtml = h;
+}
+$("#crewp").addEventListener("click", e => { const b = e.target.closest("[data-how]"); if (b) toast(b.dataset.how); });
+$("#log").addEventListener("click", e => { const c = e.target.closest(".cri"); if (c) { e.stopImmediatePropagation(); crewOpen(+c.dataset.k); } }, true);
+setInterval(() => { if (pane === "crew") crewPage(); }, 1000);
+crewLoad();
 setInterval(() => { if (state) crewDraw(); }, 1000);
 // Each drawing is on the page once; the log's rows only point to it, for there can be thousands of them.
 document.body.insertAdjacentHTML("beforeend", `<svg width="0" height="0" style="position:absolute" aria-hidden="true">` + CREW.map((b, i) =>
   crewSvg(b).replace("<svg", `<symbol id="crew${i}"`).replace("</svg>", "</symbol>")).join("") + "</svg>");
-const crewIcon = k => `<svg class="cri" viewBox="0 0 12 13" role="img" aria-label="${CREW[k].name}"><title>${CREW[k].name}</title><use href="#crew${k}"/></svg>`;
+const crewIcon = k => `<svg class="cri" data-k="${k}" viewBox="0 0 12 13" role="img" aria-label="${CREW[k].name}"><title>${CREW[k].name}</title><use href="#crew${k}"/></svg>`;
 function hnow(){
   const s = state, card = $("#hnow"); if (!s || !card) return;
   const run = !!s.running, t = curTask(s), lg = run ? hlog() : null;
@@ -6431,7 +6516,7 @@ function logRow(line){
   if (hm && !beat) logMin = hm;   // a heartbeat row is replaced later, so it must not carry the minute alone
   const cr = k.who ? crewWho[k.who] : null, cb = CREW[cr];   // the subagent's character; its name only where it starts and ends
   return `<div class="lr ${k.c}${extra}${tm ? "" : " cont"}"><span class="tm${again ? " rep" : ""}">${hm}<i>${tm.slice(5)}</i></span><span class="ic">${cb ? crewIcon(cr) : k.i}</span>` +
-    `<span class="tx"${pad}>${cb && !k.tag ? `<b class="crn" style="color:${cb.c}">${cb.name}</b>` : ""}${k.who ? `<span class="who">${esc(k.who)}</span>` : ""}${k.tag ? `<span class="tag ${toolCls(k.tag)}">${esc(k.tag)}</span><span class="tt">${html}</span>` : html}${ctx}</span></div>`;
+    `<span class="tx"${pad}>${cb && !k.tag ? `<b class="crn" style="color:${cb.c}">${cb.name}</b>` : ""}${k.who ? `<span class="who">${esc(crewIs(k.who).n)}</span>` : ""}${k.tag ? `<span class="tag ${toolCls(k.tag)}">${esc(k.tag)}</span><span class="tt">${html}</span>` : html}${ctx}</span></div>`;
 }
 // Start-up blocks and review reports are folded into cards; everything else is a row.
 let logGrp = null, curSec = null, logCnt = {w: 0, e: 0};
@@ -7585,6 +7670,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   if (pane === "orch") loadOrch();
   if (pane === "docs") docsLoad();
   if (pane === "reviews") loadReviews();
+  if (pane === "crew") { crewPage(); crewLoad(); }
   if (pane === "plan" && state) renderPlan(state);
   if (pane === "live" || pane === "todo") todoLoad(true);
   if (pane === "set") { loadSettings(setLoaded && !Object.keys(setChanges()).length); loadSys(); loadStats(); loadSpend(); loadPush(); loadBench(); renderNote(); }

@@ -4,7 +4,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-import check
+import check, crew
 
 NODE = shutil.which("node")
 TASK = "[03:24:12] ▶ M1.T1 Noget (forsøg 1)"
@@ -30,6 +30,9 @@ class Crew(unittest.TestCase):
     def test_drawings_are_whole(self):
         for c in self.js("CREW"):
             with self.subTest(name=c["name"]):
+                if "emoji" in c:                                 # J-Rod is one character, not pixels
+                    self.assertEqual((c["name"], c["emoji"]), ("J-Rod", "👽"))
+                    continue
                 self.assertEqual([len(r) for r in c["px"]], [12] * 13)
                 self.assertEqual(set("".join(c["px"])) - {"."}, set(c["pal"]))
         whats = self.js("[...CREW_DO.map(d => d[1]), 'think', 'other', 'done']")
@@ -64,6 +67,22 @@ class Crew(unittest.TestCase):
         self.assertEqual(got[5], {"agent-1": 0, "agent-2": 1, "agent-3": 0})    # the first free one, also just after it got done
         self.assertEqual(got[6]["agent-1"], 2)                                  # its own is taken now
         self.assertEqual(got[9]["agent-2"], 1)                                  # goes on as the same, though 0 is free
+
+    def test_the_run_says_who_it_is(self):
+        """The name in the log decides, also when the page has not seen the line where the subagent started."""
+        got = self.who(sub("1/Boo", "▸ read: a.py"), sub("2/J-Rod", "startet: B"), sub("1/Boo", "færdig (0:05 min): x"))
+        self.assertEqual(got[-1], {"agent-1/Boo": 2, "agent-2/J-Rod": 1})
+        self.assertEqual(self.js("['agent-1/J-Rod', 'agent-1', 'a/b'].map(crewIs)"),
+                         [{"n": "agent-1", "k": 1}, {"n": "agent-1", "k": None}, {"n": "a/b", "k": None}])
+
+    def test_same_names_as_the_run(self):
+        self.assertEqual(self.js("CREW.map(c => c.name)"), list(crew.NAMES))
+
+    def test_the_hat_grows_with_the_level(self):
+        hats = self.js("[1, 2, 10, 50].map(crewHat)")
+        self.assertEqual(hats, sorted(hats))
+        self.assertLess(hats[0], hats[1])
+        self.assertEqual(self.js("[0, 3].map(h => crewSvg(CREW[1], h).includes('polygon'))"), [False, True])
 
     def test_a_new_attempt_starts_over(self):
         got = self.who(sub(1, "startet: A"), "[04:00:00]     worker brugte 20 trin, største kontekst 94k", sub(2, "startet: B"))
