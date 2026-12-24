@@ -91,7 +91,7 @@ flowchart TD
    instructions (**🧭 Stående instrukser** under ⚙ › Kørsel, saved in `.orch/USER_NOTE.txt`) are
    included every time.
 2. **Approval.** You answer yes, stop, or write corrections, and it plans again.
-3. **Execution.** Each task runs in a new worker session with an empty context. With the dsh worker, the worker can send a helper subagent with its own empty context to look something up in many files; a helper can only read and search, with no shell and nothing that writes. Its model calls show in Log and Live with 🧩, and at most one runs at a time locally (up to three in the cloud). A worker that has read 8 files the task does not name, without a helper, gets one reminder while it works. It is also told to search large files first and read only the lines it needs. Before a big task (its files hold 100 KB of text or more) the orchestrator sends out a helper itself: it finds the places to change, and its short list goes into the worker's prompt.
+3. **Execution.** Each task runs in a new worker session with an empty context. With the dsh worker, the worker can send a helper subagent with its own empty context to look something up in many files; a helper can only read and search, with no shell and nothing that writes. Its model calls show in Log and Live with 🧩, and at most one runs at a time locally (up to three in the cloud). A worker that has read 8 files the task does not name, without a helper, gets one reminder while it works. It is also told to search large files first and read only the lines it needs. With `ORCH_SCOUT=1` (off by default) the orchestrator sends out a helper itself before a big task (its files hold 100 KB of text or more): it finds the places to change, and its short list goes into the worker's prompt.
 4. **Test.** The orchestrator runs the test itself. If it passes, the changes are reviewed
    and committed.
 5. **Failure.** The worker gets a new attempt with the test failure. If it fails again, a
@@ -605,7 +605,7 @@ important:
 | `ORCH_LOOP_ABORT` | 8 | Stops the worker when it calls the same tool with the same arguments that many times in a row, or goes back and forth between the same two calls for that many rounds. A tip from the guard first gets a few calls to work; twice the limit always stops, and repeated waiting on a background job (`job_output`, `wait_agent`) stops only at five times the limit, and only when the same wait has also lasted at least 30 minutes. `0` = never |
 | `ORCH_LOOP_REVIEWS` | 2 | Reviews by DeepSeek when the worker goes in circles, per attempt |
 | `ORCH_REVIEW_TESTS` | 1 | `0` turns test review off |
-| `ORCH_SCOUT` | 1 | `0` stops the orchestrator from sending out a helper before a big task |
+| `ORCH_SCOUT` | 0 | `1` lets the orchestrator send out a helper before a big task |
 | `ORCH_SCOUT_MIN_KB` | 100 | How many KB of text the task's files must hold before the helper is sent out |
 | `ORCH_REVIEW_REPORTS` | 0 | `1` turns on review of the analysis reports in reverse engineering projects (on in new reverse engineering projects that may use the cloud) |
 | `ORCH_CRAFT_ANYTHING` | 0 | `1` gives the worker Craft Anything's reading tools for programs (on in new reverse engineering projects, not for Amiga programs) |

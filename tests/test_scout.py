@@ -1,6 +1,6 @@
 """Before a big task the orchestrator itself sends out a helper that finds the places the worker needs."""
 
-import json, sys, threading, time, unittest, urllib.request
+import json, os, subprocess, sys, threading, time, unittest, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -57,6 +57,13 @@ class Scout(unittest.TestCase):
             with self.subTest(k), mock.patch.object(target, k, v):
                 self.assertEqual(self.go(), "")
         self.assertEqual(self.runs, [])
+
+    def test_off_unless_asked_for(self):
+        code = "import scout; print(scout.ON)"
+        for value, on in ((None, "False"), ("0", "False"), ("1", "True")):
+            env = {k: v for k, v in os.environ.items() if k != "ORCH_SCOUT"} | ({"ORCH_SCOUT": value} if value else {})
+            out = subprocess.run([sys.executable, "-c", code], cwd=Path(scout.__file__).parent, env=env, capture_output=True, text=True)
+            self.assertEqual(out.stdout.strip(), on, value)
 
     def test_a_later_attempt_gets_the_same_report_without_a_new_run(self):
         self.go()

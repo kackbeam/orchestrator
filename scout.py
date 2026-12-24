@@ -3,11 +3,14 @@
 Workeren læste selv de store filer fra ende til anden, til konteksten var fuld, og både reglen i prompten og en
 påmindelse undervejs blev ignoreret. Spejderen er et selvstændigt dsh-forløb med tom kontekst. Den kan kun læse og
 søge (liveproxy låser den som workerens egne hjælpere), og kun dens korte oversigt kommer med i workerens prompt.
+
+Slået fra som standard: i tre store opgaver i træk var listen god nok, men workeren fyldte sin kontekst lige så meget
+(154-155k tokens) som uden. ORCH_SCOUT=1 slår den til, fx til en model med mindre kontekst.
 """
 import json, os, subprocess, threading, time
 from pathlib import Path
 
-ON = os.environ.get("ORCH_SCOUT", "1") != "0"
+ON = os.environ.get("ORCH_SCOUT", "0") == "1"
 MIN_KB = int(os.environ.get("ORCH_SCOUT_MIN_KB", "100"))   # below this, tasks rarely filled the context
 MAX_S = 6 * 60
 MAX_CALLS = 8   # model calls; in the last one it must answer. One model went on to solve the task itself
