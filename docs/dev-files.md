@@ -28,6 +28,7 @@ What each file does. The rules for working on the project are in `CLAUDE.md`.
 | `watch.py` | Watcher during a model test (warns on silence / error lines, push to phone). |
 | `check.py` | Syntax, page JavaScript and all tests in parallel (~45 s). `--install` makes it the pre-commit hook. |
 | `docs_sync.py` | Post-commit and post-merge hooks in the main folder (nothing in a worktree): writes README/README.da/wiki updates and pushes "Docs:" commits by itself. |
+| `docs/milestone-check.md` | Agreement with PeekaBug for "🔍 Tjek milepæle" (check finished milestones against today's code): commands, files, locks. Approved, not built; `docs/milestone-check-sketch.html` is the sketch. |
 | `CHANGELOG.md` | "What's new in x.y" per release. Releases are git tags: `Version_1.8` etc. |
 | `tests\` | `python -m unittest discover tests` |
 
