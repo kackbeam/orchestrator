@@ -103,6 +103,66 @@ class Proxy(unittest.TestCase):
         self.assertEqual(self.log, [])
         self.assertNotIn("🧩", self.text())
 
+    def test_two_with_the_same_task_are_two(self):
+        def note(ident):
+            self.p._note_agents({"agent": None, "tools": [["subagent", json.dumps({"prompt": "Find Y", "description": "Y"}), (0, ident)]]})
+
+        def request(*ids, answers=0):
+            msgs = [{"role": "user", "content": "Find Y\n\nYour final answer"}]
+            msgs += [{"role": "assistant", "content": "", "tool_calls": [{"id": i}]} for i in ids] + [{"role": "assistant", "content": "x"}] * answers
+            a = self.p._agent_of(json.dumps({"messages": msgs}).encode())
+            self.p._agent_starts(a)
+            return a["name"]
+        note("w1")
+        note("w1")                                                  # the same answer once more
+        self.assertEqual(len(self.p.agents), 1)
+        self.assertEqual(request(), "agent-1")
+        self.p.agents[0]["ids"].add("t1")
+        self.p.agents[0]["t0"] -= 10
+        note("w1")
+        self.assertEqual(len(self.p.agents), 1)
+        self.assertEqual(request(), "agent-1")                      # its first request once more: there is no other yet
+        note("w2")
+        self.assertEqual(request(), "agent-2")
+        self.p.agents[1]["ids"].add("t2")
+        self.assertEqual([request("t1"), request("t2"), request("t1")], ["agent-1", "agent-2", "agent-1"])
+        self.assertEqual(request(answers=1), "agent-2")             # nothing to go by: the newest
+
+    def test_a_subagent_may_not_run_the_test(self):
+        blocked = []
+        self.p.on_block = lambda *a: blocked.append(a)
+        self.p.task_test = "python tools\\test_x.py; if ($LASTEXITCODE -ne 0) { exit 1 }"
+        cmd = {"command": "python tools\\test_x.py"}
+        with mock.patch.object(Model, "do_POST", self.shell(cmd)):
+            self.assertIn(b"test_x.py", self.ask("start"))          # the worker itself may
+            self.p._note_agents({"agent": None, "tools": [["subagent", json.dumps({"prompt": "Find Y"}), (0, "w1")]]})
+            raw = self.ask("Find Y")
+        self.assertNotIn(b"test_x.py", raw)
+        self.assertIn(b"BLOKERET", raw)
+        self.assertEqual([(b[1], b[2]) for b in blocked], [("test", "agent-1")])
+
+    def shell(self, args):
+        def do_POST(h):
+            h.rfile.read(int(h.headers["Content-Length"]))
+            h.send_response(200)
+            h.end_headers()
+            h.wfile.write(chunk(tool_calls=[tool("pwsh", args)]) + chunk("tool_calls") + b"data: [DONE]\n\n")
+        return do_POST
+
+    def test_what_is_a_test_run(self):
+        test = "python tools\\test_a.py; if ($LASTEXITCODE -ne 0) { exit 1 }; python tools\\test_b.py"
+        for c in ("python tools\\test_a.py", "python -u tools/test_b.py 2>&1", "cd x; python .orch\\logs\\bridge\\koer_test.py",
+                  "$o = python tools\\test_a.py", "& .\\tools\\test_a.py", "python .orch/logs/bridge/koer_test.py --vent abc",
+                  "pwsh -File tools\\test_a.py", "python tools\\test_a.py | Select-Object -Last 5"):
+            with self.subTest(command=c):
+                self.assertTrue(liveproxy.runs_test(c, test))
+        for c in ("Get-Content tools\\test_a.py", "Select-String -Path tools\\test_a.py -Pattern x", "rg foo tools/test_a.py", "python tools\\other.py",
+                  "python tools\\other.py tools\\test_a.py", "python -c \"print(open('tools/test_a.py').read())\"", "git diff tools/test_a.py", "", None):
+            with self.subTest(command=c):
+                self.assertFalse(liveproxy.runs_test(c, test))
+        self.assertTrue(liveproxy.runs_test("cd app; npm test", "npm test"))
+        self.assertFalse(liveproxy.runs_test("npm ls", "npm test"))
+
     def test_a_tip_waits_for_the_worker(self):
         self.ask("start")
         self.p.inject = lambda: "et tip"

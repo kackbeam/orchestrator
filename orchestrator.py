@@ -3934,7 +3934,10 @@ SUBAGENT: med værktøjet "subagent" sender du en hjælper af sted med sin egen,
     og ikke ændre filer; og at den skal svare kort med stier og linjenumre. Skriv 3-5 ord i "description".
   - Slå små ting op selv. Ret selv koden.
   - Kør selv testen. En hjælper må ALDRIG køre opgavens test eller koer_test.py: det tager lang tid og giver ikke mere.
-  - {limit} Er der intet andet at lave imens, så vent med wait_agent (timeout_ms 600000). Svaret kommer af sig selv.
+    Orchestratoren blokerer det.
+  - {limit} Er der intet andet at lave imens, så vent med wait_agent (timeout_ms 600000).
+  - Svaret kommer af sig selv som en besked fra hjælperen. Den er ikke et baggrundsjob: job_output kender den ikke, og en
+    fejl derfra betyder ikke, at hjælperen er væk.
   - Har du læst {files} filer uden en hjælper, minder orchestratoren dig om det undervejs.
 """
 HELPER_TIP_STEPS = 3   # the reminder goes with the model calls of this many steps; the first may be under way already
@@ -4149,6 +4152,8 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
     final = {"slow_moves": task.get("slow_moves", 0), "helper_may": bool(helper_txt)}
     global LOOP_FINAL, LOOP_STATE
     LOOP_FINAL, LOOP_STATE = final, st
+    if live and LIVE:
+        LIVE.task_test = (task.get("test") or "") if helper_txt else None
     STRATA_BUSY = strata
     bridge.start()
     try:
@@ -4456,9 +4461,10 @@ def say_agent(text):
         worker_acts(m[1])
 
 
-def say_block(command):
-    """The live proxy held back a command that would stop programs by name (liveproxy.kills_by_name)."""
-    say(f"    🛡 blokeret: workeren ville stoppe programmer efter navn: {_short(command, 160)}")
+def say_block(command, why="kill", agent=""):
+    """The live proxy held back a command: it would stop programs by name, or a subagent would run the task's test."""
+    who = f"subagent {agent}" if agent else "workeren"
+    say(f"    🛡 blokeret: {who} ville {'køre opgavens test' if why == 'test' else 'stoppe programmer efter navn'}: {_short(command, 160)}")
 
 
 def worker_writing():

@@ -77,7 +77,7 @@ class Stream(unittest.TestCase):
             self.addCleanup(s.server_close)
             self.addCleanup(s.shutdown)
         self.told, Model.wait = [], threading.Event()
-        self.p.on_block = self.told.append
+        self.p.on_block = lambda command, why, agent: self.told.append(command)
 
     def open(self, *parts):
         Model.parts = [*parts]

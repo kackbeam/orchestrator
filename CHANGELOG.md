@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A subagent cannot run the task's test.** The rule in the prompt was not enough: five of the first seven were sent to run
+  tests. Such a command is now held back (🛡 in the log), and the subagent is told to leave the test to the worker.
+- **Two subagents with the same task are two.** The second was shown as the first one going on, with its name, time and character.
+- **The worker is told where a subagent's answer comes.** One looked for it as a background job, got an error and thought it was lost.
 - **A PAUSE file can no longer end a run with an error.** That happened when the file was read-only or open in another program,
   and when a pause was cancelled on the web page in the moment the run saw it. A cancelled pause is now ignored, and a file
   that cannot be deleted still pauses the run and says so in the log.
