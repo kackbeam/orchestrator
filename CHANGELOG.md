@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The DeepSeek worker keeps more of its context.** 131k of its 256k was set aside for each answer, so dsh began to remove old
+  text at about 90k. The largest answer in three tasks was 22k. The worker now sets 65k aside, as with the other cloud models,
+  and keeps about 155k. The planner and the reviews still have 131k. `ORCH_CLOUD_MAX_TOKENS` sets both.
 - **The reminder about subagents comes only when it fits.** It also counted the files that the task itself names, and the worker
   has to read those to change them. In one night it came five times, and the worker ignored it every time. Now only files the
   task does not name count.

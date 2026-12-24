@@ -134,7 +134,7 @@ class Start(unittest.TestCase):
 
     def cloud(self, provider, model, level, only=True):
         cfg = {"label": provider, "provider": provider, "key": "k", "key_env": "K", "base_url": "http://127.0.0.1:1/v1",
-               "is_deepseek": provider == "deepseek", "cloud_model": model, "max_tokens": 1000}
+               "is_deepseek": provider == "deepseek", "cloud_model": model, "max_tokens": 1000, "worker_max_tokens": 1000}
         return self.run_in_folder(lambda st: o.start_cloud(st, True), CLOUD_MODEL=model, CLOUD_ONLY=only, WORKER_EFFORT=level,
                                   cloud_config=lambda *a: cfg)[1:]
 

@@ -84,6 +84,28 @@ class CloudConfigTest(unittest.TestCase):
         with env(ORCH_CLOUD_PROVIDER="nvidia", NVIDIA_API_KEY="nvapi-x"):
             self.assertEqual(common.cloud_config()["provider"], "nvidia")
 
+    def test_the_worker_keeps_less_room_for_an_answer_than_the_planner(self):
+        for provider, extra, want in (
+                ("deepseek", {}, (131072, 65536)),
+                ("nvidia", {}, (65536, 65536)),
+                ("deepseek", {"ORCH_DEEPSEEK_MAX_TOKENS": "200000"}, (200000, 65536)),
+                ("deepseek", {"ORCH_DEEPSEEK_MAX_TOKENS": "32768"}, (32768, 32768)),
+                ("deepseek", {"ORCH_CLOUD_MAX_TOKENS": "100000"}, (100000, 100000))):   # chosen by the user: wins
+            with self.subTest(provider=provider, extra=extra), env(**extra):
+                cfg = common.cloud_config(provider)
+                self.assertEqual((cfg["max_tokens"], cfg["worker_max_tokens"]), want)
+
+    def test_the_run_gives_dsh_the_workers_number(self):
+        import orchestrator
+        made = mock.Mock(return_value="")   # no overlay: start_cloud stops right after it
+        with env(DEEPSEEK_API_KEY="sk-abc", ORCH_NO_LIVE="1"):
+            cfg = common.cloud_config("deepseek")
+            with mock.patch.multiple(orchestrator, WORKER="dsh", CLOUD_MODEL="deepseek-flash", CLOUD_LABEL="", CLOUD_PROVIDER="",
+                                     cloud_config=lambda: cfg, say=mock.Mock()), \
+                    mock.patch.object(liveproxy, "make_cloud_patch", made):
+                orchestrator.start_cloud(None, True)
+        self.assertEqual(made.call_args.kwargs["max_tokens"], 65536)
+
 
 class OverlayTest(unittest.TestCase):
     def test_nvidia_overlay_points_at_nim_and_its_key(self):

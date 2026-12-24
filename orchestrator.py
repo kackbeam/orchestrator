@@ -765,7 +765,7 @@ def start_cloud(st, enabled):
             say("  tænkning: niveauet kan kun sættes med live-visningen slået til")
         text = liveproxy.make_cloud_patch(user_patch, base, CLOUD_MODEL, tmo, CLOUD_CONTEXT, effort,
                                           key_env=cfg["key_env"], display_name=cfg["label"],
-                                          max_tokens=cfg["max_tokens"])
+                                          max_tokens=cfg["worker_max_tokens"])
         if not text:
             say("Cloud-worker: slået fra (fandt ikke llm-pi-ai i dsh's headless-patch)")
             return

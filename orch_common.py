@@ -254,7 +254,7 @@ def cloud_config(provider=None):
     """Resolve the cloud-worker configuration for `provider` (default: ORCH_CLOUD_PROVIDER).
 
     Returns a dict: provider, label, base_url, key, key_env, is_deepseek,
-    planner_model, cloud_model, max_tokens. Missing registry values are copied into
+    planner_model, cloud_model, max_tokens, worker_max_tokens. Missing registry values are copied into
     os.environ first. The key is only returned here, never printed or written."""
     load_user_env(*CLOUD_ENV_NAMES)
     provider = (provider or os.environ.get("ORCH_CLOUD_PROVIDER") or "deepseek").strip().lower() or "deepseek"
@@ -297,11 +297,14 @@ def cloud_config(provider=None):
                               _int_env("ORCH_DEEPSEEK_MAX_TOKENS", 131072))
     else:
         max_tokens = _int_env("ORCH_CLOUD_MAX_TOKENS", 65536)
+    # dsh keeps this much of the window free for the answer, so a large number makes it prune the context early:
+    # 131072 of 256k left the worker about 90k. Its answers are small (22k at most); a whole plan is not.
+    worker_max_tokens = _int_env("ORCH_CLOUD_MAX_TOKENS", min(max_tokens, 65536))
 
     return {"provider": provider, "label": preset["label"], "base_url": base_url,
             "key": key, "key_env": key_env, "is_deepseek": is_deepseek,
             "planner_model": planner_model, "cloud_model": cloud_model,
-            "max_tokens": max_tokens}
+            "max_tokens": max_tokens, "worker_max_tokens": worker_max_tokens}
 
 # Rules every worker gets in its prompt (orchestrator.py fills in {CTX} etc.). Shown on the Orchestrator tab.
 WORKER_RULES = """REGLER:
