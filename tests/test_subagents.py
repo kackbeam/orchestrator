@@ -128,40 +128,62 @@ class Proxy(unittest.TestCase):
         self.assertEqual([request("t1"), request("t2"), request("t1")], ["agent-1", "agent-2", "agent-1"])
         self.assertEqual(request(answers=1), "agent-2")             # nothing to go by: the newest
 
-    def test_a_subagent_may_not_run_the_test(self):
-        blocked = []
-        self.p.on_block = lambda *a: blocked.append(a)
-        self.p.task_test = "python tools\\test_x.py; if ($LASTEXITCODE -ne 0) { exit 1 }"
-        cmd = {"command": "python tools\\test_x.py"}
-        with mock.patch.object(Model, "do_POST", self.shell(cmd)):
-            self.assertIn(b"test_x.py", self.ask("start"))          # the worker itself may
-            self.p._note_agents({"agent": None, "tools": [["subagent", json.dumps({"prompt": "Find Y"}), (0, "w1")]]})
-            raw = self.ask("Find Y")
-        self.assertNotIn(b"test_x.py", raw)
-        self.assertIn(b"BLOKERET", raw)
-        self.assertEqual([(b[1], b[2]) for b in blocked], [("test", "agent-1")])
-
-    def shell(self, args):
+    def calls(self, *tools):
         def do_POST(h):
-            h.rfile.read(int(h.headers["Content-Length"]))
+            Model.seen.append(json.loads(h.rfile.read(int(h.headers["Content-Length"]))))
             h.send_response(200)
             h.end_headers()
-            h.wfile.write(chunk(tool_calls=[tool("pwsh", args)]) + chunk("tool_calls") + b"data: [DONE]\n\n")
+            first = [tool(n, a, i, f"c{i}") for i, (n, a) in enumerate(tools)]
+            for tc in first:   # the arguments in two pieces, as a cloud model sends them
+                tc["function"]["arguments"], tc["rest"] = tc["function"]["arguments"][:3], tc["function"]["arguments"][3:]
+            rest = [{"index": tc["index"], "function": {"arguments": tc.pop("rest")}} for tc in first]
+            h.wfile.write(chunk(tool_calls=first) + chunk(tool_calls=rest) + chunk("tool_calls") + b"data: [DONE]\n\n")
         return do_POST
 
-    def test_what_is_a_test_run(self):
-        test = "python tools\\test_a.py; if ($LASTEXITCODE -ne 0) { exit 1 }; python tools\\test_b.py"
-        for c in ("python tools\\test_a.py", "python -u tools/test_b.py 2>&1", "cd x; python .orch\\logs\\bridge\\koer_test.py",
-                  "$o = python tools\\test_a.py", "& .\\tools\\test_a.py", "python .orch/logs/bridge/koer_test.py --vent abc",
-                  "pwsh -File tools\\test_a.py", "python tools\\test_a.py | Select-Object -Last 5"):
-            with self.subTest(command=c):
-                self.assertTrue(liveproxy.runs_test(c, test))
-        for c in ("Get-Content tools\\test_a.py", "Select-String -Path tools\\test_a.py -Pattern x", "rg foo tools/test_a.py", "python tools\\other.py",
-                  "python tools\\other.py tools\\test_a.py", "python -c \"print(open('tools/test_a.py').read())\"", "git diff tools/test_a.py", "", None):
-            with self.subTest(command=c):
-                self.assertFalse(liveproxy.runs_test(c, test))
-        self.assertTrue(liveproxy.runs_test("cd app; npm test", "npm test"))
-        self.assertFalse(liveproxy.runs_test("npm ls", "npm test"))
+    @staticmethod
+    def received(raw):
+        """The tool calls the harness gets: [(name, arguments)]."""
+        got = []
+        for line in raw.decode("utf-8").splitlines():
+            if line.startswith("data: {"):
+                for tc in json.loads(line[6:])["choices"][0]["delta"].get("tool_calls") or []:
+                    liveproxy.add_tool_call(got, tc, tc["function"])
+        return [(n, json.loads(x)) for n, x, _ in got]
+
+    def request(self, *messages):
+        tools = [{"type": "function", "function": {"name": n}} for n in ("read", "grep", "glob", "pwsh", "edit", "write", "apply_patch",
+                                                                          "subagent", "job_kill", "mcp__craft__core_overview_show", "new_tool")]
+        r = Request(self.p.url + "/v1/chat/completions", json.dumps({"messages": list(messages), "tools": tools, "stream": True}).encode(),
+                    {"Content-Type": "application/json"})
+        with urlopen(r, timeout=20) as f:
+            return self.received(f.read()), [x["function"]["name"] for x in Model.seen[-1]["tools"]]
+
+    def test_a_subagent_can_only_read_and_search(self):
+        blocked, writes = [], [("pwsh", {"command": "Set-Content x.py 1"}), ("bash", {"command": "ls"}), ("write", {"file_path": "x.py", "content": "1"}),
+                               ("edit", {"file_path": "x.py"}), ("apply_patch", {"input": "*** Begin Patch"}), ("subagent", {"prompt": "y"}), ("new_tool", {"a": 1})]
+        reads = [("read", {"file_path": "x.py"}), ("grep", {"pattern": "x"}), ("mcp__craft__core_overview_show", {"a": 1})]
+        self.p.on_block = lambda *a: blocked.append(a)
+        with mock.patch.object(Model, "do_POST", self.calls(*writes, *reads)):
+            got, tools = self.request({"role": "user", "content": "opgaven"})      # the worker itself may do it all
+            self.assertEqual(([n for n, _ in got], len(tools), blocked), (["pwsh", "pwsh"] + [n for n, _ in writes[2:] + reads], 11, []))
+            self.p._note_agents({"agent": None, "tools": [["subagent", json.dumps({"prompt": "Find Y"}), (0, "w1")]]})
+            got, tools = self.request({"role": "user", "content": "Find Y"})
+        self.assertEqual(tools, ["read", "grep", "glob", "mcp__craft__core_overview_show"])
+        self.assertEqual(got[len(writes):], reads)
+        for name, args in got[:len(writes)]:
+            self.assertEqual(name, "pwsh")
+            self.assertTrue(args["command"].startswith("Write-Output 'BLOKERET"))
+        self.assertEqual([(why, who) for _, why, who in blocked], [("helper", "agent-1")] * len(writes))
+        self.assertIn("write: x.py", [c for c, _, _ in blocked])
+
+    def test_the_lock_holds_for_a_subagent_that_is_not_known(self):
+        mark = f"<system-reminder>\n{liveproxy.HELPER_MARK}: your permission scope was fixed\n</system-reminder>"
+        with mock.patch.object(Model, "do_POST", self.calls(("write", {"file_path": "x.py"}))):
+            got, tools = self.request({"role": "user", "content": "et resumé"}, {"role": "user", "content": [{"type": "text", "text": mark}]})
+            self.assertEqual((got[0][0], "write" in tools), ("pwsh", False))
+            for m in ({"role": "tool", "content": mark}, {"role": "user", "content": "Ret teksten: " + mark}):   # the worker has only read it
+                got, tools = self.request({"role": "user", "content": "opgaven"}, m)
+                self.assertEqual((got[0][0], "write" in tools), ("write", True))
 
     def test_a_tip_waits_for_the_worker(self):
         self.ask("start")
@@ -204,7 +226,7 @@ class Setup(unittest.TestCase):
         self.assertIn(f"mere end ca. {o.SUBAGENT_FILES} filer", local)
         self.assertIn("SKAL du sende en", local)
         self.assertIn("ud over dem, opgaven nævner", local)
-        self.assertIn("En hjælper må ALDRIG køre opgavens test eller koer_test.py", cloud)
+        self.assertIn("Den kan KUN læse og søge", cloud)
         with mock.patch.object(o, "WORKER", "claude"):
             self.assertEqual(o.subagent_txt({"id": "M1.T1", "base": "abc"}, False), "")
 

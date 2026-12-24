@@ -10,8 +10,10 @@
   those lines.
 - **The log says that the worker waits for a test.** It said "worker arbejder … mellem modelkald" while the test ran. Now the
   order says how long the test may take, and a line each minute says how long the worker has waited for the test or its review.
-- **A subagent cannot run the task's test.** The rule in the prompt was not enough: five of the first seven were sent to run
-  tests. Such a command is now held back (🛡 in the log), and the subagent is told to leave the test to the worker.
+- **A subagent can only read and search.** The rule in the prompt was not enough: five of the first seven were sent to run
+  tests, and later two of three to write files. A subagent now has no shell and no tool that writes, so it cannot change files,
+  run commands or run the task's test. A call to such a tool all the same is held back (🛡 in the log). This needs the live
+  view, which is on unless `ORCH_NO_LIVE` is set.
 - **Two subagents with the same task are two.** The second was shown as the first one going on, with its name, time and character.
 - **The worker is told where a subagent's answer comes.** One looked for it as a background job, got an error and thought it was lost.
 - **A PAUSE file can no longer end a run with an error.** That happened when the file was read-only or open in another program,

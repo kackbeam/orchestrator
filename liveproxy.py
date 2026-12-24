@@ -89,33 +89,37 @@ BLOCKED_CMD = ("Write-Output 'BLOKERET AF ORCHESTRATOREN: kommandoen ville stopp
                "exit 1")
 
 
-def runs_test(command, test):
-    """Does this shell command run the task's test, or order it with koer_test.py? Reading the files is no run."""
-    if not isinstance(command, str):
-        return False
-    names = {"koer_test.py"} | {re.split(r"[\\/]", s)[-1].lower() for s in
-                                re.findall(r"[\w.\\/-]+\.(?:py|ps1|m?js|bat|cmd|sh)\b", test or "", re.I)}
-    text = "\n".join(_ONLY_TEXT.sub("", s) for s in re.split(r"[;\n|&]", command))
-    for s in text.split("\n"):
-        s = re.sub(r"^[\s({]*(?:\$\w+\s*=\s*)?", "", s)
-        m = re.match(r"(?:(?:python[\d.]*|py|node|pwsh|powershell|bash|sh|cmd|pytest)(?:\.exe)?\s+)?((?:-{1,2}\w[\w=-]*\s+|/c\s+|pytest\s+|Bypass\s+)*)"
-                     r"[\"']?([^\s\"']+)", s, re.I)
-        if m and re.split(r"[\\/]", m[2])[-1].lower() in names and " -c " not in f" {m[1]}":
-            return True
-    plain = " ".join((test or "").split()).lower()   # a test without a script of its own: "npm test", "pytest tests"
-    return len(names) == 1 and len(plain) > 4 and plain in " ".join(text.split()).lower()
+# A subagent may only read and search. Its other tools are taken out of its requests, so it has no shell to write with
+# either; a call to one of them all the same (a model can make up a tool) is replaced before the harness gets it.
+HELPER_TOOLS = ("read", "read_image", "grep", "glob", "web_fetch", "web_search", "todo_write", "send_message")
+HELPER_PREFIX = "mcp__craft__"   # Craft Anything's tools only read (craft_proxy.ALLOWED)
+HELPER_MARK = "You are a delegated subagent"   # dsh tells every subagent so, in a <system-reminder>
+HELPER_CMD = ("Write-Output 'BLOKERET AF ORCHESTRATOREN: en hjaelper kan kun laese og soege (read, grep, glob). Kaldet blev ikke udfoert. "
+              "Skriv i dit svar, hvad workeren selv skal aendre eller koere.'; exit 1")
 
 
-TEST_CMD = ("Write-Output 'BLOKERET AF ORCHESTRATOREN: en hjaelper maa ikke koere opgavens test. Den blev ikke koert. Laes og soeg kun, "
-            "og svar workeren, at den selv skal koere testen med koer_test.py.'; exit 1")
+def helper_may(name):
+    return name in HELPER_TOOLS or str(name).startswith(HELPER_PREFIX)
 
 
-def blocked_calls(calls, test=None):
-    """{place in `calls`: (why, new arguments)} for the shell calls that must not run. test: the task's test command
-    when it is a subagent that calls, else None."""
+def only_reading(body):
+    """A subagent's chat request without the tools that can change something."""
+    try:
+        d = json.loads(body)
+        d["tools"] = [t for t in d["tools"] if helper_may(t["function"]["name"])]
+    except (ValueError, KeyError, TypeError):
+        return body   # no tools in it: the check of the answer is still there
+    return json.dumps(d, ensure_ascii=False).encode("utf-8")
+
+
+def blocked_calls(calls, helper=False):
+    """{place in `calls`: (why, new name or None, new arguments)} for the tool calls that must not run. helper: a
+    subagent makes them."""
     out = {}
     for i, (name, args, _) in enumerate(calls):
-        if name not in SHELL_TOOLS:
+        if helper and not helper_may(name):
+            out[i] = "helper", "pwsh", json.dumps({"command": HELPER_CMD, "description": "Blokeret"})
+        if helper or name not in SHELL_TOOLS:
             continue
         try:
             a = json.loads(args)
@@ -123,17 +127,15 @@ def blocked_calls(calls, test=None):
             continue
         key = next((k for k in ("command", "cmd", "script") if isinstance(a, dict) and k in a), None)
         if key and kills_by_name(a[key]):
-            out[i] = "kill", json.dumps({**a, key: BLOCKED_CMD}, ensure_ascii=False)
-        elif key and test is not None and runs_test(a[key], test):
-            out[i] = "test", json.dumps({**a, key: TEST_CMD}, ensure_ascii=False)
+            out[i] = "kill", None, json.dumps({**a, key: BLOCKED_CMD}, ensure_ascii=False)
     return out
 
 
-BLOCK_WHY = {"kill": "kommandoen ville stoppe programmer efter navn", "test": "en hjælper må ikke køre opgavens test"}
+BLOCK_WHY = {"kill": "kommandoen ville stoppe programmer efter navn", "helper": "en hjælper kan kun læse og søge"}
 
 
 def replace_calls(data, new):
-    """The same piece of the event stream with other arguments for some tool calls (see blocked_calls)."""
+    """The same piece of the event stream with other tool calls in some places. new: {place: (name or None, arguments)}."""
     calls, sent, lines = [], set(), []
     for line in data.split(b"\n"):
         raw = line.strip()
@@ -146,7 +148,10 @@ def replace_calls(data, new):
                         cur = add_tool_call(calls, tc, fn)
                         i = next((k for k, c in enumerate(calls) if c is cur), None)
                         if i in new:
-                            fn["arguments"] = "" if i in sent else new[i]
+                            name, args = new[i]
+                            if name and fn.get("name"):
+                                fn["name"] = name
+                            fn["arguments"] = "" if i in sent else args
                             sent.add(i)
                 line = b"data: " + json.dumps(ev, ensure_ascii=False).encode("utf-8") + (b"\r" if line.endswith(b"\r") else b"")
             except (ValueError, AttributeError, TypeError):
@@ -202,7 +207,6 @@ class LiveProxy:
         self.inject = None        # callable -> text to add to the next chat request, or None
         self.on_agent = None      # callable(text): what a subagent does, for the orchestrator's log
         self.on_block = None      # callable(command, why, subagent's name): a command was held back; why: see BLOCK_WHY
-        self.task_test = None     # the task's test command, which a subagent may not run; None = no such rule
         self.stall_s = 0          # ask again when a call has given nothing new for this long; 0 = never
         self.extra = None         # fields for the worker's own chat requests (the thinking level), or None
         self.running = {}         # call number -> its new_call(); the worker's side calls may overlap its own
@@ -334,6 +338,17 @@ class LiveProxy:
         return (next((a for a in hits if ids & a["ids"]), None)
                 or (next((a for a in hits if not a["calls"]), None) if not answers else None)
                 or max((a for a in hits if a["calls"]), key=lambda a: a["t0"], default=hits[-1]))
+
+    @staticmethod
+    def _is_helper(body):
+        """Does dsh itself say that a subagent makes this request? Then the lock holds also for one that _agent_of
+        does not know, as when dsh has condensed its first message away. Text the worker has read does not count."""
+        if not body or HELPER_MARK.encode() not in body:
+            return False
+        try:
+            return any(t.startswith("<system-reminder>") and HELPER_MARK in t for t in user_texts(json.loads(body).get("messages")))
+        except (ValueError, AttributeError):
+            return False
 
     def _note_agents(self, me):
         """The worker's answer is whole: remember the subagents it starts, before their first request comes."""
@@ -529,9 +544,12 @@ class LiveProxy:
             new = add_fields(body, extra)
             extra, body = (extra, new) if new else (None, body)
         agent = self._agent_of(body) if is_chat and body else None
+        helper = bool(agent) or is_chat and self._is_helper(body)
+        if helper:
+            body = only_reading(body)
         plain = body   # without a tip: a restart adds the newest one
         note = None
-        if is_chat and body and self.inject and not agent:   # the tips are for the worker itself
+        if is_chat and body and self.inject and not helper:   # the tips are for the worker itself
             note = self._tip()
             new = add_note(body, note) if note else None
             if new:
@@ -623,18 +641,18 @@ class LiveProxy:
 
         def checked(data):
             # The whole answer is here: the worker gets it, but not a command that stops programs by name, and a
-            # subagent not one that runs the task's test.
-            new = blocked_calls(me["tools"], self.task_test if agent else None)
-            for i, (why, _) in new.items():
-                command = tool_about(me["tools"][i][1])
+            # subagent only what reads and searches.
+            new = blocked_calls(me["tools"], helper)
+            for i, (why, _, _) in new.items():
+                command = (f"{me['tools'][i][0]}: " if why == "helper" else "") + tool_about(me["tools"][i][1])
                 with self.lock:
                     self._out(me, f"\n[blokeret af orchestratoren: {BLOCK_WHY[why]}]\n")
                 try:
                     if self.on_block:
-                        self.on_block(command, why, agent["name"] if agent else "")
+                        self.on_block(command, why, agent["name"] if agent else "(ukendt)" if helper else "")
                 except Exception:
                     pass
-            return replace_calls(data, {i: args for i, (_, args) in new.items()}) if new else data
+            return replace_calls(data, {i: x[1:] for i, x in new.items()}) if new else data
 
         cut = set()   # the requests that were cut off
         src, tips, again = 0, 0, False   # requests sent before this one, those with a tip; again: a restart waits for a whole event
@@ -673,7 +691,7 @@ class LiveProxy:
                             self.stalls += 1
                             self.events.append(f"STALL: modelkald #{n} {quiet}: " + ("spørger igen" if whole else "afbrudt, så workeren prøver igen"))
                         if whole:
-                            note = None if agent or not self.inject else self._tip()
+                            note = None if helper or not self.inject else self._tip()
                             ask_again(note and add_note(plain, note) or plain, f"{quiet} og er startet igen")
                             continue
                         cut.add(src)

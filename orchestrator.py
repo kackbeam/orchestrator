@@ -3930,11 +3930,11 @@ SUBAGENT: med værktøjet "subagent" sender du en hjælper af sted med sin egen,
   Skal du læse mere end ca. {files} filer ud over dem, opgaven nævner, for at forstå noget, eller ved du ikke, hvor i
   en meget lang fil eller log svaret står, SKAL du sende en hjælper først: hvor noget bruges, hvordan en del af koden
   hænger sammen, eller hvad loggen viser. Så fylder læsningen ikke i din kontekst. Læs derefter selv kun de steder, hjælperen peger på, og de filer, du skal rette.
-  - Den kender ikke opgaven. Skriv i "prompt", hvad den skal finde, og hvor den skal lede; at den kun må læse og søge
-    og ikke ændre filer; og at den skal svare kort med stier og linjenumre. Skriv 3-5 ord i "description".
-  - Slå små ting op selv. Ret selv koden.
-  - Kør selv testen. En hjælper må ALDRIG køre opgavens test eller koer_test.py: det tager lang tid og giver ikke mere.
-    Orchestratoren blokerer det.
+  - Den kan KUN læse og søge: den har read, grep og glob, men ingen shell og intet, der skriver. Bed den ikke om at
+    skrive eller rette filer, køre kommandoer eller teste. Det gør du selv.
+  - Den kender ikke opgaven. Skriv i "prompt", hvad den skal finde, og hvor den skal lede, og at den skal svare
+    kort med stier og linjenumre. Skriv 3-5 ord i "description".
+  - Slå små ting op selv.
   - {limit} Er der intet andet at lave imens, så vent med wait_agent (timeout_ms 600000).
   - Svaret kommer af sig selv som en besked fra hjælperen. Den er ikke et baggrundsjob: job_output kender den ikke, og en
     fejl derfra betyder ikke, at hjælperen er væk.
@@ -3951,7 +3951,7 @@ STORE FILER: læs ikke en fil på over ca. {BIG_FILE_LINES} linjer fra en ende a
 HELPER_TIP_STEPS = 3   # the reminder goes with the model calls of this many steps; the first may be under way already
 HELPER_TIP = """[PÅMINDELSE FRA ORCHESTRATOREN {code}: du har nu selv læst {n} forskellige filer, som opgaven
 ikke nævner, uden en hjælper. Skal du undersøge flere filer for at forstå noget, så send en hjælper med værktøjet
-"subagent" nu, og skriv i "prompt", hvad den skal finde, og hvor. Den må kun læse og søge, og den må ikke køre testen. Ved du allerede nok til at skrive løsningen, så
+"subagent" nu, og skriv i "prompt", hvad den skal finde, og hvor. Den kan kun læse og søge. Ved du allerede nok til at skrive løsningen, så
 fortsæt uden hjælper, og svar ikke på denne påmindelse.]"""
 
 
@@ -4175,8 +4175,6 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
     final = {"slow_moves": task.get("slow_moves", 0), "helper_may": bool(helper_txt)}
     global LOOP_FINAL, LOOP_STATE
     LOOP_FINAL, LOOP_STATE = final, st
-    if live and LIVE:
-        LIVE.task_test = (task.get("test") or "") if helper_txt else None
     STRATA_BUSY = strata
     bridge.start()
     try:
@@ -4485,9 +4483,9 @@ def say_agent(text):
 
 
 def say_block(command, why="kill", agent=""):
-    """The live proxy held back a command: it would stop programs by name, or a subagent would run the task's test."""
+    """The live proxy held back a tool call: it would stop programs by name, or a subagent would do more than read."""
     who = f"subagent {agent}" if agent else "workeren"
-    say(f"    🛡 blokeret: {who} ville {'køre opgavens test' if why == 'test' else 'stoppe programmer efter navn'}: {_short(command, 160)}")
+    say(f"    🛡 blokeret: {who} {'ville bruge' if why == 'helper' else 'ville stoppe programmer efter navn:'} {_short(command, 160)}{', men en hjælper kan kun læse og søge' if why == 'helper' else ''}")
 
 
 def worker_writing():
