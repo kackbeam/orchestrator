@@ -18,7 +18,7 @@ import orch_common
 import strata_server
 if "_LOADED_MTIME" in globals():   # hot reload of the page: take the shared rules and model lists along
     __import__("importlib").reload(orch_common)
-from orch_common import think_info, ollama_think_levels, migrate_settings, CLOUD_MODELS, FREE_PROVIDERS, HIDDEN_LOCAL_MODELS, VISION_MODELS, vision_choice, set_vision_choice, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
+from orch_common import think_info, ollama_think_levels, migrate_settings, CLOUD_MODELS, CLOUD_PRESETS, FREE_PROVIDERS, HIDDEN_LOCAL_MODELS, VISION_MODELS, vision_choice, set_vision_choice, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
 
 HERE = Path(__file__).resolve().parent
 TOKEN_FILE = HERE / "web-token.txt"
@@ -516,6 +516,7 @@ def project_state(orch):
         "settings_pending": bool(running and run.get("settings", "") != settings_sig(orch)),
         "sky_only": sky_only(orch, run if running else {}),
         "worker_next": worker_next(orch, run) if running else None,
+        "reviewers": reviewers(orch, run if running else {}),
         "now": time.time(),
     }
 
@@ -1202,6 +1203,35 @@ def sky_only(orch, run):
     if (s.get("worker") or run.get("worker")) == "claude":
         return None
     return s["cloud"] == "only" if s.get("cloud") else bool(run.get("cloud_only"))
+
+
+def reviewers(orch, run):
+    """Who checks the work, for the lines at the left of the header: [{key, who, model}]. `who` is a provider, "off",
+    "calc" (a calculated score) or "you". A running project shows what it runs with, not what is saved for later.
+    The choices are made as in start_test_reviewer(), score_judges() and guard_judges() in orchestrator.py."""
+    s = run.get("picked") if isinstance(run.get("picked"), dict) else read_json(orch / "settings.json") or {}
+    get = lambda k, default="": str(s.get(k) or default)
+    no_cloud = bool(run["no_cloud"]) if "no_cloud" in run else get("cloud") == "off"
+    planner, worker = run.get("planner") or get("planner", "deepseek"), run.get("worker") or get("worker", "dsh")
+    models = {"deepseek": get("deepseek_model", "deepseek-flash"), "claude": "claude-" + get("claude_model", "opus"),
+              "nvidia": CLOUD_PRESETS["nvidia"]["model"], "gemini": CLOUD_PRESETS["gemini"]["model"],
+              "local": get("local_model", "qwen4-35b-64k")}
+    off = ("off", "")
+    tests, milestones = get("review_tests", "1") != "0", get("review_milestone", "1") != "0"
+    deepseek = ("deepseek", models["deepseek"])
+    reviewer = deepseek if not no_cloud and (tests or milestones or get("review_reports") == "1") else off
+    who = get("test_reviewer", "deepseek")
+    test = off if not tests else reviewer if who == "deepseek" else off if no_cloud and who != "local" else \
+        (who, get(f"test_review_{who}_model", models[who]))
+    grade = get("worker_score", "claude")
+    asks = planner != "local" or worker == "claude" or not no_cloud
+    score = off if grade == "0" else ("claude", "claude-sonnet") if grade == "claude" and asks else \
+        reviewer if reviewer != off else ("calc", "")
+    judge = "claude" if planner == "local" else planner
+    guard = ("you", "") if get("guard_auto") == "0" else \
+        (judge, get(f"{judge}_planner_model", models.get(judge, "")) if judge in ("nvidia", "gemini") else models.get(judge, ""))
+    return [{"key": k, "who": w, "model": m} for k, (w, m) in
+            (("test", test), ("milestone", reviewer if milestones else off), ("fail", reviewer), ("worker", score), ("guard", guard))]
 
 
 WORKER_KEYS = ("worker", "cloud", "cloud_provider", "cloud_model", "dsh_model", "claude_worker_model")
@@ -4605,6 +4635,20 @@ footer #pause{white-space:nowrap;flex:none}
   #lrow{width:100%;max-width:1240px;margin:0 auto;box-sizing:border-box;border-left:1px solid var(--line);border-right:1px solid var(--line)}
   nav{justify-content:center} nav button{flex:0 1 210px}
 }
+/* a wide screen has an empty strip left of the header's column: who reviews what, one line for each */
+#revs{display:none}
+@media (min-width:1000px) and (hover:hover) and (pointer:fine){
+  header{container:head / inline-size}
+  @container head (min-width:1570px){
+    header>#revs{display:flex;flex-direction:column;justify-content:center;gap:1px;position:absolute;left:14px;top:0;bottom:0;margin:0;
+      width:calc((100% - 1240px) / 2 - 26px);max-width:250px;font-size:12px;line-height:1.3}
+  }
+}
+#revs div{display:flex;align-items:baseline;gap:6px;padding:3px 0;border-bottom:1px solid #ffffff0d;white-space:nowrap;color:var(--dim)}
+#revs div:last-child{border-bottom:0}
+#revs b{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--text);font-weight:600}
+#revs .off b{color:#6b7380;font-weight:400}
+#revs .on,#revs .on b{color:var(--blue)}
 @media (min-width:1200px) and (hover:hover) and (pointer:fine){ nav button[data-p="todo"]{display:none!important} }
 /* computer (wide screen + mouse): Live is three equal, fixed columns side by side –
    💭 Overvejelser | 🛠 Handlinger | 📋 To-do. No drag bars: only the text scrolls.
@@ -5218,6 +5262,7 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
     <div class="hdo" id="hdo"><span class="hact" id="hact"></span><span class="hwhim" id="hwhim"></span></div>
     <div class="hwt" id="hwt"></div>
     <div id="rings"><div class="hring off" id="ctxg" title="Workerens kontekst"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="ctxv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="ctxp">–</b><small><span class="gl-pc">KONTEKST</span><span class="gl-phone">WORKER</span></small></div><div class="hring off" id="planng" title="Planlæggerens kontekst"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="plannp">–</b><small>PLANNER</small></div><div class="hring" id="vramg" title="Grafikkortets hukommelse"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="vramv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="vramp">–</b><small>VRAM</small></div><div class="hring" id="ramg" title="Arbejdshukommelse (RAM)"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="ramv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="ramp">–</b><small>RAM</small></div><div class="hring" id="gpug" title="Grafikkort"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="gpuv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="gpup">–</b><small>GPU</small></div><div class="hring" id="tmpg" title="Grafikkortets temperatur"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="tmpv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="tmpp">–</b><small>TEMP</small></div></div></div>
+  <div id="revs" aria-label="Hvem der gennemgår arbejdet"></div>
   <div id="xp" class="none"><div id="xpw"><span id="xpt"></span><div id="xps"></div></div><span id="xpn"></span></div>
 </header>
 <details id="infobar"><summary id="infosum"></summary><div class="ig"><div id="infobR"></div><div><div class="agents" id="agB"></div><div id="infobL"></div></div></div></details>
@@ -6867,6 +6912,23 @@ function agentsDraw(box, busy){
   set(p, "ag brain" + (pl ? " on " + pl.kind : ""), pl ? AG_NAME[pl.kind] : "PLANNER", pl ? pl.text + " · " + clock(pl.seconds) : "holder fri");
   set(w, "ag" + (wk ? " on work" : ""), "WORKER", wk ? "arbejder på " + wk.text : "holder fri");
 }
+// Who reviews what, left of the header on a wide screen. The one at work right now is blue.
+const REVS = {test: ["Test reviewer", "Gennemgår nye og ændrede tests"], milestone: ["Milepæl reviewer", "Gennemgår hele milepælens ændringer, når den er færdig"],
+  fail: ["Fejl reviewer", "Hjælper workeren, når en test fejler, eller den går i ring"], worker: ["Worker reviewer", "Giver workeren karakter efter hver milepæl"],
+  guard: ["Snydvagt", "Afgør, om en mistænkelig ændring må gemmes"]};
+const REV_WHO = {off: "fra", calc: "beregnet", you: "dig"};
+function revBusy(planner){   // which line the review that runs now belongs to ("" = none)
+  const t = planner && planner.kind === "review" ? planner.text : "";
+  return !/^review \(/.test(t) || / rapport\)?$/.test(t) ? "" : /fejlet test|går i ring/.test(t) ? "fail" : / test\)?$/.test(t) ? "test" : /karakter til/.test(t) ? "worker" : "milestone";
+}
+let revNow = "";
+function revsDraw(list){
+  const html = (list || []).map(r => {
+    const [name, what] = REVS[r.key], who = REV_WHO[r.who] || PLN[r.who] || hcap(r.who);
+    return `<div class="${r.who === "off" ? "off" : r.key === revNow ? "on" : ""}" title="${esc(what + (r.model ? ": " + niceModel(r.model) : r.who === "off" ? " (slået fra)" : ""))}"><span>${name}</span><b>${esc(who)}</b></div>`;
+  }).join("");
+  const el = $("#revs"); if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
+}
 const infoList = (items, icon) => `<ul>${items.map((x, i) => `<li><i>${typeof icon === "function" ? icon(i) : icon}</i>${esc(x)}</li>`).join("")}</ul>`;
 const infoPart = (title, html) => html ? `<h3>${title}</h3>${html}` : "";
 function infoDraw(d){
@@ -6889,6 +6951,7 @@ function infoDraw(d){
   const who = `${d.busy.planner ? "🧠 " : ""}${d.busy.worker ? "🛠 " : ""}`;
   const sum = `${who}📍 ${vur}${d.task ? " · " + d.task + " " + (d.title || "") : ""}`;
   for (const id of ["agL", "agB"]) agentsDraw($("#" + id), d.busy);
+  revNow = revBusy(d.busy.planner); if (state) revsDraw(state.reviewers);
   const all = sum + now + big;
   if (all === infoLast) return;   // redrawing would throw away the scroll position
   infoLast = all;
@@ -6935,6 +6998,7 @@ function render(s){
       } else h.innerHTML = sky;
       fitNext(h); } }
   state = s;
+  revsDraw(s.reviewers);
   const pill = $("#pill");
   if (!s.running) { pill.className="pill off"; pill.textContent="stoppet"; }
   else if (s.question) { pill.className="pill ask"; pill.textContent="venter på dig"; }

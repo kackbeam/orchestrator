@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The top of the page shows who reviews what.** On a wide screen, the empty space left of the project's name has five lines: test, milestone,
+  failure and worker reviewer, and the cheat guard, each with its model. The one at work is blue, and pointing at a line tells what
+  it does. A running project shows what it runs with, not what is saved for later.
 - **Reverse engineering of machine code is faster, and helpers can take part.** Ghidra was started again for every look at a
   function (7-10 seconds), though nearly all of that was the start. The code of all functions is now saved when the project is made,
   one file for each in `work\code`, with the function's callers, calls, strings and constants at the top. A look takes 0.1 second,
