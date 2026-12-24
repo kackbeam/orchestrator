@@ -13,7 +13,7 @@ Usage:
   python orchestrator.py notify            # opsæt/test push-beskeder til telefonen (ntfy)
   python orchestrator.py web    <project>   # webside til telefonen (starter også selv med 'run')
 """
-import base64, argparse, datetime, fnmatch, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, urllib.error, urllib.request
+import base64, argparse, datetime, fnmatch, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, types, urllib.error, urllib.request
 from pathlib import Path
 import urllib.parse
 import attempt_notes, craft_proxy, crew, report_review, scout, strata_server
@@ -39,6 +39,8 @@ SETTINGS_ENV = {
     "test_reviewer": "ORCH_TEST_REVIEWER", "test_review_nvidia_model": "ORCH_TEST_REVIEW_NVIDIA_MODEL",
     "test_review_gemini_model": "ORCH_TEST_REVIEW_GEMINI_MODEL",
     "test_review_local_model": "ORCH_TEST_REVIEW_LOCAL_MODEL", "test_review_claude_model": "ORCH_TEST_REVIEW_CLAUDE_MODEL",
+    "test_review_deepseek_model": "ORCH_TEST_REVIEW_DEEPSEEK_MODEL",
+    "milestone_reviewer": "ORCH_MILESTONE_REVIEWER", "fail_reviewer": "ORCH_FAIL_REVIEWER", "guard_judge": "ORCH_GUARD_JUDGE",
     "worker_score": "ORCH_WORKER_SCORE", "worker_extra_rules": "ORCH_WORKER_EXTRA_RULES", "worker_lessons": "ORCH_WORKER_LESSONS", "guard_auto": "ORCH_GUARD_AUTO", "cloud_pool": "ORCH_CLOUD_POOL",
 }
 
@@ -203,7 +205,7 @@ CLOUD_CONTEXT = int(os.environ.get("ORCH_CLOUD_CONTEXT_K", "256")) * 1024
 # How much the worker thinks: "" (the model's own default) or a level in THINK_NAMES. ORCH_CLOUD_EFFORT is its old name.
 WORKER_EFFORT = (os.environ.get("ORCH_WORKER_EFFORT") or os.environ.get("ORCH_CLOUD_EFFORT") or "").strip().lower()
 CLOUD_LABEL = "DeepSeek"      # the cloud worker's provider name, set by start_cloud
-CLOUD_PROVIDER = "deepseek"   # deepseek | nvidia | gemini (the cloud worker only; planner and reviews stay on DeepSeek)
+CLOUD_PROVIDER = "deepseek"   # deepseek | nvidia | gemini (the cloud worker only; planner and reviews have their own choice)
 CLOUD_PATCH = None
 LIVE_CLOUD = None
 # Reviews by the cloud model (plain API calls; the reviewer cannot change the project):
@@ -215,9 +217,14 @@ REVIEW_TESTS = os.environ.get("ORCH_REVIEW_TESTS", "1") != "0"
 # older projects never agreed to send their code to a reviewer.
 REVIEW_REPORTS = os.environ.get("ORCH_REVIEW_REPORTS", "0") == "1"
 REVIEWER = None      # CloudReviewer when the cloud is on
-# Who reviews the tests: deepseek (default, the REVIEWER above) | claude | nvidia | gemini | local. Milestone and failure
-# reviews stay on DeepSeek. A local reviewer also works with the cloud off.
+# Who reviews the tests: deepseek (default, the REVIEWER above) | claude | nvidia | gemini | local.
+# A local reviewer also works with the cloud off.
 TEST_REVIEWER = None # set in start_test_reviewer
+# The other jobs a model can be chosen for, as "provider" or "provider:model": {job: (variable, name in the log)}.
+# Not chosen: milestones and failures use REVIEWER, the score and the guard their own order (score_judges, guard_judges).
+ROLE_ENV = {"milestone": ("ORCH_MILESTONE_REVIEWER", "Milepæl-review"), "fail": ("ORCH_FAIL_REVIEWER", "Fejl-review"),
+            "worker": ("ORCH_WORKER_SCORE", "Karakter til workeren"), "guard": ("ORCH_GUARD_JUDGE", "Snydvagt")}
+ROLE_REVIEWERS = {}  # {job: reviewer, or None = turned off}, only the chosen ones; set in start_role_reviewers
 CLOUD_SPENT = {"in": 0, "cache": 0, "out": 0, "usd": 0.0}
 # USD per 1M tokens (peak), from DeepSeek's price page 2026-12: cache hit, cache miss, output.
 # Off-peak is half: outside 01-04 and 06-10 UTC on weekdays.
@@ -240,7 +247,7 @@ BAD_SIG = None       # new code that did not compile (warned once)
 # test output and the current changes, and its findings go to the worker with the result.
 # At most ORCH_FAIL_REVIEWS per attempt; an identical failure is not reviewed twice.
 FAIL_REVIEWS = int(os.environ.get("ORCH_FAIL_REVIEWS", "3"))
-# When the worker goes round in circles, the guard sends it a tip at once and has DeepSeek look at
+# When the worker goes round in circles, the guard sends it a tip at once and has a reviewer look at
 # what it is stuck on; that tip follows when it is ready. At most ORCH_LOOP_REVIEWS per attempt.
 LOOP_REVIEWS = int(os.environ.get("ORCH_LOOP_REVIEWS", "2"))
 PLANNER_LABEL = "planlægger"
@@ -698,11 +705,67 @@ def start_test_reviewer(cloud_allowed):
         TEST_REVIEWER = REVIEWER
     elif who in FREE_PROVIDERS:
         TEST_REVIEWER = GeminiReviewer() if who == "gemini" else NvidiaReviewer()
+    elif REVIEWER and os.environ.get("ORCH_TEST_REVIEW_DEEPSEEK_MODEL", "").strip():
+        TEST_REVIEWER = CloudReviewer(os.environ["ORCH_TEST_REVIEW_DEEPSEEK_MODEL"].strip())
     else:
         TEST_REVIEWER = REVIEWER
         return   # start_reviews has said it
     if TEST_REVIEWER is not REVIEWER:
-        say(f"Test-review: {TEST_REVIEWER.label} ({TEST_REVIEWER.model}), {'på dit abonnement' if who == 'claude' else 'gratis'}")
+        say(f"Test-review: {TEST_REVIEWER.label} ({TEST_REVIEWER.model}), {reviewer_price(who)}")
+
+
+def reviewer_price(who):
+    return {"claude": "på dit abonnement", "deepseek": "koster API-kredit"}.get(who, "gratis")
+
+
+def make_reviewer(choice):
+    """The reviewer for "provider" or "provider:model"; None when the provider's key is missing."""
+    who, _, model = choice.partition(":")
+    if who == "local":
+        return LocalReviewer(model)
+    if who == "claude":
+        return ClaudeReviewer(model)
+    if who == "deepseek":
+        r = CloudReviewer(model)
+        return r if r.key else None
+    if who in FREE_PROVIDERS and cloud_config(who)["key"]:
+        return (GeminiReviewer if who == "gemini" else NvidiaReviewer)(model)
+    return None
+
+
+def start_role_reviewers(cloud_allowed):
+    """The models chosen for milestones, failures, the worker's score and the guard. With the cloud off only a local model
+    may see the code, except that Claude may still score and judge, as it does when nothing is chosen."""
+    ROLE_REVIEWERS.clear()
+    for job, (env, name) in ROLE_ENV.items():
+        choice = os.environ.get(env, "").strip()
+        who = choice.partition(":")[0].lower()
+        if not choice or (job == "worker" and ":" not in choice):   # "claude", "deepseek" and "0": see score_judges
+            continue
+        if choice == "off":
+            ROLE_REVIEWERS[job] = None
+            say(f"{name}: slået fra")
+            continue
+        if who != "local" and not cloud_allowed and not (who == "claude" and job in ("worker", "guard")):
+            say(f"{name}: {PLANNER_NAMES.get(who, who)} er valgt, men cloud er slået fra, så valget bruges ikke")
+            continue
+        r = make_reviewer(choice)
+        if r is None:
+            say(f"{name}: {PLANNER_NAMES.get(who, who)} kan ikke bruges (nøglen mangler), så standarden bruges")
+            continue
+        ROLE_REVIEWERS[job] = r
+        say(f"{name}: {r.label} ({r.model}), {reviewer_price(who)}")
+
+
+def role_reviewer(job):
+    """Who reviews milestones or failures: the chosen model, else DeepSeek; None = nobody."""
+    return ROLE_REVIEWERS[job] if job in ROLE_REVIEWERS else REVIEWER
+
+
+def ask_role(r, logs, what, system, user, schema):
+    """Ask the model chosen for a job that has its own next judge, so DeepSeek does not answer in its name."""
+    kw = {"fallback": False} if isinstance(r, NvidiaReviewer) else {}
+    return r.review(types.SimpleNamespace(logs=logs), what, system, user, schema, **kw)
 
 
 def worker_effort(handed_on=False):
@@ -1302,7 +1365,18 @@ def guard_auto_on():
 
 def guard_judges():
     """Who may judge a flagged change: [(name, ask(system, user), trusted)], tried in this order. The planner judges, with
-    Claude in reserve; a local planner comes last, and its answer is only a recommendation (not trusted)."""
+    Claude in reserve; a local planner comes last, and its answer is only a recommendation (not trusted).
+    A model chosen for the guard comes before them, but a local one is alone: the code was to stay on the machine."""
+    own = ROLE_REVIEWERS.get("guard")
+    if own:
+        local = isinstance(own, LocalReviewer)
+        mine = [("Den lokale model" if local else own.label,
+                 lambda s, u: ask_role(own, PLANNER_LIVE_DIR or Path(tempfile.gettempdir()), "snydvagt", s, u, GUARD_SCHEMA), not local)]
+        return mine if local else mine + planner_judges()
+    return planner_judges()
+
+
+def planner_judges():
     kind = getattr(ACTIVE_PLANNER, "name", "")
     claude = [("Claude", lambda s, u: claude_cli_call(s, u, GUARD_SCHEMA, model=os.environ.get("ORCH_CLAUDE_MODEL", "").strip() or None), True),
               ("Claude", lambda s, u: ClaudePlanner().call(s, u, GUARD_SCHEMA, effort="medium"), True)]   # needs an API key
@@ -1384,7 +1458,7 @@ GUARD_AUTO_BACK = 2   # after this many send-backs of one task by the guard itse
 def guard_doubt(task, found, ana):
     """Why the user must decide, or "" when the judge's answer is clear enough to act on."""
     if not ana["trusted"]:
-        return "kun den lokale planlægger kunne svare"
+        return "kun en lokal model har set på det"
     if ana["verdict"] == "stop":
         return "noget kan være alvorligt galt"
     if ana["confidence"] != "høj":
@@ -1865,7 +1939,8 @@ def review_milestone(st, m):
     outside the orchestrator during the milestone are not its work: files only they changed
     are left out, and the reviewer is told which commits they are."""
     base = milestone_base(st, m)
-    if not (REVIEWER and REVIEW_MILESTONE and base):
+    reviewer = role_reviewer("milestone")
+    if not (reviewer and REVIEW_MILESTONE and base):
         return None
     own, foreign = milestone_commits(st, m, base)
     own_files = {norm_path(f) for _, _, fs in own for f in fs}
@@ -1919,7 +1994,7 @@ def review_milestone(st, m):
             + (f"# FUND FRA TEST-REVIEWS UNDERVEJS\n" + "\n".join(notes) + "\n\n" if notes else "")
             + outside + user_note(st).lstrip("\n") + ("\n" if user_note(st) else "")
             + "# DIFF\n" + "\n".join(parts) + whole_files(st, base, names))
-    r = REVIEWER.review(st, m["title"][:40], MILESTONE_REVIEW_SYSTEM, user, SCENARIO_FINDINGS_SCHEMA)
+    r = reviewer.review(st, m["title"][:40], MILESTONE_REVIEW_SYSTEM, user, SCENARIO_FINDINGS_SCHEMA)
     if not r:
         return None
     m["review"] = r
@@ -1935,15 +2010,20 @@ def review_milestone(st, m):
     return r
 
 
-WORKER_SCORE = os.environ.get("ORCH_WORKER_SCORE", "") or "claude"   # who grades the worker: claude | deepseek | 0
+WORKER_SCORE = os.environ.get("ORCH_WORKER_SCORE", "") or "claude"   # who grades the worker: claude | deepseek | 0 | provider:model
 
 
 def score_judges(st, what):
     """Who may read the worker's reviews: [(name, ask(system, user, schema))]. Empty when a project keeps
     everything local: nothing is sent to a cloud."""
-    judges = []
+    judges, own = [], ROLE_REVIEWERS.get("worker")
+    ask_own = lambda s, u, sc: ask_role(own, st.logs, what, s, u, sc)
+    if own and isinstance(own, LocalReviewer):
+        return [("Lokal model", ask_own)]
     if getattr(ACTIVE_PLANNER, "name", "") != "local" or WORKER == "claude" or CLOUD or REVIEWER:
-        if WORKER_SCORE == "claude":
+        if own:
+            judges.append((own.label, ask_own))
+        elif WORKER_SCORE.partition(":")[0] == "claude":
             judges.append(("Claude", lambda s, u, sc: claude_cli_call(s, u, sc, timeout=240, model="sonnet", live=False)))
         if REVIEWER:
             judges.append(("DeepSeek", lambda s, u, sc: REVIEWER.review(st, what, s, u, sc)))
@@ -2247,7 +2327,8 @@ def work_diff(st, base, limit=60000):
 
 def review_test_failure(st, task, test_out, where):
     """Cloud review of a failed test; returns text for the worker ('' when skipped)."""
-    if not (REVIEWER and FAIL_REVIEWS > 0 and task.get("base")):
+    reviewer = role_reviewer("fail")
+    if not (reviewer and FAIL_REVIEWS > 0 and task.get("base")):
         return ""
     import hashlib
     diff = work_diff(st, task["base"])
@@ -2260,14 +2341,14 @@ def review_test_failure(st, task, test_out, where):
     user = (f"# OPGAVE {task['id']}: {task['title']}\n{task['prompt'][:6000]}\n\n"
             f"# FÆRDIG NÅR\n{task['done_when']}\n\n# TESTKOMMANDO\n{task['test']}\n\n"
             f"# TESTOUTPUT (fejlet)\n{test_out[-6000:]}\n\n# ÆNDRINGER INDTIL NU\n{diff}")
-    r = REVIEWER.review(st, f"{task['id']} fejlet test ({where})", FAIL_REVIEW_SYSTEM, user, FINDINGS_SCHEMA)
+    r = reviewer.review(st, f"{task['id']} fejlet test ({where})", FAIL_REVIEW_SYSTEM, user, FINDINGS_SCHEMA)
     done.append(key)
     seen[str(n)] = done
     if not r or not r.get("findings"):
         return ""
     lines = [f"- {f['file']}: {f['problem']} -> {f['fix']}" for f in r["findings"]]
     say(f"    ☁ fejl-review: {r.get('summary', '')[:160]}")
-    return ("\n\nREVIEW AF FEJLEN (DeepSeek; et bud, ikke facit, tjek selv efter):\n"
+    return ("\n\nREVIEW AF FEJLEN (et bud fra en anden model, ikke facit, tjek selv efter):\n"
             + r.get("summary", "") + "\n" + "\n".join(lines))
 
 
@@ -2326,7 +2407,7 @@ def loop_help(final, what, path, call=0):
     say("    🛡 vagtens tip til workeren følger med næste modelkald: gentag ikke det samme"
         + (" (svaret, der er i gang, afbrydes)" if call else ""))
     n = final.get("loop_reviews", 0)
-    if REVIEWER and n < LOOP_REVIEWS and not final.get("loop_pending"):
+    if role_reviewer("fail") and n < LOOP_REVIEWS and not final.get("loop_pending"):
         final["loop_reviews"], final["loop_pending"] = n + 1, True
         threading.Thread(target=_loop_review, args=(LOOP_STATE, task, final, what, path), daemon=True).start()
     if call:
@@ -2359,7 +2440,7 @@ def _loop_review(st, task, final, what, path):
                 f"# WORKEREN GÅR I RING\n{what}\n\n# DENS SENESTE TRIN (nyeste sidst)\n{steps}\n\n"
                 f"# ÆNDRINGER INDTIL NU\n{work_diff(st, task['base'], 30000)}\n\n"
                 f"# WORKERENS REGLER\n{with_ctx(WORKER_RULES)}")
-        r = REVIEWER.review(st, f"{task['id']} går i ring", LOOP_REVIEW_SYSTEM, user, FINDINGS_SCHEMA)
+        r = role_reviewer("fail").review(st, f"{task['id']} går i ring", LOOP_REVIEW_SYSTEM, user, FINDINGS_SCHEMA)
         if not r:
             return
         fixes = [str(f.get("fix") or "").strip() for f in (r.get("findings") or [])[:2]]
@@ -3391,7 +3472,7 @@ class DeepSeekPlanner:
 
 
 class NvidiaPlanner(DeepSeekPlanner):
-    """The planner on NVIDIA NIM (same OpenAI-style JSON call as DeepSeek). Reviews stay on DeepSeek."""
+    """The planner on NVIDIA NIM (same OpenAI-style JSON call as DeepSeek)."""
     name = "nvidia"
     label = "NVIDIA"
     JSON_MODE = False   # NIM's JSON mode fails on some models ("DEGRADED function"); the prompt asks for JSON
@@ -3444,7 +3525,7 @@ def gemini_wait(error):
 
 
 class GeminiPlanner(GeminiLimits, NvidiaPlanner):
-    """The planner on Gemini. As with NVIDIA, the prompt asks for JSON and the reviews stay on DeepSeek."""
+    """The planner on Gemini. As with NVIDIA, the prompt asks for JSON."""
     name = "gemini"
 
 
@@ -3544,22 +3625,22 @@ def doc_excerpt(text, limit, milestones=PLANNER_MILESTONES):
 
 
 class NvidiaReviewer(NvidiaPlanner):
-    """Test reviews on NVIDIA's free endpoints. They are often slow or down: DeepSeek then takes the review,
+    """Reviews on NVIDIA's free endpoints. They are often slow or down: DeepSeek then takes the review,
     if it is allowed in this run."""
     name = "nvidia-review"
 
-    def __init__(self):
+    def __init__(self, model=None):
         cfg = cloud_config(self.PROVIDER)
         self.URL, self.key, self.max_tokens = cfg["base_url"], cfg["key"], cfg["max_tokens"]
-        self.model = os.environ.get(self.REVIEW_MODEL_ENV, "").strip() or self.DEFAULT_MODEL
+        self.model = model or os.environ.get(self.REVIEW_MODEL_ENV, "").strip() or self.DEFAULT_MODEL
         self.last_usage = {}
 
-    def review(self, st, what, system, user, schema):
+    def review(self, st, what, system, user, schema, fallback=True):
         say(f"  ☁ review ({what}) med {self.model} ({self.label}) ...")
         try:
             data = norm_findings(pcall(self, f"review ({what})", system, user, schema), schema)
         except Exception as e:
-            if REVIEWER and not os.environ.get("ORCH_NO_FALLBACK"):
+            if fallback and REVIEWER and not os.environ.get("ORCH_NO_FALLBACK"):
                 say(f"  {self.label} kunne ikke lave reviewet ({_short(str(e), 120)}): DeepSeek tager det")
                 return REVIEWER.review(st, what, system, user, schema)
             say(f"  review sprunget over: {e}")
@@ -3571,18 +3652,18 @@ class NvidiaReviewer(NvidiaPlanner):
 
 
 class GeminiReviewer(GeminiLimits, NvidiaReviewer):
-    """Test reviews on Gemini's free tier; DeepSeek takes over when Gemini fails, as with NVIDIA."""
+    """Reviews on Gemini's free tier; DeepSeek takes over when Gemini fails, as with NVIDIA."""
     name = "gemini-review"
 
 
 class ClaudeReviewer(NvidiaReviewer):
-    """Test reviews by Claude through Claude Code: only on the user's subscription, never on an API key, which costs
+    """Reviews by Claude through Claude Code: only on the user's subscription, never on an API key, which costs
     money. DeepSeek takes over when Claude does not answer (not installed, the limit is reached), as with NVIDIA."""
     name = "claude-review"
     label = "Claude"
 
-    def __init__(self):
-        self.model = os.environ.get("ORCH_TEST_REVIEW_CLAUDE_MODEL", "").strip() or "sonnet"
+    def __init__(self, model=None):
+        self.model = model or os.environ.get("ORCH_TEST_REVIEW_CLAUDE_MODEL", "").strip() or "sonnet"
         self.last_usage = {}
 
     def call(self, system, user, schema):
@@ -3596,15 +3677,15 @@ class ClaudeReviewer(NvidiaReviewer):
 
 
 class LocalReviewer(LocalPlanner):
-    """Test reviews on a local Ollama model: free, and the code stays on the machine. The worker waits for
+    """Reviews on a local Ollama model: free, and the code stays on the machine. The worker waits for
     the review, so the graphics card is free, but another model than the worker's must be loaded first."""
     name = "local-review"
     label = "lokal"
     options = {"num_predict": 16000}   # a model that goes round in circles must not hold up the worker
     timeout = 900
 
-    def __init__(self):
-        self.model = os.environ.get("ORCH_TEST_REVIEW_LOCAL_MODEL", "").strip() or LOCAL_MODEL
+    def __init__(self, model=None):
+        self.model = model or os.environ.get("ORCH_TEST_REVIEW_LOCAL_MODEL", "").strip() or LOCAL_MODEL
         # The worker's own model is asked with the context it is loaded with, so it is not loaded again.
         same = WORKER == "dsh" and self.model.removesuffix(":latest") == worker_model_name().removesuffix(":latest")
         self.num_ctx = None if same else 65536
@@ -6784,6 +6865,7 @@ def main():
     start_live(st)
     start_cloud(st, not a.no_cloud)
     start_test_reviewer(not a.no_cloud)
+    start_role_reviewers(not a.no_cloud)
     if REVIEW_REPORTS and report_review.machine_code(st.proj):
         say("⚠ Rapport-review: springes over. Programmet er maskinkode uden kildekode at holde rapporterne op imod, så "
             "ingen efterprøver deres konklusioner; testen tjekker kun, at beviserne findes.")

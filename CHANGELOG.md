@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Click a reviewer to choose its model.** The five lines left of the project's name open the same kind of picker as Planner and Worker: test,
+  milestone, failure and worker reviewer, and the cheat guard. Each can have its own model: Claude Opus, Sonnet or Haiku, DeepSeek Flash or
+  Pro, NVIDIA, Gemini or a local model (not for failures, as the worker's model is on the graphics card then), and each can be turned
+  off. Until now only the test reviewer had a real choice. The lines show the model, and a choice that a running project has
+  not taken yet is amber with an arrow. The same choices are under ⚙ → Kontrol, also on the phone. Nothing changes until you choose.
 - **The helper before a big task is off by default.** In three big tasks in a row its list was usable, but the worker still filled
   its context as much as without it (154-155k tokens). `ORCH_SCOUT=1` turns it on, for example for a model with a smaller context.
 - **Run a milestone's test again from the Plan tab.** Each milestone has a new card, 🧪 Milepælens test: one button runs the last test the

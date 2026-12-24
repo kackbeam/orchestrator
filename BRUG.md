@@ -529,6 +529,14 @@ kode ("↻ Ny orchestrator-kode fundet"). Den opgave, der kører, bliver altid g
 først. Har den nye kode en syntaksfejl, fortsætter den på den gamle og siger det én gang.
 En PAUSE-fil bliver ikke slettet ved sådan en genstart.
 
+**Vælg model til hver reviewer:** Klik på linjerne til venstre for projektets navn (bred skærm), eller brug ⚙ → Kontrol.
+Milepæl, fejl, karakter til workeren og snydvagten kan hver få sin egen model: `ORCH_MILESTONE_REVIEWER`,
+`ORCH_FAIL_REVIEWER`, `ORCH_WORKER_SCORE` og `ORCH_GUARD_JUDGE`, skrevet som `udbyder:model`, fx `claude:opus`,
+`deepseek:deepseek-v4-pro` eller `local:qwen4-35b-64k`. Uden et valg er alt som før. Svarer den valgte model ikke, tager
+DeepSeek milepæl og fejl; snydvagten spørger så planlæggeren og derefter Claude. En lokal model har ingen reserve, for
+koden skal blive på pc'en, og som snydvagt giver den kun et råd. Fejl-review kan ikke være lokalt, fordi
+workerens model ligger på grafikkortet imens; `ORCH_FAIL_REVIEWER=off` slår det fra.
+
 ## Review af fejlede tests
 
 Fejler en testkørsel, som workeren har bedt om (test-broen), kigger DeepSeek på opgaven,

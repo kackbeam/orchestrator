@@ -1178,7 +1178,11 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "test_reviewer": ("choice", ["", "deepseek", "claude", "nvidia", "gemini", "local"]),   # who reviews the tests
     "test_review_nvidia_model": ("model", None), "test_review_gemini_model": ("model", None),
     "test_review_local_model": ("model", None), "test_review_claude_model": ("choice", ["", "opus", "sonnet", "haiku"]),
-    "worker_score": ("choice", ["", "claude", "deepseek", "0"]),   # who grades the worker after a milestone
+    "test_review_deepseek_model": ("model", None),   # "" = the same DeepSeek model as the planner's
+    # who does the other reviews: "provider" or "provider:model", or one of the words given here
+    "milestone_reviewer": ("reviewer", ()), "guard_judge": ("reviewer", ()),
+    "fail_reviewer": ("reviewer", ("off",)),   # not a local model: the worker's own is on the graphics card meanwhile
+    "worker_score": ("reviewer", ("0",)),   # who grades the worker after a milestone
     "worker_lessons": ("choice", ["", "1", "0"]),   # rules learned from the worker's weaknesses (worker_lessons.py)
     "guard_auto": ("choice", ["", "1", "0"]),   # a judge settles the clear cases the cheat guard stops
     "worker_timeout_min": ("int", (5, 600)), "notify_hours": ("num", (0, 48)),
@@ -1210,9 +1214,25 @@ def sky_only(orch, run):
 
 def reviewers(orch, run):
     """Who checks the work, for the lines at the left of the header: [{key, who, model}]. `who` is a provider, "off",
-    "calc" (a calculated score) or "you". A running project shows what it runs with, not what is saved for later.
-    The choices are made as in start_test_reviewer(), score_judges() and guard_judges() in orchestrator.py."""
-    s = run.get("picked") if isinstance(run.get("picked"), dict) else read_json(orch / "settings.json") or {}
+    "calc" (a calculated score) or "you". A running project shows what it runs with; a line whose reviewer has been
+    changed since also has `next`: {who, model}."""
+    saved = migrate_settings(read_json(orch / "settings.json") or {})
+    picked = run.get("picked")
+    if not isinstance(picked, dict):
+        return _reviewers(saved, run)
+    now = _reviewers(picked, run)
+    args = {**run, **{k: saved[k] for k in ("planner", "worker") if saved.get(k)}}   # the choices win over the run's arguments
+    if saved.get("cloud"):
+        args["no_cloud"] = saved["cloud"] == "off"
+    for r, n in zip(now, _reviewers(saved, args)):
+        if (r["who"], r["model"]) != (n["who"], n["model"]):
+            r["next"] = {"who": n["who"], "model": n["model"]}
+    return now
+
+
+def _reviewers(s, run):
+    """The choices are made as in start_test_reviewer(), start_role_reviewers(), score_judges() and guard_judges()
+    in orchestrator.py."""
     get = lambda k, default="": str(s.get(k) or default)
     no_cloud = bool(run["no_cloud"]) if "no_cloud" in run else get("cloud") == "off"
     planner, worker = run.get("planner") or get("planner", "deepseek"), run.get("worker") or get("worker", "dsh")
@@ -1223,19 +1243,30 @@ def reviewers(orch, run):
     tests, milestones = get("review_tests", "1") != "0", get("review_milestone", "1") != "0"
     deepseek = ("deepseek", models["deepseek"])
     reviewer = deepseek if not no_cloud and (tests or milestones or get("review_reports") == "1") else off
+
+    def chosen(key, standard, claude_ok=False):
+        """The model chosen for one job, or the standard when none is, or when it needs the cloud and that is off."""
+        who, _, model = get(key).partition(":")
+        if who == "off":
+            return off
+        if not who or (no_cloud and who != "local" and not (who == "claude" and claude_ok)):
+            return standard
+        return (who, "claude-" + (model or "sonnet") if who == "claude" else model or models[who])
     who = get("test_reviewer", "deepseek")
-    test = off if not tests else reviewer if who == "deepseek" else off if no_cloud and who != "local" else \
+    test = off if not tests else off if no_cloud and who != "local" else \
         ("claude", "claude-" + get("test_review_claude_model", "sonnet")) if who == "claude" else \
-        (who, get(f"test_review_{who}_model", models[who]))
+        reviewer if reviewer == off and who == "deepseek" else (who, get(f"test_review_{who}_model", models[who]))
     grade = get("worker_score", "claude")
     asks = planner != "local" or worker == "claude" or not no_cloud
-    score = off if grade == "0" else ("claude", "claude-sonnet") if grade == "claude" and asks else \
-        reviewer if reviewer != off else ("calc", "")
+    plain = reviewer if reviewer != off else ("calc", "")
+    score = off if grade == "0" else plain if grade == "deepseek" or (not asks and not grade.startswith("local")) else \
+        chosen("worker_score", plain if ":" in grade else ("claude", "claude-sonnet"), True)
     judge = "claude" if planner == "local" else planner
-    guard = ("you", "") if get("guard_auto") == "0" else \
-        (judge, get(f"{judge}_planner_model", models.get(judge, "")) if judge in ("nvidia", "gemini") else models.get(judge, ""))
+    guard = ("you", "") if get("guard_auto") == "0" else chosen("guard_judge",
+        (judge, get(f"{judge}_planner_model", models.get(judge, "")) if judge in ("nvidia", "gemini") else models.get(judge, "")), True)
     return [{"key": k, "who": w, "model": m} for k, (w, m) in
-            (("test", test), ("milestone", reviewer if milestones else off), ("fail", reviewer), ("worker", score), ("guard", guard))]
+            (("test", test), ("milestone", chosen("milestone_reviewer", reviewer) if milestones else off),
+             ("fail", chosen("fail_reviewer", reviewer)), ("worker", score), ("guard", guard))]
 
 
 WORKER_KEYS = ("worker", "cloud", "cloud_provider", "cloud_model", "dsh_model", "claude_worker_model")
@@ -1269,6 +1300,11 @@ def clean_settings(body):
             continue
         if kind == "choice" and v not in arg:
             return None, f"ugyldig værdi for {k}"
+        if kind == "reviewer" and v not in arg:
+            who, _, model = v.partition(":")
+            if who not in ("deepseek", "claude", *FREE_PROVIDERS, *(() if k == "fail_reviewer" else ("local",))) or \
+                    (":" in v and not MODEL_RE.match(model)) or (who == "claude" and model not in ("", "opus", "sonnet", "haiku")):
+                return None, f"ugyldig værdi for {k}"
         if kind == "text" and len(v) > arg:
             return None, f"{k} er for lang (højst {arg} tegn)"
         if k == "cloud_pool":
@@ -4667,11 +4703,16 @@ footer #pause{white-space:nowrap;flex:none}
       width:calc((100% - 1240px) / 2 - 26px);max-width:250px;font-size:12px;line-height:1.3}
   }
 }
-#revs div{display:flex;align-items:baseline;gap:6px;padding:3px 0;border-bottom:1px solid #ffffff0d;white-space:nowrap;color:var(--dim)}
-#revs div:last-child{border-bottom:0}
+#revs button{display:flex;align-items:baseline;gap:6px;width:100%;margin:0;padding:3px 4px;border:0;border-bottom:1px solid #ffffff0d;border-radius:0;
+  background:none;font:inherit;text-align:left;white-space:nowrap;color:var(--dim);cursor:pointer}
+#revs button:last-child{border-bottom:0}
+#revs button:hover,#revs button:focus-visible{background:#ffffff12;border-radius:6px;color:var(--text)}
+#revs .rm{display:none}
+@container head (min-width:1760px){ #revs .rm{display:inline} #revs .rp{display:none} }
 #revs b{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--text);font-weight:600}
 #revs .off b{color:#6b7380;font-weight:400}
 #revs .on,#revs .on b{color:var(--blue)}
+#revs .nx b{color:var(--amber)}
 @media (min-width:1200px) and (hover:hover) and (pointer:fine){ nav button[data-p="todo"]{display:none!important} }
 /* computer (wide screen + mouse): Live is three equal, fixed columns side by side –
    💭 Overvejelser | 🛠 Handlinger | 📋 To-do. No drag bars: only the text scrolls.
@@ -6806,7 +6847,9 @@ async function qpOpen(kind){
   if (!setData) { try { setData = await (await fetch("/api/settings", {cache:"no-store"})).json(); } catch (e) { toast("Kunne ikke hente indstillinger"); return; } }
   const o = setData.options || {}, st = setData.settings || {}, nv = (o.cloud_models || {}).nvidia || [], gm = (o.cloud_models || {}).gemini || [], items = [];
   const g = t => items.push({g: t}), add = (label, ch, cur, note) => items.push({label, ch, cur, note});
-  if (kind === "planner") {
+  const rev = /^rev:/.test(kind) ? kind.slice(4) : "";
+  if (rev) items.push(...revItems(rev, st, o, lastRun));
+  else if (kind === "planner") {
     const p = st.planner || (lastRun && lastRun.planner) || "deepseek";
     g("Sky");
     add("☁ DeepSeek", {planner: "deepseek"}, p === "deepseek", "fik 87 i testen");
@@ -6864,23 +6907,25 @@ async function qpOpen(kind){
   let wsc = {}; if (kind === "worker") try { const r = await fetch("/api/worker-scores", {cache: "no-store"}); if (r.ok) wsc = await r.json(); } catch (e) {}
   const starOf = ch => { const m = ch.claude_worker_model ? "claude-" + ch.claude_worker_model : modelOf(ch), t = scoreTxt(wsc, m), x = wsc[String(m).replace(/:latest$/, "")];
     return t ? ` <span class="st" title="Gennemsnit af ${cnt(x.n, "milepæl", "milepæle")} i alle projekter${!x.judged ? ", regnet ud fra tallene" : x.reviewed ? "" : ", uden reviews at bygge på"}">${t}</span>` : ""; };
-  const modelOf = ch => ch.local_model || ch.nvidia_planner_model || ch.gemini_planner_model || ch.dsh_model || ch.cloud_model || ch.claude_model || ch.claude_worker_model || (ch.planner === "deepseek" ? st.deepseek_model || "deepseek-flash" : ch.planner === "local" ? st.local_model : ch.cloud_provider === "deepseek" ? "deepseek-flash" : "");
+  const revM = new Map(items.filter(x => rev && x.ch).map(x => [x.ch, x.m]));
+  const modelOf = ch => revM.has(ch) ? revM.get(ch) : ch.local_model || ch.nvidia_planner_model || ch.gemini_planner_model || ch.dsh_model || ch.cloud_model || ch.claude_model || ch.claude_worker_model || (ch.planner === "deepseek" ? st.deepseek_model || "deepseek-flash" : ch.planner === "local" ? st.local_model : ch.cloud_provider === "deepseek" ? "deepseek-flash" : "");
   const ctxOf = ch => {   // context window; a local planner runs with 64k, on Strata with the model's own
     const m = modelOf(ch), k = ch.planner === "local" && !isStrata(m) ? 64 : (o.contexts || {})[m] || +(/-(\d+)k\b/.exec(m || "") || [])[1];
     return m || ch.planner ? `<b class="cx">${ctxTxt(k)}</b>` : "";
   };
-  const thinkOf = ch => { const m = modelOf(ch), t = ch.planner === "local" && isStrata(m) ? "" : thinkTxt(m); return t ? `<span class="tk" title="${esc(thinkTip(m))}">${esc(t)}</span>` : ""; };
+  const thinkOf = ch => { const m = modelOf(ch), t = rev ? "" : ch.planner === "local" && isStrata(m) ? "" : thinkTxt(m); return t ? `<span class="tk" title="${esc(thinkTip(m))}">${esc(t)}</span>` : ""; };
   const tag = ch => {   // the model's newest speed test
     const m = modelOf(ch), x = m && sp.find(v => v.model === m), n = x && x.now; if (!n || !n.time) return "";
     const tip = `Hastighedstest ${n.time.slice(0, 16)}` + (n.error ? `: ${n.error}` : "") + (x.usual ? `. Normalt ${Math.round(x.usual)} tok/s` : "");
     return `<em class="${!n.tps ? "bad" : n.tps < 15 ? "slow" : ""}" title="${esc(tip)}">${speedTxt(n)}</em>`;
   };
-  $("#qpb").innerHTML = `<h3>${{planner: "🧠 Vælg planlægger", cloud: "☁ Vælg, hvordan skyen bruges"}[kind] || "🛠 Vælg worker"}</h3>` +
-    `<div class="qn">${state && state.running ? "Gemmes nu og bruges fra næste opgave. Den opgave, der kører, gøres færdig først." : "Gemmes nu og bruges, næste gang orchestratoren startes."} 256k eller 1M er, hvor mange tokens modellen kan rumme${kind !== "planner" ? " (orchestratoren bruger højst 256k af dem hos sky-modellerne)" : ""}. 💭 er, hvad ⚙ → ${kind === "planner" ? "Planlægger" : "Worker"}-tænkning kan sættes til hos modellen.${sp.length ? " ⚡ er farten i den seneste hastighedstest." : ""}${Object.keys(wsc).length ? " ⭐ er workerens gennemsnitskarakter (antal milepæle i parentes)." : ""}</div>` +
+  $("#qpb").innerHTML = `<h3>${{planner: "🧠 Vælg planlægger", cloud: "☁ Vælg, hvordan skyen bruges"}[kind] || (rev ? "🔎 Vælg " + REVS[rev][0].toLowerCase() : "🛠 Vælg worker")}</h3>` +
+    `<div class="qn">${state && state.running ? "Gemmes nu og bruges fra næste opgave. Den opgave, der kører, gøres færdig først." : "Gemmes nu og bruges, næste gang orchestratoren startes."}${rev ? ` ${REVS[rev][1]}.` : ""} 256k eller 1M er, hvor mange tokens modellen kan rumme${kind !== "planner" && !rev ? " (orchestratoren bruger højst 256k af dem hos sky-modellerne)" : ""}.${rev ? "" : ` 💭 er, hvad ⚙ → ${kind === "planner" ? "Planlægger" : "Worker"}-tænkning kan sættes til hos modellen.`}${sp.length ? " ⚡ er farten i den seneste hastighedstest." : ""}${Object.keys(wsc).length ? " ⭐ er workerens gennemsnitskarakter (antal milepæle i parentes)." : ""}</div>` +
     items.map((x, i) => x.g ? `<div class="qg">${esc(x.g)}</div>` :
       `<button class="qo${x.cur ? " cur" : ""}${x.off ? " off" : ""}" data-i="${i}"${x.off ? ' aria-disabled="true"' : ""}><span class="nm">${esc(x.label.replace(/ · \d+k\b/, ""))}${x.cur ? " ✓" : ""}${starOf(x.ch)}${thinkOf(x.ch)}${x.off ? `<span class="why">${esc(x.off)}</span>` : ""}</span><span class="qr">${x.note ? `<small>${esc(x.note)}</small>` : ""}${ctxOf(x.ch)}${tag(x.ch) || "<em></em>"}</span></button>`).join("");
   $("#qpb").querySelectorAll(".qo").forEach(b => b.onclick = async () => {
     const x = items[+b.dataset.i];
+    if (x.off && rev) { toast(x.off + ". Slå den til under Cloud-worker i ⚙, eller vælg en lokal model."); return; }
     if (x.off) { toast(x.off + ". Kun én Strata-model kan være på grafikkortet ad gangen."); return; }
     try {
       const j = await post("/api/settings", {changes: x.ch});
@@ -6915,7 +6960,7 @@ async function skyToggle(btn){
 }
 document.addEventListener("click", e => {
   const k = e.target.closest("#hpw button.sky"); if (k) { skyToggle(k); return; }
-  const b = e.target.closest("#hpw button.pw, #setstat button.sb"); if (b) { qpOpen(b.dataset.qp); return; }
+  const b = e.target.closest("#hpw button.pw, #setstat button.sb, #revs button, #setform button[data-qp]"); if (b) { qpOpen(b.dataset.qp); return; }
   if (e.target.id === "qpick") $("#qpick").classList.remove("on");
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape") $("#qpick").classList.remove("on"); });
@@ -6942,15 +6987,56 @@ const REVS = {test: ["Test reviewer", "Gennemgår nye og ændrede tests"], miles
 const REV_WHO = {off: "fra", calc: "beregnet", you: "dig"};
 function revBusy(planner){   // which line the review that runs now belongs to ("" = none)
   const t = planner && planner.kind === "review" ? planner.text : "";
-  return !/^review \(/.test(t) || / rapport\)?$/.test(t) ? "" : /fejlet test|går i ring/.test(t) ? "fail" : / test\)?$/.test(t) ? "test" : /karakter til/.test(t) ? "worker" : "milestone";
+  return !/^review \(/.test(t) || / rapport\)?$/.test(t) ? "" : /fejlet test|går i ring/.test(t) ? "fail" : / test\)?$/.test(t) ? "test" : /karakter til/.test(t) ? "worker" : /snydvagt/.test(t) ? "guard" : "milestone";
 }
 let revNow = "";
-function revsDraw(list){
+const revWho = r => REV_WHO[r.who] || PLN[r.who] || hcap(r.who);
+const revModel = r => r.model ? niceModel(r.model) : revWho(r);
+function revsDraw(list){   // a click opens the picker; a choice the run has not taken yet is shown in amber
   const html = (list || []).map(r => {
-    const [name, what] = REVS[r.key], who = REV_WHO[r.who] || PLN[r.who] || hcap(r.who);
-    return `<div class="${r.who === "off" ? "off" : r.key === revNow ? "on" : ""}" title="${esc(what + (r.model ? ": " + niceModel(r.model) : r.who === "off" ? " (slået fra)" : ""))}"><span>${name}</span><b>${esc(who)}</b></div>`;
+    const [name, what] = REVS[r.key], n = r.next, x = n || r, a = n ? "→ " : "";
+    const now = r.model ? ": " + niceModel(r.model) : r.who === "off" ? " (slået fra)" : "";
+    const tip = what + now + (n ? `. Fra næste opgave: ${revModel(n)}` : "") + ". Klik for at vælge";
+    return `<button type="button" data-qp="rev:${r.key}" class="${n ? "nx" : r.who === "off" ? "off" : r.key === revNow ? "on" : ""}" title="${esc(tip)}"><span>${name}</span>` +
+      `<b><span class="rp">${esc(a + revWho(x))}</span><span class="rm">${esc(a + revModel(x))}</span></b></button>`;
   }).join("");
   const el = $("#revs"); if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
+}
+// The choices for one reviewer: {g: heading} or {label, ch: settings to save, cur, note, m: model, off: why it cannot be chosen}.
+const REV_KEY = {test: "test_reviewer", milestone: "milestone_reviewer", fail: "fail_reviewer", worker: "worker_score", guard: "guard_judge"};
+const REV_ON = {test: "review_tests", milestone: "review_milestone", guard: "guard_auto"};   // jobs with an on/off setting of their own
+function revItems(role, st, o, run){
+  const items = [], cm = o.cloud_models || {}, key = REV_KEY[role], val = String(st[key] || ""), base = m => String(m || "").replace(/:latest$/, "");
+  const noSky = st.cloud ? st.cloud === "off" : !!(run && run.no_cloud), sw = REV_ON[role], on = sw ? {[sw]: "1"} : {};
+  const isOff = sw ? st[sw] === "0" : val === (role === "worker" ? "0" : "off");
+  const asks = !noSky || (st.planner || (run && run.planner)) !== "local" || (st.worker || (run && run.worker)) === "claude";
+  const why = who => !noSky || who === "local" || (who === "claude" && (role === "guard" || (role === "worker" && asks))) ? "" : "Skyen er slået fra";
+  const row = (who, label, ch, cur, note, m) => items.push({label, ch: {...on, ...ch}, cur: !isOff && cur, note, m: m || "", off: who ? why(who) : ""});
+  const tWho = st.test_reviewer || "deepseek", tDef = {claude: "sonnet", nvidia: (cm.nvidia || [])[0], gemini: "gemini-3.8-flash", local: "qwen4-35b-64k"};
+  const pick = (who, icon, name, m, note) => role === "test"
+    ? row(who, `${icon} ${name}`, {test_reviewer: who, [`test_review_${who}_model`]: m}, tWho === who && base(st[`test_review_${who}_model`] || tDef[who]) === base(m), note, m)
+    : row(who, `${icon} ${name}`, {[key]: role === "worker" && who === "claude" && m === "sonnet" ? "claude" : `${who}:${m}`},
+        base(val) === base(`${who}:${m}`) || (who === "claude" && m === "sonnet" && (val === "claude" || (role === "worker" && !val))), note, m);
+  items.push({g: role === "worker" ? "DeepSeek" : "Standard"});
+  if (role === "guard") row("", "🧠 Samme som planlæggeren", {guard_judge: ""}, !val, "Claude i reserve");
+  else row("deepseek", "☁ DeepSeek", role === "test" ? {test_reviewer: "deepseek", test_review_deepseek_model: ""} : {[key]: role === "worker" ? "deepseek" : ""},
+    role === "test" ? tWho === "deepseek" && !st.test_review_deepseek_model : val === "deepseek" || (!val && role !== "worker"), "følger modellen i ⚙", st.deepseek_model || "deepseek-flash");
+  items.push({g: "Claude (dit abonnement)"});
+  for (const [k, n, t] of [["opus", "Opus", "stærkest"], ["sonnet", "Sonnet", role === "worker" ? "standard" : ""], ["haiku", "Haiku", "hurtigst"]]) pick("claude", "🟠", "Claude · " + n, k, t);
+  for (const [k, n] of [["deepseek", "DeepSeek (altid denne model)"], ["nvidia", "NVIDIA (gratis)"], ["gemini", "Google Gemini (gratis kvote)"]]) {
+    if ((cm[k] || []).length) items.push({g: n});
+    for (const m of cm[k] || []) pick(k, "☁", niceModel(m), m);
+  }
+  const lm = role === "fail" ? [] : (o.ollama || []).filter(m => !/embed/i.test(m));
+  if (lm.length) items.push({g: "Lokal (koden bliver på pc'en)"});
+  for (const m of lm) pick("local", "🖥", niceModel(m), m, role === "guard" ? "kun et råd: du afgør" : "");
+  items.push({g: role === "guard" ? "Uden model" : "Slået fra"});
+  items.push({label: role === "guard" ? "👤 Spørg altid mig" : "🚫 Fra", ch: sw ? {[sw]: "0"} : {[key]: role === "worker" ? "0" : "off"}, cur: isOff, m: "", note: ""});
+  return items;
+}
+function revChoice(role, st){   // the saved choice in a few words, for ⚙
+  const x = revItems(role, st, setData.options || {}, lastRun).find(i => i.cur);
+  return x ? x.label.replace(/^\S+\s/, "") : String(st[REV_KEY[role]] || "").replace(/^\w+:/, "") || "Standard";
 }
 const infoList = (items, icon) => `<ul>${items.map((x, i) => `<li><i>${typeof icon === "function" ? icon(i) : icon}</i>${esc(x)}</li>`).join("")}</ul>`;
 const infoPart = (title, html) => html ? `<h3>${title}</h3>${html}` : "";
@@ -8288,7 +8374,7 @@ function todoTick(live){
 $("#jump").onclick = () => { if (pane === "live") { lfollow.think = lfollow.act = true; lscroll(); updJump(); return; }
   follow[pane] = true; const b = $("#p-"+pane); b.scrollTop = b.scrollHeight; updJump(); };
 // ---------------------------------------------------------------- ⚙ settings
-// kind: seg (buttons), dsh/ollama/deepseek (model list), int/num (stepper). "" = standard.
+// kind: seg (buttons), rev (picker for a reviewer, as in the header), dsh/ollama/deepseek (model list), int/num (stepper). "" = standard.
 const SET = [
   ["👥", "Hvem gør arbejdet"],
   ["planner", "🧠", "Planlægger", "seg", [["deepseek","DeepSeek"],["claude","Claude"],["nvidia","NVIDIA"],["gemini","Gemini"],["local","Lokal"]], "Laver milepæle og opgaver. Claude bruger dit abonnement (Claude Code), DeepSeek koster API-kredit, NVIDIA og Lokal er gratis, og Gemini har en gratis kvote. Mens et projekt kører, kan du også vælge planlægger i toppen."],
@@ -8314,13 +8400,17 @@ const SET = [
   ["review_tests", "🧪", "Review af tests", "seg", [["1","Til"],["0","Fra"]], "Tjekker, at testene faktisk tester noget. Vigtige fund om selve programmet sendes til workeren én gang; fund om test af dokumentation noteres kun. Standard: Til."],
   ["review_reports", "🔬", "Review af rapporter", "seg", [["1","Til"],["0","Fra"]], "Kun reverse engineering: tjekker, at rapporternes konklusioner passer til koden. Rapporten og de metoder, den nævner, sendes til modellen nedenfor, og vigtige fund sendes til workeren én gang. Virker kun, når programmet har kildekode (fx C# og Java), ikke for maskinkode. Ca. 1-3 cent pr. rapport hos DeepSeek. Standard: Fra, men til i nye reverse engineering-projekter, der må bruge skyen."],
   ["craft_anything", "🧰", "Craft Anything til workeren", "seg", [["1","Til"],["0","Fra"]], "Giver workeren læseværktøjer til færdige programmer (exe, dll, apk, arkiver), kun til filer i projektmappen. Koster ca. 4.300 tokens ekstra i hvert modelkald. Virker med dsh og Claude, ikke Hermes, og kræver, at Craft Anything er installeret. Standard: Fra, men til i nye reverse engineering-projekter."],
+  ["milestone_reviewer", "🔎", "Hvem gennemgår milepælen", "rev", "milestone", "Svarer en valgt model ikke, tager DeepSeek reviewet, undtagen når den valgte er lokal. Uden sky virker kun en lokal model. Gemmes med det samme. Standard: DeepSeek."],
+  ["fail_reviewer", "🧯", "Hvem hjælper, når en test fejler", "rev", "fail", "Ser på en fejlet test, eller når workeren går i ring, og giver den et tip. Den kører, mens workeren arbejder, så en lokal model kan ikke vælges. Gemmes med det samme. Standard: DeepSeek."],
   ["test_reviewer", "🧑‍⚖️", "Hvem laver test- og rapport-review", "seg", [["deepseek","DeepSeek"],["claude","Claude"],["nvidia","NVIDIA"],["gemini","Gemini"],["local","Lokal"]], "DeepSeek koster ca. en cent pr. review. Claude bruger af dit abonnement; er det brugt op, tager DeepSeek reviewet. NVIDIA og Geminis kvote er gratis, men kan være langsomme, nede eller brugt op; så tager DeepSeek reviewet. Lokal er gratis, og koden bliver på pc'en; det virker også uden sky. Standard: DeepSeek."],
+  ["test_review_deepseek_model", "🧑‍⚖️", "Test-review-model (DeepSeek)", "deepseek", null, "Kun når DeepSeek laver test-reviewet. Standard: samme model som under Planlægger-model (DeepSeek)."],
   ["test_review_claude_model", "🧑‍⚖️", "Test-review-model (Claude)", "seg", [["opus","Opus"],["sonnet","Sonnet"],["haiku","Haiku"]], "Kun når Claude laver test-reviewet. Opus er stærkest og bruger mest af abonnementet, Haiku mindst. Standard: Sonnet."],
   ["test_review_nvidia_model", "🧑‍⚖️", "Test-review-model (NVIDIA)", "nvm", null, "Kun når NVIDIA laver test-reviewet. Standard: Nemotron 3.5 Super."],
   ["test_review_gemini_model", "🧑‍⚖️", "Test-review-model (Gemini)", "gmm", null, "Kun når Gemini laver test-reviewet. Standard: Gemini 3.8 Flash."],
   ["test_review_local_model", "🧑‍⚖️", "Test-review-model (lokal)", "ollama", null, "Kun når en lokal model laver test-reviewet. Workerens egen model er hurtigst, for så skal der ikke skiftes model på grafikkortet. Standard: Qwen4 35B · 64k."],
   ["guard_auto", "🛡️", "Vagten afgør klare sager selv", "seg", [["1","Til"],["0","Fra"]], "Når snyd-vagten finder noget mistænkeligt, ser en dommer på det, og er den sikker, bliver ændringen godkendt eller sendt tilbage uden at vente på dig. Du bliver spurgt ved tvivl, noget alvorligt, eller når en test er slettet eller slået fra. Planlæggeren er dommer; er den lokal, er det Claude, og så sendes ændringen til skyen. Standard: Til."],
-  ["worker_score", "⭐", "Karakter til workeren", "seg", [["claude","Claude"],["deepseek","DeepSeek"],["0","Fra"]], "Efter hver milepæl får worker-modellen et kort review og 1-10. Claude bruger lidt af dit abonnement. Kan dommeren ikke svare, regnes karakteren ud fra tallene. Standard: Claude."],
+  ["guard_judge", "🛡️", "Hvem er dommer for vagten", "rev", "guard", "Bruges, når vagten må afgøre klare sager selv. Kan den valgte model ikke svare, spørges planlæggeren og så Claude. En lokal model giver kun et råd, og du afgør. Gemmes med det samme. Standard: samme som planlæggeren."],
+  ["worker_score", "⭐", "Karakter til workeren", "rev", "worker", "Efter hver milepæl får worker-modellen et kort review og 1-10. Claude bruger lidt af dit abonnement. Kan dommeren ikke svare, regnes karakteren ud fra tallene. Gemmes med det samme. Standard: Claude Sonnet."],
   ["worker_lessons", "🎓", "Lærte regler", "seg", [["1","Til"],["0","Fra"]], "Foreslår en regel til worker-modellen, når test-reviewet bliver ved med at sende dens opgaver tilbage for den samme slags fejl, eller når en svaghed går igen i dens karakterer. Du godkender den på fanen Orchestrator, og den følger modellen til alle projekter. Fra: ingen forslag, og reglerne bruges ikke i dette projekt. Kræver test-review eller karakter til workeren. Standard: Til."],
   ["worker_timeout_min", "⏱", "Worker-timeout (minutter)", "int", [5, 600, 15], "Standard: 150 (dsh) / 90 (Hermes)."],
   ["notify_hours", "🔔", "Push, hvis en opgave varer over (timer)", "num", [0, 48, 0.5], "Standard: 3. 0 = aldrig."],
@@ -8489,7 +8579,7 @@ async function loadStats(){
     if (rw && rw.ok) try { wScores = await rw.json(); } catch (e) {}
     if (!r.ok) return;
     statData = await r.json(); renderStats();
-    if (setLoaded) document.querySelectorAll(".mpick").forEach(el => { const k = el.dataset.pick, inp = $("#setform").querySelector(`[data-k="${k}"]`);
+    if (setLoaded) document.querySelectorAll(".mpick[data-pick]").forEach(el => { const k = el.dataset.pick, inp = $("#setform").querySelector(`[data-k="${k}"]`);
       el.innerHTML = pickHTML(k, el.dataset.kind, inp ? inp.value : ""); });
   } catch (e) {}
 }
@@ -9228,6 +9318,9 @@ function buildSettings(form){
       ctl = `<div class="step"><button type="button" data-step="-1">−</button><input data-k="${k}" inputmode="decimal" ` +
         `placeholder="standard" value="${esc(cur)}" data-min="${arg[0]}" data-max="${arg[1]}" data-inc="${arg[2]}">` +
         `<button type="button" data-step="1">+</button></div>`;
+    } else if (kind === "rev") {   // the same picker as in the header; saved at once
+      ctl = `<button type="button" class="mpick" data-qp="rev:${arg}"><div class="nm" style="flex:1">${esc(revChoice(arg, s))}</div><span class="ar">›</span></button>` +
+            `<input type="hidden" data-k="${k}" value="${esc(cur)}">`;
     } else {
       ctl = `<button type="button" class="mpick" data-pick="${k}" data-kind="${kind}">${pickHTML(k, kind, cur)}</button>` +
             `<input type="hidden" data-k="${k}" value="${esc(cur)}">` + (kind === "dsh" || kind === "ollama" ? `<div class="mwarm" data-w="${k}"></div>` : "");
@@ -9250,7 +9343,7 @@ function buildSettings(form){
     v = Math.max(min, Math.min(max, Math.round(v / inc) * inc));
     inp.value = String(+v.toFixed(2)); markSet();
   }));
-  f.querySelectorAll(".mpick").forEach(el => el.onclick = () => openPick(el));
+  f.querySelectorAll(".mpick[data-pick]").forEach(el => el.onclick = () => openPick(el));
   f.querySelectorAll("[data-k]").forEach(el => { el.addEventListener("input", markSet); el.addEventListener("change", markSet); });
   if (!$("#presets").childElementCount) buildPresets();
   markSet(); setStat(); updWarm();
@@ -9267,6 +9360,7 @@ function markSet(){
     if (v === "" || v == null) return "standard";
     const row = SET.find(r => r[0] === k);
     if (row && row[3] === "seg") { const o = row[4].find(x => x[0] === v); return o ? o[1] : v; }
+    if (row && row[3] === "rev") return revChoice(row[4], {...saved, [k]: v});
     if (row && /^(dsh|ollama|deepseek|cloudm|nvm)$/.test(row[3])) return mDisp(v);
     return v;
   };
