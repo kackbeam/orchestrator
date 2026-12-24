@@ -919,7 +919,9 @@ def running_task(orch):
     """Id of the task the project works on right now, or None."""
     if not project_running(orch.parent):
         return None
-    ids = [t.get("id") for m in read_plan(orch).get("milestones") or [] for t in m.get("tasks") or [] if t.get("in_progress")]
+    # a skipped task can keep its in_progress mark: a finished task is never the running one
+    ids = [t.get("id") for m in read_plan(orch).get("milestones") or [] for t in m.get("tasks") or []
+           if t.get("in_progress") and t.get("status") not in ("done", "failed", "skipped")]
     return ids[-1] if ids else None
 
 
@@ -6801,7 +6803,7 @@ function render(s){
   pb.classList.toggle("go", canStart);
   pb.dataset.start = canStart ? "1" : "";
   pb.disabled = starting || (!s.running && !canStart && !s.pause_pending && !sp.mode);
-  const wt = (s.tips || []).filter(t => !t.seen).length;
+  const wt = (s.tips || []).filter(t => !t.seen && !t.task_done).length;   // a finished task never gets its tip
   lesBadge(s.lessons);
   $("#tipb").innerHTML = "📝 Tip" + (wt ? `<span class="bd">${wt}</span>` : "");
   const ww = (s.wishes || []).filter(x => x.status === "waiting").length;

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The number on 📝 Tip no longer hangs.** It counted messages for tasks that were finished or skipped, which the
+  worker never gets. A message sent between two tasks could also land on an old skipped task; now the next task gets it.
 - **The dsh worker is told more firmly to use subagents.** It must send a helper first when it would otherwise read more than
   about 8 files, or a very long file or log, to understand something. A helper may never run the task's test: one attempt had
   helpers run an 8-minute test four times.
