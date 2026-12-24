@@ -126,6 +126,7 @@ hvor du slap.
 | ⭐ **Worker-karakter** | Efter hver milepæl får worker-modellen et kort review og en karakter fra 1 til 10, vist på Plan-fanen med tallene bag, i spørgsmålet når milepælen er færdig, og under ⚙ (modeller i praksis) med hver milepæls karakter og review i en liste, der kan foldes ud. Claude bedømmer som standard (`ORCH_WORKER_SCORE`, eller under ⚙); et projekt, der kun kører lokalt, får en karakter regnet ud fra tallene. Dommeren ser hele workerens resumé og får at vide, når ingen har reviewet arbejdet; karakterer uden review holdes adskilt fra dem med i gennemsnittet, og en beregnet karakter tæller kun for en model, ingen dommer har bedømt. Modellens gennemsnit på tværs af alle projekter vises ved den i worker-listerne. Fanen **⭐ Reviews** viser hver models karakterer med hvert review på tværs af alle projekter, nyeste først, filtreret efter model, projekt eller karakterer under 6. |
 | 🎓 **Lærte regler** | Når test-reviewet, eller rapport-reviewet i reverse engineering-projekter, bliver ved med at sende worker-modellens opgaver tilbage for den samme slags fejl (mindst tre opgaver fra to milepæle), eller den samme svaghed går igen i modellens review i mindst to milepæle, foreslås en kort regel mod det. En regel må skærpe en af workerens faste regler, men aldrig lempe en; en regel, der nævner en fil, et navn, en milepæl eller et af projektets egne udtryk, eller bruger et eksempel fra et projekt, afvises. En regel kan begrænses til opgaver om reverse engineering eller firmware. Reglen bruges først, når du godkender den under 🎓 Lærte regler på Orchestrator-fanen, og følger så modellen i alle projekter, uanset kontekststørrelse eller placering (Ollama, Strata eller skyen). En regel fra test-reviewene viser, hvor mange opgaver der blev sendt tilbage før og efter den; den anden slags viser modellens gennemsnitskarakter før og efter, kun blandt milepæle af samme slags (med eller uden review). Slås fra under ⚙ → Kontrol; modeltesten bruger dem aldrig. |
 | 📱 **Webside til telefonen** | Log, live-visning af modellen, plan, svar på spørgsmål, pause og indstillinger. Stryg til siden på telefonen for at skifte fane (til venstre = næste, til højre = forrige). Vigtige beskeder (fejl, budget, at modellen går i ring, lange opgaver) vises stort i bunden i 12 timer; tryk for at skjule. |
+| 👾 **Crew** | Tre figurer – BitCruncher, J-Rod og Boo – spiller workerens subagenter, i bunden og i loggen (`agent-1/J-Rod`). Hver samler løste opgaver, tokens og andre tal på tværs af alle projekter, stiger i level med en titel og optjener badges; fanen **👾 Crew** viser hver profil. Kun for sjov: intet ændrer, hvad en subagent gør, eller hvad den får at vide. |
 | 🔔 **Push-beskeder** | Besked via ntfy, når den stopper, spørger om noget eller sidder fast. |
 | 🗂️ **Flere projekter** | Én fælles webside til alle projekter. Start og pause fra telefonen. |
 | 🔍 **Review og vis** | Er et projekt ændret uden om orkestratoren siden sidste kørsel (commits eller filer), er **Vis** og **Start** låst i projektlisten. »Review og vis« lader planlæggeren sammenligne de åbne opgaver og milepælene med ændringerne, og derefter kan projektet startes. Du kan give rettelserne videre til workeren med ét tryk; planen selv ændres ikke. |
@@ -344,6 +345,7 @@ viser alle projekter.
   [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#plan).
 - **Orchestrator:** workerens faste regler som de står, dine egne ekstra regler (gemmes med indstillingerne og føjes til hver worker-prompt fra næste forsøg), de lærte regler pr. worker-model (et forslag venter, til du godkender det med **✔ Brug**; du kan rette eller afvise det), billed- og videomodellen til alle projekter (**👁 Billeder og video**), worker-timeout, dagsbudget for DeepSeek, milepæls-, test- og rapport-review til/fra, højst antal ☁-opgaver pr. milepæl, cloud-worker (Til / Fra / Kun sky), worker-tænkning, hvornår Claude tager over som worker efter fejlede forsøg, en cloud-modelpulje, som orchestratoren vælger model fra pr. cloud-opgave, og prompten, som hvert worker-forsøg fik.
 - **Dokumentation:** et filtræ over projektets og orchestratorens Markdown-dokumentation og wiki-kopier med en læsevisning til hver fil (se [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#dokumentation)).
+- **👾 Crew:** profiler for de tre figurer, der spiller workerens subagenter – BitCruncher, J-Rod og Boo – med level, titel, tal og badges på tværs af alle projekter. Kun for sjov: intet ændrer, hvad en subagent gør, eller hvad den får at vide (se [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#crew)).
 - **⚙ Indstillinger:** cloud-worker, planlægger (DeepSeek, Claude, NVIDIA, Gemini eller lokal), Claude-model til planlæggeren, worker (dsh, Hermes eller Claude med Opus eller Haiku), modeller, planlæggerens og workerens tænkeniveau, reviews, karakteren til workeren, timeouts og dagsbudget. Planlæggeren og
   workeren kan også vælges med de to knapper øverst, mens et projekt kører, og med de tre knapper
   øverst på ⚙ (planlægger, worker og sky), som åbner samme vælger; ugemte ændringer i formularen
@@ -367,10 +369,11 @@ viser alle projekter.
   i `.orch/RUN.json` stadig er den orchestrator, der skrev filen (dens starttid), så et pid,
   Windows har givet til et andet program efter en kørsel, hverken vises som "kører" eller
   bliver dræbt. `RUN.json` fjernes, når kørslen slutter.
-- **Subagenter i bunden:** mens workerens subagenter arbejder, står op til tre små
-  pixel-figurer i bunden – BitCruncher, J-Rod og Boo – én pr. subagent. Hver siger, hvad den
-  laver, og et tryk viser dens opgave. De forsvinder, når forsøget slutter. I loggen har
-  subagentens rækker den samme figur.
+- **Subagenter i bunden:** mens workerens subagenter arbejder, står op til tre figurer i
+  bunden – BitCruncher, J-Rod og Boo – én pr. subagent. Hver siger, hvad den
+  laver, og et tryk åbner dens profil på fanen **👾 Crew**. De forsvinder, når forsøget slutter.
+  I loggen har subagentens rækker den samme figur, og figurens navn står efter subagentens
+  (`agent-1/J-Rod`).
 
 Siden følger med, mens modellen arbejder, og opdaterer sig selv, når `webview.py` ændres.
 Den er bygget til telefonen først, men fungerer også på en stor skærm. På en bred skærm står
@@ -643,6 +646,7 @@ tager Google penge for kaldene; se forbruget i Google AI Studio.
 | `report_review.py` | Review af analyserapporterne i reverse engineering-projekter: sammenligner konklusionerne med de metoder, de nævner. |
 | `craft_proxy.py` | Filter mellem workeren og Craft Anything: kun læseværktøjer, kun filer i projektmappen. |
 | `scout.py` | Hjælperen, som orchestratoren sender ud før en stor opgave: hvornår den bruges, hvad den bliver bedt om, og dens tidsgrænse. |
+| `crew.py` | De tre figurer, der spiller workerens subagenter – BitCruncher, J-Rod og Boo – med deres profiler, levels, titler og badges, og deres fælles tal i `crew.json` (ikke i git). Kun for sjov. |
 | `attempt_notes.py` | Overleveringen til en opgaves næste forsøg: hvad det forrige forsøg rettede, læste, kørte og skrev, læst ud fra dets log. |
 | `amiga.py` | Amiga-disketter og -programmer til reverse engineering: læser filer fra et .adf-diskbillede og skriver Amiga-programmer om til ELF til Ghidra. |
 | `webview.py` | Websiden (ét Python-modul med HTML, CSS og JS indbygget). |

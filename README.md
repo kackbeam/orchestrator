@@ -128,6 +128,7 @@ left off.
 | ⭐ **Worker score** | After each milestone the worker model gets a short review and a 1–10 score, shown in the Plan tab with the counted facts behind it, in the question when the milestone is done, and under ⚙ (models in practice) with each milestone's score and review in a foldable list. Claude grades it by default (`ORCH_WORKER_SCORE`, or under ⚙); a project that keeps everything local gets a score calculated from the numbers. The judge sees the worker's whole summary and is told when nobody reviewed the work; scores from unreviewed milestones are kept apart from reviewed ones in the average, and a calculated score only counts for a model no judge has graded. The model's average across all projects is shown next to it in the worker lists. The **⭐ Reviews** tab lists every model's scores with every review across all projects, newest first, filtered by model, project or scores under 6. |
 | 🎓 **Learned rules** | When the test review, or the report review in reverse engineering projects, keeps sending the worker model's tasks back for the same kind of fault (at least three tasks from two milestones), or the same weakness shows up in the model's review in at least two milestones, a short rule against it is suggested. A rule may sharpen one of the worker's fixed rules, but never loosen one; a rule that names a file, an identifier, a milestone or a project's own term, or uses an example from a project, is refused. A rule can be limited to reverse engineering or firmware tasks. A rule is only used after you approve it under 🎓 Lærte regler on the Orchestrator tab, then follows the model into every project, regardless of context size or where it runs (Ollama, Strata or cloud). A rule from the test reviews shows how many tasks were sent back before and after it; the other kind shows the model's average score before and after, comparing only milestones of the same kind (with or without a review). Turned off under ⚙ → Kontrol; the model test never uses them. |
 | 📱 **Phone web view** | Log, live view of the model, plan, answering questions, pause and settings. Swipe sideways on the phone to switch tab (left = next, right = previous). Important messages (errors, budget, going in circles, long tasks) are shown large in the bottom bar for 12 hours; tap to hide. |
+| 👾 **Crew** | Three characters – BitCruncher, J-Rod and Boo – play the worker's subagents, in the bottom bar and in the log (`agent-1/J-Rod`). Each collects solved tasks, tokens and other numbers across all projects, rises in level with a title and earns badges; the **👾 Crew** tab shows each profile. Only for fun: nothing changes what a subagent does or is told. |
 | 🔔 **Push notifications** | Notification via ntfy when it stops, asks something or gets stuck. |
 | 🗂️ **Multiple projects** | One shared web page for all projects. Start and pause from the phone. |
 | 🔍 **Review and show** | If a project was changed outside the orchestrator since its last run (commits or files), **Vis** (show) and **Start** are locked in the project list. "Review og vis" has the planner compare the open tasks and the milestones with those changes, and then the project can be started. You can pass the corrections on to the worker with one tap; the plan itself is not changed. |
@@ -350,6 +351,7 @@ running and shows all projects. The interface is in Danish.
   [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#plan).
 - **Orchestrator:** the worker's fixed rules as they are written, your own extra rules (saved with the settings and added to every worker prompt from the next attempt), the learned rules per worker model (a suggested rule waits until you approve it with **✔ Brug**; you can edit or reject it), the image and video model for all projects (**👁 Billeder og video**), the worker timeout, daily DeepSeek budget, milestone, test and report review on/off, max ☁ tasks per milestone, the cloud worker (on / off / cloud only), the worker thinking level, when Claude takes over as worker after failed attempts, a cloud model pool the orchestrator picks from per cloud task, and the prompt each worker attempt got.
 - **Dokumentation:** a file tree of the project's and the orchestrator's Markdown documentation and wiki copies, with a reader for each file (see [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#dokumentation)).
+- **👾 Crew:** profiles for the three characters that play the worker's subagents – BitCruncher, J-Rod and Boo – with level, title, numbers and badges shared across all projects. Only for fun: nothing changes what a subagent does or is told (see [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#crew)).
 - **⚙ Settings:** cloud worker, planner (DeepSeek, Claude, NVIDIA, Gemini or local), Claude model for the planner, worker (dsh, Hermes or Claude with Opus or Haiku), models, the planner and worker thinking levels, reviews, the worker score, timeouts and daily budget. The planner and
   the worker can also be chosen with the two pills at the top while a project runs, and with the
   three buttons at the top of ⚙ (planner, worker and cloud), which open the same picker; unsaved
@@ -374,10 +376,11 @@ running and shows all projects. The interface is in Danish.
   process in `.orch/RUN.json` is still the orchestrator that wrote the file (its start time),
   so a pid Windows gave to another program after a run is neither shown as running nor
   killed. `RUN.json` is removed when the run ends.
-- **Subagents in the footer:** while the worker's subagents work, up to three small pixel
-  characters stand in the bottom bar – BitCruncher, J-Rod and Boo – one for each subagent. Each
-  says what it is doing, and a tap shows its task. They disappear when the attempt ends. In the
-  log, the subagent's rows carry the same character.
+- **Subagents in the footer:** while the worker's subagents work, up to three characters
+  stand in the bottom bar – BitCruncher, J-Rod and Boo – one for each subagent. Each
+  says what it is doing, and a tap opens its profile on the **👾 Crew** tab. They disappear when
+  the attempt ends. In the log, the subagent's rows carry the same character, and the
+  character's name is written after the subagent's (`agent-1/J-Rod`).
 
 The page follows along while the model works, and reloads itself when `webview.py` changes.
 It is built phone-first but also works on a big screen. On a wide screen all tabs share one
@@ -651,6 +654,7 @@ key's project, Google charges for the calls; see the usage page in Google AI Stu
 | `report_review.py` | Review of the analysis reports in reverse engineering projects: compares the conclusions with the methods they name. |
 | `craft_proxy.py` | Filter between the worker and Craft Anything: only reading tools, only files in the project folder. |
 | `scout.py` | The helper the orchestrator sends out before a big task: when it is used, what it is asked, and its time limit. |
+| `crew.py` | The three characters that play the worker's subagents – BitCruncher, J-Rod and Boo – with their profiles, levels, titles and badges, and their shared numbers in `crew.json` (not in git). Only for fun. |
 | `attempt_notes.py` | The handover to a task's next attempt: what the previous attempt changed, read, ran and wrote, read from its log. |
 | `amiga.py` | Amiga disks and programs for reverse engineering: reads files from an .adf disk image and rewrites Amiga programs as ELF for Ghidra. |
 | `webview.py` | The web view (one Python module with HTML, CSS and JS built in). |
