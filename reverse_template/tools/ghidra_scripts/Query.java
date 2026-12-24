@@ -19,9 +19,30 @@ public class Query extends GhidraScript {
     public void run() throws Exception {
         String text = Files.readString(Path.of(getScriptArgs()[0]), StandardCharsets.UTF_8);
         JsonObject request = JsonParser.parseString(text).getAsJsonObject();
-        String result = request.get("action").getAsString().equals("facts")
-            ? new Gson().toJson(facts()) : decompile(request.getAsJsonArray("addresses"));
+        boolean all = request.get("action").getAsString().equals("facts");
+        String result = all ? new Gson().toJson(facts()) : decompile(request.getAsJsonArray("addresses"));
+        if (all) decompileAll(Path.of(request.get("code").getAsString()), request.get("code_seconds").getAsLong());
         Files.writeString(Path.of(request.get("out").getAsString()), result, StandardCharsets.UTF_8);
+    }
+
+    /** The code of every function, one JSON line for each. Stops when the time is up: the rest is decompiled when asked for. */
+    private void decompileAll(Path file, long seconds) throws Exception {
+        long end = System.currentTimeMillis() + seconds * 1000;
+        Gson gson = new Gson();
+        DecompInterface decompiler = new DecompInterface();
+        decompiler.openProgram(currentProgram);
+        try (java.io.BufferedWriter out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+            for (Function f : currentProgram.getListing().getFunctions(true)) {
+                monitor.checkCancelled();
+                if (System.currentTimeMillis() > end) break;
+                DecompileResults r = decompiler.decompileFunction(f, 30, monitor);
+                if (!r.decompileCompleted()) continue;
+                out.write(gson.toJson(List.of(key(f.getEntryPoint()), r.getDecompiledFunction().getC())));
+                out.write('\n');
+            }
+        } finally {
+            decompiler.dispose();
+        }
     }
 
     private String key(Address a) {

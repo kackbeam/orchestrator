@@ -5,16 +5,20 @@
   python tools/ghidra.py strings [TEXT]               list strings and the functions using them
   python tools/ghidra.py search TEXT                  find text as raw bytes, also what `strings` misses
   python tools/ghidra.py info ADDRESS                 calls, callers, strings and constants
-  python tools/ghidra.py decompile ADDRESS [ADDRESS]  C-like code, also saved in work/out/
+  python tools/ghidra.py decompile ADDRESS [ADDRESS]  C-like code
+
+`import` also saves the code of every function in work/code/PROGRAM/0xADDRESS.c, with the facts about it at the top, and the
+lists _functions.txt and _strings.txt. They can be searched and read without this script.
 
 A project with several programs: add --program NAME after the command (default: the first one).
-Only `import` and `decompile` start Ghidra; the rest read work/facts.json. The program is never run.
+Only `import` starts Ghidra, and `decompile` for a function without saved code. The program is never run.
 """
 import argparse
 import json
 import msvcrt
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import time
@@ -22,6 +26,8 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORK = ROOT / "work"
 MAX_LINES = 300
+CODE_SECONDS = 1200     # for the code of all functions in one program; what is left is decompiled when asked for
+MAX_FACTS = 60          # of each kind at the top of a function's file; `info` shows them all
 PROGRAM = ""    # from --program; empty = the first program
 
 
@@ -41,6 +47,10 @@ def target():
 def facts_file():
     name = target().name
     return WORK / ("facts.json" if name == programs()[0] else f"facts-{name}.json")
+
+
+def code_dir():
+    return WORK / "code" / target().name
 
 
 def find_ghidra():
@@ -124,19 +134,56 @@ def show(lines):
 def cmd_import():
     # A program from an Amiga (amiga.py): Ghidra would guess ColdFire, a later processor with other instructions.
     processor = ["-processor", "68000:BE:32:default"] if b".amiga_hw" in target().read_bytes() else []
-    run_ghidra(["-import", str(target()), "-overwrite", *processor, "-analysisTimeoutPerFile", "2400"], {"action": "facts", "out": str(facts_file())})
+    code = WORK / f"code-{target().name}.jsonl"
+    run_ghidra(["-import", str(target()), "-overwrite", *processor, "-analysisTimeoutPerFile", "2400"],
+               {"action": "facts", "out": str(facts_file()), "code": str(code), "code_seconds": CODE_SECONDS})
     data = facts()
+    save_code(code, data)
     print(f"{len(data['functions'])} functions, {len(data['strings'])} strings, {data['language']}")
 
 
+def save_code(raw, data):
+    """One file for each function: the values a report may use as evidence, and the code. A helper that can only read and
+    search needs no more than this folder."""
+    folder, functions, callers = code_dir(), data["functions"], {}
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    for a, f in functions.items():
+        for c in f["calls"]:
+            callers.setdefault(c, []).append(a)
+    with open(raw, encoding="utf-8") as lines:
+        for line in lines:
+            a, code = json.loads(line)
+            f = functions.get(a)
+            if not f:
+                continue
+            head = [f"// function 0x{a} {f['name']}"]
+            for label, values in (("callers", ["0x" + c for c in callers.get(a, [])]), ("calls", ["0x" + c for c in f["calls"]]),
+                                  ("import", f["imports"]), ("string", f["strings"]), ("constant", f["constants"])):
+                if values:
+                    more = f" ... {len(values) - MAX_FACTS} more, see info" if len(values) > MAX_FACTS else ""
+                    head.append(f"// {label}: {json.dumps(values[:MAX_FACTS], ensure_ascii=False)}{more}")
+            (folder / f"0x{a}.c").write_text("\n".join(head) + "\n" + code.replace("\r\n", "\n").strip("\n") + "\n", encoding="utf-8")
+    raw.unlink()
+    (folder / "_functions.txt").write_text("\n".join(function_rows(data)) + "\n", encoding="utf-8")
+    (folder / "_strings.txt").write_text("\n".join(r for _, r in string_rows(data)) + "\n", encoding="utf-8")
+
+
+def function_rows(data):
+    return [f"0x{a} {f['size']:>6} {f['name']}  {', '.join(f['imports'][:6])}" for a, f in data["functions"].items()]
+
+
+def string_rows(data):
+    return [(s["text"], f"0x{s['address']} {s['text']!r}  used by: {', '.join('0x' + u for u in s['used_by']) or '-'}")
+            for s in data["strings"]]
+
+
 def cmd_functions(text):
-    rows = [f"0x{a} {f['size']:>6} {f['name']}  {', '.join(f['imports'][:6])}" for a, f in facts()["functions"].items()]
-    show([r for r in rows if text.lower() in r.lower()])
+    show([r for r in function_rows(facts()) if text.lower() in r.lower()])
 
 
 def cmd_strings(text):
-    show([f"0x{s['address']} {s['text']!r}  used by: {', '.join('0x' + u for u in s['used_by']) or '-'}"
-          for s in facts()["strings"] if text.lower() in s["text"].lower()])
+    show([r for s, r in string_rows(facts()) if text.lower() in s.lower()])
 
 
 def cmd_search(text):
@@ -163,6 +210,11 @@ def cmd_info(address):
 
 def cmd_decompile(addresses):
     keys = [normalize(a) for a in addresses]
+    saved = [code_dir() / f"0x{k}.c" for k in keys]
+    if all(p.is_file() for p in saved):
+        show("\n".join(p.read_text(encoding="utf-8") for p in saved).splitlines())
+        print(f"// from: {', '.join(p.relative_to(ROOT).as_posix() for p in saved)}")
+        return
     prefix = "" if target().name == programs()[0] else target().name + "-"
     out = WORK / "out" / (prefix + "-".join(keys[:4]) + ".c")
     out.parent.mkdir(exist_ok=True)

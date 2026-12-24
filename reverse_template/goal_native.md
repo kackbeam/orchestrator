@@ -3,7 +3,10 @@ Værktøjer (virker i workerens sandkasse; Ghidra har allerede analyseret progra
 - python tools\ghidra.py strings [tekst]: tekster, og hvilke funktioner der bruger dem
 - python tools\ghidra.py search <tekst>: rå søgning i filen; finder også tekster, som "strings" overser
 - python tools\ghidra.py info <adresse>: kald, kaldere, tekster og konstanter for én funktion
-- python tools\ghidra.py decompile <adresse> [flere]: C-lignende kode (tager op til et minut)
+- python tools\ghidra.py decompile <adresse> [flere]: C-lignende kode
+- work\code\<program>\0x<adresse>.c: den samme kode for hver funktion, med kaldere, kald, tekster og konstanter øverst.
+  _functions.txt og _strings.txt i samme mappe er listerne over funktioner og tekster. Søg her med grep, når du leder på
+  tværs af funktioner. En hjælper (subagent) kan ikke køre ghidra.py, men kan søge og læse i mappen: nævn stien i dens "prompt".
 - work\rea-overview.txt: REA's overblik over programmet, hvis filen findes. REA selv kan ikke køre i sandkassen.
 
 JSON-format for rapporter:

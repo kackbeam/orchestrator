@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Reverse engineering of machine code is faster, and helpers can take part.** Ghidra was started again for every look at a
+  function (7-10 seconds), though nearly all of that was the start. The code of all functions is now saved when the project is made,
+  one file for each in `work\code`, with the function's callers, calls, strings and constants at the top. A look takes 0.1 second,
+  and a subagent, which can only read and search, can now search the whole program. Only in new projects.
+- **The worker sees the rules of a reverse engineering project.** It only got the first 600 characters of the goal, so the rules
+  (never start the program, stay away from copy protection) and the report format were cut off: in one project 17 of 25 attempts did
+  not have the first rule. They now have their own part in the prompt, also in existing projects.
+- **"Only the local model" keeps a reverse engineering project local.** The cheat guard could ask Claude about a change it found
+  suspicious. In such a new project it now asks you instead.
+- **REA can no longer hold up a new reverse engineering project.** Its limit of 5 minutes stopped the `.cmd` file but not the
+  program behind it, and then waited for that. Now everything it started is stopped, also when the project cannot be made.
+- **Craft Anything is off in new Amiga projects.** It cannot read the Amiga's processor, but its tools took about 4,300 tokens of every
+  model call. In an existing Amiga project you can turn it off under ⚙ → Kontrol.
 - **The crew has a page of its own (👾 Crew).** BitCruncher, J-Rod and Boo each have a profile: a big picture, a made-up story,
   a level with a title, badges, and numbers from their real work: tasks solved and failed, files opened, tokens, the fastest task
   and how often they were caught wanting to do more than read and search. J-Rod is now 👽, also in the log, and his tinfoil hat grows

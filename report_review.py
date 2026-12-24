@@ -48,6 +48,18 @@ def target_mode(proj):
         return ""
 
 
+RULES_FROM, RULES_TO = "Projektet er sat op og klar.", "\nPlan: Første milepæl"     # in reverse_template/goal.md
+
+
+def split_goal(proj, goal):
+    """(what the project is about, its tools, rules and report format). The worker's prompt only has room for the start of
+    a goal, so in a reverse engineering project the rules come on their own: they were cut off, and the worker had to find
+    the format in the test. The rules are "" in other projects, and when the user has rewritten the goal."""
+    start = goal.find(RULES_FROM) if target_mode(proj) else -1
+    end = goal.find(RULES_TO, start)
+    return (goal[:start].strip(), goal[start:end].strip()) if 0 <= start < end else (goal, "")
+
+
 def machine_code(proj):
     """A program without source code: its reports cannot be reviewed here."""
     return target_mode(proj) not in ("", "source")

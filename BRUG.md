@@ -495,7 +495,8 @@ NVIDIA nede, tager DeepSeek reviewet. Det er almindelige API-kald, så reviewet 
 - **Craft Anything til workeren:** Er Craft Anything installeret, kan workeren (dsh eller Claude, ikke Hermes) få 13
   værktøjer til at læse færdige programmer (exe, dll, apk, arkiver). De kan kun læse, og kun filer i projektmappen.
   De koster ca. 4.300 tokens ekstra i hvert modelkald. Slås til under ⚙ → Kontrol → Craft Anything til workeren
-  (`ORCH_CRAFT_ANYTHING=1`). Det er til i nye reverse engineering-projekter og fra i alle andre.
+  (`ORCH_CRAFT_ANYTHING=1`). Det er til i nye reverse engineering-projekter, dog ikke
+  til Amiga-programmer, som det ikke kan læse, og fra i alle andre.
 - **Milepæls-review:** Når milepælens sidste opgave er bestået, gennemgås hele milepælens diff.
   Fundene vises før "Planlæg næste?", står i `.orch\logs\review-M<n>.md`, kommer med i
   dokumentationen, og planlæggeren får de vigtige med, så næste milepæl starter med at rette dem.

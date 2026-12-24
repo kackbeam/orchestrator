@@ -1,10 +1,11 @@
 """Reverse engineering: file types, tool downloads, the report check and the page's API."""
-import base64, importlib.util, io, json, struct, subprocess, sys, tempfile, unittest, zipfile
+import base64, importlib.util, io, json, os, struct, subprocess, sys, tempfile, threading, time, unittest, zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import report_review
 import reverse
 import webview
 
@@ -132,7 +133,7 @@ class SeveralTest(unittest.TestCase):
         f.write_bytes(data)
         return f
 
-    def create(self, files):
+    def create(self, files, **kw):
         def fake_run(cmd, **kw):        # Ghidra's import, which writes the facts of one program; else the real command
             if "import" not in cmd:
                 return real_run(cmd, **kw) if cmd[0] == "git" else self.init(cmd)
@@ -149,7 +150,10 @@ class SeveralTest(unittest.TestCase):
         real_run = reverse.run
         with mock.patch.object(reverse, "run", fake_run), mock.patch.object(reverse, "decompile", fake_decompile), \
                 mock.patch.object(reverse, "need"), mock.patch.object(reverse, "rea_overview"):
-            return reverse.create(files, "what?", dest_root=self.dir / "out", step=lambda t: None)
+            return reverse.create(files, "what?", dest_root=self.dir / "out", step=lambda t: None, **kw)
+
+    def settings(self, dest):
+        return json.loads((dest / ".orch/settings.json").read_text(encoding="utf-8"))
 
     def init(self, cmd):
         (Path(cmd[3]) / ".orch").mkdir()
@@ -198,6 +202,29 @@ class SeveralTest(unittest.TestCase):
         self.assertEqual((dest / "target/big.elf").read_bytes()[:4], b"\x7fELF")
         self.assertEqual((dest / "work/unpacked-1-amiga/disk/x.cel").read_bytes(), b"pic")
         self.assertIn("COLOR00", (dest / "goal.md").read_text(encoding="utf-8"))
+        self.assertEqual(self.settings(dest)["craft_anything"], "0")        # it cannot read this processor's code
+
+    def test_local_only_asks_nobody_in_the_cloud(self):
+        """The cheat guard would else ask Claude about a change, also with a local planner."""
+        dest = self.create([self.file("a.exe", pe())], local=True, planner="claude", worker="claude:haiku")
+        s = self.settings(dest)
+        self.assertEqual({k: s[k] for k in ("planner", "worker", "cloud", "claude_escalate", "guard_auto", "craft_anything")},
+                         {"planner": "local", "worker": "dsh", "cloud": "off", "claude_escalate": "0", "guard_auto": "0", "craft_anything": "1"})
+        self.assertEqual({k: s[k] for k in ("review_milestone", "review_tests", "review_reports")}, dict.fromkeys(("review_milestone", "review_tests", "review_reports"), "0"))
+
+    def test_the_worker_gets_the_rules_of_the_goal(self):
+        for name, data, own in (("a.exe", pe(), "ghidra.py"), ("b.exe", pe(clr=1), "work\\source")):
+            dest = self.create([self.file(name, data)])
+            goal, rules = report_review.split_goal(dest, (dest / "goal.md").read_text(encoding="utf-8"))
+            self.assertTrue(goal.endswith("Brugerens spørgsmål: what?"), goal)
+            for text in (own, "ALDRIG startes", '{"claims"', "kopibeskyttelse", "check_report.py"):
+                self.assertIn(text, rules)
+            self.assertNotIn("Overblik:", rules)
+            self.assertNotIn("Plan:", rules)
+        self.assertEqual(report_review.split_goal(dest, "My own goal"), ("My own goal", ""))
+        (dest / "tests/target.json").unlink()                               # not a reverse engineering project
+        text = (dest / "goal.md").read_text(encoding="utf-8")
+        self.assertEqual(report_review.split_goal(dest, text), (text, ""))
 
     def test_amiga_problems(self):
         from test_amiga import disk
@@ -227,6 +254,109 @@ class SeveralTest(unittest.TestCase):
         with self.assertRaisesRegex(reverse.Problem, "a.exe.*b.dll"):
             self.create([self.file("a.exe", pe()), self.file("b.dll", pe(clr=1))])
         self.assertFalse((self.dir / "out").exists())
+
+
+class RunTest(unittest.TestCase):
+    """A command that starts another program: at the timeout both must stop."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        (self.dir / "child.py").write_text("import time\nfor _ in range(200):\n    open('alive', 'a').write('x')\n    time.sleep(0.1)\n")
+        (self.dir / "tool.cmd").write_text(f'@"{sys.executable}" child.py\n')
+
+    def stopped(self, **kw):
+        with self.assertRaises(subprocess.TimeoutExpired):
+            reverse.run([self.dir / "tool.cmd"], cwd=self.dir, **kw)
+        lived = (self.dir / "alive").stat().st_size
+        self.assertLess(lived, 150)         # did not wait for the child to end by itself (200)
+        time.sleep(0.5)
+        self.assertEqual((self.dir / "alive").stat().st_size, lived)
+
+    def test_timeout_stops_the_child_too(self):
+        self.stopped(timeout=2)
+
+    def test_cancel_stops_the_child_too(self):
+        cancel = threading.Event()
+        def when_started():
+            while not (self.dir / "alive").exists():
+                time.sleep(0.05)
+            cancel.set()
+        threading.Thread(target=when_started, daemon=True).start()
+        self.stopped(timeout=60, cancel=cancel)
+
+    def test_output_and_exit_code(self):
+        r = reverse.run([sys.executable, "-c", "import sys; print('æ\\nb'); print('no', file=sys.stderr); sys.exit(3)"], timeout=60,
+                        env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (3, "æ\nb\n", "no\n"))
+
+    def test_an_error_stops_the_extra_overview(self):
+        """REA works in the folder that is deleted after an error."""
+        seen = []
+        def overview(program, kind, out, cancel):
+            seen.append(cancel.wait(10))
+        (self.dir / "a.exe").write_bytes(pe())
+        with mock.patch.object(reverse, "rea_overview", overview), mock.patch.object(reverse, "need", side_effect=reverse.Problem("no Ghidra")):
+            with self.assertRaisesRegex(reverse.Problem, "no Ghidra"):
+                reverse.create([self.dir / "a.exe"], "what?", dest_root=self.dir / "out", step=lambda t: None)
+        self.assertEqual(seen, [True])
+        self.assertFalse((self.dir / "out").exists())
+
+
+class GhidraToolTest(unittest.TestCase):
+    """The saved code of a program (tools/ghidra.py). Ghidra itself is replaced."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name).resolve()
+        spec = importlib.util.spec_from_file_location("ghidra_tool", reverse.TEMPLATE / "tools/ghidra.py")
+        self.g = importlib.util.module_from_spec(spec)
+        with mock.patch.object(sys, "dont_write_bytecode", True):
+            spec.loader.exec_module(self.g)
+        self.g.ROOT, self.g.WORK = root, root / "work"
+        for d in ("target", "tests", "work"):
+            (root / d).mkdir()
+        (root / "target/a.exe").write_bytes(b"MZ")
+        (root / "tests/target.json").write_text('{"file": "a.exe"}')
+        f = lambda name, calls=(), strings=(), constants=(): {"name": name, "size": 9, "calls": list(calls), "imports": ["ReadFile"],
+                                                              "strings": list(strings), "constants": list(constants)}
+        self.data = {"language": "x86", "strings": [{"address": "500", "text": "Hi\nyou", "used_by": ["401000"]}], "functions": {
+            "401000": f("main", ["402000"], ["Hi\nyou"], [f"0x{i:x}" for i in range(99)]), "402000": f("sub"), "403000": f("slow")}}
+        self.asked = []
+
+    def ghidra(self, mode, request):
+        self.asked.append(request["action"])
+        if request["action"] == "facts":
+            Path(request["out"]).write_text(json.dumps(self.data), encoding="utf-8")
+            Path(request["code"]).write_text("".join(json.dumps([a, f"\nvoid f_{a}(void)\r\n{{ }}\n"]) + "\n" for a in ("401000", "402000")), encoding="utf-8")
+            return ""
+        return "from Ghidra"
+
+    def tool(self, name, *args):
+        with mock.patch.object(self.g, "run_ghidra", self.ghidra), mock.patch("sys.stdout", io.StringIO()) as out:
+            getattr(self.g, "cmd_" + name)(*args)
+        return out.getvalue()
+
+    def test_every_function_can_be_read_without_ghidra(self):
+        self.tool("import")
+        folder = self.g.WORK / "code/a.exe"
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["0x401000.c", "0x402000.c", "_functions.txt", "_strings.txt"])
+        text = (folder / "0x401000.c").read_text(encoding="utf-8")
+        for part in ("// function 0x401000 main\n", '// calls: ["0x402000"]', '// import: ["ReadFile"]', '// string: ["Hi\\nyou"]',
+                     "39 more, see info", "\nvoid f_401000(void)\n{ }\n"):
+            self.assertIn(part, text)
+        self.assertIn('// callers: ["0x401000"]', (folder / "0x402000.c").read_text(encoding="utf-8"))
+        self.assertIn("used by: 0x401000", (folder / "_strings.txt").read_text(encoding="utf-8"))
+        self.assertEqual(list(self.g.WORK.glob("*.jsonl")), [])
+
+    def test_ghidra_only_starts_for_a_function_without_saved_code(self):
+        self.tool("import")
+        out = self.tool("decompile", ["0x401000", "0x402000"])
+        self.assertIn("void f_401000", out)
+        self.assertIn("void f_402000", out)
+        self.assertEqual(self.asked, ["facts"])
+        self.assertIn("from Ghidra", self.tool("decompile", ["0x401000", "0x403000"]))
+        self.assertEqual(self.asked, ["facts", "decompile"])
 
 
 class RootTest(unittest.TestCase):

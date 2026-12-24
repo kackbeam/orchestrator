@@ -4120,11 +4120,14 @@ SE ET BILLEDE ELLER EN VIDEO: `python {bridge.vision_helper.relative_to(st.proj)
   der ses som {VIDEO_FRAMES} enkeltbilleder uden lyd). Højst {VISION_MAX} filer i
   dette forsøg; en fil tager fra få sekunder til flere minutter. Beskrivelsen kan
   tage fejl i detaljer: brug den til at forstå, hvad der sker, ikke som bevis."""
+    goal, rules = report_review.split_goal(st.proj, st.data["goal"])
+    if rules:
+        rules = f"\nOM ANALYSEPROJEKTET (gælder alle opgaver; siger opgaven eller brugerens ekstra regler noget andet, fx om sproget, så følg dem):\n{rules}\n"
     prompt = f"""Du er worker i et orkestreret projekt. Løs KUN denne ene opgave, og stop så.
 
 Arbejdsmappe: {st.proj}
-Overordnet mål (kun til orientering): {st.data['goal'][:600]}
-
+Overordnet mål (kun til orientering): {goal[:600]}
+{rules}
 OPGAVE {task['id']}: {task['title']}
 {task['prompt']}
 

@@ -14,7 +14,7 @@ worker gets finished material plus tools that do work inside it.
 
 The web page starts these commands in the background and reads JOB_FILE for progress.
 """
-import argparse, hashlib, json, os, re, secrets, shutil, struct, subprocess, sys, threading, time, urllib.request, zipfile
+import argparse, hashlib, json, os, re, secrets, shutil, struct, subprocess, sys, tempfile, threading, time, urllib.request, zipfile
 from pathlib import Path
 import amiga
 from orch_common import CLOUD_MODELS, FREE_PROVIDERS
@@ -92,9 +92,32 @@ def need(name):
     return path
 
 
-def run(cmd, **kw):
-    return subprocess.run([str(c) for c in cmd], stdin=subprocess.DEVNULL, capture_output=True, creationflags=NOWIN,
-                          text=True, encoding="utf-8", errors="replace", **kw)
+def run(cmd, timeout=None, cancel=None, **kw):
+    """Run a command and return its exit code and output. A timeout, or cancel (an Event), stops its child processes too and
+    raises TimeoutExpired: subprocess.run only stops the command itself and then waits for them, so a tool started through a
+    .cmd file ran on. The output goes to files, because a child process that lives on would keep a pipe open."""
+    cmd, end = [str(c) for c in cmd], time.monotonic() + timeout if timeout else None
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=err, creationflags=NOWIN, **kw)
+        try:
+            while True:
+                left = end - time.monotonic() if end else None
+                if cancel and cancel.is_set() or left is not None and left <= 0:
+                    raise subprocess.TimeoutExpired(cmd, timeout)
+                try:
+                    p.wait(min(left or 0.5, 0.5) if cancel else left)
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+        except BaseException:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, creationflags=NOWIN)
+            p.wait()
+            raise
+        texts = []
+        for f in (out, err):
+            f.seek(0)
+            texts.append(f.read().decode("utf-8", "replace").replace("\r\n", "\n"))
+    return subprocess.CompletedProcess(cmd, p.returncode, *texts)
 
 
 def sha256(path):
@@ -347,12 +370,12 @@ def source_overview(source):
     return sorted(rows, reverse=True)
 
 
-def rea_overview(program, kind, out):
+def rea_overview(program, kind, out, cancel=None):
     """Extra overview from REA. Not needed for the project, so a failure is ignored."""
     rea = find_tool("rea")
     if rea:
         try:
-            r = run([rea, "inspect-managed-members" if kind == "dotnet" else "analyze", program], timeout=300)
+            r = run([rea, "inspect-managed-members" if kind == "dotnet" else "analyze", program], timeout=300, cancel=cancel)
             if r.returncode == 0:
                 out.write_text(r.stdout, encoding="utf-8")
         except (OSError, subprocess.SubprocessError):
@@ -612,6 +635,31 @@ def unique_name(name, taken):
     return safe
 
 
+def _analyse(targets, mode, dest, step):
+    """Run Ghidra or a decompiler on the programs, and add the hashes to their entries. Returns the overview for the goal."""
+    work, several = dest / "work", len(targets) > 1
+    if mode == "native":
+        need("ghidra"), need("jdk")
+        lines = []
+        for i, (program, _, copy, entry) in enumerate(targets):
+            step(f"Ghidra analyserer {program.name}. Det tager fra et minut til længere tid for store programmer")
+            r = run([python_console(), dest / "tools/ghidra.py", "import", "--program", copy.name])
+            if r.returncode:
+                raise Problem(f"Ghidra kunne ikke analysere {program.name}: {(r.stdout + r.stderr).strip()[-400:]}")
+            entry["facts_sha256"] = sha256(work / (f"facts-{copy.name}.json" if i else "facts.json"))
+            lines.append((f"{copy.name}: " if several else "") + r.stdout.strip())
+        return "Overblik: " + "\n".join(lines)
+    source = work / "source"
+    for program, kind, copy, _ in targets:
+        step(f"Oversætter {program.name} til kildekode")
+        decompile(program, kind, source / copy.name if several else source)
+    targets[0][3]["source_sha256"] = load_check(dest).tree_digest(source)
+    rows = source_overview(source)
+    (work / "overview.txt").write_text("\n".join(f"{n:>7} {p}" for n, p in rows), encoding="utf-8")
+    return (f"Overblik: {len(rows)} kildefiler, {sum(n for n, _ in rows)} linjer. De største (linjer, fil):\n"
+            + "\n".join(f"{n} {p}" for n, p in rows[:40]))
+
+
 def _build(files, question, dest, local, step, chosen):
     step("Undersøger filen" if len(files) == 1 else f"Undersøger {len(files)} filer")
     work = dest / "work"
@@ -647,36 +695,22 @@ def _build(files, question, dest, local, step, chosen):
     target_json = dest / "tests/target.json"
     target_json.write_text(json.dumps(info, indent=1), encoding="utf-8")
 
+    stop = threading.Event()
+
     def rea_all():
         for i, (_, kind, copy, _) in enumerate(targets):
-            if kind != "java":
-                rea_overview(copy, kind, work / (f"rea-overview-{copy.name}.txt" if i else "rea-overview.txt"))
+            if kind != "java" and not stop.is_set():
+                rea_overview(copy, kind, work / (f"rea-overview-{copy.name}.txt" if i else "rea-overview.txt"), stop)
 
     extra = threading.Thread(target=rea_all, daemon=True)
     extra.start()
-    if mode == "native":
-        need("ghidra"), need("jdk")
-        lines = []
-        for i, (program, _, copy, entry) in enumerate(targets):
-            step(f"Ghidra analyserer {program.name}. Det tager fra et minut til længere tid for store programmer")
-            r = run([python_console(), dest / "tools/ghidra.py", "import", "--program", copy.name])
-            if r.returncode:
-                raise Problem(f"Ghidra kunne ikke analysere {program.name}: {(r.stdout + r.stderr).strip()[-400:]}")
-            entry["facts_sha256"] = sha256(work / (f"facts-{copy.name}.json" if i else "facts.json"))
-            lines.append((f"{copy.name}: " if several else "") + r.stdout.strip())
-        overview = "Overblik: " + "\n".join(lines)
-    else:
-        source = work / "source"
-        for program, kind, copy, _ in targets:
-            step(f"Oversætter {program.name} til kildekode")
-            decompile(program, kind, source / copy.name if several else source)
-        info["source_sha256"] = load_check(dest).tree_digest(source)
-        rows = source_overview(source)
-        (work / "overview.txt").write_text("\n".join(f"{n:>7} {p}" for n, p in rows), encoding="utf-8")
-        overview = (f"Overblik: {len(rows)} kildefiler, {sum(n for n, _ in rows)} linjer. De største (linjer, fil):\n"
-                    + "\n".join(f"{n} {p}" for n, p in rows[:40]))
-    if extra.is_alive():
-        step("REA laver et ekstra overblik")
+    try:
+        overview = _analyse(targets, mode, dest, step)
+        if extra.is_alive():
+            step("REA laver et ekstra overblik")
+            extra.join()
+    finally:        # after an error the folder is deleted, so nothing may still work in it
+        stop.set()
         extra.join()
     target_json.write_text(json.dumps(info, indent=1), encoding="utf-8")
 
@@ -690,7 +724,8 @@ def _build(files, question, dest, local, step, chosen):
         goal = goal.replace("programmet @@NAME@@ virker", "programmerne @@NAME@@ virker")
     else:
         label = programs[0][0].name if programs[0][0] == files[0] else f"{programs[0][0].name} (fra {files[0].name})"
-    if any(p.parent.name == "elf" and p.is_relative_to(work) for p, _ in programs):
+    old = any(p.parent.name == "elf" and p.is_relative_to(work) for p, _ in programs)      # made by amiga_programs
+    if old:
         tools += "\n\n" + (TEMPLATE / "goal_amiga.md").read_text(encoding="utf-8").strip()
     # The question goes in last, so text in it is never taken for a placeholder.
     goal = goal.replace("@@NAME@@", label).replace("@@TOOLS@@", tools).replace("@@OVERVIEW@@", overview).replace("@@QUESTION@@", question)
@@ -701,7 +736,10 @@ def _build(files, question, dest, local, step, chosen):
         model = {k: chosen[k] for k in ("local_model", "dsh_model", "worker_extra_rules") if chosen.get(k)}
         settings = {"planner": "local", "worker": "dsh", "cloud": "off", "claude_escalate": "0",
                     "review_milestone": "0", "review_tests": "0", "review_reports": "0",
+                    "guard_auto": "0",      # else Claude judges what the cheat guard finds; now the user is asked
                     "craft_anything": "1", **model}
+    if old:         # Craft Anything cannot read 68000 code, but its tools would go with every model call
+        settings["craft_anything"] = "0"
     git(dest, "init", "-q", "-b", "main")
     r = run([python_console(), HERE / "orchestrator.py", "init", dest, "--goal-file", dest / "goal.md"],
             env=dict(os.environ, PYTHONIOENCODING="utf-8"))
