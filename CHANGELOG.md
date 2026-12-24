@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A PAUSE file can no longer end a run with an error.** That happened when the file was read-only or open in another program,
+  and when a pause was cancelled on the web page in the moment the run saw it. A cancelled pause is now ignored, and a file
+  that cannot be deleted still pauses the run and says so in the log.
 - **The guard knows the test's real result.** Its tip to a worker that repeats itself once said that a failed test had passed:
   it had seen exit code 0 from the worker's own background job. The tip and the review behind it now get the result of the
   newest sandbox-less test run from the orchestrator itself, and whether files have changed since.

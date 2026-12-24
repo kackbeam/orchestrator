@@ -2412,6 +2412,21 @@ def pause_files(st):
     return [p for p in st.dir.glob("PAUSE*") if p.is_file()] if st.dir.exists() else []
 
 
+def remove_pause_files(st):
+    """Use up the PAUSE files. Returns (was there a pause, the names that could not be deleted). A file that is gone
+    already was taken away on the web page: the pause is cancelled."""
+    found, stuck = False, []
+    for p in pause_files(st):
+        try:
+            p.unlink()
+        except FileNotFoundError:
+            continue
+        except OSError:   # read-only, or open in another program
+            stuck.append(p.name)
+        found = True
+    return found, stuck
+
+
 def exclude_pause_file(st):
     """Keep .orch/PAUSE out of commits without touching the tracked .gitignore."""
     ex = st.proj / ".git" / "info" / "exclude"
@@ -2492,13 +2507,14 @@ def check_pause(st):
     """True if the user asked for a pause; the file is used up so the next run continues."""
     if check_stop_time(st):
         return True
-    files = pause_files(st)
-    if not files:
+    found, stuck = remove_pause_files(st)
+    if not found:
         return False
-    for p in files:
-        p.unlink()
     st.save()
-    say("⏸ Pause (PAUSE-filen fundet og fjernet). Kør 'run' igen for at fortsætte.")
+    if stuck:
+        say(f"⏸ Pause (PAUSE-filen fundet, men {', '.join(stuck)} kunne ikke slettes). Slet den i {st.dir}, og kør 'run' igen.")
+    else:
+        say("⏸ Pause (PAUSE-filen fundet og fjernet). Kør 'run' igen for at fortsætte.")
     notify("Pause: stoppet efter den aktuelle opgave, som ønsket.", 3, "done")
     return True
 
@@ -6611,10 +6627,12 @@ def main():
             CLOUD_SPENT.update(json.loads(read(st.logs / "cloud-spent.json")))
         except ValueError:
             pass
-    elif pause_files(st):
-        for f in pause_files(st):
-            f.unlink()
-        say("En gammel PAUSE-fil er fjernet ved start.")
+    else:
+        found, stuck = remove_pause_files(st)
+        if stuck:
+            say(f"⚠ En gammel PAUSE-fil kunne ikke slettes ({', '.join(stuck)}). Den stopper kørslen igen; slet den i {st.dir}.")
+        elif found:
+            say("En gammel PAUSE-fil er fjernet ved start.")
     global PLANNER_LIVE_DIR, SPENT_FILE, TIPS_FILE
     PLANNER_LIVE_DIR = st.logs
     TIPS_FILE = st.dir / "TIPS.json"
