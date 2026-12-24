@@ -265,6 +265,28 @@ class SummarizeDocGateTest(unittest.TestCase):
         nt.assert_called_once()
         self.assertIn("Doc-gate: analyse.md urørt", git(self.root, "log", "-1", "--format=%B"))
 
+    def flaky(self, fails):
+        """The task's test fails the first `fails` times, whatever the documentation says; counts its runs."""
+        (self.root / "check_doc.py").write_text(
+            "import pathlib, sys\np = pathlib.Path('.orch/runs')\nn = int(p.read_text()) + 1 if p.exists() else 1\n"
+            f"p.write_text(str(n))\nsys.exit(1 if n <= {fails} else 0)\n", encoding="utf-8")
+        return lambda: int((self.root / ".orch" / "runs").read_text())
+
+    def test_a_test_that_fails_once_does_not_cost_the_new_text(self):
+        runs = self.flaky(1)
+        _, nt = self.run_summary("## M1 – Test (2026-12-20)\nen ny tekst\n")
+        self.assertIn("en ny tekst", (self.root / "analyse.md").read_text(encoding="utf-8"))
+        self.assertEqual(self.m["doc_gate"], {"ok": True, "failed": [], "note": ""})
+        self.assertEqual(runs(), 2)
+        nt.assert_not_called()
+
+    def test_only_one_more_try_and_none_while_undoing(self):
+        runs = self.flaky(99)
+        self.run_summary("## M1 – Test (2026-12-20)\nen ny tekst\n")
+        self.assertEqual(runs(), 2 + 3)                         # the three older texts are tried once each
+        self.assertFalse(self.m["doc_gate"]["ok"])
+        self.assertIn("en ny tekst", (self.root / "analyse.md").read_text(encoding="utf-8"))   # not the text's fault
+
     def test_gate_off(self):
         with mock.patch.object(orchestrator, "DOC_GATE", False):
             self.run_summary("## M1 – Test (2026-12-20)\nuden nøgleordet\n")

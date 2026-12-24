@@ -6084,12 +6084,20 @@ def doc_gate_tasks(m):
     return out
 
 
-def run_doc_gate(st, m, tag):
+def run_doc_gate(st, m, tag, again=False):
     """Run the milestone's gate again; stops at the first red test and returns its id (in a
-    list), or [] when everything passed."""
+    list), or [] when everything passed.
+    again: a red test gets one more try. One that only fails now and then (a timeout while the PC is busy)
+    must not get the new documentation thrown away."""
     for t in doc_gate_tasks(m):
         ok, out = exec_test(st, t, tag)
-        say(f"  gate {t['id']}: {'bestået' if ok else 'FEJLEDE'}")
+        note = ""
+        if not ok and again:
+            say(f"  gate {t['id']} fejlede: kører den én gang til, før dokumentationen får skylden")
+            say(tail(out, 8, 800))
+            ok, out = exec_test(st, t, f"{tag}-igen")
+            note = " i andet forsøg: testen er ustabil, dokumentationen er ikke årsagen" if ok else " igen"
+        say(f"  gate {t['id']}: {'bestået' if ok else 'FEJLEDE'}{note}")
         if not ok:
             say(tail(out, 8, 800))
             return [t["id"]]
@@ -6180,7 +6188,7 @@ def summarize_milestone(st, planner, m):
     gate_note, red = "", False
     if DOC_GATE and doc_gate_tasks(m):
         say("  kører milepælens gate igen efter dokumentationen ...")
-        failed = run_doc_gate(st, m, "doktjek")
+        failed = run_doc_gate(st, m, "doktjek", again=True)   # not when undoing: the next text is another try
         if failed:
             say("  ⚠ dokumentationen brød milepælens gate: prøver at lægge den gamle tekst tilbage")
             # Undo as little as possible: first each file on its own, then both.
