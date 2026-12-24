@@ -264,6 +264,7 @@ python orchestrator.py status <projekt>
 python orchestrator.py pause  <projekt>
 python orchestrator.py svar   <projekt> <tekst>
 python orchestrator.py ønske <projekt> <tekst>
+python orchestrator.py tip    <projekt> [--planner deepseek|nvidia|gemini|opencode|claude|local]
 python orchestrator.py live   <projekt>
 python orchestrator.py web    [<projekt>] [--port N] [--wait] [--stop]
 python orchestrator.py notify
@@ -365,7 +366,8 @@ viser alle projekter.
   Under ⚙ → Kontrol kan hver review-opgave få sin egen model med samme vælger som linjerne i
   toppen: milepæls-review, fejl-review (også når workeren går i ring), worker-karakter og
   vagtens dommer; DeepSeek-modellen til test-reviewet kan også vælges. Valgene gemmes med det
-  samme.
+  samme. Med en OpenCode Go-nøgle viser ⚙ → System, hvor meget der er brugt af Go-abonnementets
+  loft pr. 5 timer, uge og måned.
 - **Spørgsmål:** knapper til godkendelse, et felt til rettelser og **🧭 Spørg planlæggeren, hvad du skal svare**, som forklarer spørgsmålet og markerer det svar, den anbefaler. Du svarer stadig selv.
 - **Projektvælger:** skift mellem projekter, og start eller sæt dem på pause. Starter du ét,
   mens et andet kører, kan du sætte det andet på pause først; et projekt kan også sættes i kø. Kun ét
