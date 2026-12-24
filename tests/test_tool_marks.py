@@ -72,6 +72,13 @@ class ToolMarkTest(unittest.TestCase):
         self.assertEqual(self.header(started, wait), [False, "Venter på sin subagent"])
         self.assertEqual(self.header(started, done, wait), [False, "Venter på et baggrundsjob"])
 
+    def test_a_wait_for_the_test_in_the_log(self):
+        order = "⇄ worker bad om testkørsel uden sandkasse (#4) · venter på testresultat, op til 30 min"
+        beat = "  worker arbejder ... 73 min · venter på testresultat · 2 min af op til 30 min"
+        self.assertTrue(self.header(order, beat)[0])
+        self.assertEqual(self.js("kind(v).t", beat.strip(), "worker arbejder ... 73 min · mellem modelkald"),
+                         ["venter på testresultat · 2 min af op til 30 min", "worker arbejder ... 73 min · mellem modelkald"])
+
     def test_the_milestones_own_tests_are_not_a_tool(self):
         """After the documentation no worker is at it: the orchestrator runs the milestone's tests again."""
         hlog = lambda *steps: self.js("(logLines = v, hlog())", [f"[23:44:{i:02}] {x}" for i, x in enumerate(steps)])[0]

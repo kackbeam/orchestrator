@@ -577,6 +577,7 @@ Hjertelinjen i hovedvinduet viser også, hvad modellen laver:
 ```
 worker arbejder ... 12 min · tænker · 3.412 tokens (19 tok/s) · "…sidste tekst"
 worker arbejder ... 14 min · modellen læser prompten (2 min, intet output endnu)
+worker arbejder ... 16 min · venter på testresultat · 2 min af op til 30 min
 ⚠ modelkald #7 blev afbrudt af dsh efter 10.0 min (11800 tokens) – timeout?
 ```
 

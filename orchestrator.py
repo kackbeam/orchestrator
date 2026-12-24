@@ -4538,8 +4538,9 @@ def _drive_worker(cmd, prompt, live, final, log, st):
                         else:
                             say(f"    ⚠ {e}")
                 check_long_task()
-                if time.time() - max(last_beat, final.get("_last_event", 0)) > 120:
-                    extra = LIVE.status() if LIVE else ""
+                waiting = test_wait(final)
+                if time.time() - max(last_beat, final.get("_last_event", 0)) > (55 if waiting else 120):
+                    extra = waiting or (LIVE.status() if LIVE else "")
                     say(f"  worker arbejder ... {mins:.0f} min" + (f" · {extra}" if extra else ""))
                     last_beat = time.time()
         except KeyboardInterrupt:
@@ -4761,6 +4762,7 @@ def follow_events(stream, path, final):
                 name = ev.get("tool") or ev.get("name") or "værktøj"
                 args = ev.get("input", ev.get("arguments", ""))
                 worker_acts(name, args)
+                final["_call"] = (name, json.dumps(args, ensure_ascii=False, default=str))
                 say(f"    ▸ {name}: {_args_summary(args)}{ctx}")
                 helper_watch(final, name, args)
                 sig = json.dumps([name, args], sort_keys=True, default=str)
@@ -4919,6 +4921,20 @@ def run_test(st, task):
         if not lb[2]:
             say("    workerens beståede testkørsel genbruges ikke: workeren kan have ændret filer, mens den kørte")
     return exec_test(st, task, "test")
+
+
+BRIDGE_BUSY = None   # ("test" or "review", since when) while a request from the worker for a test run has no answer yet
+
+
+def test_wait(final):
+    """What the worker waits for, as the heartbeat says it, or "": it has ordered a test run, and its newest step is to wait."""
+    busy, call = BRIDGE_BUSY, final.get("_call") or ("", "")
+    if not busy or not (call[0] in WAIT_TOOLS or "koer_test.py" in call[1]) or LIVE and LIVE.active:
+        return ""
+    mins = f"{(time.time() - busy[1]) / 60:.0f} min"
+    if busy[0] == "review":
+        return f"venter på review af testen · {mins}"
+    return f"venter på testresultat · {mins} af op til {TEST_TIMEOUT_MIN} min"
 
 
 def exec_test(st, task, tag, cancel=None):
@@ -5254,6 +5270,15 @@ class TestBridge:
         return True
 
     def _answer(self, rid):
+        global BRIDGE_BUSY
+        BRIDGE_BUSY = ("test", time.time())
+        try:
+            self._run_and_answer(rid)
+        finally:
+            BRIDGE_BUSY = None
+
+    def _run_and_answer(self, rid):
+        global BRIDGE_BUSY
         self.ids, dropped = [rid], []
 
         def cancel():
@@ -5268,7 +5293,7 @@ class TestBridge:
             code, out = 2, (f"Grænsen på {BRIDGE_MAX_RUNS} testkørsler i dette forsøg er nået. "
                             "Afslut opgaven, og skriv i RESULTAT, hvad testen sidst viste.")
         else:
-            say(f"    ⇄ worker bad om testkørsel uden sandkasse (#{self.runs})")
+            say(f"    ⇄ worker bad om testkørsel uden sandkasse (#{self.runs}) · venter på testresultat, op til {TEST_TIMEOUT_MIN} min")
             self.tree, acts = tree_fingerprint(self.st), WORKER_ACTS
             global BRIDGE_TEST
             earlier = BRIDGE_TEST
@@ -5283,6 +5308,7 @@ class TestBridge:
             LAST_BRIDGE_PASS = ((self.task["id"], self.task.get("attempts", 0), after if after == self.tree or acts == WORKER_ACTS else None,
                                  f"bridge{self.runs}", out) if ok else None)
             code = 0 if ok else 1
+            BRIDGE_BUSY = ("review", time.time())
             BRIDGE_TEST = earlier if dropped else {**BRIDGE_TEST, "state": "passed" if ok else "failed", "out": out}
             if dropped:
                 code, out = 2, "Testkørslen blev afbrudt, fordi du bestilte en ny. Brug resultatet af den nye."

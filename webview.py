@@ -6358,7 +6358,7 @@ function kind(t){
   for (const [s, i, c] of sym) if (t.startsWith(s)) return {i, c, t: t.slice(s.length).replace(/^\uFE0F?\s?/, "")};
   if (/^test:\s/.test(t)) return {i:"🧪", c:"k-test mono", tag:"test", t: t.slice(5).trim()};
   if (/^(Testkørsel|kører test)/i.test(t)) return {i:"🧪", c:"k-test mono", t};
-  if (/worker arbejder|mellem modelkald/.test(t)) return {i:"⏳", c:"k-dim", t};
+  if (/worker arbejder|mellem modelkald/.test(t)) return {i:"⏳", c:"k-dim", t: t.replace(/^worker arbejder \.\.\. \d+ min · (?=venter på )/, "")};
   if (/^(review kostede|deepseek: \d|worker brugte|worker fik|\(i alt)/i.test(t)) return {i:"📊", c:"k-dim", t};
   if (/^(planlægning|planlægger|DeepSeek-planner|Claude-planner|lokal planlægger)/i.test(t)) return {i:"🧠", c:"k-plan", t};
   if (/^(Test-review|Rapport-review|Review af milepælen|test-reviewet|reviewet)/i.test(t)) return {i:"🔎", c:"k-cloud", t};

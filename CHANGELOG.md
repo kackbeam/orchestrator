@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The log says that the worker waits for a test.** It said "worker arbejder … mellem modelkald" while the test ran. Now the
+  order says how long the test may take, and a line each minute says how long the worker has waited for the test or its review.
 - **A subagent cannot run the task's test.** The rule in the prompt was not enough: five of the first seven were sent to run
   tests. Such a command is now held back (🛡 in the log), and the subagent is told to leave the test to the worker.
 - **Two subagents with the same task are two.** The second was shown as the first one going on, with its name, time and character.
