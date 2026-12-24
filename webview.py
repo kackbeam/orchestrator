@@ -4146,6 +4146,7 @@ b.mdl{font-weight:600}
 #log .k-tool b,#lact .k-tool b{font-weight:600;color:#e6eef7}
 #log .k-tool .tag,#lact .k-tool .tag{min-width:3.6em;font-weight:600;letter-spacing:.02em}
 .k-agent .tx{color:#a9e3f0} .k-astep .tx{color:#8fb3bd} .lr.k-agent{box-shadow:inset 2px 0 0 #2f7f92;border-radius:0}
+.cri{height:19px;width:auto;vertical-align:-4px;shape-rendering:crispEdges} .crn{margin-right:7px}
 .who{flex:none;margin-right:7px;padding:0 7px;border-radius:99px;background:#12323b;color:#7fd8ec;font-size:.88em;font-weight:600}
 .k-astep .tag{margin-right:7px;padding:0 6px;border-radius:6px;background:#1c2a30;color:#9cc7d3;font-weight:600}
 .turn.agent{margin-left:14px;border-color:#235361} .turn.agent .th{background:#14272d;color:#8fdcee} .turn.agent.on{border-color:#2f9bb5}
@@ -5535,13 +5536,14 @@ function waitsFor(){   // what the worker waits for when it is not a test: a sub
   }
   return "Venter på et baggrundsjob";
 }
-// The subagents as three small characters in the bottom bar, while they work. Drawn here as pixels: a letter is a colour.
+// The subagents as three small characters: in the bottom bar while they work, and on their rows in the log. Drawn here as
+// pixels: a letter is a colour.
 const CREW = [
-  {name: "Bit", c: "#7db7ff", px: ["...HHHHHH...", "..HHHHHHHH..", "..HSSSSSSH..", "..SSKSSKSS..", "..SSKSSKSS..", "..SSSSSSSS..", "...SSMMSS...",
+  {name: "BitCruncher", c: "#7db7ff", px: ["...HHHHHH...", "..HHHHHHHH..", "..HSSSSSSH..", "..SSKSSKSS..", "..SSKSSKSS..", "..SSSSSSSS..", "...SSMMSS...",
     "..TTTTTTTT..", ".STTYTTYTTS.", ".S.TTTTTT.S.", "...PPPPPP...", "...PP..PP...", "..KKK..KKK.."],
    pal: {H: "#8a4b22", S: "#f2bd8c", K: "#1b1e24", M: "#c0504d", T: "#3f8cff", Y: "#ffd84d", P: "#5566aa"},
    say: {think: "indlæser næste bane", read: "loader en fil", find: "leder efter mønter", run: "trykker A+B", write: "bygger blokke", web: "warper ud på nettet", other: "er i gang", done: "1UP! Færdig"}},
-  {name: "Zorg", c: "#6fe08a", px: ["..G......G..", "...G....G...", "...GGGGGG...", "..GGGGGGGG..", ".GGKKGGKKGG.", ".GGKWGGKWGG.", ".GGKKGGKKGG.",
+  {name: "J-Rod", c: "#6fe08a", px: ["..G......G..", "...G....G...", "...GGGGGG...", "..GGGGGGGG..", ".GGKKGGKKGG.", ".GGKWGGKWGG.", ".GGKKGGKKGG.",
     "..GGGGGGGG..", "...GGDDGG...", "....GGGG....", "..GGGGGGGG..", ".G..G..G..G.", "....G..G...."],
    pal: {G: "#6fe08a", K: "#10131a", W: "#ffffff", D: "#2c7a45"},
    say: {think: "modtager signaler", read: "scanner jordboernes fil", find: "søger intelligent liv", run: "tænder traktorstrålen", write: "skriver til hjemplaneten", web: "aflytter jordens net", other: "undersøger", done: "Mission fuldført"}},
@@ -5557,32 +5559,40 @@ function crewSvg(b){
   return `<svg viewBox="0 0 12 13" aria-hidden="true">` + b.px.map((r, y) => [...r].map((p, x) => p === "." ? "" :
     `<rect x="${x}" y="${y}" width="1.03" height="1.03" fill="${b.pal[p]}"/>`).join("")).join("") + "</svg>";
 }
+const CREW_END = /^=====|^\[[\d:]+\]\s*(▶ |worker brugte |worker stoppet |✔ .* bestået)/;   // the attempt is over, and its subagents with it
+// Which character a subagent has is decided here alone, from each whole log line in turn, so the log and the bar agree.
+let crewBusy = {}, crewWho = {};   // subagent name -> place in CREW: those at work now; the newest for every name
+function crewNote(line){
+  if (CREW_END.test(line)) { crewBusy = {}; return; }
+  const m = line.match(/🧩 subagent (\S+) (startet|fortsætter|færdig|▸)/);
+  if (!m) return;
+  if (!(m[1] in crewBusy)) {
+    const free = CREW.map((_, i) => i).filter(i => !Object.values(crewBusy).includes(i)), was = crewWho[m[1]];
+    const k = m[2] !== "startet" && free.includes(was) ? was : free[0];   // one that goes on is still the same
+    if (k == null) { delete crewWho[m[1]]; return; }
+    crewWho[m[1]] = crewBusy[m[1]] = k;
+  }
+  if (m[2] === "færdig") delete crewBusy[m[1]];
+}
 function crewRead(lines){   // the subagents at work, from the log; empty when the attempt is over
   let on = {};
   for (const l of lines) {
-    if (/^=====|^\[[\d:]+\]\s*(▶ |worker brugte |worker stoppet |✔ .* bestået)/.test(l)) { on = {}; continue; }
+    if (CREW_END.test(l)) { on = {}; continue; }
     const m = l.match(/🧩 subagent (\S+) (startet|fortsætter|færdig|▸)(?::\s*|\s*)(.*)/);
     if (!m) continue;
     if (m[2] === "færdig") { delete on[m[1]]; continue; }
-    const a = on[m[1]] = on[m[1]] || {title: "", what: "think", tool: ""};
+    const a = on[m[1]] = on[m[1]] || {title: "", what: "think", tool: "", slot: crewWho[m[1]]};
     if (m[2] === "startet") a.title = m[3];
     if (m[2] === "▸") { const t = m[3].split(":")[0].trim().toLowerCase();
       a.tool = m[3]; a.what = (CREW_DO.find(d => d[0].test(t)) || [0, "other"])[1]; }
   }
   return on;
 }
-function crewStep(on, now){   // each keeps its character while it works; one that just got done says so for a moment
-  const next = {};
-  for (const [n, a] of Object.entries(crewOn)) {
-    if (on[n]) next[n] = {...a, ...on[n], title: on[n].title || a.title, done: 0};
-    else if (now - (a.done || now) < CREW_DONE_MS) next[n] = {...a, done: a.done || now};
-  }
-  for (const [n, a] of Object.entries(on)) if (!next[n]) {
-    const used = Object.values(next).map(x => x.slot);
-    let k = [0, 1, 2].find(i => !used.includes(i));
-    if (k == null) { const old = Object.keys(next).find(x => next[x].done); if (!old) continue; k = next[old].slot; delete next[old]; }
-    next[n] = {...a, slot: k, done: 0};
-  }
+function crewStep(on, now){   // one that just got done says so for a moment, unless a new one needs its character
+  const next = {}, busy = Object.values(on).map(a => a.slot);
+  for (const [n, a] of Object.entries(crewOn))
+    if (!on[n] && !busy.includes(a.slot) && now - (a.done || now) < CREW_DONE_MS) next[n] = {...a, done: a.done || now};
+  for (const [n, a] of Object.entries(on)) if (a.slot != null) next[n] = {...a, title: a.title || (crewOn[n] || {}).title || "", done: 0};
   return crewOn = next;
 }
 function crewDraw(){
@@ -5599,6 +5609,10 @@ function crewDraw(){
     toast(`${CREW[a.slot].name} er subagent ${x.dataset.n}: ${a.title || "ukendt opgave"}` + (a.tool && !a.done ? ` · nu: ${a.tool.slice(0, 120)}` : "")); });
 }
 setInterval(() => { if (state) crewDraw(); }, 1000);
+// Each drawing is on the page once; the log's rows only point to it, for there can be thousands of them.
+document.body.insertAdjacentHTML("beforeend", `<svg width="0" height="0" style="position:absolute" aria-hidden="true">` + CREW.map((b, i) =>
+  crewSvg(b).replace("<svg", `<symbol id="crew${i}"`).replace("</svg>", "</symbol>")).join("") + "</svg>");
+const crewIcon = k => `<svg class="cri" viewBox="0 0 12 13" role="img" aria-label="${CREW[k].name}"><title>${CREW[k].name}</title><use href="#crew${k}"/></svg>`;
 function hnow(){
   const s = state, card = $("#hnow"); if (!s || !card) return;
   const run = !!s.running, t = curTask(s), lg = run ? hlog() : null;
@@ -6415,8 +6429,9 @@ function logRow(line){
   if (tm && ind <= 1 && /^k-(ok|err|warn)/.test(k.c)) extra = " bn";
   const hm = tm.slice(0, 5), beat = /worker arbejder|mellem modelkald/.test(body), again = hm && hm === logMin;
   if (hm && !beat) logMin = hm;   // a heartbeat row is replaced later, so it must not carry the minute alone
-  return `<div class="lr ${k.c}${extra}${tm ? "" : " cont"}"><span class="tm${again ? " rep" : ""}">${hm}<i>${tm.slice(5)}</i></span><span class="ic">${k.i}</span>` +
-    `<span class="tx"${pad}>${k.who ? `<span class="who">${esc(k.who)}</span>` : ""}${k.tag ? `<span class="tag ${toolCls(k.tag)}">${esc(k.tag)}</span><span class="tt">${html}</span>` : html}${ctx}</span></div>`;
+  const cr = k.who ? crewWho[k.who] : null, cb = CREW[cr];   // the subagent's character; its name only where it starts and ends
+  return `<div class="lr ${k.c}${extra}${tm ? "" : " cont"}"><span class="tm${again ? " rep" : ""}">${hm}<i>${tm.slice(5)}</i></span><span class="ic">${cb ? crewIcon(cr) : k.i}</span>` +
+    `<span class="tx"${pad}>${cb && !k.tag ? `<b class="crn" style="color:${cb.c}">${cb.name}</b>` : ""}${k.who ? `<span class="who">${esc(k.who)}</span>` : ""}${k.tag ? `<span class="tag ${toolCls(k.tag)}">${esc(k.tag)}</span><span class="tt">${html}</span>` : html}${ctx}</span></div>`;
 }
 // Start-up blocks and review reports are folded into cards; everything else is a row.
 let logGrp = null, curSec = null, logCnt = {w: 0, e: 0};
@@ -6573,13 +6588,13 @@ document.querySelectorAll("#logbar [data-f]").forEach(b => b.onclick = () => set
 setLogFilter((() => { try { return localStorage.orchLogF || "all"; } catch (e) { return "all"; } })());
 function logFeed(text, reset){
   const el = $("#log"), box = el.parentElement;
-  if (reset) { el.innerHTML = ""; logCarry = ""; logLines = []; logWait = {on: "", test: false}; logGrp = null; curSec = null; logCnt = {w: 0, e: 0}; }
+  if (reset) { el.innerHTML = ""; logCarry = ""; logLines = []; crewBusy = {}; crewWho = {}; logWait = {on: "", test: false}; logGrp = null; curSec = null; logCnt = {w: 0, e: 0}; }
   const old = document.getElementById("logtail"); if (old) old.remove();
   if (text) {
     const lines = (logCarry + text.replace(/\r/g, "")).split("\n");
     logCarry = lines.pop();
     if (lines.length) {
-      for (const ln of lines) logPlace(el, ln);
+      for (const ln of lines) { crewNote(ln); logPlace(el, ln); }
       logLines = logLines.concat(lines).slice(-400);
       while (el.childElementCount > 2500) el.firstElementChild.remove();
     }

@@ -1,4 +1,4 @@
-"""The small characters in the bottom bar: one for each subagent that works now."""
+"""The small characters: one for each subagent, in the bottom bar while it works and on its rows in the log."""
 import json, re, shutil, subprocess, sys, unittest
 from pathlib import Path
 
@@ -52,17 +52,35 @@ class Crew(unittest.TestCase):
             with self.subTest(end=end):
                 self.assertEqual(self.read(sub(1, "startet: A"), end), {})
 
+    def who(self, *lines):
+        """The character each name has after every line."""
+        return self.js(f"{json.dumps([TASK, *lines])}.map(l => (crewNote(l), {{...crewWho}})).slice(1)")
+
     def test_each_keeps_its_character(self):
-        got = self.js("""(() => { const a = {title: "", what: "think", tool: ""}, out = [];
-            const s = (names, t) => out.push(Object.fromEntries(Object.entries(crewStep(Object.fromEntries(names.map(n => [n, a])), t))
-                .map(([n, x]) => [n, [x.slot, !!x.done]])));
-            s(["a", "b", "c"], 1000); s(["b", "c"], 2000); s(["b", "c", "d"], 3000); s(["d"], 4000); s(["d"], 4000 + CREW_DONE_MS);
-            return out; })()""")
-        self.assertEqual(got[0], {"a": [0, False], "b": [1, False], "c": [2, False]})
-        self.assertEqual(got[1]["a"], [0, True])                                   # says that it is done for a moment
-        self.assertEqual(got[2], {"b": [1, False], "c": [2, False], "d": [0, False]})   # a new one needs the place
-        self.assertEqual(got[3], {"b": [1, True], "c": [2, True], "d": [0, False]})
-        self.assertEqual(got[4], {"d": [0, False]})
+        done = "færdig (1:05 min, 4 modelkald, 5 værktøjskald, 3 tokens): Done"
+        got = self.who(sub(1, "startet: A"), sub(2, "startet: B"), sub(1, "▸ read: a.py"), sub(1, done), sub(3, "startet: C"),
+                       sub(2, "▸ grep: x"), sub(1, "fortsætter"), sub(3, done), sub(2, done), sub(2, "fortsætter"))
+        self.assertEqual([got[i] for i in (0, 1, 2, 3)], [{"agent-1": 0}] + [{"agent-1": 0, "agent-2": 1}] * 3)
+        self.assertEqual(got[5], {"agent-1": 0, "agent-2": 1, "agent-3": 0})    # the first free one, also just after it got done
+        self.assertEqual(got[6]["agent-1"], 2)                                  # its own is taken now
+        self.assertEqual(got[9]["agent-2"], 1)                                  # goes on as the same, though 0 is free
+
+    def test_a_new_attempt_starts_over(self):
+        got = self.who(sub(1, "startet: A"), "[04:00:00]     worker brugte 20 trin, største kontekst 94k", sub(2, "startet: B"))
+        self.assertEqual(got[-1]["agent-2"], 0)
+
+    def test_a_fourth_has_no_character(self):
+        got = self.who(*(sub(i, "startet: A") for i in (1, 2, 3, 4)))
+        self.assertEqual(got[-1], {"agent-1": 0, "agent-2": 1, "agent-3": 2})
+
+    def test_the_bar(self):
+        got = self.js("""(() => { const out = [], a = s => ({title: "", what: "think", tool: "", slot: s});
+            const s = (on, t) => out.push(Object.fromEntries(Object.entries(crewStep(on, t)).map(([n, x]) => [n, [x.slot, !!x.done]])));
+            s({a: a(0), b: a(1)}, 1000); s({b: a(1)}, 2000); s({b: a(1), d: a(0)}, 3000); s({d: a(0)}, 4000); s({d: a(0)}, 4000 + CREW_DONE_MS);
+            s({d: a(0), e: a(undefined)}, 20000); return out; })()""")
+        self.assertEqual(got, [{"a": [0, False], "b": [1, False]}, {"a": [0, True], "b": [1, False]},   # says that it is done for a moment
+                               {"b": [1, False], "d": [0, False]},                                      # a new one has its character
+                               {"b": [1, True], "d": [0, False]}, {"d": [0, False]}, {"d": [0, False]}])
 
 
 if __name__ == "__main__":

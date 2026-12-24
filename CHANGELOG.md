@@ -27,7 +27,10 @@
   subagents, a command that stops programs by name is also held back before it runs (🛡 in the log). A script file that does
   it is not seen.
 - **The subagents have faces.** While a subagent works, a small pixel character stands in the bottom bar and says what it does:
-  Bit (an 8-bit man), Zorg (an alien) or Boo (a ghost), one for each. Tap it to see its task.
+  BitCruncher (an 8-bit man), J-Rod (an alien) or Boo (a ghost), one for each. Tap it to see its task. The same character
+  stands on the subagent's rows in the log, with its name where it starts and ends.
+- **The dsh worker no longer gets the goal and skill tools.** They were hardly ever used, but their descriptions went with
+  every model call (about 570 tokens).
 - **Your message to the worker is less in the way.** It goes with every model call of the task, because dsh does not keep it.
   After the first three calls only the message itself is sent, and the worker is told not to mention it again; before, it
   commented on the message in almost every call. The Live tab no longer calls a reminder from the orchestrator a message

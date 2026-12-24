@@ -4022,8 +4022,8 @@ def subagent_patch(cloud):
 
 
 # Parts of dsh the worker does without: their tools were as good as never used, but their descriptions went with every
-# model call (about 2,600 tokens). dsh ignores an id the profile does not have.
-DSH_OFF = ("tool-workflow", "tool-subagent-fork", "mcp-browser")
+# model call (about 3,200 tokens). dsh ignores an id the profile does not have.
+DSH_OFF = ("tool-workflow", "tool-subagent-fork", "mcp-browser", "tool-goal", "tool-skill")
 
 
 def tools_off_patch():

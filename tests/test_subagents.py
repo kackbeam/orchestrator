@@ -240,7 +240,7 @@ class Setup(unittest.TestCase):
 
     def test_unused_tools_are_off_but_the_subagent_is_not(self):
         text = o.tools_off_patch()
-        for i in ("tool-workflow", "tool-subagent-fork", "mcp-browser"):
+        for i in ("tool-workflow", "tool-subagent-fork", "mcp-browser", "tool-goal", "tool-skill"):
             self.assertIn(f"\n- id: {i}\n  disabled: true\n", text)
         self.assertNotIn("- id: tool-subagent\n", text)   # the prompt tells the worker to use it
 
