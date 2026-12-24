@@ -522,7 +522,7 @@ a short reason, never code.
 - **Craft Anything for the worker.** When [Craft Anything](https://github.com/storytold/craft-anything) is
   installed, the worker (dsh or Claude, not Hermes) can get 13 of its tools for reading finished programs.
   `craft_proxy.py` only passes those tools through, and only for files in the project folder. They add about
-  4,300 tokens to every model call. Off by default; on in new reverse engineering projects. Switch it under
+  4,300 tokens to every model call. Off by default; on in new reverse engineering projects, except Amiga programs, which it cannot read. Switch it under
   ⚙ → Kontrol → Craft Anything til workeren (`ORCH_CRAFT_ANYTHING`).
 - **Milestone review** with a cloud model. The milestone review does not blame the milestone for commits you
   made yourself meanwhile.
@@ -547,7 +547,7 @@ a short reason, never code.
   off under ⚙ → Kontrol (`ORCH_GUARD_AUTO=0`) when the planner is local. A
   [reverse engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering)
   project sends the decompiled code to the cloud too unless **Brug kun den lokale model** is
-  ticked when it is made.
+  ticked when it is made; it also makes the cheat guard ask you every time.
 
 ## Where things live
 
@@ -603,7 +603,7 @@ important:
 | `ORCH_SCOUT` | 1 | `0` stops the orchestrator from sending out a helper before a big task |
 | `ORCH_SCOUT_MIN_KB` | 100 | How many KB of text the task's files must hold before the helper is sent out |
 | `ORCH_REVIEW_REPORTS` | 0 | `1` turns on review of the analysis reports in reverse engineering projects (on in new reverse engineering projects that may use the cloud) |
-| `ORCH_CRAFT_ANYTHING` | 0 | `1` gives the worker Craft Anything's reading tools for programs (on in new reverse engineering projects) |
+| `ORCH_CRAFT_ANYTHING` | 0 | `1` gives the worker Craft Anything's reading tools for programs (on in new reverse engineering projects, not for Amiga programs) |
 | `ORCH_TEST_REVIEWER` | `deepseek` | Who reviews the tests and reports: `deepseek`, `nvidia`, `gemini` or `local` (also works with `--no-cloud`) |
 | `ORCH_TEST_REVIEW_NVIDIA_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | The model when NVIDIA reviews the tests |
 | `ORCH_TEST_REVIEW_GEMINI_MODEL` | `gemini-3.8-flash` | The model when Gemini reviews the tests |

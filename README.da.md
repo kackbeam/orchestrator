@@ -516,7 +516,7 @@ kort grund, aldrig kode.
 - **Craft Anything til workeren.** Når [Craft Anything](https://github.com/storytold/craft-anything) er
   installeret, kan workeren (dsh eller Claude, ikke Hermes) få 13 af dets værktøjer til at læse færdige programmer.
   `craft_proxy.py` lader kun de værktøjer slippe igennem, og kun for filer i projektmappen. De lægger ca.
-  4.300 tokens til hvert modelkald. Fra som standard; til i nye reverse engineering-projekter. Skift det under
+  4.300 tokens til hvert modelkald. Fra som standard; til i nye reverse engineering-projekter, men ikke for Amiga-programmer, som det ikke kan læse. Skift det under
   ⚙ → Kontrol → Craft Anything til workeren (`ORCH_CRAFT_ANYTHING`).
 - **Milepæls-review** med en cloud-model. Milepæls-reviewet bebrejder ikke milepælen commits, du selv
   har lavet undervejs.
@@ -542,7 +542,7 @@ kort grund, aldrig kode.
   er lokal. Et
   [reverse engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering-da)-projekt
   sender også den oversatte kildekode til skyen, medmindre **Brug kun den lokale model** er
-  sat, da det bliver lavet.
+  sat, da det bliver lavet; det får også snyd-vagten til at spørge dig hver gang.
 
 ## Hvor ligger tingene
 
@@ -597,7 +597,7 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_SCOUT` | 1 | `0` slår den hjælper fra, som orchestratoren sender ud før en stor opgave |
 | `ORCH_SCOUT_MIN_KB` | 100 | Hvor mange KB tekst opgavens filer skal fylde, før hjælperen sendes ud |
 | `ORCH_REVIEW_REPORTS` | 0 | `1` slår review af analyserapporterne i reverse engineering-projekter til (til i nye reverse engineering-projekter, der må bruge skyen) |
-| `ORCH_CRAFT_ANYTHING` | 0 | `1` giver workeren Craft Anythings læseværktøjer til programmer (til i nye reverse engineering-projekter) |
+| `ORCH_CRAFT_ANYTHING` | 0 | `1` giver workeren Craft Anythings læseværktøjer til programmer (til i nye reverse engineering-projekter, ikke for Amiga-programmer) |
 | `ORCH_TEST_REVIEWER` | `deepseek` | Hvem der laver test- og rapport-review: `deepseek`, `nvidia`, `gemini` eller `local` (virker også med `--no-cloud`) |
 | `ORCH_TEST_REVIEW_NVIDIA_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | Modellen, når NVIDIA laver test-reviewet |
 | `ORCH_TEST_REVIEW_GEMINI_MODEL` | `gemini-3.8-flash` | Modellen, når Gemini laver test-reviewet |
