@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A message you send before a task starts is followed too.** It stood only once, in the middle of the worker's long instruction, and was easily
+  overlooked, such as "use sub_agent for help". It now goes with every model call, as a message you send while the worker works. Tried
+  with DeepSeek V4.1 Flash on a small task: 0 of 3 workers used a subagent before, 3 of 3 now.
 - **The Log shows which agent is at work.** Every line from an agent now has its name, such as Boo, where it said only "spejder" and looked like a kind
   of tool call. Its first and last line say "agent · spejder".
 - **The chosen failure reviewer is no longer shown as an error.** At start the Log says who reviews failures, and the line was red and counted under

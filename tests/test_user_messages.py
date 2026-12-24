@@ -87,6 +87,20 @@ class Messages(unittest.TestCase):
         self.assertIn("går forud for opgaven", text)
         self.assertIn("1. Drop opgaven\n2. Lav kun menuen", text)
 
+    def test_a_message_from_before_the_start_is_repeated_too(self):
+        """"use sub_agent for help", written just before M18.T5, stood only in the prompt, and the worker did nothing with it."""
+        self.tips("Brug subagenter")
+        self.tips("Brug en cache", by="planner", id="p1")
+        self.prompt()
+        for _ in range(o.TIP_FULL_CALLS + 1):
+            t = o.live_tip()
+            self.assertIn("1. Brug subagenter", t)
+            self.assertIn("ingen ny besked", t)              # the prompt has it with the whole order
+            self.assertIn("gå videre med opgaven", t)        # one worker sent out 46 helpers for one message
+            self.assertNotIn("går forud for opgaven", t)
+            self.assertNotIn("Brug en cache", t)             # advice: once is enough
+        self.assertTrue(all(x["seen"] for x in o.tips_load()))
+
     def test_the_number_is_the_same_later(self):
         self.tips("Et", "To")
         o.ATTEMPT_TIPS.add("t1")        # already in the prompt

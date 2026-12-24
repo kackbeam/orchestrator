@@ -3934,7 +3934,7 @@ def last_review(st):
 # into the prompt of every later attempt of that task, and while an attempt runs the live proxy
 # adds it to each model call (dsh only), so the worker sees it from its next step on.
 TIPS_FILE = None     # set in main
-ATTEMPT_TIPS = set() # tip ids already in the running attempt's prompt
+ATTEMPT_TIPS = set() # ids of the planner's tips already in the running attempt's prompt
 TIP_SHOWN = {}       # tip id -> how many model calls of this attempt had it
 TIP_FULL_CALLS = 3   # so many with the whole order; then only the message, or the model comments on it in every call
 TIP_CODE = ""        # new for each attempt and told in the prompt: text in a file cannot pretend to be the user
@@ -4044,7 +4044,7 @@ def live_tip():
     TIP_SHOWN.update({i: TIP_SHOWN.get(i, 0) + 1 for i in ids})
     if user and known:   # the text itself must stay: dsh does not keep it, so the model has no other copy
         guard += (f"\n\n[BESKED FRA BRUGEREN {TIP_CODE}: ingen ny besked, den gælder bare stadig. Følg den, men nævn den ikke "
-                  f"igen, heller ikke i dine tanker, medmindre du ikke kan følge den:\n{user}]")
+                  f"igen, heller ikke i dine tanker, medmindre du ikke kan følge den. Har du gjort det, den beder om, så gå videre med opgaven:\n{user}]")
     elif user:
         guard += (f"\n\n[BESKED FRA BRUGEREN {TIP_CODE}, skrevet mens du arbejder (gentages i hvert kald, så længe opgaven "
                   f"kører).\n{TIP_ORDER}\n{user}]")
@@ -4242,8 +4242,11 @@ def run_worker(st, task, note=""):
     tips = tips_for(task["id"], claim=True)
     ATTEMPT_TIPS.clear()
     TIP_SHOWN.clear()
-    ATTEMPT_TIPS.update(x.get("id") for x in tips)
-    tips_mark_seen(set(ATTEMPT_TIPS))
+    # The user's messages also go with every model call, as those written while it works: one that stood only here, in the
+    # middle of a long prompt, was not followed. The planner's tips are advice, so once is enough.
+    ATTEMPT_TIPS.update(x.get("id") for x in tips if x.get("by") == "planner")
+    TIP_SHOWN.update({x.get("id"): TIP_FULL_CALLS for x in tips if x.get("by") != "planner"})   # the prompt has the whole order
+    tips_mark_seen({x.get("id") for x in tips})
     global TIP_CODE
     TIP_CODE = os.urandom(3).hex()
     if tips:
