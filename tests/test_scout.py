@@ -58,9 +58,9 @@ class Scout(unittest.TestCase):
                 self.assertEqual(self.go(), "")
         self.assertEqual(self.runs, [])
 
-    def test_off_unless_asked_for(self):
+    def test_on_unless_turned_off(self):
         code = "import scout; print(scout.ON)"
-        for value, on in ((None, "False"), ("0", "False"), ("1", "True")):
+        for value, on in ((None, "True"), ("0", "False"), ("1", "True")):
             env = {k: v for k, v in os.environ.items() if k != "ORCH_SCOUT"} | ({"ORCH_SCOUT": value} if value else {})
             out = subprocess.run([sys.executable, "-c", code], cwd=Path(scout.__file__).parent, env=env, capture_output=True, text=True)
             self.assertEqual(out.stdout.strip(), on, value)

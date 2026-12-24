@@ -15,8 +15,6 @@
   Pro, NVIDIA, Gemini or a local model (not for failures, as the worker's model is on the graphics card then), and each can be turned
   off. Until now only the test reviewer had a real choice. The lines show the model, and a choice that a running project has
   not taken yet is amber with an arrow. The same choices are under ⚙ → Kontrol, also on the phone. Nothing changes until you choose.
-- **The helper before a big task is off by default.** In three big tasks in a row its list was usable, but the worker still filled
-  its context as much as without it (154-155k tokens). `ORCH_SCOUT=1` turns it on, for example for a model with a smaller context.
 - **Run a milestone's test again from the Plan tab.** Each milestone has a new card, 🧪 Milepælens test: one button runs the last test the
   milestone passed (often all gates in one), another runs all its tests. It runs outside the worker's sandbox, as the orchestrator
   does it, on the project as it is now. You see what the test wrote and which files it changed, and you can stop it. It waits for
@@ -51,10 +49,11 @@
   with his level. They take turns, so all three get work. A tap on a character in the bottom bar or the log opens its profile; the
   tab itself is only on the computer. It is only for fun: nothing in it changes what a subagent does or is told. The numbers are
   shared by all projects, start at zero and are kept in `crew.json`.
-- **A helper goes out before a big task.** When the files a task names hold 100 KB of text or more, the orchestrator first sends out
+- **A helper goes out before a big task.** When the files a task names hold 50 KB of text or more, the orchestrator first sends out
   a helper of its own (🧩 *spejder* in the log). It can only read and search, and its short list of the places to change goes
   into the worker's prompt. The worker had filled its context with those files before its first change, and neither the rule in
   the prompt nor the reminder made it use a helper. It has 8 model calls and 6 minutes; if it fails, the worker starts without it.
+  It counts for the crew, takes about half a minute, and does not make the worker's context smaller. `ORCH_SCOUT=0` turns it off,
   `ORCH_SCOUT_MIN_KB` sets the limit. Only with the dsh worker and the live view.
 - **The DeepSeek worker keeps more of its context.** 131k of its 256k was set aside for each answer, so dsh began to remove old
   text at about 90k. The largest answer in three tasks was 22k. The worker now sets 65k aside, as with the other cloud models,
