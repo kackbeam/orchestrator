@@ -90,7 +90,7 @@ flowchart TD
    instrukser (**🧭 Stående instrukser** under ⚙ › Kørsel, gemt i `.orch/USER_NOTE.txt`) kommer
    med hver gang.
 2. **Godkendelse.** Du svarer ja, stop eller skriver rettelser, og så planlægger den igen.
-3. **Udførelse.** Hver opgave kører i en ny worker-session med tom kontekst. Med dsh-workeren kan workeren sende en hjælper-subagent af sted med sin egen, tomme kontekst til at lede i mange filer; en hjælper kan kun læse og søge, uden shell og uden noget, der skriver. Dens kald vises i Log og Live med 🧩, og der kører højst én ad gangen lokalt (op til tre i skyen). Har workeren uden en hjælper læst 8 filer, som opgaven ikke nævner, får den én påmindelse, mens den arbejder. Den får også besked på at søge i store filer først og kun læse de linjer, den skal bruge.
+3. **Udførelse.** Hver opgave kører i en ny worker-session med tom kontekst. Med dsh-workeren kan workeren sende en hjælper-subagent af sted med sin egen, tomme kontekst til at lede i mange filer; en hjælper kan kun læse og søge, uden shell og uden noget, der skriver. Dens kald vises i Log og Live med 🧩, og der kører højst én ad gangen lokalt (op til tre i skyen). Har workeren uden en hjælper læst 8 filer, som opgaven ikke nævner, får den én påmindelse, mens den arbejder. Den får også besked på at søge i store filer først og kun læse de linjer, den skal bruge. Før en stor opgave (dens filer fylder mindst 100 KB tekst) sender orchestratoren selv en hjælper ud: den finder stederne, der skal rettes, og dens korte oversigt kommer med i workerens prompt.
 4. **Test.** Orchestratoren kører selv testen. Består den, bliver ændringerne gennemgået og
    committet.
 5. **Fejl.** Workeren får et nyt forsøg med testfejlen. Fejler den igen, kan en stærkere
@@ -591,6 +591,8 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_LOOP_ABORT` | 8 | Stopper workeren, når den kalder det samme værktøj med de samme argumenter så mange gange i træk, eller skifter frem og tilbage mellem de samme to kald i så mange runder. Et tip fra vagten får først nogle kald til at virke; det dobbelte af grænsen stopper altid, og gentagen venten på et baggrundsjob (`job_output`, `wait_agent`) stopper først ved fem gange grænsen, og kun når den samme venten også har varet mindst 30 minutter. `0` = aldrig |
 | `ORCH_LOOP_REVIEWS` | 2 | Reviews fra DeepSeek, når workeren går i ring, pr. forsøg |
 | `ORCH_REVIEW_TESTS` | 1 | `0` slår test-review fra |
+| `ORCH_SCOUT` | 1 | `0` slår den hjælper fra, som orchestratoren sender ud før en stor opgave |
+| `ORCH_SCOUT_MIN_KB` | 100 | Hvor mange KB tekst opgavens filer skal fylde, før hjælperen sendes ud |
 | `ORCH_REVIEW_REPORTS` | 0 | `1` slår review af analyserapporterne i reverse engineering-projekter til (til i nye reverse engineering-projekter, der må bruge skyen) |
 | `ORCH_CRAFT_ANYTHING` | 0 | `1` giver workeren Craft Anythings læseværktøjer til programmer (til i nye reverse engineering-projekter) |
 | `ORCH_TEST_REVIEWER` | `deepseek` | Hvem der laver test- og rapport-review: `deepseek`, `nvidia`, `gemini` eller `local` (virker også med `--no-cloud`) |
@@ -640,6 +642,7 @@ tager Google penge for kaldene; se forbruget i Google AI Studio.
 | `orchestrator.py` | Selve orchestratoren: kommandoer, planlægning, worker, test, vagt, review og commit. |
 | `report_review.py` | Review af analyserapporterne i reverse engineering-projekter: sammenligner konklusionerne med de metoder, de nævner. |
 | `craft_proxy.py` | Filter mellem workeren og Craft Anything: kun læseværktøjer, kun filer i projektmappen. |
+| `scout.py` | Hjælperen, som orchestratoren sender ud før en stor opgave: hvornår den bruges, hvad den bliver bedt om, og dens tidsgrænse. |
 | `attempt_notes.py` | Overleveringen til en opgaves næste forsøg: hvad det forrige forsøg rettede, læste, kørte og skrev, læst ud fra dets log. |
 | `amiga.py` | Amiga-disketter og -programmer til reverse engineering: læser filer fra et .adf-diskbillede og skriver Amiga-programmer om til ELF til Ghidra. |
 | `webview.py` | Websiden (ét Python-modul med HTML, CSS og JS indbygget). |

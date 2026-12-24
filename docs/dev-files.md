@@ -22,6 +22,7 @@ What each file does. The rules for working on the project are in `CLAUDE.md`.
 | `orch_common.py` | Shared config: `CLOUD_MODELS`, `CLOUD_PRESETS`, `cloud_config()`. |
 | `strata_server.py` | Strata (faster local server than Ollama) as worker: `start()`/`release()` make the two take turns on the graphics card, `ask()` answers local reviews while the worker is on Strata. Models in `MODELS`, chosen as `dsh_model` = `strata-…`; never downloads anything. Tests run with `ORCH_STRATA_PORT=1`, so they cannot touch a real server. |
 | `liveproxy.py` | Proxy between dsh and Ollama/cloud; live text, token counts, tool-name rewriting (`shell`/`bash` → `pwsh`). It also knows dsh's subagents by their first message: their model calls are marked 🧩 in the live file, `on_agent` tells the log what they do, and calls that overlap are written one after the other. |
+| `scout.py` | Spejderen før en stor opgave (`ORCH_SCOUT`, `ORCH_SCOUT_MIN_KB`): et eget dsh-forløb, som liveproxy låser til at læse og søge. Oversigten gemmes som `.orch/logs/scout-<opgave>-<base>.md` og genbruges ved næste forsøg. |
 | `attempt_notes.py` | Overlevering til næste forsøg: rettede og læste filer, sidste kommandoer og workerens sidste ord fra det forrige forsøgs `events.jsonl` plus `git status`, uden et modelkald. |
 | `bench.py`, `bench_cases.py`, `bench_cases_v2.py` | Model test (planner P1–P3, worker W1–W3, v2: W4–W6), results in `bench\results.jsonl`, queue in `bench\queue.json`. |
 | `speed_test.py` | Tokens-per-second test; results in `bench\speed_results.jsonl`. |

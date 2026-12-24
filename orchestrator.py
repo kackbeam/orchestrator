@@ -16,7 +16,7 @@ Usage:
 import base64, argparse, datetime, fnmatch, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, urllib.error, urllib.request
 from pathlib import Path
 import urllib.parse
-import attempt_notes, craft_proxy, report_review, strata_server
+import attempt_notes, craft_proxy, report_review, scout, strata_server
 from orch_common import cloud_config, patch_files, vision_choice, VISION_SMALL, model_provider, CLOUD_PRESETS, FREE_PROVIDERS, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, think_levels, ollama_think_levels, openai_think, pick_think, migrate_settings, THINK_NAMES, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
 
 # ---------------------------------------------------------------- settings from the web page
@@ -232,7 +232,7 @@ PLANNER_LIVE_DIR = None   # set in main for `run` (st.logs); None = no streaming
 RELOAD_EXIT = 75
 CODE_FILES = [Path(__file__).resolve(), Path(__file__).resolve().parent / "liveproxy.py", Path(strata_server.__file__).resolve(),
               Path(__file__).resolve().parent / "worker_score.py", Path(__file__).resolve().parent / "worker_lessons.py", Path(__file__).resolve().parent / "orch_common.py",
-              Path(report_review.__file__).resolve(), Path(report_review.check_report.__file__).resolve()]
+              Path(scout.__file__).resolve(), Path(report_review.__file__).resolve(), Path(report_review.check_report.__file__).resolve()]
 CODE_SIG = None      # set at start of the child
 BAD_SIG = None       # new code that did not compile (warned once)
 # Review of failed test runs: when a test the worker asked for fails (and when the
@@ -4036,6 +4036,37 @@ def craft_on():
     return os.environ.get("ORCH_CRAFT_ANYTHING", "0") == "1" and WORKER != "hermes" and bool(craft_proxy.find_cli())
 
 
+def scout_report(st, task, cmd, final):
+    """What a scout found out for a big task, as text for the worker's prompt, or "". It is sent out once, before the
+    first attempt; later attempts get the same report. A scout that fails never stops or delays the task further."""
+    if not scout.ON or WORKER != "dsh" or not task.get("base"):   # no base: a model test
+        return ""
+    try:
+        saved = scout.report_file(st.logs, task)
+        if saved.exists():
+            say("    🧩 spejderens oversigt er med i prompten igen")
+            return scout.as_text(read(saved))
+        kb = scout.text_kb(st.proj, task.get("files"))
+        if task.get("attempts", 0) > 1 or kb < scout.MIN_KB or not LIVE:   # without the proxy nothing locks its tools
+            return ""
+        say(f"    🧩 stor opgave (dens filer fylder {kb} KB): en hjælper finder stederne, før workeren går i gang")
+        prompt, t0 = scout.make_prompt(st.proj, task, os.urandom(3).hex()), time.time()
+        scout.register(LIVE, prompt)
+        got = scout.run(cmd, prompt, st.proj, st.logs / f"scout-{task['id']}.err.txt", kill_tree)
+        for k in ("tok_in", "tok_cache", "tok_out"):   # its tokens are part of what the task costs
+            final[k] = final.get(k, 0) + got.get(k, 0)
+        used = f"{time.time() - t0:.0f} s, {(got.get('tok_in', 0) + got.get('tok_cache', 0)) / 1000:.0f}k tokens læst"
+        if not got.get("answer"):
+            say(f"    🧩 ingen oversigt ({used}): {_short(got.get('error'), 160)}. Workeren går i gang uden")
+            return ""
+        saved.write_text(got["answer"], encoding="utf-8")
+        say(f"    🧩 spejderens oversigt er med i workerens prompt ({used}, {len(got['answer'].splitlines())} linjer)")
+        return scout.as_text(got["answer"])
+    except Exception as e:
+        say(f"    🧩 spejderen fejlede ({_short(str(e), 160)}). Workeren går i gang uden")
+        return ""
+
+
 def run_worker(st, task, note=""):
     st.logs.mkdir(parents=True, exist_ok=True)
     n = task.get("attempts", 0)
@@ -4178,6 +4209,10 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
     STRATA_BUSY = strata
     bridge.start()
     try:
+        found = scout_report(st, task, cmd, final)
+        if found:
+            prompt += found
+            log(".prompt.txt").write_text(prompt, encoding="utf-8")
         _drive_worker(cmd, prompt, live, final, log, st)
     finally:
         runs = bridge.stop()

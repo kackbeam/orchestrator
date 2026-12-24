@@ -98,6 +98,10 @@ HELPER_CMD = ("Write-Output 'BLOKERET AF ORCHESTRATOREN: en hjaelper kan kun lae
               "Skriv i dit svar, hvad workeren selv skal aendre eller koere.'; exit 1")
 
 
+ANSWER_NOW = ("\n\n[ORCHESTRATOREN: du har ikke flere værktøjskald. Skriv nu dit endelige svar i den form, du er bedt om, "
+              "ud fra det, du allerede har set. Løs ikke opgaven, og skriv ingen kode.]")
+
+
 def helper_may(name):
     return name in HELPER_TOOLS or str(name).startswith(HELPER_PREFIX)
 
@@ -109,6 +113,17 @@ def only_reading(body):
         d["tools"] = [t for t in d["tools"] if helper_may(t["function"]["name"])]
     except (ValueError, KeyError, TypeError):
         return body   # no tools in it: the check of the answer is still there
+    return json.dumps(d, ensure_ascii=False).encode("utf-8")
+
+
+def must_answer(body):
+    """The request of a subagent that has looked long enough: no more tool calls, only its answer."""
+    try:
+        d = json.loads(add_note(body, ANSWER_NOW) or body)
+        if d.get("tools"):
+            d["tool_choice"] = "none"   # the tools stay in it: the earlier calls refer to them, and the prompt cache holds
+    except (ValueError, TypeError, AttributeError):
+        return body
     return json.dumps(d, ensure_ascii=False).encode("utf-8")
 
 
@@ -547,6 +562,8 @@ class LiveProxy:
         helper = bool(agent) or is_chat and self._is_helper(body)
         if helper:
             body = only_reading(body)
+            if agent and agent.get("max_calls") and agent["calls"] + 1 >= agent["max_calls"]:
+                body = must_answer(body)
         plain = body   # without a tip: a restart adds the newest one
         note = None
         if is_chat and body and self.inject and not helper:   # the tips are for the worker itself

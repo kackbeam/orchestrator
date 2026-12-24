@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **A helper goes out before a big task.** When the files a task names hold 100 KB of text or more, the orchestrator first sends out
+  a helper of its own (🧩 *spejder* in the log). It can only read and search, and its short list of the places to change goes
+  into the worker's prompt. The worker had filled its context with those files before its first change, and neither the rule in
+  the prompt nor the reminder made it use a helper. It has 8 model calls and 6 minutes; if it fails, the worker starts without it.
+  `ORCH_SCOUT=0` turns it off, and `ORCH_SCOUT_MIN_KB` sets the limit. Only with the dsh worker and the live view.
 - **The DeepSeek worker keeps more of its context.** 131k of its 256k was set aside for each answer, so dsh began to remove old
   text at about 90k. The largest answer in three tasks was 22k. The worker now sets 65k aside, as with the other cloud models,
   and keeps about 155k. The planner and the reviews still have 131k. `ORCH_CLOUD_MAX_TOKENS` sets both.
