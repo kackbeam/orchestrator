@@ -5895,7 +5895,8 @@ function crewSvg(b, hat = 0){
   return `<svg viewBox="0 0 12 13" aria-hidden="true">` + b.px.map((r, y) => [...r].map((p, x) => p === "." ? "" :
     `<rect x="${x}" y="${y}" width="1.03" height="1.03" fill="${b.pal[p]}"/>`).join("")).join("") + "</svg>";
 }
-const CREW_END = /^=====|^\[[\d:]+\]\s*(▶ |worker brugte |worker stoppet |✔ .* bestået)/;   // the attempt is over, and its subagents with it
+// The attempt is over, and its subagents with it. So is the scout when the run has told how it went: one that was stopped never says "færdig".
+const CREW_END = /^=====|^\[[\d:]+\]\s*(▶ |worker brugte |worker stoppet |✔ .* bestået|🧩 (ingen oversigt |spejderen fejlede |spejderens oversigt er med ))/;
 // Which character a subagent has is decided here alone, from each whole log line in turn, so the log and the bar agree.
 let crewBusy = {}, crewWho = {};   // subagent name -> place in CREW: those at work now; the newest for every name
 // The live file knows only the job ("spejder"), the log also the character ("spejder/Boo"): job -> its name in the log, in this attempt.
@@ -5947,7 +5948,7 @@ function crewDraw(){
   if (!run) crewOn = {};
   const l = run ? Object.entries(crewStep(crewRead(logLines), Date.now())).sort((a, b) => a[1].slot - b[1].slot) : [];
   const q = s => esc(s).replace(/"/g, "&quot;"), h = l.map(([n, a]) => { const b = CREW[a.slot];
-    return `<button type="button" class="b${a.slot}${a.done ? " done" : ""}" style="--c:${b.c}" data-n="${q(n)}" title="${q(`${b.name} er subagent ${crewIs(n).n}: ${a.title || "ukendt opgave"}`)}">` +
+    return `<button type="button" class="b${a.slot}${a.done ? " done" : ""}" style="--c:${b.c}" data-n="${q(n)}" title="${q(`${b.name} er subagent ${crewIs(n).n}${a.title ? ": " + a.title : ""}`)}">` +
       `${crewSvg(b, b.emoji && crewData ? Math.min(crewHat(crewData[a.slot].level), 4) : 0)}<span><b>${b.name}</b><i>${esc(b.say[a.done ? "done" : a.what])}</i></span></button>`; }).join("");
   if (h === crewHtml) return;
   crewHtml = e.innerHTML = h; e.hidden = !h;
@@ -5982,7 +5983,7 @@ function crewCard(p, k){
     `<h3>${esc(p.name)}<small>Level ${p.level} · ${esc(p.title)}</small></h3>` +
     `<div class="cwt">Har været på arbejde <b>${num(s.started)}</b> ${s.started === 1 ? "gang" : "gange"}</div>` +
     `<div><div class="cwl"><i style="width:${Math.round(100 * (s.done - p.from) / (p.next - p.from))}%"></i></div><div class="cwx">${p.next - s.done === 1 ? "1 opgave" : `${num(p.next - s.done)} opgaver`} til level ${p.level + 1}</div></div>` +
-    (now ? `<div class="cwn">🟢 <b>På arbejde nu:</b> ${esc(now[1].title || "ukendt opgave")}${now[1].tool ? `<br>${esc(now[1].tool.slice(0, 120))}` : ""}</div>` : "") +
+    (now ? `<div class="cwn">🟢 <b>På arbejde nu:</b> ${esc(now[1].title || crewIs(now[0]).n)}${now[1].tool ? `<br>${esc(now[1].tool.slice(0, 120))}` : ""}</div>` : "") +
     `<q>${esc(p.motto)}</q><p>${esc(p.bio)}</p><dl>${p.facts.map(([a, t]) => `<dt>${esc(a)}</dt><dd>${esc(t)}</dd>`).join("")}</dl>` +
     `<div class="cws">${nums.map(([n, t]) => `<span><b>${n}</b>${t}</span>`).join("")}</div>` +
     `<div class="cwb">${p.badges.map(x => `<button type="button" class="${x.got ? "" : "no"}" title="${esc(x.how)}" data-how="${esc(`${x.icon} ${x.name}: ${x.how}${x.got ? " ✔" : ""}`)}"><i>${x.icon}</i>${esc(x.name)}</button>`).join("")}</div>` +

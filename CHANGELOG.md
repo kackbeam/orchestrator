@@ -5,6 +5,8 @@
 - **A wish there was no room for comes along by itself next time.** Before, the planner's "no room, take it later" put the wish aside for good, and the
   project could be called finished without it. Now it keeps waiting, and the list says for example "venter, ikke plads i M4". Only a wish that cannot be done,
   or that there was no room for three times in a row, is put off (**udsat**); then you get a push message with the reason and choose Ret, Prøv igen or Slet.
+- **A stopped scout no longer stands as "at work".** When the scout before a big task was stopped or failed, its character stayed on the 👾 Crew tab and in the
+  bottom bar as "På arbejde nu: ukendt opgave" until the next task. It now leaves at once. When the page does not know a helper's task, it shows the helper's name.
 - **A deleted wish leaves the list at once.** Under 💡 Ønske, **Slet** and **Prøv igen** now update the list right away on the computer too. Before, the old line
   stayed until you clicked somewhere else.
 - **The worker's own subagents have a switch.** **🤝 Workerens egne subagenter** on the 👾 Crew tab, next to the scout's, turns on or off the helpers the worker
