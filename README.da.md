@@ -12,7 +12,7 @@ Den er lavet til at køre i mange timer uden opsyn, fx om natten, på en lokal m
 > Brugerfladen og dokumentationen er på dansk. Den fulde manual står i [BRUG.md](BRUG.md).
 > *[Read this in English](README.md).* · 📖 [Wiki (engelsk)](https://github.com/kackbeam/orchestrator/wiki)
 
-![Websiden på en computer: milepælens fremskridt, tid, pris og opgaver](docs/screenshots/desktop-plan.png)
+![Hjem på en computer: status, målere, milepæl, nyt og hvad workeren laver nu](docs/screenshots/desktop-home.png)
 
 <p align="center">
   <img src="docs/screenshots/phone-home.png" width="32%" alt="Hjem på telefonen: status, målere, milepæl og knapper">
@@ -126,7 +126,7 @@ hvor du slap.
 | 🔧 **Nyt arbejde eller reparation** | Plan-fanen viser, hvor meget af tiden der gik til nyt arbejde, og hvor meget til at reparere tidligere arbejde. Efter to reparationsmilepæle i træk får planlæggeren besked på at flytte målet fremad, og du bliver advaret, hvis den ikke gør det. |
 | ⭐ **Worker-karakter** | Efter hver milepæl får worker-modellen et kort review og en karakter fra 1 til 10, vist på Plan-fanen med tallene bag, i spørgsmålet når milepælen er færdig, og under ⚙ (modeller i praksis) med hver milepæls karakter og review i en liste, der kan foldes ud. Claude bedømmer som standard (`ORCH_WORKER_SCORE`, eller under ⚙); en anden model kan vælges til karakteren, og et projekt, der kun kører lokalt, får en karakter regnet ud fra tallene, medmindre en lokal dommer er valgt. Dommeren ser hele workerens resumé og får at vide, når ingen har reviewet arbejdet; karakterer uden review holdes adskilt fra dem med i gennemsnittet, og en beregnet karakter tæller kun for en model, ingen dommer har bedømt. Modellens gennemsnit på tværs af alle projekter vises ved den i worker-listerne. Fanen **⭐ Reviews** viser hver models karakterer med hvert review på tværs af alle projekter, nyeste først, filtreret efter model, projekt eller karakterer under 6. |
 | 🎓 **Lærte regler** | Når test-reviewet, eller rapport-reviewet i reverse engineering-projekter, bliver ved med at sende worker-modellens opgaver tilbage for den samme slags fejl (mindst tre opgaver fra to milepæle), eller den samme svaghed går igen i modellens review i mindst to milepæle, foreslås en kort regel mod det. En regel må skærpe en af workerens faste regler, men aldrig lempe en; en regel, der nævner en fil, et navn, en milepæl eller et af projektets egne udtryk, eller bruger et eksempel fra et projekt, afvises. En regel kan begrænses til opgaver om reverse engineering eller firmware. Reglen bruges først, når du godkender den under 🎓 Lærte regler på Orchestrator-fanen, og følger så modellen i alle projekter, uanset kontekststørrelse eller placering (Ollama, Strata eller skyen). En regel fra test-reviewene viser, hvor mange opgaver der blev sendt tilbage før og efter den; den anden slags viser modellens gennemsnitskarakter før og efter, kun blandt milepæle af samme slags (med eller uden review). Slås fra under ⚙ → Kontrol; modeltesten bruger dem aldrig. |
-| 📱 **Webside til telefonen** | Telefonen har sit eget dashboard: **Hjem** samler status, tre målere (worker, planner, VRAM), milepælen, crewet, knapperne og seneste nyt; fanerne i bunden er Hjem, Plan, Arbejde (Log, Live og To-do), Crew og Mere (Reviews, Orchestrator, System, Indstillinger og modeltesten). På pc'en er siden uændret. Stryg til siden på telefonen for at skifte fane (til venstre = næste, til højre = forrige). Vigtige beskeder (fejl, budget, at modellen går i ring, lange opgaver) vises stort (i bunden på en computer, i Hjem på telefonen) i 12 timer; tryk for at skjule. |
+| 📱 **Webside til telefonen** | Telefonen har sit eget dashboard: **Hjem** samler status, tre målere (worker, planner, VRAM), milepælen, crewet, knapperne og seneste nyt; fanerne i bunden er Hjem, Plan, Arbejde (Log, Live og To-do), Crew og Mere (Reviews, Orchestrator, System, Indstillinger og modeltesten). Computeren har også sit eget: fanerne er en menu i venstre side, og Hjem viser det hele på én skærm. Stryg til siden på telefonen for at skifte fane (til venstre = næste, til højre = forrige). Vigtige beskeder (fejl, budget, at modellen går i ring, lange opgaver) vises stort (i bunden på en computer, i Hjem på telefonen) i 12 timer; tryk for at skjule. |
 | 👾 **Crew** | Tre figurer – BitCruncher, J-Rod og Boo – spiller workerens subagenter, i bunden, øverst på siden mens den arbejder, og i loggen (figurens navn på hver række, og `agent · <navn>` på den første og sidste). En ledig vælges tilfældigt, og hver har sine egne tal (løste opgaver, tokens og hvor mange gange den har været på arbejde) på tværs af alle projekter, stiger i level med en titel og optjener badges; fanen **👾 Crew** viser hver profil, også hvor mange gange figuren har været på arbejde. Kun for sjov: intet ændrer, hvad en subagent gør, eller hvad den får at vide. Med dsh-workeren har fanen også kontakter til spejderen før store opgaver og til workerens egne subagenter. |
 | 🔔 **Push-beskeder** | Besked via ntfy, når den stopper, spørger om noget eller sidder fast. |
 | 🗂️ **Flere projekter** | Én fælles webside til alle projekter. Start og pause fra telefonen. Siden starter igen af sig selv, hvis den lukkes. |
@@ -146,7 +146,7 @@ hvor du slap.
 | ⏭️ **Projektkø** | Flere projekter i kø, der starter af sig selv, når ingen andre projekter kører. |
 | 👆 **Svar fra push** | Spørgsmålets valg (fx Ja / Commit) er knapper i push-beskeden, med engangskoder. |
 | 🧪 **Modeltest** | Giv planlægger- og worker-modeller de samme testopgaver, få point og sammenlign dem på en resultattavle. En tabel sammenligner alle testede modeller, og **Brug de bedste** sætter de bedste som planlægger og worker. Mens en test kører, vises modellens output og reasoning i et stort, automatisk rullende vindue. Undervejs advarer den (log, push og en kort forklaring), hvis en worker-model er stille i 3 min., eller loggen viser fejl. |
-| 📟 **Modelstatus** | Øverst på siden: workerens seneste værktøjskald – filen og ± linjer, eller kommandoen – med samme mærker som i Live, eller hvad den laver i almindeligt sprog, og en bjælke med ur, når den venter på et job. Til højre i kortet fem ringe: workerens kontekst, grafikkortets belastning, temperatur og hukommelse (VRAM og RAM). På telefonen tre ringe: workerens kontekst, planlæggerens kontekst i dens seneste kald og VRAM. På en bred skærm står der til venstre i toppen én linje for hver, der gennemgår arbejdet (test-, milepæls-, fejl- og worker-revieweren og snydvagten); den, der arbejder lige nu, er blå. Klik på en linje for at vælge dens model; et valg, kørslen ikke har taget endnu, står i ravfarvet. |
+| 📟 **Modelstatus** | Øverst på siden: workerens seneste værktøjskald – filen og ± linjer, eller kommandoen – med samme mærker som i Live, eller hvad den laver i almindeligt sprog, og en bjælke med ur, når den venter på et job. Til højre i kortet seks ringe: workerens kontekst, planlæggerens kontekst i dens seneste kald, grafikkortets belastning, temperatur og hukommelse (VRAM og RAM). På telefonen tre ringe: workerens kontekst, planlæggerens kontekst i dens seneste kald og VRAM. På en computer står der under **Hvem gennemgår arbejdet** på Hjem én linje for hver, der gennemgår arbejdet (test-, milepæls-, fejl- og worker-revieweren og snydvagten); den, der arbejder lige nu, er blå. Klik på en linje for at vælge dens model; et valg, kørslen ikke har taget endnu, står i ravfarvet. |
 | 🖥 **Lige nu og det store billede** | På en computer: to info-ruder ved siden af siden. **📍 Lige nu** viser, hvad den aktuelle opgave laver, hvad der er gjort, hvad der mangler, og hvad workeren døjer med; den får også den seneste testkørsels output, så den kan sige, hvorfor en test fejlede. **🗺️ Det store billede** viser, hvad du kan, når milepælen er færdig, de seneste hændelser og de næste opgaver – og om du skal gøre noget. Den valgte planlægger forklarer det i almindeligt dansk og bliver spurgt igen, når noget er sket. Øverst i venstre rude lyser en hjerne og et tandhjul op, mens planlæggeren og workeren arbejder, og er dæmpede, mens de holder fri. |
 | 🗑 **Slet et projekt** | **🗑 Slet** i projektvælgeren fjerner et stoppet projekt fra listen eller lægger også dets mappe i Papirkurven. |
 | 🔬 **Reverse engineering** | Vælg et program (exe, dll, msi, apk, jar, zip, adf …) i projektvælgeren eller øverst på Orchestrator-fanen, og skriv, hvad du vil vide. Vælg flere filer med Ctrl+klik (op til 20) for at få dem analyseret sammen i ét projekt; de skal være af samme slags. Du kan også vælge en hel mappe: programmerne i den findes for dig (op til 8, hovedprogrammet først), og du kan rette listen. Filtypen vælger værktøjet: 7-Zip pakker ud, ILSpy eller jadx oversætter til kildekode, Ghidra analyserer maskinkode. Amiga-disketter (.adf) virker også: programmerne findes på disketten og analyseres sammen. Du vælger selv arbejdsmappen, og hver analyse får sin egen undermappe i den. Du vælger også, hvilken planlægger der starter analysen, og hvilken worker der løser opgaverne: DeepSeek, Claude, NVIDIA eller en lokal model (du vælger selv hvilken lokal model). Du kan skrive dine egne regler til workeren. Browse virker også fra telefonen, og du kan sende én eller flere filer fra telefonens eget lager, én efter én, i stykker på 4 MB med statuslinje og Annuller. Programmerne bliver kun læst, aldrig startet eller installeret, og manglende værktøjer hentes med et klik. Mere i [Reverse engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering-da). |
@@ -294,7 +294,7 @@ python bench.py worker  --kind cloud|nvidia|gemini|opencode|local [--model M] [-
 `run` starter selv en webside på port 8765. Der er også en fælles side, der kører altid og
 viser alle projekter; den starter igen inden for et minut, hvis den lukkes (`autostart.ps1`
 sætter vagten op), og `web --stop` holder den stoppet, til du selv starter den.
-På telefonen har siden sit eget dashboard: fanerne ligger i bunden (Hjem, Plan, Arbejde, Crew, Mere), og Hjem samler status, tre målere, milepælen, crewet, knapperne og seneste nyt. På pc'en er siden uændret.
+På telefonen har siden sit eget dashboard: fanerne ligger i bunden (Hjem, Plan, Arbejde, Crew, Mere), og Hjem samler status, tre målere, milepælen, crewet, knapperne og seneste nyt. På computeren er fanerne en menu i venstre side (Hjem, Log, Live, Plan, Crew, Mere), og Mere samler Reviews, Orchestrator, Dokumentation, System og forbrug, Indstillinger og Modeller og test.
 
 - **Modelstatus (top-kortet):** workerens seneste værktøjskald – filen og ± linjer, eller
   kommandoen – med samme mærke og farver som i Live, på tværs af faser, når der er et
@@ -318,15 +318,15 @@ På telefonen har siden sit eget dashboard: fanerne ligger i bunden (Hjem, Plan,
   brug fra næste opgave. Ved siden af mærkerne står en **☁ Kun sky**-kontakt, når Claude ikke er workeren: den
   sender alle opgaver til skyen eller tilbage til den lokale model, og valget bruges fra
   næste opgave. I højre side af kortet
-  sidder fem ringe, der fyldes som en måler: den udfyldte del skifter grøn → gul → rød langs
-  ringen. Det gælder workerens kontekst (dæmpet når ingen model kører), grafikkortets
+  sidder seks ringe, der fyldes som en måler: den udfyldte del skifter grøn → gul → rød langs
+  ringen. Det gælder workerens og planlæggerens kontekst (dæmpet når der ingen er), grafikkortets
   belastning, hukommelsen (VRAM), systemets RAM og grafikkortets temperatur (hele ringen ved
   100 °C). På telefonen vises tre ringe: workerens kontekst (**WORKER**), planlæggerens
   kontekst i dens seneste kald (**PLANNER**, gemt i `.orch/logs/planner-context.json` for alle
   planlæggere; reviews tæller ikke med) og **VRAM**. RAM, belastning og temperatur er skjult på telefonen. Hold musen over en ring for at se
   kontekstens tokens og tok/s, grafikkortets navn, VRAM, temperatur og watt, eller
   RAM-forbruget – også hvor mange GB af modellen der ikke kunne være i VRAM.
-- **☀️ Skærm:** holder telefonens skærm tændt, mens siden er åben (kræver https via Tailscale). På telefonen er det kontakten **Hold skærmen tændt** under Mere.
+- **☀️ Hold skærmen tændt:** en kontakt under Mere, der holder skærmen tændt, mens siden er åben (kræver https via Tailscale).
 - **Log:** alt det, konsollen viser, med ét kort pr. opgave og filtrene Alle, Vigtige og Fejl (med
   antallet af advarsler og fejl). Værktøjskald har farvede mærker (læs, ret, kør), med egne mærker for Ghidra og REA, og kontekst-%
   vises kun, når den ændrer sig. ⇕ folder alle opgaver, og et klik på en lang kommando viser
@@ -395,20 +395,21 @@ På telefonen har siden sit eget dashboard: fanerne ligger i bunden (Hjem, Plan,
   også `agent · <navn>`.
 
 Siden følger med, mens modellen arbejder, og opdaterer sig selv, når `webview.py` ændres.
-Den er bygget til telefonen først, men fungerer også på en stor skærm. På en bred skærm står
-alle faner i én fælles kolonne på midten, og Live viser sine tre vinduer side om side. På en
-computer står to info-ruder ved siden af kolonnen på en meget bred skærm og folder sammen til
-én bjælke under overskriften på en smallere: **📍 Lige nu** og **🗺️ Det store billede**,
-forklaret i almindeligt dansk af planlæggeren, plus om du skal gøre noget. Øverst i venstre rude
-viser en hjerne og et tandhjul, om planlæggeren og workeren arbejder lige nu; i den
-sammenfoldede bjælke står de to kort også.
+Telefonen og computeren har hver sit dashboard. På computeren viser Hjem det hele på én skærm:
+status og målere, milepælen, seneste nyt, en hjerne og et tandhjul, der viser, om planlæggeren og
+workeren arbejder lige nu, **📍 Lige nu** og **🗺️ Det store billede**, forklaret i almindeligt
+dansk af planlæggeren, om du skal gøre noget, og hvem der gennemgår arbejdet. Træk i de små
+bjælker mellem vinduerne på Hjem, Live og Log for at ændre deres størrelse; et dobbeltklik giver
+standardstørrelsen igen. I et smalt vindue bliver menuen til en stribe ikoner.
+
+![Plan på en computer](docs/screenshots/desktop-plan.png)
 
 | Hjem | Plan | Live | Indstillinger |
 |---|---|---|---|
 | ![Hjem](docs/screenshots/phone-home.png) | ![Plan](docs/screenshots/phone-plan.png) | ![Live](docs/screenshots/phone-live.png) | ![Indstillinger](docs/screenshots/phone-settings.png) |
 
 **Live** viser modellens overvejelser, dens handlinger (læs, ret, kør) og en to-do-liste. På
-computeren står de som tre lige store vinduer side om side. På telefonen, under Arbejde, viser
+computeren står de som tre vinduer side om side. På telefonen, under Arbejde, viser
 Live kun 🛠 Handlinger, 📋 To-do vælges i bjælken, og 💭 Overvejelser vises ikke.
 
 ![Live-visning på en computer](docs/screenshots/desktop-live.png)

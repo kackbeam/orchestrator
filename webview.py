@@ -4041,10 +4041,6 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 .rev .rerr{color:#ff9b9b;font-size:14px;margin:12px 2px;overflow-wrap:anywhere}
 #pjback{position:fixed;inset:0;z-index:40;background:#000a;opacity:0;pointer-events:none;transition:opacity .25s}
 #pjback.show{opacity:1;pointer-events:auto}
-#wake{margin-left:auto;font-size:13px;padding:3px 9px;border-radius:99px;border:1px solid var(--line);
-  background:transparent;color:var(--dim);white-space:nowrap;cursor:pointer}
-#dknew{flex:none;font-size:13px;padding:3px 9px;border-radius:99px;border:1px solid #4f7ba6;background:#22303f;color:#cfe6ff;white-space:nowrap;cursor:pointer}
-#wake.on{background:#3d3418;color:var(--amber);border-color:rgba(230,180,80,.5)}
 .pill.ask{background:#3d3418;color:var(--amber)}
 .pill.off{background:#3a2222;color:var(--red)}
 .pill.net{background:#3a2222;color:var(--red)}
@@ -4078,10 +4074,6 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
   -webkit-background-clip:text;background-clip:text;color:transparent;animation:hshim 2.6s linear infinite}
 #hnow .hwhim.plain{animation:none;background:none;color:var(--dim)}
 #hnow .hwt{display:flex;align-items:center;gap:10px;margin-top:8px}
-#setgrp{position:sticky;top:0;z-index:5;display:flex;gap:6px;padding:7px;margin:14px 0 16px;border-radius:14px;
-  background:linear-gradient(180deg,#22344a,#1a2838);border:1px solid #4a7199;box-shadow:0 6px 18px rgba(0,0,0,.5),0 0 16px rgba(124,196,255,.12);overflow-x:auto}   /* tinted, so it stands out from the cards */
-#setgrp button{flex:1;white-space:nowrap;padding:8px 10px;border-radius:9px;border:1px solid #34506b;background:#16212e;color:#c4d3e3;font-size:14px;cursor:pointer}
-@media (max-width:480px){ #setgrp{gap:4px;padding:5px} #setgrp button{padding:8px 5px;font-size:13px} }
 #set[data-g="run"]>[data-g="test"],#set[data-g="run"]>[data-g="sys"],
 #set[data-g="test"]>[data-g="run"],#set[data-g="test"]>[data-g="sys"],
 #set[data-g="sys"]>[data-g="run"],#set[data-g="sys"]>[data-g="test"]{display:none!important}
@@ -4121,7 +4113,7 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
   color:var(--text);font-variant-numeric:tabular-nums;padding-bottom:7px}
 .hring small{position:absolute;left:0;right:0;bottom:13px;text-align:center;font-size:9px;letter-spacing:.06em;color:var(--dim)}
 .hring.off{opacity:.35}
-#planng,.gl-phone{display:none}   /* the phone shows two gauges: the worker's and the planner's context */
+#planng{display:none}
 @property --p{syntax:'<number>';inherits:false;initial-value:0}
 /* the filled part runs green -> yellow -> red along the ring, like a real gauge */
 .hring .gv{display:none}
@@ -4129,7 +4121,7 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
   background:conic-gradient(#3fcf6e 0%,#3fcf6e 45%,#f2c84b 62%,#f2c84b 74%,#ef5350 88%,#ef5350 100%);
   -webkit-mask:radial-gradient(farthest-side,transparent 69%,#000 71%,#000 92%,transparent 94%),conic-gradient(#000 calc(var(--p)*1%),transparent 0);
   -webkit-mask-composite:source-in;mask-composite:intersect;transition:--p .8s}
-@media (max-width:640px){ #hnow{padding-right:112px} #hnow .hph{max-width:calc(100% + 104px)} #ramg,#tmpg{display:none} #vramg,#gpug,.gl-pc{display:none} #planng{display:block} .gl-phone{display:inline} #ctxg small,#planng small{font-size:7px;letter-spacing:.02em} .hring{width:48px;height:48px} #rings{right:7px} .hring b{font-size:12px;padding-bottom:6px} .hring small{bottom:10px;font-size:8px} }
+@media (max-width:640px){ #hnow{padding-right:112px} #hnow .hph{max-width:calc(100% + 104px)} #ramg,#tmpg{display:none} #vramg,#gpug{display:none} #planng{display:block} #ctxg small,#planng small{font-size:7px;letter-spacing:.02em} .hring{width:48px;height:48px} #rings{right:7px} .hring b{font-size:12px;padding-bottom:6px} .hring small{bottom:10px;font-size:8px} }
 #hnow .hwt:empty{display:none}
 #hnow .hwt .wb{flex:1;min-width:60px;max-width:520px;height:9px;border-radius:5px;background:#2a2e36;overflow:hidden;position:relative}
 #hnow .hwt .wb i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:linear-gradient(90deg,#b8862a,var(--amber));transition:width .9s linear}
@@ -4234,14 +4226,6 @@ button.warn{background:#4a3a14;color:var(--amber)}
 .qin textarea{flex:1;min-width:0;font:inherit;font-size:15px;padding:10px 12px;border-radius:12px;border:1px solid #5b4f35;
   background:#16140e;color:var(--text);resize:none;max-height:30vh;line-height:1.35}
 .qin button{width:48px;height:44px;flex:none;border-radius:12px;font-size:18px;padding:0}
-nav{display:flex;gap:4px;padding:5px 6px 7px;border-bottom:1px solid var(--line);margin-top:8px}
-nav button{flex:1;border-radius:10px;background:none;color:var(--dim);padding:8px 0;border:1px solid transparent}
-nav button,#setgrp button{transition:background .15s,color .15s,box-shadow .15s}
-/* the active tab: a raised, blue-tinted key; brighter under ⚙, where the bar itself is tinted */
-nav button.on,#setgrp button.on{color:#fff;font-weight:600;background:linear-gradient(180deg,#34506f,#263a52);border-color:#4f7ba6;
-  box-shadow:0 3px 10px rgba(0,0,0,.45),0 0 12px rgba(124,196,255,.16),inset 0 1px 0 rgba(255,255,255,.14)}
-@media (hover:hover){ nav button:not(.on):hover,#setgrp button:not(.on):hover{color:var(--text);background:#22272f} }
-#setgrp button.on{background:linear-gradient(180deg,#4577a8,#325a82);border-color:#7cb2e0} @media (hover:hover){ #setgrp button:not(.on):hover{background:#22344a} }
 main{flex:1;min-height:0;position:relative}
 .pane{position:absolute;inset:0;overflow:auto;display:none;-webkit-overflow-scrolling:touch}
 .pane.on{display:block}
@@ -4786,32 +4770,21 @@ footer #pause{white-space:nowrap;flex:none}
   #log .lr.k-tool .tag,#log .lr.k-tool .ctx{flex:none}
   #log .lr.k-tool .tt{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
   #lrow{width:100%;max-width:1240px;margin:0 auto;box-sizing:border-box;border-left:1px solid var(--line);border-right:1px solid var(--line)}
-  nav{justify-content:center} nav button{flex:0 1 210px}
 }
-/* a wide screen has an empty strip left of the header's column: who reviews what, one line for each */
+/* who reviews what, one line for each; the computer has them on Hjem */
 #revs{display:none}
-@media (min-width:1000px) and (hover:hover) and (pointer:fine){
-  header{container:head / inline-size}
-  @container head (min-width:1570px){
-    header>#revs{display:flex;flex-direction:column;justify-content:center;gap:1px;position:absolute;left:14px;top:0;bottom:0;margin:0;
-      width:calc((100% - 1240px) / 2 - 26px);max-width:250px;font-size:12px;line-height:1.3}
-  }
-}
 #revs button{display:flex;align-items:baseline;gap:6px;width:100%;margin:0;padding:3px 4px;border:0;border-bottom:1px solid #ffffff0d;border-radius:0;
   background:none;font:inherit;text-align:left;white-space:nowrap;color:var(--dim);cursor:pointer}
 #revs button:last-child{border-bottom:0}
 #revs button:hover,#revs button:focus-visible{background:#ffffff12;border-radius:6px;color:var(--text)}
 #revs .rm{display:none}
-@container head (min-width:1760px){ #revs .rm{display:inline} #revs .rp{display:none} }
 #revs b{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--text);font-weight:600}
 #revs .off b{color:#6b7380;font-weight:400}
 #revs .on,#revs .on b{color:var(--blue)}
 #revs .nx b{color:var(--amber)}
-@media (min-width:1200px) and (hover:hover) and (pointer:fine){ nav button[data-p="todo"]{display:none!important} }
-/* computer (wide screen + mouse): Live is three equal, fixed columns side by side –
-   💭 Overvejelser | 🛠 Handlinger | 📋 To-do. No drag bars: only the text scrolls.
-   Phones keep the stacked layout with its drag bars. */
-@media (min-width:1200px) and (hover:hover) and (pointer:fine){
+/* a wide screen: Live is three equal, columns side by side –
+   💭 Overvejelser | 🛠 Handlinger | 📋 To-do. Only the text scrolls. */
+@media (min-width:1200px){
   #lrow{max-width:2000px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto minmax(0,1fr);
     column-gap:12px;row-gap:0;padding:12px;
     border:0!important;background:var(--bg)}
@@ -4829,14 +4802,12 @@ footer #pause{white-space:nowrap;flex:none}
   #lsplit .grip{display:none}
   #lb-act{grid-column:2;grid-row:2;border-top:0!important;border-radius:0 0 12px 12px}
 }
-/* phone: Live is 🛠 Handlinger alone, 📋 To-do has its own tab (placeBoxes()), and 💭 Overvejelser is not shown */
-@media not all and (min-width:1200px) and (hover:hover) and (pointer:fine){
+/* a phone or a narrow window: Live is 🛠 Handlinger alone, 📋 To-do has its own tab (placeBoxes()), and 💭 Overvejelser is not shown */
+@media not all and (min-width:1200px){
   #lvsplit{display:none!important}
   #lsplit{cursor:default;touch-action:auto;padding:7px 10px;border-top:0;border-bottom:1px solid var(--line)}
   #lsplit .grip{display:none}
   html,body{overscroll-behavior-x:none}
-  nav button[data-p="docs"]{display:none}   /* too much to read on a small screen */
-  nav button[data-p="crew"]{display:none}   /* a tap on a character opens it */
   #lb-think{display:none}
   #lb-act{flex:1}
   #p-todo #lb-todo{width:auto!important;flex:none;height:auto;overflow:visible;background:var(--bg)}
@@ -4951,7 +4922,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .grow .gb.now.lo{background:repeating-linear-gradient(45deg,#2f8a55,#2f8a55 4px,#22663f 4px,#22663f 8px)}
 .glg{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 0 46px;font-size:11.5px;color:var(--dim)}
 .glg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
-@media (min-width:1200px) and (hover:hover) and (pointer:fine){
+@media (min-width:1200px){
   #p-log.on{display:grid;grid-template-columns:minmax(0,1fr) minmax(400px,40%);grid-template-rows:auto 1fr;column-gap:14px;padding:0 12px}
   #p-log #logbar{grid-column:1;grid-row:1;max-width:none;margin:0}
   #p-log #log{grid-column:1;grid-row:2;max-width:none;margin:0}
@@ -4971,7 +4942,6 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .les.new{border-color:#6b5720;background:#211d12} .les small{display:block;margin-top:4px;color:#8f9aa8;font-size:12px}
 .les .lesb{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px} .les .lesb button{padding:7px 12px;font-size:13px}
 .les textarea{width:100%;box-sizing:border-box;min-height:74px;background:#14171c;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;resize:vertical}
-nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-radius:9px;background:#e7c84a;color:#1b1e24;font:700 11px/17px system-ui,sans-serif;text-align:center}
 .opool-r .obtns{margin-left:auto;display:flex;gap:4px}
 .opool-r .obtns button{padding:2px 8px;border-radius:7px;background:#242a33;color:#dfe5ec;border:1px solid #3a4250;cursor:pointer}
 .oprow{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;text-align:left;background:#1c2028;border:1px solid var(--line);border-radius:8px;padding:6px 8px;color:var(--text);cursor:pointer;font:inherit}
@@ -5011,7 +4981,6 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 @media (max-width:760px){
   #docw{grid-template-columns:minmax(0,1fr)} #dtree{border-right:0;padding:10px 10px 0} #dlist button{padding:9px 8px;font-size:15px}
   #docw:not(.read) #dread,#docw.read #dtree{display:none} #dread{padding:12px 14px 50px} #dback{display:block} #dhead span{display:none}
-  nav{overflow-x:auto;scrollbar-width:none} nav button{flex:1 0 auto;padding-left:9px;padding-right:9px}
 }
 #p-orch{padding:12px 14px}
 .ovis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-top:10px}
@@ -5377,8 +5346,7 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 #setbar button:disabled{opacity:.45}
 #toast{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);background:#333a44;color:var(--text);
   padding:9px 14px;border-radius:10px;display:none;max-width:90%;font-size:14px}
-/* info panels (computer only): in the two empty margins beside the 1240px column, or folded into one bar */
-#infoL,#infoR,#infobar{display:none}
+/* 📍 Lige nu and 🗺️ Det store billede, on the computer's Hjem */
 .ibox{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
 .ibox h2{font-size:15px;margin:0 0 6px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .ibox h2 small{font-weight:400;font-size:11.5px;color:var(--dim)}
@@ -5402,21 +5370,6 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 .ag.on.work svg{animation:agspin 6s linear infinite}
 @keyframes agpulse{0%,100%{opacity:.45;transform:scale(.94);filter:none}50%{opacity:1;transform:scale(1.04);filter:drop-shadow(0 0 9px currentColor)}}
 @keyframes agspin{to{transform:rotate(360deg)}}
-@media (min-width:1860px) and (hover:hover) and (pointer:fine){
-  body.info-on #infoL,body.info-on #infoR{display:flex;position:fixed;top:12px;bottom:70px;width:316px;z-index:5;
-    flex-direction:column;gap:10px;overflow-y:auto}
-  #infoL{left:12px} #infoR{right:12px}
-  #infoLtext{display:flex;flex-direction:column;gap:10px}
-  /* the page moves in from both sides, so no column ends up under a panel (Log uses the full width itself) */
-  body.info-on{padding-left:340px;padding-right:340px}
-}
-@media (min-width:1000px) and (max-width:1859px) and (hover:hover) and (pointer:fine){
-  body.info-on #infobar{display:block;width:100%;max-width:1240px;margin:0 auto;box-sizing:border-box;flex:none}
-  #infobar summary{cursor:pointer;padding:6px 14px;font-size:13.5px;background:var(--panel);border-bottom:1px solid var(--line);
-    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  #infobar .ig{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:10px 14px;max-height:45vh;overflow-y:auto}
-  #infobar .ig>div,#infobL{display:flex;flex-direction:column;gap:10px}
-}
 
 /* ================================================================ 📱 the phone's own dashboard
    Everything here is under html.ph, which only a phone gets (the script below), so the computer's page is not touched.
@@ -5425,7 +5378,7 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 .ph header .row{min-height:32px} .ph h1#pjbtn{font-size:18px} .ph header .pill{font-size:12.5px;padding:4px 11px}
 .ph #phst{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--dim)}
 .ph body[data-ph="home"] #phst{visibility:hidden}
-.ph nav,.ph footer,.ph #infobar{display:none}
+.ph footer{display:none}
 .ph #jump{bottom:12px} .ph #toast{bottom:calc(var(--phn,62px) + 14px)} .ph #qpill{bottom:calc(var(--phn,62px) + 12px)}
 #phnav{flex:none;display:flex;background:var(--panel);border-top:1px solid var(--line);padding:4px 4px max(4px,env(safe-area-inset-bottom))}
 #phnav button{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:1px;padding:5px 0;border:0;border-radius:12px;background:none;
@@ -5449,7 +5402,7 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 .ph #hnow .hact{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
 .ph #rings{position:static;transform:none;justify-content:space-around;gap:6px;padding:11px 0 0;border-top:1px solid #ffffff12}
 .ph .hring{width:64px;height:64px;margin-bottom:19px}
-.ph #ctxg,.ph #planng,.ph #vramg{display:block} .ph #ramg,.ph #gpug,.ph #tmpg,.ph .gl-pc{display:none} .ph .gl-phone{display:inline}   /* also when the phone lies down */
+.ph #ctxg,.ph #planng,.ph #vramg{display:block} .ph #ramg,.ph #gpug,.ph #tmpg{display:none}   /* also when the phone lies down */
 .ph .hring b{font-size:16px;padding:0} .ph #rings .hring small{bottom:-19px;left:-14px;right:-14px;font-size:11.5px;letter-spacing:.02em;color:var(--dim)}
 .ph #phms{display:block;width:100%;text-align:left;font:inherit;color:var(--text)}
 .ph #phms .t{display:flex;gap:9px;align-items:baseline;font-weight:650;font-size:15.5px;line-height:1.35} .ph #phms .t span{flex:1;min-width:0}
@@ -5486,13 +5439,12 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 .ph #hpw .sky u{width:42px;height:24px;margin-left:auto} .ph #hpw .sky u::after{top:4px;left:4px;width:16px;height:16px} .ph #hpw .sky.on u::after{left:22px}
 .ph #hpw:has(.pnext){padding:0;margin:0} .ph #hpw button.pw.pnext{position:static;min-height:36px;font-size:13.5px}
 /* the other tabs: less in them than on the computer */
-.ph #lnow,.ph #lfold,.ph #setgrp{display:none!important}
+.ph #lnow,.ph #lfold{display:none!important}
 .ph #set{padding-top:10px}
-/* ================================================================ 🖥 the computer's new dashboard
-   Everything here is under html.dk: a computer that has not chosen the old view (Mere → "Gå til den gamle visning"). The old view has
-   none of it. dkStart() builds the menu on the left and Hjem, and moves the page's own elements into them; .phc and .phl come from the phone. */
-.dk body{flex-direction:row} .dk body.info-on{padding:0}
-.dk nav,.dk #infoL,.dk #infoR,.dk #infobar,.dk #wake{display:none!important}
+/* ================================================================ 🖥 the computer's own dashboard
+   Everything here is under html.dk, which every screen but a phone gets (the script below), so the phone's page is not touched.
+   dkStart() builds the menu on the left and Hjem, and moves the page's own elements into them; .phc and .phl come from the phone. */
+.dk body{flex-direction:row}
 #dkmain{flex:1;min-width:0;display:flex;flex-direction:column}
 #dkside{flex:none;width:228px;display:flex;flex-direction:column;gap:12px;padding:14px 12px 12px;background:var(--panel);border-right:1px solid var(--line)}
 #dkproj{display:flex;align-items:center;flex-wrap:wrap;gap:7px 8px;padding:0 4px}
@@ -5525,7 +5477,7 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 .dk #hnow{display:flex;align-items:center;gap:12px;min-height:58px;margin-top:9px;padding:5px 322px 5px 14px}
 .dk #hnow .hn1{flex:none;flex-wrap:nowrap} .dk #hnow .hdo{flex:1;margin:0;flex-wrap:nowrap}
 .dk #hnow .hwhim{flex:none} .dk #hnow .hwt{flex:none;margin:0} .dk #hnow .hwt .wb{width:120px}
-.dk #planng{display:block} .dk .gl-pc{display:none} .dk .gl-phone{display:inline}
+.dk #planng{display:block}
 .dk #rings{gap:6px} .dk .hring{width:46px;height:46px} .dk .hring b{font-size:12px;padding-bottom:6px}
 .dk .hring small,.dk #ctxg small{bottom:9px;font-size:6.5px;letter-spacing:.02em}
 /* on Hjem the same card is big, and the gauges have their names below */
@@ -5577,7 +5529,7 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 .dk .phl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line)}
 .dk .phl>button{padding:16px 18px;border:0;background:var(--panel);cursor:pointer} .dk .phl>button:hover{background:#262b33}
 .dk .phl>button:last-child:nth-child(odd){grid-column:1 / -1}
-.dk #setgrp{display:none!important} .dk #set{padding-top:14px}   /* the menu on the left has the same choices */
+.dk #set{padding-top:14px}
 /* a narrow window: the menu becomes a strip of icons */
 @media (max-width:1199px){
   #dkside{width:92px;padding:12px 7px 9px} #dkproj{justify-content:center;padding:0} .dk h1#pjbtn{font-size:13.5px;justify-content:center}
@@ -5615,25 +5567,20 @@ let phWas = null;   // the tab from before a reload
 try { phWas = sessionStorage.getItem("orchPane"); } catch (e) {}
 const PH = phIs();
 document.documentElement.classList.toggle("ph", PH);
-// The computer has a new dashboard too (🖥 at the end of the script). The old view is kept, and each browser remembers which one it uses.
-const DK_CAN = !PH && matchMedia("(hover:hover) and (pointer:fine)").matches;
-let dkOld = false;
-try { dkOld = localStorage.orchPc === "old"; } catch (e) {}
-const DK = DK_CAN && !dkOld;
-document.documentElement.classList.toggle("dk", DK);
+// Every other screen gets the computer's (🖥 after the phone's).
+document.documentElement.classList.toggle("dk", !PH);
 </script></head><body>
-<aside id="infoL" aria-label="Det store billede"><div class="agents" id="agL"></div><div id="infoLtext"></div></aside><aside id="infoR" aria-label="Lige nu"></aside>
 <header>
-  <div class="row"><h1 id="pjbtn" title="Skift projekt"><span>@@PROJECT@@</span></h1><span id="pill" class="pill">…</span><span id="hpw"></span><span id="pjq"></span><button id="wake" title="Hold skærmen tændt, mens siden er åben">☀️ Skærm</button></div>
+  <div class="row"><h1 id="pjbtn" title="Skift projekt"><span>@@PROJECT@@</span></h1><span id="pill" class="pill">…</span><span id="hpw"></span><span id="pjq"></span></div>
   <div id="hnow"><div class="hn1"><span class="hph" id="hph">Henter status …</span><span class="hc" id="hnt"></span>
     <span class="hc" id="hel"></span><span class="hctx" id="hctx"></span></div>
     <div class="hdo" id="hdo"><span class="hact" id="hact"></span><span class="hwhim" id="hwhim"></span></div>
     <div class="hwt" id="hwt"></div>
-    <div id="rings"><div class="hring off" id="ctxg" title="Workerens kontekst"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="ctxv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="ctxp">–</b><small><span class="gl-pc">KONTEKST</span><span class="gl-phone">WORKER</span></small></div><div class="hring off" id="planng" title="Planlæggerens kontekst"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="plannp">–</b><small>PLANNER</small></div><div class="hring" id="vramg" title="Grafikkortets hukommelse"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="vramv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="vramp">–</b><small>VRAM</small></div><div class="hring" id="ramg" title="Arbejdshukommelse (RAM)"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="ramv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="ramp">–</b><small>RAM</small></div><div class="hring" id="gpug" title="Grafikkort"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="gpuv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="gpup">–</b><small>GPU</small></div><div class="hring" id="tmpg" title="Grafikkortets temperatur"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="tmpv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="tmpp">–</b><small>TEMP</small></div></div></div>
+    <div id="rings"><div class="hring off" id="ctxg" title="Workerens kontekst"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="ctxv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="ctxp">–</b><small>WORKER</small></div><div class="hring off" id="planng" title="Planlæggerens kontekst"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="plannp">–</b><small>PLANNER</small></div><div class="hring" id="vramg" title="Grafikkortets hukommelse"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="vramv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="vramp">–</b><small>VRAM</small></div><div class="hring" id="ramg" title="Arbejdshukommelse (RAM)"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="ramv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="ramp">–</b><small>RAM</small></div><div class="hring" id="gpug" title="Grafikkort"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="gpuv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="gpup">–</b><small>GPU</small></div><div class="hring" id="tmpg" title="Grafikkortets temperatur"><svg viewBox="0 0 44 44"><circle class="gt" cx="22" cy="22" r="18"/><circle class="gv" id="tmpv" cx="22" cy="22" r="18"/></svg><i class="arc"></i><b id="tmpp">–</b><small>TEMP</small></div></div></div>
   <div id="revs" aria-label="Hvem der gennemgår arbejdet"></div>
   <div id="xp" class="none"><div id="xpw"><span id="xpt"></span><div id="xps"></div></div><span id="xpn"></span></div>
 </header>
-<details id="infobar"><summary id="infosum"></summary><div class="ig"><div id="infobR"></div><div><div class="agents" id="agB"></div><div id="infobL"></div></div></div></details>
+<div id="info" hidden><div class="agents" id="agB"></div><div id="infobR"></div><div id="infobL"></div></div>
 <div id="qback"></div>
 <div id="pjback"></div>
 <div id="pj" role="dialog" aria-label="Projekter"><h2>Projekter <button id="pjx" aria-label="Luk">✕</button></h2><div id="pjnew"><button id="addbtn">➕ Tilføj projekt</button><button id="revbtn">🔬 Reverse engineer et program</button></div><div id="pjl">Henter …</div></div>
@@ -5660,7 +5607,7 @@ document.documentElement.classList.toggle("dk", DK);
 </div>
 <div id="rep"></div>
 <button id="other"><span></span><b>👁 Vis</b></button>
-<nav><button data-p="log" class="on">Log</button><button data-p="live">Live</button><button data-p="todo">📋 To-do</button><button data-p="plan">Plan</button><button data-p="orch">Orchestrator</button><button data-p="reviews">⭐ Reviews</button><button data-p="docs">Dokumentation</button><button data-p="crew">👾 Crew</button><button data-p="set">⚙</button></nav>
+<nav hidden><button data-p="log" class="on">Log</button><button data-p="live">Live</button><button data-p="todo">📋 To-do</button><button data-p="plan">Plan</button><button data-p="orch">Orchestrator</button><button data-p="reviews">⭐ Reviews</button><button data-p="docs">Dokumentation</button><button data-p="crew">👾 Crew</button><button data-p="set">⚙</button></nav>
 <main>
   <div class="pane on" id="p-log"><div id="logbar"><span class="seg"><button data-f="all">Alle</button><button data-f="imp">Vigtige</button>
     <button data-f="err">Fejl<b class="c" id="lcw" title="Advarsler"></b><b class="c bad" id="lce" title="Fejl"></b></button></span><input id="lq" placeholder="Søg i loggen …" autocomplete="off" enterkeyhint="search">
@@ -5685,7 +5632,6 @@ document.documentElement.classList.toggle("dk", DK);
   <div class="pane" id="p-reviews"><div id="rvw"></div></div>
   <div class="pane" id="p-crew"><div id="crewsw"><button type="button" data-sw="scout" role="switch" hidden><span><b>🧩 Spejder før store opgaver</b><small></small></span><u></u></button><button type="button" data-sw="subagents" role="switch" hidden><span><b>🤝 Workerens egne subagenter</b><small></small></span><u></u></button></div><div id="crewp"></div></div>
   <div class="pane" id="p-set"><div id="set"><div id="setstat"><span class="si">⏳</span><span>Henter indstillinger …</span></div>
-    <div id="setgrp"><button data-g="run">⚙ Kørsel</button><button data-g="test">🧪 Modeller og test</button><button data-g="sys">🖥 System</button><button data-g="all">Alle</button></div>
     <div id="sysc" data-g="sys"></div><div id="push" data-g="sys"></div><div id="spend" data-g="sys"></div><div id="mstat" data-g="sys"></div><div id="bench" data-g="test"></div><div id="speed1" data-g="test"></div><div id="speed" data-g="test"></div><div class="presets" id="presets" data-g="run"></div><div id="setform" data-g="run"></div><div id="notec" data-g="run"></div><div id="setdiff"></div><button class="sreset" id="setreset">Nulstil alt til standard</button>
     <div id="setbar"><span class="n">Ingen ændringer</span><button id="setundo" disabled>Fortryd</button>
       <button class="pri" id="setsave" disabled>Gem</button></div></div></div>
@@ -6776,27 +6722,24 @@ function hcap(t){ return String(t || "").replace(/\p{L}/u, c => c.toUpperCase())
 // Hold skærmen tændt (Screen Wake Lock). Kræver https, dvs. Tailscale-adressen.
 let wakeLock = null;
 const wakeWanted = () => { try { return localStorage.orchWake === "1"; } catch (e) { return false; } };
-function wakeShow(){ const b = $("#wake"); if (!b) return;
-  b.classList.toggle("on", !!wakeLock); b.textContent = wakeLock ? "☀️ Skærm tændt" : "☀️ Skærm"; }
 async function wakeOn(){
   if (!("wakeLock" in navigator)) { toast(isSecureContext ? "Browseren kan ikke holde skærmen tændt"
       : "Skærm tændt virker kun via https (Tailscale-adressen)"); return false; }
   if (wakeLock || document.visibilityState !== "visible") return !!wakeLock;
   try { wakeLock = await navigator.wakeLock.request("screen");
-        wakeLock.addEventListener("release", () => { wakeLock = null; wakeShow(); });
+        wakeLock.addEventListener("release", () => { wakeLock = null; });
   } catch (e) { wakeLock = null; try { localStorage.orchWake = "0"; } catch (e2) {}
                 toast("Kunne ikke holde skærmen tændt: " + e.message); }
-  wakeShow(); return !!wakeLock;
+  return !!wakeLock;
 }
-$("#wake").addEventListener("click", async () => {
+async function wakeToggle(){
   if (wakeWanted()) { try { localStorage.orchWake = "0"; } catch (e) {}
-    if (wakeLock) await wakeLock.release().catch(() => {}); wakeLock = null; wakeShow(); toast("Skærmen må slukke igen"); }
+    if (wakeLock) await wakeLock.release().catch(() => {}); wakeLock = null; toast("Skærmen må slukke igen"); }
   else { try { localStorage.orchWake = "1"; } catch (e) {} if (await wakeOn()) toast("Skærmen holdes tændt, mens siden er åben"); }
-});
+}
 // Låsen slippes, når siden skjules; tag den igen, når den vises.
 document.addEventListener("visibilitychange", () => { if (wakeWanted() && document.visibilityState === "visible") wakeOn(); });
 if (wakeWanted()) wakeOn();
-wakeShow();
 function lgrpN(){   // line count in the current thinking group's header
   if (!lthk || !lthk.isConnected) return;
   const n = lthk.querySelectorAll(".lr:not(.blank)").length;
@@ -7426,7 +7369,6 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape") $("#qpick").classList.remove("on"); });
 // ---------------------------------------------------------------- info panels (computer only)
-const INFO_PC = matchMedia("(min-width:1000px) and (hover:hover) and (pointer:fine)");
 let infoLast = "";
 const BRAIN = `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M48 16c-6-8-22-6-24 6-11 1-16 13-10 21-8 7-6 21 4 24-2 11 9 19 19 15 3 6 11 6 11-1z"/><path d="M52 16c6-8 22-6 24 6 11 1 16 13 10 21 8 7 6 21-4 24 2 11-9 19-19 15-3 6-11 6-11-1z"/><path d="M24 22c1 7 7 10 13 8M14 43c7-3 13 0 15 6M18 67c3-7 10-9 16-6M37 82c-3-7 0-12 6-13M48 42c-7-1-11 3-11 9M76 22c-1 7-7 10-13 8M86 43c-7-3-13 0-15 6M82 67c-3-7-10-9-16-6M63 82c3-7 0-12-6-13M52 56c7-1 11 3 11 9"/></svg>`;
 const GEAR = `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M43 8h14l3 12 8 3 11-6 10 10-6 11 3 8 12 3v14l-12 3-3 8 6 11-10 10-11-6-8 3-3 12H43l-3-12-8-3-11 6-10-10 6-11-3-8-12-3V49l12-3 3-8-6-11 10-10 11 6 8-3z" transform="translate(0 -6)"/><circle cx="50" cy="50" r="15"/></svg>`;
@@ -7518,25 +7460,20 @@ function infoDraw(d){
     ${infoPart("Siden sidst", events.length ? infoList(events, "•") : "")}
     ${infoPart("Bagefter", d.next.length ? infoList(d.next, i => i + 1 + ".") : "")}</div>
     <div class="ibox${d.state === "red" ? " ask" : ""}"><h2>👤 Skal du gøre noget?</h2><p>${esc(d.action)}</p></div>`;
-  const who = `${d.busy.planner ? "🧠 " : ""}${d.busy.worker ? "🛠 " : ""}`;
-  const sum = `${who}📍 ${vur}${d.task ? " · " + d.task + " " + (d.title || "") : ""}`;
-  for (const id of ["agL", "agB"]) agentsDraw($("#" + id), d.busy);
+  agentsDraw($("#agB"), d.busy);
   revNow = revBusy(d.busy.planner); if (state) revsDraw(state.reviewers);
-  const all = sum + now + big;
+  const all = now + big;
   if (all === infoLast) return;   // redrawing would throw away the scroll position
   infoLast = all;
-  $("#infoR").innerHTML = $("#infobR").innerHTML = now;
-  $("#infoLtext").innerHTML = $("#infobL").innerHTML = big;
-  $("#infosum").textContent = sum;
-  document.body.classList.add("info-on");
+  $("#infobR").innerHTML = now;
+  $("#infobL").innerHTML = big;
 }
 async function infoPoll(){
-  if (!INFO_PC.matches || document.hidden) return;
+  if (PH || document.hidden) return;
   try { const r = await fetch("/api/info", {cache: "no-store"}); if (r.ok) infoDraw(await r.json()); }
   catch (e) {}   // the page's own status poll shows a lost connection
 }
 setInterval(infoPoll, 5000);
-INFO_PC.addEventListener("change", infoPoll);
 infoPoll();
 // The worker chosen but not yet in use, as a short name; "" when the choice has not changed.
 function nextWorker(n){
@@ -7619,7 +7556,6 @@ function render(s){
   pb.dataset.start = canStart ? "1" : "";
   pb.disabled = starting || (!s.running && !canStart && !s.pause_pending && !sp.mode);
   const wt = (s.tips || []).filter(t => !t.seen && !t.task_done).length;   // a finished task never gets its tip
-  lesBadge(s.lessons);
   $("#tipb").innerHTML = "📝 Tip" + (wt ? `<span class="bd">${wt}</span>` : "");
   const ww = (s.wishes || []).filter(x => x.status === "waiting").length;
   $("#wishb").innerHTML = `💡<span class="wl"> Ønske</span>` + (ww ? `<span class="bd">${ww}</span>` : "");
@@ -8334,7 +8270,6 @@ $("#pause").onclick = async () => {
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   pane = b.dataset.p;
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
-  { const n = b.parentElement; n.scrollLeft = b.offsetLeft - n.offsetLeft - (n.clientWidth - b.offsetWidth) / 2; }   // phone: keep the active tab in view
   document.querySelectorAll(".pane").forEach(x => x.classList.toggle("on", x.id === "p-"+pane));
   if (pane === "live") lscroll();
   if (pane === "orch") loadOrch();
@@ -8636,12 +8571,10 @@ async function lesAct(a, id, b){
   const body = {id, action: a === "save" ? "edit" : a === "saveuse" ? "use" : a};
   if (a === "save" || a === "saveuse") body.text = $("#lestxt").value;
   b.disabled = true;
-  try { orchData.lessons = (await post("/api/lesson", body)).lessons; lesEdit = null; draw(); lesBadge(orchData.lessons.flatMap(g => g.rules).filter(r => r.status === "waiting").length);
+  try { orchData.lessons = (await post("/api/lesson", body)).lessons; lesEdit = null; draw(); if (state) state.lessons = orchData.lessons.flatMap(g => g.rules).filter(r => r.status === "waiting").length;
     toast(a === "reject" ? "Reglen bruges ikke" : "🎓 Gemt, bruges fra næste forsøg"); }
   catch (e) { toast("Fejl: " + e.message); b.disabled = false; }
 }
-function lesBadge(n){ const t = document.querySelector('nav button[data-p="orch"]'), o = t.querySelector(".nbd"); if ((o ? +o.textContent : 0) === (n || 0)) return;
-  if (o) o.remove(); if (n) t.insertAdjacentHTML("beforeend", `<span class="nbd" title="Regler, der venter på dig">${n}</span>`); }
 async function openOrchPrompt(name){
   const box = $("#oprompt"); if (!box) return;
   try { const r = await fetch("/api/orch/prompt?name=" + encodeURIComponent(name), {cache: "no-store"});
@@ -8719,9 +8652,9 @@ function updJump(){
 ["log"].forEach(id => $("#p-"+id).addEventListener("scroll", e => {
   const b = e.target; follow[id] = b.scrollHeight - b.scrollTop - b.clientHeight < 40; updJump();
 }));
-// Phone layout: 📋 To-do has its own tab, and Live shows 🛠 Handlinger only (💭 Overvejelser is hidden by the CSS).
-// The computer shows all three side by side in Live.
-const PHONE_MQ = matchMedia("not all and (min-width:1200px) and (hover:hover) and (pointer:fine)");
+// A phone or a narrow window: 📋 To-do has its own tab, and Live shows 🛠 Handlinger only (💭 Overvejelser is hidden by the CSS).
+// A wide one shows all three side by side in Live.
+const PHONE_MQ = matchMedia("not all and (min-width:1200px)");
 function placeBoxes(){
   const todo = $("#lb-todo"), home = PHONE_MQ.matches ? $("#p-todo") : $("#lrow");
   if (todo.parentElement !== home) home.appendChild(todo);
@@ -8740,25 +8673,17 @@ function swipeFree(el){
   }
   return true;
 }
-function swipeTo(step){   // no wrap-around: the first and the last tab are the ends
-  if (PH) { phStep(step); return; }
-  const tabs = [...document.querySelectorAll("nav button")].filter(b => b.offsetWidth), to = tabs[tabs.findIndex(b => b.dataset.p === pane) + step];
-  if (!to) return;
-  to.click();
-  const p = $("#p-" + pane), c = step > 0 ? "fromr" : "froml";
-  p.classList.add(c); p.addEventListener("animationend", () => p.classList.remove(c), {once: true}); setTimeout(() => p.classList.remove(c), 400);
-}
 { const m = document.querySelector("main");
   m.addEventListener("touchstart", e => {
     const t = e.touches[0];
-    swipe = PHONE_MQ.matches && e.touches.length === 1 && t.clientX > 24 && t.clientX < innerWidth - 24 && swipeFree(e.target) ? {x: t.clientX, y: t.clientY, at: Date.now()} : null;
+    swipe = PH && e.touches.length === 1 && t.clientX > 24 && t.clientX < innerWidth - 24 && swipeFree(e.target) ? {x: t.clientX, y: t.clientY, at: Date.now()} : null;
   }, {passive: true});
   m.addEventListener("touchcancel", () => { swipe = null; }, {passive: true});
   m.addEventListener("touchend", e => {
     const s = swipe, t = e.changedTouches[0]; swipe = null;
     if (!s || !t || Date.now() - s.at > 700 || String(getSelection())) return;
     const dx = t.clientX - s.x, dy = t.clientY - s.y;
-    if (Math.abs(dx) >= 60 && Math.abs(dx) > 2 * Math.abs(dy)) swipeTo(dx < 0 ? 1 : -1);
+    if (Math.abs(dx) >= 60 && Math.abs(dx) > 2 * Math.abs(dy)) phStep(dx < 0 ? 1 : -1);
   }, {passive: true}); }
 // ---------------------------------------------------------------- 📋 to-do (from the worker's todo_write and its thinking)
 let todoT = 0, todoDirty = true, todoJ = "", todoBusy = false, todoMoreSteps = false;
@@ -9550,12 +9475,10 @@ async function loadSys(){
   try { const r = await fetch("/api/system", {cache: "no-store"}); if (r.ok) { sysData = await r.json(); renderSys(); } } catch (e) {}
 }
 function setGroup(g){
-  if (!["run", "test", "sys", "all"].includes(g)) g = "run";
+  if (!["run", "test", "sys"].includes(g)) g = "run";
   $("#set").dataset.g = g;
-  document.querySelectorAll("#setgrp button").forEach(b => b.classList.toggle("on", b.dataset.g === g));
   try { localStorage.orchSetGroup = g; } catch (e) {}
 }
-document.querySelectorAll("#setgrp button").forEach(b => b.onclick = () => setGroup(b.dataset.g));
 setGroup((() => { try { return localStorage.orchSetGroup; } catch (e) { return ""; } })());
 function renderGpu(){
   const e = $("#gpug"); if (!e) return;
@@ -9929,8 +9852,7 @@ $("#setsave").onclick = () => saveSettings({changes: setChanges()});
 $("#setundo").onclick = () => buildSettings();
 $("#setreset").onclick = () => { if (confirm("Sæt alle indstillinger tilbage til standard?")) saveSettings({reset: true}); };
 try {
-  const sp = sessionStorage.getItem("orchPane"); sessionStorage.removeItem("orchPane");
-  const nb = sp && document.querySelector(`nav button[data-p="${sp}"]`); if (nb && nb.offsetWidth && sp !== pane) nb.click();   // not a tab that is hidden on this screen
+  sessionStorage.removeItem("orchPane");   // phWas has it
   if (sessionStorage.getItem("orchVer")) { sessionStorage.removeItem("orchVer"); setTimeout(() => toast("✨ Siden er opdateret"), 400); }
 } catch (e) {}
 // ---------------------------------------------------------------- generic sheet
@@ -10242,7 +10164,7 @@ async function repSave(rp){
   renderPush();
 }
 // ---------------------------------------------------------------- 🧾 task detail
-const TD_WIDE = matchMedia("(min-width:1200px) and (hover:hover) and (pointer:fine)");
+const TD_WIDE = matchMedia("(min-width:1200px)");
 let tdSel = null, tdUser = false, tdT = 0, tdKey = "";
 function diffFiles(d){
   const line = l => `<span class="${l[0] === "+" ? "da" : l[0] === "-" ? "dd" : l.startsWith("@@") ? "dh" : ""}">${esc(l) || " "}</span>`;
@@ -10348,11 +10270,11 @@ function gantt(m, s){
 // Hjem has the status and the buttons; the rest is one tap away at the bottom. The parts are the computer's own elements, moved
 // here, and the tabs are its panes: what draws them does not know the difference. The CSS is under html.ph.
 const PH_SUB = {log: "Log", live: "Live", todo: "To-do"}, PH_MORE = {reviews: "Reviews", orch: "Orchestrator", docs: "Dokumentation", set: "Indstillinger"};
-const PH_SET = {run: "Indstillinger", test: "Modeller og test", sys: "System og forbrug", all: "Indstillinger"};
+const PH_SET = {run: "Indstillinger", test: "Modeller og test", sys: "System og forbrug"};
 let phWork = "log", phPushed = false, phBackSkip = false, phHtml = {};
 const phMain = p => p in PH_SUB ? "log" : p in PH_MORE ? "more" : p;
 function phPut(sel, html){ if (phHtml[sel] !== html) $(sel).innerHTML = phHtml[sel] = html; }   // leave alone what has not changed
-function ownPane(p){   // Hjem and Mere, which the computer's old tab bar does not have
+function ownPane(p){   // Hjem and Mere, which have no button in the hidden nav
   pane = p;
   document.querySelectorAll("nav button").forEach(x => x.classList.remove("on"));
   document.querySelectorAll(".pane").forEach(x => x.classList.toggle("on", x.id === "p-" + p));
@@ -10412,7 +10334,7 @@ function homeDraw(s, news){   // the milestone, the newest events and the badges
   $("#phlog").hidden = !news; phPut("#phlogl", news);
   phPut("#phnu", s.lessons ? String(s.lessons) : ""); phPut("#phlu", s.lessons ? String(s.lessons) : "");
   { const n = Object.values(crewOn).filter(a => !a.done).length; phPut("#phcu", n ? String(n) : ""); }
-  $("#phwake").setAttribute("aria-checked", String($("#wake").classList.contains("on")));
+  $("#phwake").setAttribute("aria-checked", String(!!wakeLock));
 }
 function phDraw(){
   const s = state; if (!s) return;
@@ -10439,7 +10361,7 @@ function phStart(){
   $("#phmt").after($("#xp"));
   $("#pause").textContent = "⏹ Stop"; home.append($("#crew"), $("#note"), $("#fbtn"), $("#rep"));
   el(`<div class="phc" id="phlog" hidden><h3>Seneste nyt<button type="button">Hele loggen ›</button></h3><div id="phlogl"></div></div>`, home);
-  $("#wake").style.display = "none"; $("header .row").append(el(`<span id="phst"></span>`, home));
+  $("header .row").append(el(`<span id="phst"></span>`, home));
   main.before(el(`<div id="phbar" hidden></div>`, home));
   main.after(el(`<div id="phnav" role="navigation" aria-label="Faner">` + [["home", "🏠", "Hjem"], ["plan", "🗺️", "Plan"], ["log", "📜", "Arbejde"], ["crew", "👾", "Crew"], ["more", "☰", "Mere"]].map(([p, i, n]) =>
     `<button type="button" data-p="${p}"><i>${i}</i>${n}${p === "crew" ? `<u id="phcu"></u>` : p === "more" ? `<u id="phnu"></u>` : ""}</button>`).join("") + `</div>`, home));
@@ -10449,7 +10371,7 @@ function phStart(){
     else phGo(b.dataset.p); };
   $("#phbar").onclick = e => { const b = e.target.closest("button"); if (b) { if (b.dataset.p in PH_SUB) phWork = b.dataset.p; phGo(b.dataset.p); } };
   $("#p-more").addEventListener("click", e => { const b = e.target.closest(".phl button[data-p]"); if (!b) return; if (b.dataset.g) setGroup(b.dataset.g); phGo(b.dataset.p); $("#p-" + pane).scrollTop = 0; });
-  $("#phwake").onclick = () => { $("#wake").click(); setTimeout(phDraw, 300); };
+  $("#phwake").onclick = () => wakeToggle().then(phDraw);
   ms.onclick = () => { pPick({k: "m", n: state && state.milestone ? state.milestone.number : 0}); phGo("plan"); };
   $("#phlog h3 button").onclick = () => { phWork = "log"; phGo("log"); };
   $("#rings").onclick = e => { const g = e.target.closest(".hring"); if (g && g.title) toast(g.title); };   // a phone has no tooltips
@@ -10465,7 +10387,7 @@ function phStart(){
 }
 if (PH) phStart();
 PH_MQ.addEventListener("change", () => { if (phIs() !== PH) location.reload(); });
-// ---------------------------------------------------------------- 🖥 the computer's new dashboard
+// ---------------------------------------------------------------- 🖥 the computer's own dashboard
 // Made the same way as the phone's: the page's own elements and panes, moved into a menu on the left and a Hjem. The CSS is under html.dk.
 // The buttons, the crew and the status card are on every tab; the panels »Lige nu« and »Det store billede« are on Hjem.
 const DK_TABS = [["home", "🏠", "Hjem"], ["log", "📜", "Log"], ["live", "📡", "Live"], ["todo", "📋", "To-do"], ["plan", "🗺️", "Plan"], ["crew", "👾", "Crew"], ["more", "☰", "Mere"]];
@@ -10478,16 +10400,12 @@ function dkSync(){   // the menu follows the tab, also when something else than 
   document.body.dataset.dk = pane;
   $("#dksub").hidden = !more && pane !== "more";
   document.querySelectorAll("#dkmenu button").forEach(b => {
-    const on = b.dataset.p === pane && (!b.dataset.g || b.dataset.g === (g === "all" ? "run" : g));
+    const on = b.dataset.p === pane && (!b.dataset.g || b.dataset.g === g);
     b.classList.toggle("on", on); b.classList.toggle("in", more && b.dataset.p === "more");
     if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   });
   { const on = [...document.querySelectorAll("#dkmenu .on")].pop(); if (on) on.scrollIntoView({block: "nearest"}); }   // a low window: the menu scrolls
   if (pane === "log") { tdFit(); if (follow.log) $("#p-log").scrollTop = 1e9; }   // the top is lower here than on Hjem
-}
-function dkView(old){   // to the old view and back; the tab is kept when both have it
-  try { localStorage.orchPc = old ? "old" : "new"; sessionStorage.setItem("orchPane", pane); } catch (e) { toast("Browseren vil ikke gemme valget"); return; }
-  location.reload();
 }
 function dkDraw(){ if (state) homeDraw(state, phNews($("#phlog").classList.contains("sz") ? 60 : 12)); }   // dragged higher it has room for more
 // The size of the windows. dkSize: home, live, log = the columns' shares of the width; lw = how wide all of Live is; h = heights on Hjem by id.
@@ -10565,12 +10483,10 @@ function dkStart(){
   c.append($("#infobL")); mkEl(`<div class="phc" id="dkrev"><h3>🔎 Hvem gennemgår arbejdet</h3></div>`, c).append($("#revs"));
   const more = mkEl(`<div class="pane" id="p-more"><h3>Se mere</h3><div class="phc phl">${MORE.slice(0, 4).map(moreRow).join("")}</div>` +
     `<h3>Indstil</h3><div class="phc phl">${MORE.slice(4).map(moreRow).join("")}${WAKE_ROW}` +
-    `<button type="button" id="dkreset"><i>↔️</i><span>Nulstil vinduernes størrelse<small>Hjem, Live og Log, som du har trukket i</small></span></button>` +
-    `<button type="button" id="dkold"><i>↩️</i><span>Gå til den gamle visning<small>Du kan altid skifte tilbage øverst på siden</small></span></button></div></div>`, main);
+    `<button type="button" id="dkreset"><i>↔️</i><span>Nulstil vinduernes størrelse<small>Hjem, Live og Log, som du har trukket i</small></span></button></div></div>`, main);
   $("#dkmenu").onclick = e => { const x = e.target.closest("button"); if (x) dkGo(x.dataset.p, x.dataset.g); };
   more.addEventListener("click", e => { const x = e.target.closest(".phl button[data-p]"); if (x) dkGo(x.dataset.p, x.dataset.g); });
-  $("#phwake").onclick = () => { $("#wake").click(); setTimeout(dkDraw, 300); };
-  $("#dkold").onclick = () => dkView(true);
+  $("#phwake").onclick = () => wakeToggle().then(dkDraw);
   $("#dkreset").onclick = () => { dkSize = {h: {}}; dkFit(); dkKeep(); toast("Vinduerne har standardstørrelse igen"); };
   dkBars();
   $("#phms").onclick = () => { pPick({k: "m", n: state && state.milestone ? state.milestone.number : 0}); dkGo("plan"); };
@@ -10579,8 +10495,7 @@ function dkStart(){
   dkGo(phWas === "more" || document.querySelector(`nav button[data-p="${phWas}"]`) ? phWas : "home");
   setInterval(dkDraw, 1000);
 }
-if (DK) dkStart();
-else if (DK_CAN) mkEl(`<button id="dknew" title="Skift til den nye visning med menu i venstre side">✨ Ny visning</button>`, $("header .row")).onclick = () => dkView(false);
+if (!PH) dkStart();
 loadReport();
 poll();
 </script><div id="qpick"><div class="qb" id="qpb"></div></div>

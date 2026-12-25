@@ -572,7 +572,7 @@ kode ("↻ Ny orchestrator-kode fundet"). Den opgave, der kører, bliver altid g
 først. Har den nye kode en syntaksfejl, fortsætter den på den gamle og siger det én gang.
 En PAUSE-fil bliver ikke slettet ved sådan en genstart.
 
-**Vælg model til hver reviewer:** Klik på linjerne til venstre for projektets navn (bred skærm), eller brug ⚙ → Kontrol.
+**Vælg model til hver reviewer:** Klik på linjerne under **Hvem gennemgår arbejdet** på Hjem (computer), eller brug Indstillinger → Kontrol.
 Milepæl, fejl, karakter til workeren og snydvagten kan hver få sin egen model: `ORCH_MILESTONE_REVIEWER`,
 `ORCH_FAIL_REVIEWER`, `ORCH_WORKER_SCORE` og `ORCH_GUARD_JUDGE`, skrevet som `udbyder:model`, fx `claude:opus`,
 `deepseek:deepseek-v4-pro` eller `local:qwen4-35b-64k`. Uden et valg er alt som før. Svarer den valgte model ikke, tager
