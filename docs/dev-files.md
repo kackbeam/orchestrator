@@ -7,7 +7,7 @@ What each file does. The rules for working on the project are in `CLAUDE.md`.
 | File | What |
 |---|---|
 | `orchestrator.py` | The run loop: planner classes, `run_worker`, test bridge, reviews, questions, cloud fallback, Claude worker. `python orchestrator.py run <project>`; subcommands `web`, `pause`, `svar`, `status`, `live`, `notify`. |
-| `webview.py` | The web page (one HTML/CSS/JS string + HTTP API). Tabs Log, Live, To-do (phone), Plan, Orchestrator, Dokumentation (computer), 👾 Crew (tab on the computer, else by a tap on a character), ⚙. `read_plan()` is cached and shared: do not change what it returns. |
+| `webview.py` | The web page (one HTML/CSS/JS string + HTTP API). Tabs Log, Live, To-do (phone), Plan, Orchestrator, Dokumentation (computer), 👾 Crew, ⚙. A phone gets its own dashboard (class `ph` on `<html>`, chosen in the head; CSS under 📱, `phStart()` at the end of the script): the same elements moved into Hjem/Mere, so a new header or footer element must be given a place there too. `read_plan()` is cached and shared: do not change what it returns. |
 | `milestone_restart.py` | "↺ Start forfra" and "⏪ Rul tilbage hertil": runs a milestone again or has it planned anew, with the files rolled back; later milestones leave the plan. |
 | `milestone_test.py` | "🧪 Milepælens test" on the Plan tab: runs the milestone's last passed test, or all of them, in a process of its own (`orchestrator.py gate`). State in `.orch\logs\milestone-tests.json`. `wait()` holds a run back meanwhile. |
 | `project_delete.py` | "🗑 Slet" in the project list: off the list, or the folder to the Recycle Bin. `why_not()` lists folders that are never deleted. |

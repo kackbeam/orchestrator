@@ -1,0 +1,61 @@
+"""The phone's own dashboard. It is built from the computer's elements, so nothing in it may reach the computer's page."""
+import ast, json, re, shutil, subprocess, sys, unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+import check
+
+NODE = shutil.which("node")
+SOURCE = (ROOT / "webview.py").read_text(encoding="utf-8")
+PAGE = next(ast.literal_eval(n.value) for n in ast.parse(SOURCE).body
+            if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "PAGE")
+CSS = PAGE.split("📱 the phone's own dashboard", 1)[1].split("</style>", 1)[0].split("*/", 1)[1]
+
+
+class PhonePage(unittest.TestCase):
+    def test_no_style_reaches_the_computer(self):
+        css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
+        rules = re.findall(r"([^{}]+)\{[^{}]*\}", css)
+        self.assertGreater(len(rules), 50)
+        for rule in rules:
+            for sel in re.sub(r"\([^)]*\)", "", rule).split(","):
+                with self.subTest(selector=sel.strip()):
+                    self.assertRegex(sel.strip(), r"^(\.ph |\.phc\b|\.phl\b|#ph|#p-home\b|#p-more\b)")
+
+    def test_the_computer_page_has_none_of_its_parts(self):
+        body = PAGE.split("</head><body>", 1)[1].split("<script>", 1)[0]
+        for part in ('id="p-home"', 'id="p-more"', 'id="phnav"', 'id="phbar"'):
+            self.assertNotIn(part, body)
+        self.assertIn("\nif (PH) phStart();\n", PAGE)
+
+    def test_three_gauges(self):
+        shown = re.search(r"([^\n{}]*)\{display:block\} \.ph #ramg", CSS)[1]
+        self.assertEqual(re.findall(r"#(\w+)", shown), ["ctxg", "planng", "vramg"])
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class PhoneScript(unittest.TestCase):
+    def js(self, code):
+        page = check.page_script(SOURCE)
+        part = re.search(r"^const PH_SUB = .*?(?=^function phDraw)", page, re.S | re.M)[0]
+        r = subprocess.run([NODE, "-"], input=f"let logLines = [], pane = 'home', went = []; const esc = s => s;\n{part}\n{code}",
+                           capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_news_are_the_lines_worth_knowing_newest_first(self):
+        log = ["[10:00:00] ▶ M1.T1 Start (forsøg 1)", "[10:01:00]     ▸ read: a.py", "[10:02:00]     ⇄ testen fejlede",
+               "[10:03:00]     » RESULTAT: ```json {", "[10:04:00]   ... worker arbejder ...", "[10:05:00] ✔ M1.T1 bestået og committet"]
+        html = self.js(f"logLines = {json.dumps(log)}; console.log(JSON.stringify(phNews()));")
+        self.assertEqual(re.findall(r"<time>(.*?)</time>", html), ["10:05", "10:02", "10:00"])
+        self.assertEqual(re.findall(r'<p class="(.*?)">', html), ["ok", "bad", ""])
+
+    def test_a_swipe_goes_to_the_next_tab_and_stops_at_the_ends(self):
+        run = ("$ = () => ({classList: {add(){}, remove(){}}}); phGo = p => { went.push(p); pane = p; };"
+               "for (let i = 0; i < 9; i++) phStep(1); phStep(-1); pane = 'reviews'; phStep(-1); console.log(JSON.stringify(went)); process.exit(0);")
+        self.assertEqual(self.js("var $; " + run), ["plan", "log", "live", "todo", "crew", "more", "crew", "more"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -5353,7 +5353,86 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
   #infobar .ig{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:10px 14px;max-height:45vh;overflow-y:auto}
   #infobar .ig>div,#infobL{display:flex;flex-direction:column;gap:10px}
 }
-</style></head><body>
+
+/* ================================================================ 📱 the phone's own dashboard
+   Everything here is under html.ph, which only a phone gets (the script below), so the computer's page is not touched.
+   phStart() moves the status card, gauges, progress bar, crew and buttons into the Hjem tab; the tabs are at the bottom. */
+.ph header{padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top))}
+.ph header .row{min-height:32px} .ph h1#pjbtn{font-size:18px} .ph header .pill{font-size:12.5px;padding:4px 11px}
+.ph #phst{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--dim)}
+.ph body[data-ph="home"] #phst{visibility:hidden}
+.ph nav,.ph footer,.ph #infobar{display:none}
+.ph #jump{bottom:12px} .ph #toast{bottom:calc(var(--phn,62px) + 14px)} .ph #qpill{bottom:calc(var(--phn,62px) + 12px)}
+#phnav{flex:none;display:flex;background:var(--panel);border-top:1px solid var(--line);padding:4px 4px max(4px,env(safe-area-inset-bottom))}
+#phnav button{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:1px;padding:5px 0;border:0;border-radius:12px;background:none;
+  color:var(--dim);font:500 11.5px/1.3 system-ui,sans-serif;position:relative}
+#phnav i{font-style:normal;font-size:20px;line-height:26px;width:52px;border-radius:99px;filter:grayscale(.7);opacity:.75;transition:background .15s}
+#phnav .on{color:#fff;font-weight:700} #phnav .on i{background:#2f4a69;filter:none;opacity:1}
+#phnav u{position:absolute;top:3px;left:calc(50% + 11px);min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:#e7c84a;color:#1b1e24;font:700 11px/17px system-ui,sans-serif;text-align:center;text-decoration:none}
+#phnav u:empty{display:none}
+/* the line over a tab: ‹ Mere, or the three views of the work */
+#phbar{flex:none;display:flex;gap:6px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--line);background:var(--bg)}
+#phbar[hidden]{display:none}
+#phbar b{font-size:16px} #phbar .bk{padding:7px 13px 7px 10px;border-radius:99px;font-size:14.5px;background:#262b33;margin-right:5px}
+#phbar .sg{flex:1;padding:8px 0;border-radius:10px;border:1px solid transparent;background:none;color:var(--dim);font-size:14px}
+#phbar .sg.on{background:#22303f;border-color:#3d5b7c;color:#fff;font-weight:600}
+/* Hjem */
+#p-home,#p-more{padding:10px 10px 18px}
+#p-home>*{margin:0 0 10px;max-width:none}
+.phc{border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:12px 14px}
+.ph #hnow{padding:13px 14px 12px;border-radius:16px;margin-top:0}
+.ph #hnow .hph{max-width:100%} .ph #hnow #hdo{margin-bottom:12px}
+.ph #hnow .hact{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+.ph #rings{position:static;transform:none;justify-content:space-around;gap:6px;padding:11px 0 0;border-top:1px solid #ffffff12}
+.ph .hring{width:64px;height:64px;margin-bottom:19px}
+.ph #ctxg,.ph #planng,.ph #vramg{display:block} .ph #ramg,.ph #gpug,.ph #tmpg,.ph .gl-pc{display:none} .ph .gl-phone{display:inline}   /* also when the phone lies down */
+.ph .hring b{font-size:16px;padding:0} .ph #rings .hring small{bottom:-19px;left:-14px;right:-14px;font-size:11.5px;letter-spacing:.02em;color:var(--dim)}
+.ph #phms{display:block;width:100%;text-align:left;font:inherit;color:var(--text)}
+.ph #phms .t{display:flex;gap:9px;align-items:baseline;font-weight:650;font-size:15.5px;line-height:1.35} .ph #phms .t span{flex:1;min-width:0}
+.ph #phms .t i{flex:none;font-style:normal;color:var(--dim);font-weight:400}
+.ph #phms .r{display:flex;gap:9px;margin-top:8px;font-size:14px;line-height:1.35} .ph #phms .r em{flex:0 0 54px;font-style:normal;color:var(--dim)} .ph #phms .r span{min-width:0}
+.ph #xp{margin:11px 0 0} .ph #xpn{font-size:12.5px} .ph #xpn small+small{display:none}
+.ph #crew:not([hidden]){display:flex;flex-wrap:wrap} .ph #crew button{flex:1 1 40%;padding:6px 9px;background:var(--panel)} .ph #crew span{font-size:12px}
+.ph #note{width:100%} .ph #note[hidden]{display:none}
+.ph #fbtn{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;max-width:none}
+.ph #fbtn button{margin:0;min-height:52px;padding:6px 4px;border-radius:14px;font-size:13.5px;line-height:1.25;white-space:normal} .ph #fbtn .wl{display:inline}
+.ph #fbtn button{position:relative} .ph #fbtn .bd{position:absolute;top:-5px;right:-3px;min-width:19px;height:19px;padding:0 4px;border-radius:10px;background:#e7c84a;color:#1b1e24;font:700 12px/19px system-ui,sans-serif;text-align:center}
+.ph #fbtn #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
+.ph #fbtn:has(#kill[style*="none"]){grid-template-columns:repeat(3,minmax(0,1fr))}
+.ph #rep:empty{display:none} .ph .cwp .cwf{height:176px}
+#phlog h3{display:flex;margin:0 0 5px;font-size:14px;color:var(--dim);font-weight:600} #phlog h3 button{margin-left:auto;padding:2px 10px;border:0;background:none;color:var(--blue);font-size:13.5px}
+#phlog p{display:grid;grid-template-columns:41px 21px minmax(0,1fr);margin:0;padding:5px 0;font-size:13.5px;line-height:1.35;border-top:1px solid #ffffff0d}
+#phlog p time{color:var(--dim);font-size:12px;line-height:18px;font-variant-numeric:tabular-nums}
+#phlog p span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+#phlog .bad span{color:#ffb0b0} #phlog .ok span{color:#a8d8b0}
+/* Mere */
+#p-more h3{margin:14px 6px 7px;font-size:13px;font-weight:600;color:var(--dim)} #p-more h3:first-child{margin-top:4px}
+.phl{padding:0;overflow:hidden}
+.phl>button{display:flex;align-items:center;gap:12px;width:100%;margin:0;padding:13px 14px;border:0;border-top:1px solid #ffffff0f;border-radius:0;background:none;color:var(--text);text-align:left;font:16px/1.3 system-ui,sans-serif}
+.phl>button:first-child{border-top:0} .phl>button>i{flex:none;width:26px;font-style:normal;font-size:20px;text-align:center}
+.phl>button span{flex:1;min-width:0} .phl>button small{display:block;color:var(--dim);font-size:13px} .phl>button::after{content:"›";color:#5c6370;font-size:20px}
+.phl>button[role=switch]::after{content:"";flex:none;width:42px;height:24px;border-radius:99px;background:radial-gradient(circle at 12px 50%,#dfe5ec 8px,transparent 9px),#4a5260}
+.phl>button[role=switch][aria-checked=true]::after{background:radial-gradient(circle at 30px 50%,#fff 8px,transparent 9px),#3b82c4}
+.phl>button u{flex:none;min-width:20px;padding:0 6px;border-radius:99px;background:#e7c84a;color:#1b1e24;font:700 12px/20px system-ui,sans-serif;text-align:center;text-decoration:none} .phl>button u:empty{display:none}
+.ph #hpw{display:flex;flex-direction:column;align-items:stretch;gap:8px;margin:0;padding:0;font-size:15px;overflow:visible} .ph #hpw:empty{display:none}
+.ph #hpw .ar{display:none} .ph #hpw .lb{display:inline;flex:0 0 62px} .ph #hpw .pwc{align-items:stretch;gap:6px}
+.ph #hpw button.pw{width:100%;max-width:none;min-height:48px;padding:8px 14px;border-radius:14px;gap:8px;box-sizing:border-box} .ph #hpw button.pw b{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ph #hpw .pw>i{margin-left:auto;font-size:13px} .ph #hpw .pw .tps{margin-left:auto;font-size:13px} .ph #hpw .pw .tps+i{margin-left:0}
+.ph #hpw .sky u{width:42px;height:24px;margin-left:auto} .ph #hpw .sky u::after{top:4px;left:4px;width:16px;height:16px} .ph #hpw .sky.on u::after{left:22px}
+.ph #hpw:has(.pnext){padding:0;margin:0} .ph #hpw button.pw.pnext{position:static;min-height:36px;font-size:13.5px}
+/* the other tabs: less in them than on the computer */
+.ph #lnow,.ph #lfold,.ph #setgrp{display:none!important}
+.ph #set{padding-top:10px}
+</style>
+<script>
+// The phone has a dashboard of its own (📱 at the end of the script). The choice is made before anything is drawn.
+const PH_MQ = matchMedia("(pointer:coarse) and (max-width:760px),(pointer:coarse) and (max-height:500px)");
+const phIs = () => PH_MQ.matches || /Android.*Mobile|iPhone/.test(navigator.userAgent);
+let phOld = false, phWas = null;   // phOld: the user went back to the old view; phWas: the tab from before a reload
+try { phOld = localStorage.orchPhOld === "1"; phWas = sessionStorage.getItem("orchPane"); } catch (e) {}
+const PH = phIs() && !phOld;
+document.documentElement.classList.toggle("ph", PH);
+</script></head><body>
 <aside id="infoL" aria-label="Det store billede"><div class="agents" id="agL"></div><div id="infoLtext"></div></aside><aside id="infoR" aria-label="Lige nu"></aside>
 <header>
   <div class="row"><h1 id="pjbtn" title="Skift projekt"><span>@@PROJECT@@</span></h1><span id="pill" class="pill">…</span><span id="hpw"></span><span id="pjq"></span><button id="wake" title="Hold skærmen tændt, mens siden er åben">☀️ Skærm</button></div>
@@ -8362,6 +8441,7 @@ function swipeFree(el){
   return true;
 }
 function swipeTo(step){   // no wrap-around: the first and the last tab are the ends
+  if (PH) { phStep(step); return; }
   const tabs = [...document.querySelectorAll("nav button")].filter(b => b.offsetWidth), to = tabs[tabs.findIndex(b => b.dataset.p === pane) + step];
   if (!to) return;
   to.click();
@@ -9960,6 +10040,124 @@ function gantt(m, s){
   return `<div class="gantt"><div class="phint">Fra første til sidste opgave gik der ${dur(t1 - t0)}.</div><div class="gax">${ax}</div>${rows}<div class="glg"><span><i style="background:#2f8a55"></i>lokal</span><span><i style="background:#4a7fc0"></i>sky</span>` +
     `<span><i style="background:#a84444"></i>testen fejlede</span><span><i style="background:#555c66"></i>sprunget over</span></div></div>`;
 }
+// ---------------------------------------------------------------- 📱 the phone's own dashboard
+// Hjem has the status and the buttons; the rest is one tap away at the bottom. The parts are the computer's own elements, moved
+// here, and the tabs are its panes: what draws them does not know the difference. The CSS is under html.ph.
+const PH_SUB = {log: "Log", live: "Live", todo: "To-do"}, PH_MORE = {reviews: "Reviews", orch: "Orchestrator", docs: "Dokumentation", set: "Indstillinger"};
+const PH_SET = {run: "Indstillinger", test: "Modeller og test", sys: "System og forbrug", all: "Indstillinger"};
+let phWork = "log", phPushed = false, phBackSkip = false, phHtml = {};
+const phMain = p => p in PH_SUB ? "log" : p in PH_MORE ? "more" : p;
+function phPut(sel, html){ if (phHtml[sel] !== html) $(sel).innerHTML = phHtml[sel] = html; }   // leave alone what has not changed
+function phGo(p){
+  if (p === "log") p = phWork;
+  if (p !== "home" && p !== "more") { document.querySelector(`nav button[data-p="${p}"]`).click(); return; }   // the click ends in phSync()
+  pane = p;
+  document.querySelectorAll("nav button").forEach(x => x.classList.remove("on"));
+  document.querySelectorAll(".pane").forEach(x => x.classList.toggle("on", x.id === "p-" + p));
+  updJump(); phSync();
+}
+function phSync(){   // the bars follow the tab, also when something else than the bottom bar changed it
+  const m = phMain(pane), bar = $("#phbar");
+  if (pane in PH_SUB) phWork = pane;
+  document.body.dataset.ph = pane;
+  document.querySelectorAll("#phnav button").forEach(b => { b.classList.toggle("on", b.dataset.p === m); b.setAttribute("aria-current", b.dataset.p === m ? "page" : "false"); });
+  bar.hidden = !(pane in PH_SUB || pane in PH_MORE);
+  phPut("#phbar", pane in PH_SUB ? Object.entries(PH_SUB).map(([k, n]) => `<button class="sg${k === pane ? " on" : ""}" data-p="${k}">${n}</button>`).join("") :
+    pane in PH_MORE ? `<button class="bk" data-p="more">‹ Mere</button><b>${pane === "set" ? PH_SET[$("#set").dataset.g] || PH_MORE.set : PH_MORE[pane]}</b>` : "");
+  // the phone's back button: one step in the history stands for "not on Hjem"
+  if (pane !== "home" && !phPushed) { phPushed = true; history.pushState({ph: 1}, ""); }
+  else if (pane === "home" && phPushed) { phPushed = false; phBackSkip = true; history.back(); }
+}
+function phBack(){   // true when there was something to go back from inside the tab
+  if ($("#gsheet").classList.contains("show")) { closeG(); return true; }
+  if ($("#qpick").classList.contains("on")) { $("#qpick").classList.remove("on"); return true; }
+  if (pane === "plan" && $("#plan").classList.contains("read")) { $("#plan").classList.remove("read"); return true; }
+  if (pane in PH_MORE) { phGo("more"); return true; }
+  return false;
+}
+function phStep(step){   // swipe
+  const l = ["home", "plan", "log", "live", "todo", "crew", "more"], i = l.indexOf(pane), to = i < 0 ? (step < 0 ? "more" : "") : l[i + step];
+  if (!to) return;
+  if (to in PH_SUB) phWork = to;
+  phGo(to);
+  const p = $("#p-" + pane), c = step > 0 ? "fromr" : "froml";
+  p.classList.add(c); setTimeout(() => p.classList.remove(c), 400);
+}
+const PH_NEWS = /^\[(\d+:\d+):\d+\]\s*(▶|✔|✘|⚠|⛔|⏸|❓|⭐|↩|»|⇄ testen (?:bestod|fejlede))\s*(.*)$/u;
+function phNews(){   // the newest lines worth knowing, newest first
+  const out = [];
+  for (let i = logLines.length - 1; i >= 0 && i > logLines.length - 3000 && out.length < 5; i--) {
+    const m = logLines[i].match(PH_NEWS); if (!m || /^RESULTAT:/.test(m[3])) continue;
+    const test = m[2].startsWith("⇄"), bad = /^[✘⚠⛔]|fejlede/u.test(m[2]), ok = m[2] === "✔" || /bestod/.test(m[2]);
+    out.push(`<p class="${bad ? "bad" : ok ? "ok" : ""}"><time>${m[1]}</time><i style="font-style:normal">${test ? "🧪" : m[2] === "»" ? "💬" : m[2]}</i><span>${esc(test ? "T" + m[2].slice(3) : m[3])}</span></p>`);
+  }
+  return out.join("");
+}
+function phDraw(){
+  const s = state; if (!s) return;
+  const m = s.milestone, t = curTask(s), num = x => String(x.id || "").replace(/^M\d+\./, "");
+  if (m) {
+    const left = m.tasks.filter(x => x !== t && !T_ENDED.includes(x.status)), eta = s.running ? msEta(m.tasks, t, s.now) : 0, at = t && s.running && t.started ? dur(s.now - t.started) : "";
+    phPut("#phmt", `<span>M${m.number} · ${esc(shortTitle(m.title, m.number))}</span><i>›</i>`);
+    phPut("#phmr", (t ? `<div class="r"><em>${s.running ? "Nu" : "Næste"}</em><span>${esc(num(t))} · ${esc(t.title || "")}${+t.attempts > 1 ? ` <b style="color:var(--amber)">forsøg ${t.attempts}</b>` : ""}</span></div>` : "") +
+      (left.length ? `<div class="r"><em>Bagefter</em><span>${esc(num(left[0]))} · ${esc(left[0].title || "")}</span></div>` : "") +
+      (at || eta ? `<div class="r"><em>Tid</em><span>${[at && at + " på opgaven", eta && "≈ " + dur(eta) + " tilbage"].filter(Boolean).join(" · ")}</span></div>` : ""));
+  } else { phPut("#phmt", `<span>Ingen milepæl endnu</span><i>›</i>`); phPut("#phmr", ""); }
+  const news = phNews(); $("#phlog").hidden = !news; phPut("#phlogl", news);
+  const st = $("#hph").textContent; if ($("#phst").textContent !== st) $("#phst").textContent = st;
+  phPut("#phnu", s.lessons ? String(s.lessons) : ""); phPut("#phlu", s.lessons ? String(s.lessons) : "");
+  { const n = Object.values(crewOn).filter(a => !a.done).length; phPut("#phcu", n ? String(n) : ""); }
+  $("#phmod").hidden = !$("#hpw").firstChild;
+  $("#phwake").setAttribute("aria-checked", String($("#wake").classList.contains("on")));
+}
+function phStart(){
+  const el = (html, where) => { const d = document.createElement("div"); d.innerHTML = html; const e = d.firstElementChild; where.append(e); return e; };
+  const main = $("main"), home = el(`<div class="pane" id="p-home"></div>`, main);
+  const row = (p, i, n, x, g) => `<button type="button" data-p="${p}"${g ? ` data-g="${g}"` : ""}><i>${i}</i><span>${n}<small>${x}</small></span>${p === "orch" ? `<u id="phlu"></u>` : ""}</button>`;
+  el(`<div class="pane" id="p-more"><div id="phmod"><h3>Modeller</h3></div><h3>Se mere</h3><div class="phc phl">` +
+    row("reviews", "⭐", "Reviews", "Workerens karakterer") + row("orch", "🧠", "Orchestrator", "Regler, læring og reverse engineering") +
+    row("set", "🖥", "System og forbrug", "Grafikkort, hukommelse, penge og beskeder", "sys") + `</div><h3>Indstil</h3><div class="phc phl">` +
+    row("set", "⚙️", "Indstillinger", "Hvordan orchestratoren kører", "run") + row("set", "🧪", "Modeller og test", "Prøv modeller, og mål deres fart", "test") +
+    `<button type="button" role="switch" id="phwake"><i>☀️</i><span>Hold skærmen tændt<small>Mens siden er åben</small></span></button>` +
+    `<button type="button" id="phold"><i>↩️</i><span>Gå til den gamle visning<small>Du kan altid skifte tilbage</small></span></button></div></div>`, main);
+  $("#phmod").append($("#hpw"));
+  home.append($("#hnow"));
+  const ms = el(`<button type="button" class="phc" id="phms"><div class="t" id="phmt"></div><div id="phmr"></div></button>`, home);
+  $("#phmt").after($("#xp"));
+  home.append($("#crew"), $("#note"), $("#fbtn"), $("#rep"));
+  el(`<div class="phc" id="phlog" hidden><h3>Seneste nyt<button type="button">Hele loggen ›</button></h3><div id="phlogl"></div></div>`, home);
+  $("#wake").style.display = "none"; $("header .row").append(el(`<span id="phst"></span>`, home));
+  main.before(el(`<div id="phbar" hidden></div>`, home));
+  main.after(el(`<div id="phnav" role="navigation" aria-label="Faner">` + [["home", "🏠", "Hjem"], ["plan", "🗺️", "Plan"], ["log", "📜", "Arbejde"], ["crew", "👾", "Crew"], ["more", "☰", "Mere"]].map(([p, i, n]) =>
+    `<button type="button" data-p="${p}"><i>${i}</i>${n}${p === "crew" ? `<u id="phcu"></u>` : p === "more" ? `<u id="phnu"></u>` : ""}</button>`).join("") + `</div>`, home));
+  const fit = () => document.documentElement.style.setProperty("--phn", $("#phnav").offsetHeight + "px"); fit(); addEventListener("resize", fit);
+  $("#phnav").onclick = e => { const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.p === phMain(pane)) { if (pane in PH_MORE) phGo("more"); else if (pane === "plan") $("#plan").classList.remove("read"); $("#p-" + pane).scrollTop = pane === "log" ? 1e9 : 0; }   // a second tap: back to the start of the tab
+    else phGo(b.dataset.p); };
+  $("#phbar").onclick = e => { const b = e.target.closest("button"); if (b) { if (b.dataset.p in PH_SUB) phWork = b.dataset.p; phGo(b.dataset.p); } };
+  $("#p-more").addEventListener("click", e => { const b = e.target.closest(".phl button[data-p]"); if (!b) return; if (b.dataset.g) setGroup(b.dataset.g); phGo(b.dataset.p); $("#p-" + pane).scrollTop = 0; });
+  $("#phwake").onclick = () => { $("#wake").click(); setTimeout(phDraw, 300); };
+  $("#phold").onclick = () => { try { localStorage.orchPhOld = "1"; } catch (e) {} location.reload(); };
+  ms.onclick = () => { pPick({k: "m", n: state && state.milestone ? state.milestone.number : 0}); phGo("plan"); };
+  $("#phlog h3 button").onclick = () => { phWork = "log"; phGo("log"); };
+  $("#rings").onclick = e => { const g = e.target.closest(".hring"); if (g && g.title) toast(g.title); };   // a phone has no tooltips
+  document.querySelector("nav").addEventListener("click", phSync);
+  phPushed = !!(history.state && history.state.ph);
+  addEventListener("popstate", () => {
+    if (phBackSkip) { phBackSkip = false; return; }
+    phPushed = false;
+    if (phBack()) { if (!phPushed) { phPushed = true; history.pushState({ph: 1}, ""); } } else if (pane !== "home") phGo("home");
+  });
+  phGo(phWas === "more" || document.querySelector(`nav button[data-p="${phWas}"]`) ? phWas : "home");
+  setInterval(phDraw, 1000);
+}
+if (PH) phStart();
+else if (phIs()) {   // the old view, chosen on the phone: the way back is at the top
+  const b = document.createElement("button"); b.id = "phnew"; b.textContent = "📱 Prøv den nye telefonvisning"; b.style.cssText = "flex:none;margin:8px 12px 0;padding:9px;border-radius:12px;font-size:14px";
+  b.onclick = () => { try { localStorage.removeItem("orchPhOld"); } catch (e) {} location.reload(); };
+  document.querySelector("nav").before(b);
+}
+PH_MQ.addEventListener("change", () => { if (!phOld && phIs() !== PH) location.reload(); });
 loadReport();
 poll();
 </script><div id="qpick"><div class="qb" id="qpb"></div></div>
