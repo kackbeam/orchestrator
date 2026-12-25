@@ -2750,6 +2750,42 @@ def reverse_info(handler):
             "types": reverse.PROGRAMS, "head": reverse.HEAD, "folder_max": reverse.FOLDER_PROGRAMS}
 
 
+def project_add_info(handler, path):
+    """What "➕ Tilføj projekt" shows: the usual folder and the download, or the user's GitHub repositories. Returns (code, answer)."""
+    import project_add
+    base, listed = Path(__file__).resolve().parent.parent, [d for _, d in projects(handler.orch_default)]
+    if path == "/api/project-add":
+        return 200, {"root": str(base), "job": project_add.job()}
+    try:
+        rows = project_add.repos()
+    except project_add.Problem as e:
+        return 502, {"error": str(e)}
+    here = project_add.on_pc(listed, dict.fromkeys([base, *(d.parent for d in listed)]))
+    names = {str(d).lower() for d in listed}
+    for r in rows:
+        r["path"] = here.get(r["repo"].lower(), "")
+        r["listed"] = r["path"].lower() in names
+    return 200, {"repos": rows}
+
+
+def project_add_post(handler, path, body):
+    """Look at a folder, download a repository or put a folder on the list. Returns (code, answer)."""
+    import project_add
+    listed = [d for _, d in projects(handler.orch_default)]
+    try:
+        if path == "/api/project-add/check":
+            out = project_add.check(body.get("path"), listed)
+        elif path == "/api/project-add/clone":
+            return 200, {"ok": True, "job": project_add.clone(body.get("repo"), body.get("root"))}
+        elif path == "/api/project-add":
+            out = project_add.add(body.get("path"), body.get("goal"), listed, register_project)
+        else:
+            return 404, {"error": "ukendt"}
+    except (project_add.Problem, OSError) as e:
+        return 400, {"error": str(e)}
+    return 200, {"ok": True, **out, "id": project_id(out["path"])}
+
+
 def reverse_upload(query, data):
     """One piece of a program sent from the phone. Returns (code, answer)."""
     import reverse
@@ -3253,6 +3289,8 @@ def _route_get(self):
             return self._send(200, reverse_info(self))
         if u.path == "/api/projects":
             return self._send(200, projects_info(self.orch))
+        if u.path in ("/api/project-add", "/api/project-add/github"):
+            return self._send(*project_add_info(self, u.path))
         if u.path == "/api/project-remove":     # what is in the folder, for the dialog
             import project_delete
             lst, pid = dict(projects(self.orch)), (q.get("id") or [""])[0]
@@ -3452,7 +3490,7 @@ def _route_post(self):
                 return None
             return self._send(*(reverse_folder_pick(data) if u.path.endswith("-pick") else reverse_upload(parse_qs(u.query), data)))
         try:
-            n = min(int(self.headers.get("Content-Length") or 0), 8 * GOAL_MAX if u.path == "/api/goal" else 20000)
+            n = min(int(self.headers.get("Content-Length") or 0), 8 * GOAL_MAX if u.path in ("/api/goal", "/api/project-add") else 20000)
             body = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
             return self._send(400, {"error": "ugyldig json"})
@@ -3486,6 +3524,8 @@ def _route_post(self):
         if u.path.startswith("/api/reverse/"):
             code, out = reverse_post(self, u.path, body if isinstance(body, dict) else {})
             return self._send(code, out)
+        if u.path == "/api/project-add" or u.path.startswith("/api/project-add/"):
+            return self._send(*project_add_post(self, u.path, body))
         if u.path in ("/api/select", "/api/start", "/api/start-cancel", "/api/project-pause", "/api/line", "/api/project-remove",
                       "/api/project-review"):
             return _route_projects(self, u.path, body if isinstance(body, dict) else {})
@@ -3951,7 +3991,9 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 .orvd{font-size:13px;color:var(--dim);margin:0 2px 12px} .orvd div{margin-top:4px;overflow-wrap:anywhere}
 .pjr .b button.rm{margin-left:auto;color:var(--dim)}
 .pjr .b button.pz{background:#3d3418;border-color:#6b5720;color:var(--amber)}
-#revbtn{display:block;width:100%;margin:0 0 10px;padding:11px;border-radius:12px;font-size:14px}
+#pjnew{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px} #pjnew button{flex:1 1 240px;padding:11px;border-radius:12px;font-size:14px}
+.apr{align-items:flex-start} .apr small{display:block;margin-top:2px} .apr em{flex:none;font-style:normal;font-size:12.5px;color:var(--green)} .apr:disabled{opacity:.55;cursor:default}
+#aplist{max-height:46vh;overflow:auto;margin-top:8px} #aperr:empty{display:none} .rev .apath{overflow-wrap:anywhere}
 .rev label{display:block;font-size:12.5px;color:var(--dim);margin:12px 2px 5px}
 .rev .rsec{display:flex;align-items:center;gap:8px;margin:20px 2px 2px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#8ea0b6}
 .rev .rsec::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--line),transparent)}
@@ -5448,7 +5490,7 @@ document.documentElement.classList.toggle("ph", PH);
 <details id="infobar"><summary id="infosum"></summary><div class="ig"><div id="infobR"></div><div><div class="agents" id="agB"></div><div id="infobL"></div></div></div></details>
 <div id="qback"></div>
 <div id="pjback"></div>
-<div id="pj" role="dialog" aria-label="Projekter"><h2>Projekter <button id="pjx" aria-label="Luk">✕</button></h2><button id="revbtn">🔬 Reverse engineer et program</button><div id="pjl">Henter …</div></div>
+<div id="pj" role="dialog" aria-label="Projekter"><h2>Projekter <button id="pjx" aria-label="Luk">✕</button></h2><div id="pjnew"><button id="addbtn">➕ Tilføj projekt</button><button id="revbtn">🔬 Reverse engineer et program</button></div><div id="pjl">Henter …</div></div>
 <button id="qpill">❓ <span>Venter på dig</span></button>
 <div id="q" role="dialog" aria-label="Spørgsmål fra orchestratoren">
   <span class="qgrab"></span>
@@ -6184,6 +6226,90 @@ async function removeProject(id, name){
     } catch (e) { closeG(); toast("Fejl: " + e.message); }
   });
 }
+// ---------------------------------------------------------------- ➕ add a project: a folder on the PC or a GitHub repository
+let addT = null, addRoot = "", addNr = 0;      // addNr: a slow answer must not draw over what the sheet shows now
+const addGoals = {};                           // what was typed per folder, kept when the sheet is closed
+const addDraw = html => { clearTimeout(addT); $("#gbody").innerHTML = `<div class="rev">${html}<div class="rerr" id="aperr"></div></div>`; $("#gbody").scrollTop = 0; return ++addNr; };
+const addOn = nr => gKind === "addp" && nr === addNr;
+const addErr = e => { const x = $("#aperr"); if (x) x.textContent = "✘ " + e.message; };
+const addBack = () => `<button type="button" id="apback">‹ Tilbage</button>`;
+async function addGet(path){ const r = await fetch(path, {cache: "no-store"}), d = await r.json(); if (!r.ok) throw new Error(d.error || r.status); return d; }
+async function addOpen(){
+  pjOpen(false); openG("addp", "➕ Tilføj projekt", ""); const nr = addDraw(`<div class="gnote">Henter …</div>`);
+  let d; try { d = await addGet("/api/project-add"); } catch (e) { if (addOn(nr)) addErr(e); return; }
+  if (!addOn(nr)) return;
+  try { addRoot = localStorage.orchAddRoot || d.root; } catch (e) { addRoot = d.root; }
+  if (d.job.state === "working") addClone(d.job); else addMenu(d.root);
+}
+function addMenu(root){
+  addDraw(gOpt("dir", "📁", "Fra computeren", "Find projektets mappe på pc'en") + `<div class="fb" id="apfb"></div>` +
+    gOpt("gh", "🐙", "Fra din GitHub", "Vælg et af dine egne repositories, så hentes det til pc'en"));
+  const [dir, gh] = $("#gbody").querySelectorAll(".gopt");
+  dir.onclick = () => { $("#aperr").textContent = ""; fbOpen("#apfb", root, false, addCheck); };
+  gh.onclick = addGithub;
+}
+async function addGithub(){
+  const nr = addDraw(`<div class="gnote">Henter listen fra GitHub …</div>${addBack()}`);
+  $("#apback").onclick = addOpen;
+  let l; try { l = (await addGet("/api/project-add/github")).repos; } catch (e) { if (addOn(nr)) { $("#gbody .gnote").remove(); addErr(e); } return; }
+  if (!addOn(nr)) return;
+  addDraw(`${addBack()}<label for="apfind">Dine repositories (${l.length})</label><input type="text" id="apfind" placeholder="Søg …" spellcheck="false">
+    <div id="aplist"></div><div class="gnote apath" id="apdest"></div><button type="button" id="aproot">📂 Hent til en anden mappe</button><div class="fb" id="apfb"></div>`);
+  $("#apback").onclick = addOpen;
+  const dest = () => { $("#apdest").textContent = `Hentes til sin egen mappe i ${addRoot}`; };
+  const list = () => {
+    const q = $("#apfind").value.trim().toLowerCase(), hit = l.filter(r => (r.repo + " " + r.text).toLowerCase().includes(q));
+    $("#aplist").innerHTML = hit.map(r => `<button type="button" class="fbr apr" data-r="${esc(r.repo)}"${r.listed ? " disabled" : ""}><i>${r.private ? "🔒" : "🌐"}</i><span>${esc(r.repo.split("/")[1])}${r.archived ? " (arkiveret)" : ""}${r.text ? `<small>${esc(r.text)}</small>` : ""}</span>${r.listed ? "<em>på listen</em>" : r.path ? "<em>på pc'en</em>" : ""}</button>`).join("") || `<div class="gnote">Ingen repositories passer.</div>`;
+    $("#aplist").querySelectorAll("button").forEach(b => b.onclick = async () => {
+      const r = l.find(x => x.repo === b.dataset.r);
+      if (r.path) return addCheck(r.path);
+      $("#aplist").querySelectorAll("button").forEach(x => x.disabled = true); $("#aperr").textContent = "";
+      const at = addNr;
+      try { const d = await post("/api/project-add/clone", {repo: r.repo, root: addRoot}); if (addOn(at)) addClone(d.job); }
+      catch (e) { if (addOn(at)) { list(); addErr(e); } }
+    });
+  };
+  $("#apfind").oninput = list; dest(); list();
+  $("#aproot").onclick = () => fbOpen("#apfb", addRoot, false, p => { addRoot = p; try { localStorage.orchAddRoot = p; } catch (e) {} dest(); });
+}
+function addClone(j){
+  if (j.state === "done") return addCheck(j.path);
+  if (j.state === "error") { addDraw(addBack()); $("#apback").onclick = addGithub; return addErr(new Error(j.message)); }
+  const nr = addDraw(`<div class="rs">⏳ Henter ${esc(j.repo)} … ${j.pct ? j.pct + " %" : ""}</div><div class="gnote">Du kan lukke vinduet. Det hentes videre på pc'en, og du finder det igen under ➕ Tilføj projekt.</div>`);
+  const next = async () => {
+    let d; try { d = await addGet("/api/project-add"); } catch (e) { if (addOn(nr)) addT = setTimeout(next, 3000); return; }
+    if (!addOn(nr)) return;
+    if (d.job.state) addClone(d.job); else { addDraw(addBack()); $("#apback").onclick = addGithub; addErr(new Error("Websiden blev genstartet imens. Se på listen, om projektet nåede at blive hentet.")); }
+  };
+  addT = setTimeout(next, 1000);
+}
+async function addCheck(path){
+  const nr = addDraw(`<div class="gnote">Undersøger mappen …</div>`);
+  let d; try { d = await post("/api/project-add/check", {path}); }
+  catch (e) { if (addOn(nr)) { addDraw(`<div class="gnote apath">${esc(path)}</div>${addBack()}`); $("#apback").onclick = addOpen; addErr(e); } return; }
+  if (!addOn(nr)) return;
+  if (d.listed) return addDone(d, "er allerede på listen");
+  addDraw(`${addBack()}<div class="rs">📁 <b>${esc(d.name)}</b></div><div class="gnote apath">${esc(d.path)}${d.github ? ` · 🐙 ${esc(d.github)}` : ""}</div>` + (d.plan
+    ? `<div class="gnote">Mappen har allerede en plan${d.milestones ? ` med ${cnt(d.milestones, "milepæl", "milepæle")}` : ""}. Projektet fortsætter, hvor det slap.</div>`
+    : `<label for="apgoal">Hvad skal der laves i projektet?</label><textarea id="apgoal" rows="7" maxlength="100000" placeholder="Fx: Ret fejlene i søgningen, og lav en side med indstillinger. Det skal stadig køre på Windows."></textarea>
+      <div class="gnote">Planlæggeren deler det op i milepæle, og du godkender hver af dem. Målet kan rettes senere på fanen Plan.</div>
+      <div class="gnote">${d.git ? "Målet og planen gemmes i mappen .orch og committes i projektet. Dine andre ændringer røres ikke." : "Mappen er ikke et git-projekt endnu. Den bliver til et, og filerne i den bliver committet. Det sker kun på pc'en, og intet sendes til GitHub."}</div>`) +
+    `<button type="button" class="pri rgo" id="apgo">➕ Tilføj til listen</button>`);
+  $("#apback").onclick = addOpen;
+  const g = $("#apgoal"); if (g) { g.value = addGoals[d.path] || ""; g.oninput = () => { addGoals[d.path] = g.value; }; }
+  $("#apgo").onclick = async e => {
+    const b = e.target, at = addNr; b.disabled = true; b.textContent = "Tilføjer …"; $("#aperr").textContent = "";
+    try { const r = await post("/api/project-add", {path: d.path, goal: g ? g.value : ""}); delete addGoals[d.path]; pjLoad(); if (addOn(at)) addDone(r, "er på listen"); else toast(`✅ ${r.name} er på listen`); }
+    catch (x) { if (addOn(at)) { b.disabled = false; b.textContent = "➕ Tilføj til listen"; addErr(x); } else toast("Fejl: " + x.message); }
+  };
+}
+function addDone(d, text){
+  addDraw(`<div class="rs">✅ <b>${esc(d.name)}</b> ${text}</div><div class="gnote">Åbn projektet først, hvis du vil vælge planlægger og worker, før det starter.</div>
+    <button type="button" class="pri rgo" id="apshow">👁 Vis projektet</button><button type="button" class="rgo" id="apstart">▶ Start med det samme</button>`);
+  $("#apshow").onclick = async () => { try { await post("/api/select", {id: d.id}); location.reload(); } catch (e) { addErr(e); } };
+  $("#apstart").onclick = async e => { e.target.disabled = true; try { if (!await startAndShow(d.id, d.name) && $("#apstart")) $("#apstart").disabled = false; } catch (x) { addErr(x); e.target.disabled = false; } };
+}
+$("#addbtn").addEventListener("click", addOpen);
 // ---------------------------------------------------------------- 🔬 reverse engineering
 let revT = null, revSeen = "";
 const revKeep = {file: "", note: "", question: "", name: "", local: false, root: null, planner: null, plannerLocal: "", worker: null, workerLocal: "", rules: null, seenErr: null};   // survives a redraw of the sheet
@@ -7758,7 +7884,7 @@ $("#qpill").onclick = () => qMinimize(false);
 })();
 // 🎤 dictate into any text field: the browser's own speech recognition (Chrome, Edge, Safari). It needs
 // https or localhost, and the browser may send the sound to its maker to turn it into text.
-const MIC_FIELDS = "#rvq,#rvname,#rvrules,#tipt,#ptipq,#wisht,#goalt,#notet,#oxtra,#lq,#pfind,#dfilter,#msearch,.fbf input";
+const MIC_FIELDS = "#rvq,#rvname,#rvrules,#apgoal,#apfind,#tipt,#ptipq,#wisht,#goalt,#notet,#oxtra,#lq,#pfind,#dfilter,#msearch,.fbf input";
 (() => {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) return;

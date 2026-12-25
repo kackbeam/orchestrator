@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Add a project from the web page.** **➕ Tilføj projekt** in the project picker works on the phone and the computer. **Fra computeren** browses the PC for the
+  project's folder. **Fra din GitHub** lists your own repositories, also the private ones, and downloads the one you choose; one that is already on the PC is
+  used as it is. Then you write what should be done, and the project is on the list. A folder that already has a plan goes on where it stopped. A folder that
+  is not a git project becomes one, and its files are committed on the PC only. GitHub needs GitHub CLI on the PC, logged in with `gh auth login`.
 - **The log no longer says "venter · 0 tokens" while Claude thinks.** Claude does not show its thoughts, so a long planning looked stuck. The line now says
   "tænker · plejer at tage 16–28 min i alt": how long the newest three finished calls of the same kind took in this project.
 - **The phone has its own dashboard.** It no longer is the computer's page squeezed together. **Hjem** shows it all on one screen: what happens now,

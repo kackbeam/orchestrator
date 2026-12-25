@@ -242,7 +242,15 @@ Tryk på projektnavnet øverst på websiden ("MitProjekt ▾"). Så kommer liste
 - **▶ Start:** Starter `run` på projektet i et nyt vindue på pc'en. Kun ét projekt kører ad gangen (det gælder også `run` i en terminal). Kører et andet allerede, kan du sætte det på pause først. Så lægges en PAUSE i det kørende projekt, og det nye starter af sig selv, når opgaven er committet. Øverst står så "⏳ X starter efter Y", og **✕ Fortryd kø** fjerner både køen og pausen.
 - **⏸ Pause / ▶ Fortryd pause:** Det samme som `pause`-kommandoen, for det valgte projekt.
 
-Et projekt kommer på listen, når du kører `init` eller `run` på det. Listen ligger i `projects.json` i orchestrator-mappen (den kommer ikke med i git).
+- **➕ Tilføj projekt:** Sætter et nyt projekt på listen, også fra telefonen.
+  - **📁 Fra computeren:** Find projektets mappe på pc'en, og tryk **✔ Vælg denne mappe**.
+  - **🐙 Fra din GitHub:** Vælg et af dine egne repositories. Det hentes til sin egen mappe ved siden af orchestratoren, eller hvor du selv vælger.
+    Ligger det allerede på pc'en, bruges den mappe. Det kræver GitHub CLI på pc'en, logget ind med `gh auth login`.
+  - Skriv derefter, hvad der skal laves. Har mappen allerede en plan (`.orch\plan.json`), fortsætter projektet, hvor det slap.
+  - Er mappen ikke et git-projekt, bliver den til et, og filerne committes på pc'en. Uden en `.gitignore` laves der en, som holder bl.a. `.env`,
+    nøglefiler og `node_modules` ude. Er der over 5.000 filer eller 500 MB, bliver du bedt om selv at lave en `.gitignore` først.
+
+Et projekt kommer også på listen, når du kører `init` eller `run` på det. Listen ligger i `projects.json` i orchestrator-mappen (den kommer ikke med i git).
 
 ### 🧪 Kør en milepæls test igen (fanen Plan)
 
