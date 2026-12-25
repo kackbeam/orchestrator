@@ -128,7 +128,7 @@ left off.
 | 🔧 **New work or repairs** | The Plan tab shows how much of the time went to new work and how much to repairing earlier work. After two repair milestones in a row the planner is told to move the goal forward, and you are warned if it doesn't. |
 | ⭐ **Worker score** | After each milestone the worker model gets a short review and a 1–10 score, shown in the Plan tab with the counted facts behind it, in the question when the milestone is done, and under ⚙ (models in practice) with each milestone's score and review in a foldable list. Claude grades it by default (`ORCH_WORKER_SCORE`, or under ⚙); another model can be chosen for the score, and a project that keeps everything local gets a score calculated from the numbers unless a local judge is chosen. The judge sees the worker's whole summary and is told when nobody reviewed the work; scores from unreviewed milestones are kept apart from reviewed ones in the average, and a calculated score only counts for a model no judge has graded. The model's average across all projects is shown next to it in the worker lists. The **⭐ Reviews** tab lists every model's scores with every review across all projects, newest first, filtered by model, project or scores under 6. |
 | 🎓 **Learned rules** | When the test review, or the report review in reverse engineering projects, keeps sending the worker model's tasks back for the same kind of fault (at least three tasks from two milestones), or the same weakness shows up in the model's review in at least two milestones, a short rule against it is suggested. A rule may sharpen one of the worker's fixed rules, but never loosen one; a rule that names a file, an identifier, a milestone or a project's own term, or uses an example from a project, is refused. A rule can be limited to reverse engineering or firmware tasks. A rule is only used after you approve it under 🎓 Lærte regler on the Orchestrator tab, then follows the model into every project, regardless of context size or where it runs (Ollama, Strata or cloud). A rule from the test reviews shows how many tasks were sent back before and after it; the other kind shows the model's average score before and after, comparing only milestones of the same kind (with or without a review). Turned off under ⚙ → Kontrol; the model test never uses them. |
-| 📱 **Phone web view** | Log, live view of the model, plan, answering questions, pause and settings. Swipe sideways on the phone to switch tab (left = next, right = previous). Important messages (errors, budget, going in circles, long tasks) are shown large in the bottom bar for 12 hours; tap to hide. |
+| 📱 **Phone web view** | The phone has a dashboard of its own: **Hjem** (home) gathers the status, three gauges (worker, planner, VRAM), the milestone, the crew, the buttons and the latest news; the tabs at the bottom are Hjem, Plan, Arbejde (work: Log, Live and To-do), Crew and Mere (more: Reviews, Orchestrator, System, Settings and the model test). The old view can be chosen again under Mere, and the computer's page is unchanged. Swipe sideways on the phone to switch tab (left = next, right = previous). Important messages (errors, budget, going in circles, long tasks) are shown large (in the bottom bar on a computer, in Hjem on the phone) for 12 hours; tap to hide. |
 | 👾 **Crew** | Three characters – BitCruncher, J-Rod and Boo – play the worker's subagents, in the bottom bar, at the top of the page while it works, and in the log (the character's name on every row, and `agent · <name>` on the first and last). A free one is picked at random, and each keeps its own numbers (solved tasks, tokens and how many times it has been at work) across all projects, rises in level with a title and earns badges; the **👾 Crew** tab shows each profile, also how many times it has been at work. Only for fun: nothing changes what a subagent does or is told. |
 | 🔔 **Push notifications** | Notification via ntfy when it stops, asks something or gets stuck. |
 | 🗂️ **Multiple projects** | One shared web page for all projects. Start and pause from the phone. The page starts again by itself if it closes. |
@@ -147,7 +147,7 @@ left off.
 | ⏭️ **Project queue** | Several projects in a queue that start by themselves when no other project runs. |
 | 👆 **Answer from the push** | The question's choices (e.g. Yes / Commit) are buttons in the push, with one-time codes. |
 | 🧪 **Model test** | Give planner and worker models the same test tasks, score them and compare them on a leaderboard. A table compares every tested model, and **Brug de bedste** (use the best) sets the best as planner and worker. While a test runs, the model's output and reasoning are shown in a big, auto-scrolling window. During a test it warns (log, push and a short explanation) if a worker model is quiet for 3 minutes or the log shows errors. |
-| 📟 **Model status** | At the top of the page: the worker's latest tool call – the file and ± lines, or the command – with the same chips as in Live, or what it is doing in plain words, and a bar with a clock while it waits on a job. On the right of the card, five rings: the worker's context, the graphics card's load, temperature and memory (VRAM and RAM). On the phone, two rings: the worker's context and the planner's context in its latest call. On a wide screen, a line each at the left of the header shows who reviews what (test, milestone, failure and worker reviewer, and the cheat guard), and the one working right now is blue. Click a line to choose that reviewer's model; a choice the run has not taken yet shows in amber. |
+| 📟 **Model status** | At the top of the page: the worker's latest tool call – the file and ± lines, or the command – with the same chips as in Live, or what it is doing in plain words, and a bar with a clock while it waits on a job. On the right of the card, five rings: the worker's context, the graphics card's load, temperature and memory (VRAM and RAM). On the phone, three rings: the worker's context, the planner's context in its latest call and VRAM. On a wide screen, a line each at the left of the header shows who reviews what (test, milestone, failure and worker reviewer, and the cheat guard), and the one working right now is blue. Click a line to choose that reviewer's model; a choice the run has not taken yet shows in amber. |
 | 🖥 **Right now and the big picture** | On a computer: two info panels beside the page. **📍 Lige nu** (right now) shows what the current task is doing, what is done, what is missing and what the worker is struggling with; it also gets the latest test run's output, so it can say why a test failed. **🗺️ Det store billede** (the big picture) shows what you can do when the milestone is done, the latest events and the next tasks – and whether you need to do anything. The chosen planner explains it in plain Danish, and is asked again when something has happened. At the top of the left panel, a brain and a gear light up while the planner and the worker work, and are dimmed while they rest. |
 | 🗑 **Delete a project** | **🗑 Slet** in the project picker removes a stopped project from the list, or also moves its folder to the Recycle Bin. |
 | 🔬 **Reverse engineering** | Pick a program (exe, dll, msi, apk, jar, zip, adf …) in the project picker or at the top of the Orchestrator tab and write what you want to know. Pick several files with Ctrl+click (up to 20) to have them analysed together in one project; they must be of the same kind. You can also pick a whole folder: its programs are found for you (up to 8, the main program first), and you can edit the list. The file type picks the tool: 7-Zip unpacks, ILSpy or jadx decompiles, Ghidra analyses machine code. Amiga disks (.adf) work too: their programs are found on the disk and analysed together. You choose the working folder, and each analysis gets its own subfolder in it. You also choose the planner that starts the analysis and the worker that does the tasks: DeepSeek, Claude, NVIDIA or a local model (you pick which local model). You can add your own rules for the worker. Browse works from the phone too, and you can send one or more files from the phone's own storage, one after another, in pieces of 4 MB with a progress bar and Cancel. The programs are only read, never started or installed, and missing tools are fetched with a click. Details in [Reverse Engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering). |
@@ -295,6 +295,7 @@ python bench.py worker  --kind cloud|nvidia|gemini|opencode|local [--model M] [-
 `run` starts a web page on port 8765 by itself. There is also a shared page that is always
 running and shows all projects; if it closes, it starts again within a minute (`autostart.ps1`
 sets up the watchdog), and `web --stop` keeps it stopped until you start it yourself. The interface is in Danish.
+On a phone the page has a dashboard of its own: the tabs sit at the bottom (Hjem, Plan, Arbejde, Crew, Mere), Hjem gathers the status, three gauges, the milestone, the crew, the buttons and the latest news, and the old view can be chosen under Mere. On a computer the page is unchanged.
 
 - **Model status (top card):** the worker's latest tool call – the file and ± lines, or the
   command – with the same chip and colours as in Live, across phases while there is a tool
@@ -306,8 +307,9 @@ sets up the watchdog), and `web --stop` keeps it stopped until you start it your
   hover. When the test is done,
   ✔ Test bestod or ✘ Test fejlede (test passed / failed) is shown there for 15 seconds. At the
   top, next to the project name, two small pills show the planner and the worker on the current
-  task, e.g. 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B. Tap a pill to switch planner or
-  worker; the choice is saved at once and used from the next task, and the list shows each
+  task, e.g. 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B. On the phone the pills sit under
+  **Mere**. Tap a pill to switch planner or worker; the choice is saved at once and used
+  from the next task, and the list shows each
   model's context window and speed from the latest speed test, for each model a 💭 badge
   with the thinking levels it allows, and for the worker its average
   score across all projects with the number of milestones (⭐ 7,5 (4)). In the cloud model lists the two OpenCode Go models that use least of the subscription per call are marked **billigst** (cheapest) and the two that use most **dyrest** (most expensive), and DeepSeek's own models are marked **koster kredit** (costs credit); hover a mark to see the price per million tokens in and out and how many calls the subscription lasts for. The worker pill also shows
@@ -320,13 +322,13 @@ sets up the watchdog), and `web --stop` keeps it stopped until you start it your
   right of the card are five rings that fill like a gauge: the filled part runs green →
   yellow → red along the ring. That goes for the worker's context (faded out when no model
   is running), the graphics card's load, its memory (VRAM), system RAM and the graphics
-  card's temperature (the ring is full at 100 °C). On the phone only two rings show: the
-  worker's context (**WORKER**) and the planner's context in its latest call (**PLANNER**,
-  saved in `.orch/logs/planner-context.json` for every planner; reviews do not count). VRAM,
-  RAM, load and temperature are hidden on the phone. Hover a ring to see the context's tokens and tok/s, the card's name, VRAM,
+  card's temperature (the ring is full at 100 °C). On the phone three rings show: the
+  worker's context (**WORKER**), the planner's context in its latest call (**PLANNER**,
+  saved in `.orch/logs/planner-context.json` for every planner; reviews do not count) and
+  **VRAM**. RAM, load and temperature are hidden on the phone. Hover a ring to see the context's tokens and tok/s, the card's name, VRAM,
   temperature and watts, or RAM used – including how many GB of the model that could not fit
   in VRAM.
-- **☀️ Skærm (screen):** keeps the phone's screen on while the page is open (needs https via Tailscale).
+- **☀️ Skærm (screen):** keeps the phone's screen on while the page is open (needs https via Tailscale). On the phone it is the **Hold skærmen tændt** switch under Mere.
 - **Log:** everything the console shows, one card per task, with the filters All, Important and
   Errors (with the number of warnings and errors). Tool calls have coloured chips (read, edit,
   run), and the context % only shows when it changes. ⇕ folds all tasks, and a click on a long
@@ -335,8 +337,8 @@ sets up the watchdog), and `web --stop` keeps it stopped until you start it your
   `wait_agent`) is collected too.
 - **Live:** the model's thoughts and actions as it writes. Tool calls have coloured chips, and
   a JSON answer (e.g. a review or a plan) is shown as quiet code with the field names
-  highlighted. On the phone 📋 To-do has a tab of its own, Live shows 🛠 Handlinger only, and
-  💭 Overvejelser is not shown. Each thinking round is a card that folds; folded, its header shows the start
+  highlighted. On the phone 📋 To-do is chosen in the bar under Arbejde, Live shows 🛠
+  Handlinger only, and 💭 Overvejelser is not shown. Each thinking round is a card that folds; folded, its header shows the start
   of the first thought. Each action card's header stays at the top and shows the round's newest tool
   call, so it is seen without scrolling.
 - **Plan:** a tree of milestones and tasks on the left and a large info window on the right.
@@ -389,7 +391,7 @@ sets up the watchdog), and `web --stop` keeps it stopped until you start it your
   so a pid Windows gave to another program after a run is neither shown as running nor
   killed. `RUN.json` is removed when the run ends.
 - **Subagents in the footer:** while the worker's subagents work, up to three characters
-  stand in the bottom bar – BitCruncher, J-Rod and Boo – one for each subagent. Each
+  stand in the bottom bar on the computer and in **Hjem** on the phone – BitCruncher, J-Rod and Boo – one for each subagent. Each
   says what it is doing, and a tap opens its profile on the **👾 Crew** tab. They disappear when
   the attempt ends. In the log, every row of a subagent carries the same character's name,
   and the first and last row also say `agent · <name>`.
@@ -408,8 +410,8 @@ the bar.
 | ![Plan](docs/screenshots/phone-plan.png) | ![Live](docs/screenshots/phone-live.png) | ![Settings](docs/screenshots/phone-settings.png) |
 
 **Live** shows the model's thoughts, its actions (read, edit, run) and a to-do list. On a
-computer they are three equal panes side by side. On the phone Live shows 🛠 Handlinger alone,
-📋 To-do has a tab of its own, and 💭 Overvejelser is not shown.
+computer they are three equal panes side by side. On the phone, under Arbejde, Live shows
+🛠 Handlinger alone, 📋 To-do is chosen in the bar, and 💭 Overvejelser is not shown.
 
 ![Live view on a computer](docs/screenshots/desktop-live.png)
 

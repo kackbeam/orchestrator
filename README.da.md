@@ -126,7 +126,7 @@ hvor du slap.
 | 🔧 **Nyt arbejde eller reparation** | Plan-fanen viser, hvor meget af tiden der gik til nyt arbejde, og hvor meget til at reparere tidligere arbejde. Efter to reparationsmilepæle i træk får planlæggeren besked på at flytte målet fremad, og du bliver advaret, hvis den ikke gør det. |
 | ⭐ **Worker-karakter** | Efter hver milepæl får worker-modellen et kort review og en karakter fra 1 til 10, vist på Plan-fanen med tallene bag, i spørgsmålet når milepælen er færdig, og under ⚙ (modeller i praksis) med hver milepæls karakter og review i en liste, der kan foldes ud. Claude bedømmer som standard (`ORCH_WORKER_SCORE`, eller under ⚙); en anden model kan vælges til karakteren, og et projekt, der kun kører lokalt, får en karakter regnet ud fra tallene, medmindre en lokal dommer er valgt. Dommeren ser hele workerens resumé og får at vide, når ingen har reviewet arbejdet; karakterer uden review holdes adskilt fra dem med i gennemsnittet, og en beregnet karakter tæller kun for en model, ingen dommer har bedømt. Modellens gennemsnit på tværs af alle projekter vises ved den i worker-listerne. Fanen **⭐ Reviews** viser hver models karakterer med hvert review på tværs af alle projekter, nyeste først, filtreret efter model, projekt eller karakterer under 6. |
 | 🎓 **Lærte regler** | Når test-reviewet, eller rapport-reviewet i reverse engineering-projekter, bliver ved med at sende worker-modellens opgaver tilbage for den samme slags fejl (mindst tre opgaver fra to milepæle), eller den samme svaghed går igen i modellens review i mindst to milepæle, foreslås en kort regel mod det. En regel må skærpe en af workerens faste regler, men aldrig lempe en; en regel, der nævner en fil, et navn, en milepæl eller et af projektets egne udtryk, eller bruger et eksempel fra et projekt, afvises. En regel kan begrænses til opgaver om reverse engineering eller firmware. Reglen bruges først, når du godkender den under 🎓 Lærte regler på Orchestrator-fanen, og følger så modellen i alle projekter, uanset kontekststørrelse eller placering (Ollama, Strata eller skyen). En regel fra test-reviewene viser, hvor mange opgaver der blev sendt tilbage før og efter den; den anden slags viser modellens gennemsnitskarakter før og efter, kun blandt milepæle af samme slags (med eller uden review). Slås fra under ⚙ → Kontrol; modeltesten bruger dem aldrig. |
-| 📱 **Webside til telefonen** | Log, live-visning af modellen, plan, svar på spørgsmål, pause og indstillinger. Stryg til siden på telefonen for at skifte fane (til venstre = næste, til højre = forrige). Vigtige beskeder (fejl, budget, at modellen går i ring, lange opgaver) vises stort i bunden i 12 timer; tryk for at skjule. |
+| 📱 **Webside til telefonen** | Telefonen har sit eget dashboard: **Hjem** samler status, tre målere (worker, planner, VRAM), milepælen, crewet, knapperne og seneste nyt; fanerne i bunden er Hjem, Plan, Arbejde (Log, Live og To-do), Crew og Mere (Reviews, Orchestrator, System, Indstillinger og modeltesten). Den gamle visning kan vælges igen under Mere, og på pc'en er siden uændret. Stryg til siden på telefonen for at skifte fane (til venstre = næste, til højre = forrige). Vigtige beskeder (fejl, budget, at modellen går i ring, lange opgaver) vises stort (i bunden på en computer, i Hjem på telefonen) i 12 timer; tryk for at skjule. |
 | 👾 **Crew** | Tre figurer – BitCruncher, J-Rod og Boo – spiller workerens subagenter, i bunden, øverst på siden mens den arbejder, og i loggen (figurens navn på hver række, og `agent · <navn>` på den første og sidste). En ledig vælges tilfældigt, og hver har sine egne tal (løste opgaver, tokens og hvor mange gange den har været på arbejde) på tværs af alle projekter, stiger i level med en titel og optjener badges; fanen **👾 Crew** viser hver profil, også hvor mange gange figuren har været på arbejde. Kun for sjov: intet ændrer, hvad en subagent gør, eller hvad den får at vide. |
 | 🔔 **Push-beskeder** | Besked via ntfy, når den stopper, spørger om noget eller sidder fast. |
 | 🗂️ **Flere projekter** | Én fælles webside til alle projekter. Start og pause fra telefonen. Siden starter igen af sig selv, hvis den lukkes. |
@@ -145,7 +145,7 @@ hvor du slap.
 | ⏭️ **Projektkø** | Flere projekter i kø, der starter af sig selv, når ingen andre projekter kører. |
 | 👆 **Svar fra push** | Spørgsmålets valg (fx Ja / Commit) er knapper i push-beskeden, med engangskoder. |
 | 🧪 **Modeltest** | Giv planlægger- og worker-modeller de samme testopgaver, få point og sammenlign dem på en resultattavle. En tabel sammenligner alle testede modeller, og **Brug de bedste** sætter de bedste som planlægger og worker. Mens en test kører, vises modellens output og reasoning i et stort, automatisk rullende vindue. Undervejs advarer den (log, push og en kort forklaring), hvis en worker-model er stille i 3 min., eller loggen viser fejl. |
-| 📟 **Modelstatus** | Øverst på siden: workerens seneste værktøjskald – filen og ± linjer, eller kommandoen – med samme mærker som i Live, eller hvad den laver i almindeligt sprog, og en bjælke med ur, når den venter på et job. Til højre i kortet fem ringe: workerens kontekst, grafikkortets belastning, temperatur og hukommelse (VRAM og RAM). På telefonen to ringe: workerens kontekst og planlæggerens kontekst i dens seneste kald. På en bred skærm står der til venstre i toppen én linje for hver, der gennemgår arbejdet (test-, milepæls-, fejl- og worker-revieweren og snydvagten); den, der arbejder lige nu, er blå. Klik på en linje for at vælge dens model; et valg, kørslen ikke har taget endnu, står i ravfarvet. |
+| 📟 **Modelstatus** | Øverst på siden: workerens seneste værktøjskald – filen og ± linjer, eller kommandoen – med samme mærker som i Live, eller hvad den laver i almindeligt sprog, og en bjælke med ur, når den venter på et job. Til højre i kortet fem ringe: workerens kontekst, grafikkortets belastning, temperatur og hukommelse (VRAM og RAM). På telefonen tre ringe: workerens kontekst, planlæggerens kontekst i dens seneste kald og VRAM. På en bred skærm står der til venstre i toppen én linje for hver, der gennemgår arbejdet (test-, milepæls-, fejl- og worker-revieweren og snydvagten); den, der arbejder lige nu, er blå. Klik på en linje for at vælge dens model; et valg, kørslen ikke har taget endnu, står i ravfarvet. |
 | 🖥 **Lige nu og det store billede** | På en computer: to info-ruder ved siden af siden. **📍 Lige nu** viser, hvad den aktuelle opgave laver, hvad der er gjort, hvad der mangler, og hvad workeren døjer med; den får også den seneste testkørsels output, så den kan sige, hvorfor en test fejlede. **🗺️ Det store billede** viser, hvad du kan, når milepælen er færdig, de seneste hændelser og de næste opgaver – og om du skal gøre noget. Den valgte planlægger forklarer det i almindeligt dansk og bliver spurgt igen, når noget er sket. Øverst i venstre rude lyser en hjerne og et tandhjul op, mens planlæggeren og workeren arbejder, og er dæmpede, mens de holder fri. |
 | 🗑 **Slet et projekt** | **🗑 Slet** i projektvælgeren fjerner et stoppet projekt fra listen eller lægger også dets mappe i Papirkurven. |
 | 🔬 **Reverse engineering** | Vælg et program (exe, dll, msi, apk, jar, zip, adf …) i projektvælgeren eller øverst på Orchestrator-fanen, og skriv, hvad du vil vide. Vælg flere filer med Ctrl+klik (op til 20) for at få dem analyseret sammen i ét projekt; de skal være af samme slags. Du kan også vælge en hel mappe: programmerne i den findes for dig (op til 8, hovedprogrammet først), og du kan rette listen. Filtypen vælger værktøjet: 7-Zip pakker ud, ILSpy eller jadx oversætter til kildekode, Ghidra analyserer maskinkode. Amiga-disketter (.adf) virker også: programmerne findes på disketten og analyseres sammen. Du vælger selv arbejdsmappen, og hver analyse får sin egen undermappe i den. Du vælger også, hvilken planlægger der starter analysen, og hvilken worker der løser opgaverne: DeepSeek, Claude, NVIDIA eller en lokal model (du vælger selv hvilken lokal model). Du kan skrive dine egne regler til workeren. Browse virker også fra telefonen, og du kan sende én eller flere filer fra telefonens eget lager, én efter én, i stykker på 4 MB med statuslinje og Annuller. Programmerne bliver kun læst, aldrig startet eller installeret, og manglende værktøjer hentes med et klik. Mere i [Reverse engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering-da). |
@@ -292,6 +292,7 @@ python bench.py worker  --kind cloud|nvidia|gemini|opencode|local [--model M] [-
 `run` starter selv en webside på port 8765. Der er også en fælles side, der kører altid og
 viser alle projekter; den starter igen inden for et minut, hvis den lukkes (`autostart.ps1`
 sætter vagten op), og `web --stop` holder den stoppet, til du selv starter den.
+På telefonen har siden sit eget dashboard: fanerne ligger i bunden (Hjem, Plan, Arbejde, Crew, Mere), Hjem samler status, tre målere, milepælen, crewet, knapperne og seneste nyt, og den gamle visning kan vælges under Mere. På pc'en er siden uændret.
 
 - **Modelstatus (top-kortet):** workerens seneste værktøjskald – filen og ± linjer, eller
   kommandoen – med samme mærke og farver som i Live, på tværs af faser, når der er et
@@ -303,8 +304,9 @@ sætter vagten op), og `web --stop` holder den stoppet, til du selv starter den.
   står, når musen er over. Når testen er
   slut, står ✔ Test bestod eller ✘ Test fejlede samme sted i 15 sekunder. Øverst ved siden af
   projektnavnet viser to små mærker planlæggeren og den worker, der kører den aktuelle opgave,
-  fx 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B. Tryk på et mærke for at skifte planlægger eller
-  worker; valget gemmes med det samme og bruges fra næste opgave, og listen viser hver models
+  fx 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B. På telefonen står mærkerne under **Mere**. Tryk
+  på et mærke for at skifte planlægger eller worker; valget gemmes med det samme og bruges fra
+  næste opgave, og listen viser hver models
   kontekstvindue og fart fra den seneste hastighedstest, for hver model et 💭-mærke med de
   tænkeniveauer, den tillader, og for workeren dens gennemsnitskarakter
   på tværs af alle projekter med antal milepæle (⭐ 7,5 (4)). I cloud-modellisterne er de to OpenCode Go-modeller, der bruger mindst af abonnementet pr. kald, mærket **billigst**, og de to, der bruger mest, **dyrest**; DeepSeeks egne modeller er mærket **koster kredit**. Hold musen over et mærke for at se prisen pr. mio. tokens ind og ud og hvor mange kald, abonnementet rækker til. Worker-mærket viser også
@@ -317,12 +319,12 @@ sætter vagten op), og `web --stop` holder den stoppet, til du selv starter den.
   sidder fem ringe, der fyldes som en måler: den udfyldte del skifter grøn → gul → rød langs
   ringen. Det gælder workerens kontekst (dæmpet når ingen model kører), grafikkortets
   belastning, hukommelsen (VRAM), systemets RAM og grafikkortets temperatur (hele ringen ved
-  100 °C). På telefonen vises kun to ringe: workerens kontekst (**WORKER**) og planlæggerens
+  100 °C). På telefonen vises tre ringe: workerens kontekst (**WORKER**), planlæggerens
   kontekst i dens seneste kald (**PLANNER**, gemt i `.orch/logs/planner-context.json` for alle
-  planlæggere; reviews tæller ikke med). VRAM, RAM, belastning og temperatur er skjult på telefonen. Hold musen over en ring for at se
+  planlæggere; reviews tæller ikke med) og **VRAM**. RAM, belastning og temperatur er skjult på telefonen. Hold musen over en ring for at se
   kontekstens tokens og tok/s, grafikkortets navn, VRAM, temperatur og watt, eller
   RAM-forbruget – også hvor mange GB af modellen der ikke kunne være i VRAM.
-- **☀️ Skærm:** holder telefonens skærm tændt, mens siden er åben (kræver https via Tailscale).
+- **☀️ Skærm:** holder telefonens skærm tændt, mens siden er åben (kræver https via Tailscale). På telefonen er det kontakten **Hold skærmen tændt** under Mere.
 - **Log:** alt det, konsollen viser, med ét kort pr. opgave og filtrene Alle, Vigtige og Fejl (med
   antallet af advarsler og fejl). Værktøjskald har farvede mærker (læs, ret, kør), med egne mærker for Ghidra og REA, og kontekst-%
   vises kun, når den ændrer sig. ⇕ folder alle opgaver, og et klik på en lang kommando viser
@@ -331,7 +333,7 @@ sætter vagten op), og `web --stop` holder den stoppet, til du selv starter den.
   samles også.
 - **Live:** modellens overvejelser og handlinger, mens den skriver. Værktøjskald har farvede
   mærker, og svar i JSON (fx reviews og planer) vises som dæmpet kode med fremhævede feltnavne.
-  På telefonen har 📋 To-do sin egen fane, Live viser kun 🛠 Handlinger, og 💭 Overvejelser vises ikke.
+  På telefonen vælges 📋 To-do i bjælken under Arbejde, Live viser kun 🛠 Handlinger, og 💭 Overvejelser vises ikke.
   Hver tankerunde er et kort, der kan foldes sammen; foldet viser overskriften begyndelsen af
   den første tanke. Hvert handlingskorts overskrift bliver stående øverst og viser rundens nyeste
   værktøjskald, så det ses uden at rulle.
@@ -384,7 +386,7 @@ sætter vagten op), og `web --stop` holder den stoppet, til du selv starter den.
   Windows har givet til et andet program efter en kørsel, hverken vises som "kører" eller
   bliver dræbt. `RUN.json` fjernes, når kørslen slutter.
 - **Subagenter i bunden:** mens workerens subagenter arbejder, står op til tre figurer i
-  bunden – BitCruncher, J-Rod og Boo – én pr. subagent. Hver siger, hvad den
+  bunden på computeren og i **Hjem** på telefonen – BitCruncher, J-Rod og Boo – én pr. subagent. Hver siger, hvad den
   laver, og et tryk åbner dens profil på fanen **👾 Crew**. De forsvinder, når forsøget slutter.
   I loggen har hver række af subagenten den samme figurs navn, og den første og sidste siger
   også `agent · <navn>`.
@@ -403,8 +405,8 @@ sammenfoldede bjælke står de to kort også.
 | ![Plan](docs/screenshots/phone-plan.png) | ![Live](docs/screenshots/phone-live.png) | ![Indstillinger](docs/screenshots/phone-settings.png) |
 
 **Live** viser modellens overvejelser, dens handlinger (læs, ret, kør) og en to-do-liste. På
-computeren står de som tre lige store vinduer side om side. På telefonen viser Live kun
-🛠 Handlinger, 📋 To-do har sin egen fane, og 💭 Overvejelser vises ikke.
+computeren står de som tre lige store vinduer side om side. På telefonen, under Arbejde, viser
+Live kun 🛠 Handlinger, 📋 To-do vælges i bjælken, og 💭 Overvejelser vises ikke.
 
 ![Live-visning på en computer](docs/screenshots/desktop-live.png)
 
