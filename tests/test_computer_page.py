@@ -65,5 +65,34 @@ class WhichView(unittest.TestCase):
         self.assertEqual(self.view(False, None), {"ph": False, "dk": False})
 
 
+@unittest.skipUnless(NODE, "node is not installed")
+class WindowSizes(unittest.TestCase):
+    def js(self, expr):
+        code = PAGE.split("const DK_COLS = ", 1)[1].split("function dkFit()", 1)[0]
+        r = subprocess.run([NODE, "-"], capture_output=True, text=True, encoding="utf-8", timeout=30,
+                           input=f"const DK_COLS = {code}\nconsole.log(JSON.stringify({expr}));")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def close(self, got, want):   # the shares are decimals: 0.39999999999999991 is 0.4
+        self.assertEqual([round(x, 9) for x in got], want)
+
+    def test_a_bar_moves_only_the_two_windows_beside_it(self):
+        self.close(self.js("dkShare([1, 1, 1], [500, 500, 500], 0, 100)"), [1.2, 0.8, 1])
+        self.close(self.js("dkShare([1, 1, 1], [500, 500, 500], 1, -100)"), [1, 0.8, 1.2])
+
+    def test_no_window_can_be_dragged_away(self):
+        self.close(self.js("dkShare([1, 1, 1], [500, 500, 500], 0, 9999)"), [1.6, 0.4, 1])
+        self.close(self.js("dkShare([1, 1, 1], [500, 500, 500], 0, -9999)"), [0.4, 1.6, 1])
+        self.close(self.js("dkShare([1, 1, 1], [150, 150, 500], 0, 50)"), [1, 1, 1])
+
+    def test_saved_sizes_that_cannot_be_used_are_dropped(self):
+        for bad in ("null", "7", '"x"', "[]", "{home: [1, 2]}", "{home: [1, 0, 1]}", '{log: ["a", 1]}', "{lw: -1, h: {agB: null}}"):
+            with self.subTest(saved=bad):
+                self.assertEqual(self.js(f"dkClean({bad})"), {"h": {}})
+        good = {"h": {"agB": 300}, "home": [1, 1.5, 0.5], "live": [1, 1, 1], "log": [900, 500], "lw": 2400}
+        self.assertEqual(self.js(f"dkClean({json.dumps(good)})"), good)
+
+
 if __name__ == "__main__":
     unittest.main()

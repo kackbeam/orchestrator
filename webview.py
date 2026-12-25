@@ -5538,8 +5538,8 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 .dk body[data-dk="home"] #rings .hring small{bottom:-19px;left:-10px;right:-10px;font-size:11px;letter-spacing:.03em}
 /* Hjem */
 .dk #p-home{padding:14px 16px 22px} .dk #p-home>*{margin:0 0 14px}
-#dkgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}
-.dkc,.dkc>div:not([class]){display:flex;flex-direction:column;gap:14px;min-width:0}
+#dkgrid{display:grid;grid-template-columns:var(--w0,minmax(0,1fr)) 14px var(--w1,minmax(0,1fr)) 14px var(--w2,minmax(0,1fr));align-items:start}
+.dkc,.dkc>#infobR,.dkc>#infobL{display:flex;flex-direction:column;min-width:0} .dkc>#infobL{gap:14px}
 .dkc .phc,.dkc .ibox{margin:0;padding:14px 16px;border-radius:16px}
 .dkc>div:empty{display:none}
 .dk #phms{display:block;width:100%;text-align:left;font:inherit;color:var(--text);cursor:pointer;transition:border-color .15s} .dk #phms:hover{border-color:#4f7ba6}
@@ -5547,15 +5547,31 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 .dk #phms .t i{flex:none;font-style:normal;color:var(--dim);font-weight:400}
 .dk #phms .r{display:flex;gap:9px;margin-top:9px;font-size:14.5px;line-height:1.4} .dk #phms .r em{flex:0 0 62px;font-style:normal;color:var(--dim)} .dk #phms .r span{min-width:0}
 .dk #xp{margin:12px 0 2px} .dk #xpn small+small{display:none}
-.dk .agents{gap:14px} .dk .ag{display:flex;align-items:center;gap:11px;padding:11px 13px;text-align:left;border-radius:16px}
-.dk .ag svg{flex:none;width:44px;height:44px;margin:0} .dk .ag b{margin:0;font-size:14px}
-#dkgrid .ag{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 11px} #dkgrid .ag svg{grid-row:1 / 3} #dkgrid .ag b{align-self:end} #dkgrid .ag small{align-self:start}
+.dk .agents{gap:14px} .dk .ag{border-radius:16px}
 .dk #revs{display:block} .dk #revs button{padding:7px 4px;font-size:14px} .dk #revs .rm{display:inline} .dk #revs .rp{display:none}
 #dkrev h3{margin:0 0 5px;font-size:15px}
 @media (max-width:1499px){
-  #dkgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
-  #dkgrid .dkc:last-child{grid-column:1 / -1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  #dkgrid{grid-template-columns:var(--w0,minmax(0,1fr)) 14px var(--w1,minmax(0,1fr))}
+  #dkgrid>.dkz~.dkz{display:none}
+  #dkgrid .dkc:last-child{grid-column:1 / -1;display:grid;grid-template-rows:auto 14px;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);column-gap:14px;align-items:start}
 }
+/* the windows can be dragged: .v stands between two columns, .h under a window on Hjem. .sz: this window has a height of its own */
+.dk .dkz{display:flex;justify-content:center;align-items:flex-start;touch-action:none;outline:0}
+.dk .dkz i{border-radius:9px;background:#566173;opacity:.5;transition:background .15s,opacity .15s}
+.dk .dkz:hover i,.dk .dkz:focus-visible i,.dk .dkz.drag i{background:var(--blue);opacity:1}
+.dk .dkz.v{align-self:stretch;cursor:col-resize} .dk .dkz.v i{position:sticky;top:34vh;width:4px;height:46px}
+.dk .dkz.h{flex:none;height:14px;align-items:center;cursor:row-resize} .dk .dkz.h i{width:46px;height:4px}
+.dkc>.sz{overflow:auto} .dkc>.sz>.ibox:first-child{flex:1 1 0;min-height:0;overflow:auto} .dkc>.sz>.ibox+.ibox{flex:none}
+.dkc>.agents.sz{overflow:visible} .dkc>.agents.sz .ag{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.dkc>.agents.sz svg{flex:1 1 0;min-height:0;width:100%} .dkc>.agents.sz b,.dkc>.agents.sz small{flex:none;max-width:100%}
+@media (min-width:1200px){
+  .dk #lrow{max-width:var(--lw,2000px);padding-right:0;column-gap:0;grid-template-columns:var(--w0,minmax(0,1fr)) 12px var(--w1,minmax(0,1fr)) 12px var(--w2,minmax(0,1fr)) 12px}
+  .dk #lsplit,.dk #lb-act{grid-column:3} .dk #lb-todo{grid-column:5}
+  .dk #lrow>.dkz{grid-row:1 / 3;grid-column:2} .dk #lrow>.dkz.z1{grid-column:4} .dk #lrow>.dkz.z2{grid-column:6}
+  .dk #p-log.on{column-gap:0;grid-template-columns:var(--w0,minmax(0,1fr)) 14px var(--w1,minmax(400px,40%))}
+  .dk #tdpane{grid-column:3} .dk #p-log>.dkz{grid-column:2;grid-row:1 / 3;position:sticky;top:10px;align-self:start;margin-top:10px}
+}
+@media (max-width:1199px){ .dk #lrow>.dkz,.dk #p-log>.dkz{display:none} }
 /* Mere */
 .dk #p-more{padding:18px} .dk #p-more>*{max-width:1080px;margin-left:auto;margin-right:auto} .dk #p-more h3{font-size:14px}
 .dk .phl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line)}
@@ -5577,7 +5593,7 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
   .dk #hnow{padding-right:172px} .dk body[data-dk="home"] #hnow{padding-right:270px}
 }
 @media (max-width:899px){
-  #dkgrid,#dkgrid .dkc:last-child{grid-template-columns:minmax(0,1fr)}
+  #dkgrid{grid-template-columns:minmax(0,1fr)} #dkgrid>.dkz{display:none} #dkgrid .dkc:last-child{display:flex}
   .dk #hnow .hwhim{display:none}
 }
 /* a low window: everything in the menu is still there, but closer together, and the crew stands side by side */
@@ -10290,6 +10306,7 @@ async function openTask(id, user){
 function tdFit(){   // desktop: the task box is as tall as the visible log area and scrolls inside itself
   const b = $("#tdpane"), p = $("#p-log"); if (!b || !p || !TD_WIDE.matches) return;
   const h = (p.clientHeight - 22) + "px"; b.style.height = h; b.style.maxHeight = h;
+  const z = p.querySelector(".dkz"); if (z) z.style.height = h;
 }
 addEventListener("resize", tdFit);
 function tdAuto(s){   // desktop: show the running task (or the last one) until the user picks another
@@ -10472,7 +10489,61 @@ function dkView(old){   // to the old view and back; the tab is kept when both h
   try { localStorage.orchPc = old ? "old" : "new"; sessionStorage.setItem("orchPane", pane); } catch (e) { toast("Browseren vil ikke gemme valget"); return; }
   location.reload();
 }
-function dkDraw(){ if (state) homeDraw(state, phNews(12)); }
+function dkDraw(){ if (state) homeDraw(state, phNews($("#phlog").classList.contains("sz") ? 60 : 12)); }   // dragged higher it has room for more
+// The size of the windows. dkSize: home, live, log = the columns' shares of the width; lw = how wide all of Live is; h = heights on Hjem by id.
+const DK_COLS = {home: ["#dkgrid", ".dkc", 3], live: ["#lrow", ".lbox", 3], log: ["#p-log", "#log,#tdpane", 2]}, DK_MIN = 200;
+let dkSize = {};
+function dkClean(d){   // what was saved, without what cannot be used
+  const out = {h: {}}, ok = v => Number.isFinite(v) && v > 0;
+  if (!d || typeof d !== "object") return out;
+  for (const k in DK_COLS) if (Array.isArray(d[k]) && d[k].length === DK_COLS[k][2] && d[k].every(ok)) out[k] = d[k];
+  if (ok(d.lw)) out.lw = d.lw;
+  for (const id in d.h || {}) if (ok(d.h[id])) out.h[id] = d.h[id];
+  return out;
+}
+function dkShare(share, px, i, dx){   // the bar after column i moved dx pixels: only the two beside it change
+  const both = px[i] + px[i + 1], sum = share[i] + share[i + 1], out = [...share];
+  if (both < 2 * DK_MIN) return out;
+  out[i] = sum * Math.min(both - DK_MIN, Math.max(DK_MIN, px[i] + dx)) / both; out[i + 1] = sum - out[i];
+  return out;
+}
+function dkFit(){
+  for (const k in DK_COLS) { const e = $(DK_COLS[k][0]);
+    for (let i = 0; i < DK_COLS[k][2]; i++) if (dkSize[k]) e.style.setProperty("--w" + i, `minmax(0,${dkSize[k][i]}fr)`); else e.style.removeProperty("--w" + i); }
+  if (dkSize.lw) $("#lrow").style.setProperty("--lw", dkSize.lw + "px"); else $("#lrow").style.removeProperty("--lw");
+  document.querySelectorAll(".dkc>[id]").forEach(e => { const h = dkSize.h[e.id]; e.classList.toggle("sz", !!h); e.style.height = h ? h + "px" : ""; });
+  if (pane === "log" && follow.log) $("#p-log").scrollTop = 1e9;
+  if (pane === "live") lscroll();
+}
+function dkKeep(){ try { localStorage.orchPcSize = JSON.stringify(dkSize); } catch (e) {} }
+function dkBar(cls, grab, reset){   // grab() is called when a drag starts and returns what a move of n pixels does
+  const z = document.createElement("div"), up = cls === "h";
+  z.className = "dkz " + cls; z.innerHTML = "<i></i>"; z.tabIndex = 0; z.title = "Træk for at ændre størrelsen · dobbeltklik = standard";
+  z.setAttribute("role", "separator"); z.setAttribute("aria-orientation", up ? "horizontal" : "vertical"); z.setAttribute("aria-label", "Ændr størrelsen");
+  z.onpointerdown = e => {
+    if (e.button) return;
+    e.preventDefault(); z.setPointerCapture(e.pointerId); z.classList.add("drag");
+    const move = grab(), at = up ? e.clientY : e.clientX;
+    z.onpointermove = m => { move((up ? m.clientY : m.clientX) - at); dkFit(); };
+    z.onlostpointercapture = () => { z.onpointermove = z.onlostpointercapture = null; z.classList.remove("drag"); dkKeep(); };
+  };
+  z.ondblclick = () => { reset(); dkFit(); dkKeep(); };
+  z.onkeydown = e => { const n = {ArrowLeft: -20, ArrowRight: 20, ArrowUp: -20, ArrowDown: 20}[e.key]; if (!n || /Up|Down/.test(e.key) !== up) return;
+    e.preventDefault(); grab()(n); dkFit(); dkKeep(); };
+  return z;
+}
+function dkBars(){
+  const wide = e => e.getBoundingClientRect().width;
+  const col = (k, i) => dkBar("v z" + i, () => { const px = [...$(DK_COLS[k][0]).querySelectorAll(DK_COLS[k][1])].map(wide), s = dkSize[k] || (k === "log" ? px : px.map(() => 1));
+    return dx => { dkSize[k] = dkShare(s, px, i, dx); }; }, () => { delete dkSize[k]; });
+  const [a, b, c] = $("#dkgrid").children; a.after(col("home", 0)); b.after(col("home", 1));
+  $("#lrow").append(col("live", 0), col("live", 1), dkBar("v z2", () => { const w = wide($("#lrow")), most = $("#p-live").clientWidth;   // the outer edge; Live is centred, so both sides move
+    return dx => { dkSize.lw = Math.min(most, Math.max(900, w + 2 * dx)); }; }, () => { delete dkSize.lw; }));
+  $("#log").after(col("log", 0));
+  document.querySelectorAll(".dkc>[id]").forEach(e => e.after(dkBar("h", () => { const h = e.offsetHeight; return dy => { dkSize.h[e.id] = Math.max(110, h + dy); }; }, () => { delete dkSize.h[e.id]; })));
+  let d = null; try { d = JSON.parse(localStorage.orchPcSize || "null"); } catch (e) {}
+  dkSize = dkClean(d); dkFit();
+}
 function dkStart(){
   const main = $("main"), body = document.body, side = document.createElement("aside"), wrap = document.createElement("div");
   side.id = "dkside"; wrap.id = "dkmain"; body.prepend(side, wrap);
@@ -10494,11 +10565,14 @@ function dkStart(){
   c.append($("#infobL")); mkEl(`<div class="phc" id="dkrev"><h3>🔎 Hvem gennemgår arbejdet</h3></div>`, c).append($("#revs"));
   const more = mkEl(`<div class="pane" id="p-more"><h3>Se mere</h3><div class="phc phl">${MORE.slice(0, 4).map(moreRow).join("")}</div>` +
     `<h3>Indstil</h3><div class="phc phl">${MORE.slice(4).map(moreRow).join("")}${WAKE_ROW}` +
+    `<button type="button" id="dkreset"><i>↔️</i><span>Nulstil vinduernes størrelse<small>Hjem, Live og Log, som du har trukket i</small></span></button>` +
     `<button type="button" id="dkold"><i>↩️</i><span>Gå til den gamle visning<small>Du kan altid skifte tilbage øverst på siden</small></span></button></div></div>`, main);
   $("#dkmenu").onclick = e => { const x = e.target.closest("button"); if (x) dkGo(x.dataset.p, x.dataset.g); };
   more.addEventListener("click", e => { const x = e.target.closest(".phl button[data-p]"); if (x) dkGo(x.dataset.p, x.dataset.g); });
   $("#phwake").onclick = () => { $("#wake").click(); setTimeout(dkDraw, 300); };
   $("#dkold").onclick = () => dkView(true);
+  $("#dkreset").onclick = () => { dkSize = {h: {}}; dkFit(); dkKeep(); toast("Vinduerne har standardstørrelse igen"); };
+  dkBars();
   $("#phms").onclick = () => { pPick({k: "m", n: state && state.milestone ? state.milestone.number : 0}); dkGo("plan"); };
   $("#phlog h3 button").onclick = () => dkGo("log");
   document.querySelector("nav").addEventListener("click", dkSync);

@@ -7,6 +7,9 @@
   gauges (the planner's context is new here), the milestone, the newest events, **Lige nu**, **Det store billede** and who reviews the work. On the other tabs the
   status is one line, so the log, Live and the plan get more room. The buttons and the crew stand at the bottom of the menu on every tab. **Mere → Gå til den
   gamle visning** brings the old page back as it was, and **✨ Ny visning** at the top of it goes to the new one again. Each browser remembers its own choice.
+- **The windows on the computer can be dragged bigger or smaller.** In the new dashboard, drag the small bar between two windows on **Hjem**, **Live** and **Log**
+  to change their width, and the bar under a window on Hjem to change its height. On a very wide screen the bar at the right edge of Live makes all of it wider.
+  A double click on a bar gives the standard size back, and **Mere → Nulstil vinduernes størrelse** does it for all. Each browser remembers its own sizes.
 - **A wish there was no room for comes along by itself next time.** Before, the planner's "no room, take it later" put the wish aside for good, and the
   project could be called finished without it. Now it keeps waiting, and the list says for example "venter, ikke plads i M4". Only a wish that cannot be done,
   or that there was no room for three times in a row, is put off (**udsat**); then you get a push message with the reason and choose Ret, Prøv igen or Slet.
