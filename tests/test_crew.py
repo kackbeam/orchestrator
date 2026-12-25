@@ -78,6 +78,28 @@ class Crew(unittest.TestCase):
         self.assertEqual(text("doc-checker", "read", "null"), "|doc-checker|")      # more agents than characters
         self.assertEqual(text("doc-checker", "", "null"), "|agent · doc-checker|")
 
+    def top(self, agent, phase, *lines, was=""):
+        """What the top of the page says, after these log lines."""
+        page = check.page_script((ROOT / "webview.py").read_text(encoding="utf-8"))
+        code = re.search(r"^const LPH = .*?(?=^function lnow)", page, re.S | re.M)[0]
+        return self.js(f"""(() => {{ let lagent = {json.dumps(agent)}, lagentWas = {json.dumps(was or agent)}; {code}
+            {json.dumps([TASK, *lines])}.forEach(crewNote); return phaseText({json.dumps(phase)}); }})()""")
+
+    def test_the_top_uses_the_same_name_as_the_log(self):
+        """The top said "Subagent spejder" while the log said BitCruncher: the live file knows only the job."""
+        start = "[01:10:40]     🧩 subagent spejder/BitCruncher startet: finder stederne"
+        done = "[01:11:40]     🧩 subagent spejder/BitCruncher færdig (1:00 min, 4 modelkald, 5 værktøjskald, 3 tokens): x"
+        self.assertEqual(self.top("spejder", "prompt", start), "📥 BitCruncher læser prompten")
+        self.assertEqual(self.top("spejder", "think", start), "💭 BitCruncher tænker")
+        self.assertEqual(self.top("", "wait", start, was="spejder"), "⚙️ BitCruncher kører værktøj")     # between two of its calls
+        self.assertEqual(self.top("", "wait", start, done, was="spejder"), "⚙️ kører værktøj")          # it is done: the worker's own tool
+        self.assertEqual(self.top("", "think", start), "💭 tænker")                                      # the worker's own call
+
+    def test_the_top_never_takes_the_name_from_an_earlier_task(self):
+        old = "[01:00:00]     🧩 subagent spejder/Boo startet: finder stederne"
+        self.assertEqual(self.top("spejder", "think", old, TASK), "💭 subagent spejder tænker")          # the log has not told yet
+        self.assertEqual(self.top("spejder", "think", old, TASK, old.replace("Boo", "J-Rod")), "💭 J-Rod tænker")
+
     def test_the_run_says_who_it_is(self):
         """The name in the log decides, also when the page has not seen the line where the subagent started."""
         got = self.who(sub("1/Boo", "▸ read: a.py"), sub("2/J-Rod", "startet: B"), sub("1/Boo", "færdig (0:05 min): x"))

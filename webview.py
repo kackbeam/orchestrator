@@ -3987,7 +3987,7 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
   background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.01));border:1px solid #2c323b;
   border-left:3px solid var(--hc);transition:border-color .3s}
 #hnow .hn1{display:flex;align-items:center;flex-wrap:wrap;gap:5px 8px;min-width:0}
-#hnow .hph{flex:none;font-weight:700;font-size:17px;padding:3px 11px;border-radius:99px;background:var(--hb);color:var(--hc);
+#hnow .hph{flex:none;max-width:100%;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;font-weight:700;font-size:17px;padding:3px 11px;border-radius:99px;background:var(--hb);color:var(--hc);
   white-space:nowrap;transition:background .3s,color .3s}
 #hnow .hph.run::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;
   margin-right:7px;vertical-align:1px;animation:pulse 1.4s ease-in-out infinite;box-shadow:0 0 8px currentColor}
@@ -4063,7 +4063,7 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
   background:conic-gradient(#3fcf6e 0%,#3fcf6e 45%,#f2c84b 62%,#f2c84b 74%,#ef5350 88%,#ef5350 100%);
   -webkit-mask:radial-gradient(farthest-side,transparent 69%,#000 71%,#000 92%,transparent 94%),conic-gradient(#000 calc(var(--p)*1%),transparent 0);
   -webkit-mask-composite:source-in;mask-composite:intersect;transition:--p .8s}
-@media (max-width:640px){ #hnow{padding-right:112px} #ramg,#tmpg{display:none} #vramg,#gpug,.gl-pc{display:none} #planng{display:block} .gl-phone{display:inline} #ctxg small,#planng small{font-size:7px;letter-spacing:.02em} .hring{width:48px;height:48px} #rings{right:7px} .hring b{font-size:12px;padding-bottom:6px} .hring small{bottom:10px;font-size:8px} }
+@media (max-width:640px){ #hnow{padding-right:112px} #hnow .hph{max-width:calc(100% + 104px)} #ramg,#tmpg{display:none} #vramg,#gpug,.gl-pc{display:none} #planng{display:block} .gl-phone{display:inline} #ctxg small,#planng small{font-size:7px;letter-spacing:.02em} .hring{width:48px;height:48px} #rings{right:7px} .hring b{font-size:12px;padding-bottom:6px} .hring small{bottom:10px;font-size:8px} }
 #hnow .hwt:empty{display:none}
 #hnow .hwt .wb{flex:1;min-width:60px;max-width:520px;height:9px;border-radius:5px;background:#2a2e36;overflow:hidden;position:relative}
 #hnow .hwt .wb i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:linear-gradient(90deg,#b8862a,var(--amber));transition:width .9s linear}
@@ -5425,7 +5425,7 @@ const lfollow = {think: true, act: true};
 // Live text is split by the section markers the proxy writes: "--- tænker ---" goes to the
 // top box, "--- skriver ---" / "--- værktøjskald ---" and the call markers to the bottom one.
 // Every line becomes a row (time | symbol | text) like in the Log tab.
-let lmode = "act", lcarry = "", lsay = false, lagent = "";   // lagent: the subagent whose model call is shown now
+let lmode = "act", lcarry = "", lsay = false, lagent = "", lagentWas = "";   // lagent: the subagent whose model call is shown now; lagentWas: whose the last one was
 const LMARK = /^(--- (tænker|skriver|værktøjskald) ---|={5} .*={5}|#{5} .*#{5}|Live: .*)$/;
 function nowTool(tx){   // "glob  android/gradle.properties" from a live tool row
   const tg = tx.querySelector(".tag"), rest = [...tx.childNodes].filter(n => n !== tg).map(n => n.textContent).join("");
@@ -5578,16 +5578,23 @@ function lclock(){
   const s = (now - t + 86400) % 86400; return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 }
 const LPH = {prompt: "📥 læser prompten", think: "💭 tænker", say: "✍️ skriver", tool: "🔧 bruger et værktøj", wait: "⚙️ kører værktøj", idle: "⏳ venter"};
+// "📥 læser prompten", and for a subagent "📥 BitCruncher læser prompten": the same name as on its rows in the log. Between
+// two of its calls its tools run, and it is still the one at work.
+function phaseText(ph){
+  const t = LPH[ph] || LPH.idle, i = t.indexOf(" "), a = lagent || (ph === "wait" && agentAt(lagentWas) ? lagentWas : "");
+  return a ? t.slice(0, i + 1) + agentName(a) + t.slice(i) : t;
+}
 function lnow(){
   const run = !!(state && state.running), ph = run ? lphase : "stop", e = $("#lph");
   e.className = "ph " + ph + (run && ph !== "idle" ? " run" : "");
-  e.textContent = run ? (lagent ? `🧩 subagent ${lagent}: ` : "") + LPH[lphase] : "⏹ stoppet";
+  e.textContent = run ? phaseText(lphase) : "⏹ stoppet";
   const tn = lturn && lturn.isConnected ? lturn.parentElement : null;
   $("#lnt").innerHTML = tn ? `🤖 <b>#${tn.dataset.n}</b>` + (tn.dataset.tools > 0 ? ` · 🔧 ${tn.dataset.tools}` : "") : "";
   $("#lel").innerHTML = run && lt0 && lphase !== "idle" ? `⏱ <b>${lclock()}</b>` : "";
   const c = lstat.ctx;
   $("#lctx").title = c ? `kontekst ${c[1]}k af ${c[2]}k` + (lstat.tps ? ` · ${lstat.tps} tok/s` : "") : "";
   $("#lctx").innerHTML = run && c ? `<span class="bar ${+c[3] >= 85 ? "max" : +c[3] >= 70 ? "hi" : ""}"><i style="width:${Math.min(100, +c[3])}%"></i></span>kontekst ${c[3]}%` : "";
+  agentJobs();
   const on = document.querySelector("#lact .turn.on .el"); if (on) on.textContent = run ? "⏱ " + lclock() : "";
 }
 setInterval(() => { if (pane === "live") lnow(); }, 1000);
@@ -5734,11 +5741,20 @@ function crewSvg(b, hat = 0){
 const CREW_END = /^=====|^\[[\d:]+\]\s*(▶ |worker brugte |worker stoppet |✔ .* bestået)/;   // the attempt is over, and its subagents with it
 // Which character a subagent has is decided here alone, from each whole log line in turn, so the log and the bar agree.
 let crewBusy = {}, crewWho = {};   // subagent name -> place in CREW: those at work now; the newest for every name
+// The live file knows only the job ("spejder"), the log also the character ("spejder/Boo"): job -> its name in the log, in this attempt.
+let crewJob = {};
+const agentAt = job => crewJob[job] in crewBusy;   // is it at work now?
+function agentName(job){ const b = CREW[crewWho[crewJob[job]]]; return b ? b.name : "subagent " + job; }
+function agentJobs(){   // rows written before the log had told who it is
+  document.querySelectorAll(".who[data-job]").forEach(e => { if (crewJob[e.dataset.job]) { e.textContent = agentName(e.dataset.job); e.removeAttribute("data-job"); } });
+}
 function crewNote(line){
+  if (/^=====|^\[[\d:]+\]\s*▶ /.test(line)) crewJob = {};
   if (CREW_END.test(line)) { crewBusy = {}; return; }
   const m = line.match(/🧩 subagent (\S+) (startet|fortsætter|færdig|▸)/);
   if (!m) return;
   const said = crewIs(m[1]).k;
+  crewJob[crewIs(m[1]).n] = m[1];
   if (said != null) crewWho[m[1]] = crewBusy[m[1]] = said;
   else if (!(m[1] in crewBusy)) {   // an older log: the first free one
     const free = CREW.map((_, i) => i).filter(i => !Object.values(crewBusy).includes(i)), was = crewWho[m[1]];
@@ -5849,9 +5865,9 @@ function hnow(){
   else if (xpDone()) { const r = xpDone(); ph = "test"; label = r.ok ? "✔ Test bestod" : "✘ Test fejlede"; act = "Test uden for sandkassen er slut"; }
   else if (lg && lphase === "idle") { [ph, label, tip] = lg; act = lg[3] || (ph === "test" ? "Tester uden for sandkassen" : "Planlægger næste skridt"); }
   else {
-    ph = lphase; label = (lagent ? `🧩 subagent ${lagent}: ` : "") + (LPH[lphase] || "⏳ venter");
+    ph = lphase; label = phaseText(lphase);
     const lt = [...document.querySelectorAll("#lact .k-tool .tx")].pop();
-    if (lagent && ph !== "tool") act = ph === "say" ? "Subagenten skriver sit svar" : "En subagent arbejder for workeren";
+    if (lagent && ph !== "tool") act = agentName(lagent) + (ph === "say" ? " skriver sit svar" : " arbejder for workeren");
     else if (ph === "think") act = "Overvejer næste skridt";
     else if (ph === "say") act = "Skriver sit svar";
     else if (ph === "prompt") act = "Læser opgaven og samtalen indtil nu";
@@ -6426,7 +6442,7 @@ function lscroll(){
   [["think","#lb-think"],["act","#lb-act"]].forEach(([w,id]) => { if (lfollow[w]) { const b=$(id); b.scrollTop=b.scrollHeight; } });
 }
 function liveFeed(text, reset){
-  if (reset) { $("#lthink").innerHTML = ""; $("#lact").innerHTML = ""; lmode = "act"; lcarry = ""; lsay = false; lturn = null; lthk = null; lphase = "idle"; lt0 = ""; lwait0 = null; lagent = ""; liveWait = {on: "", test: false}; }
+  if (reset) { $("#lthink").innerHTML = ""; $("#lact").innerHTML = ""; lmode = "act"; lcarry = ""; lsay = false; lturn = null; lthk = null; lphase = "idle"; lt0 = ""; lwait0 = null; lagent = lagentWas = ""; liveWait = {on: "", test: false}; }
   if (text) {
     rmTails();
     const lines = (lcarry + text.replace(/\r/g, "")).split("\n");
@@ -6443,15 +6459,15 @@ function liveFeed(text, reset){
       if ((mm = m.match(/^={5} modelkald #(\d+) kl\. ([\d:]+)\s*(?:\((.*?)\))?\s*={5}$/))) {
         flush(); lgrpN();
         const tb = $("#lthink"), ag = (mm[3] || "").match(/^🧩 subagent ([^\s:]+): (.*) · (prompt [^·]*)$/u);
-        lagent = ag ? ag[1] : "";
-        const who = ag ? "🧩" : "🤖", about = ag ? `<span class="who">${esc(ag[1])}</span><span class="job">${esc(ag[2])}</span>` : "";
+        lagent = lagentWas = ag ? ag[1] : "";
+        const who = ag ? "🧩" : "🤖", about = ag ? `<span class="who" data-job="${esc(ag[1])}">${esc(ag[1])}</span><span class="job">${esc(ag[2])}</span>` : "";
         // a call that gave way to another one before it had said anything comes again with its header
         { const old = [...$("#lact").querySelectorAll(`.turn[data-n="${mm[1]}"]`)].pop();
           if (old && old.dataset.t === mm[2] && !old.querySelector(".tb").childElementCount) {
             old.remove(); const g = [...tb.querySelectorAll(`.tgrp.empty[data-n="${mm[1]}"]`)].pop(); if (g) g.remove(); } }
         if (lfollow.think) tb.querySelectorAll(".tgrp[open]").forEach(g => { if (!g.dataset.user) g.open = false; });
         tb.insertAdjacentHTML("beforeend", `<details class="tgrp empty${ag ? " agent" : ""}" data-n="${mm[1]}" open><summary><span>${who}</span><b>#${mm[1]}</b>` +
-          `${ag ? `<span class="who">${esc(ag[1])}</span>` : ""}<span class="t">${esc(mm[2])}</span><span class="pv"></span><span class="n"></span></summary><div class="gb"></div></details>`);
+          `${ag ? `<span class="who" data-job="${esc(ag[1])}">${esc(ag[1])}</span>` : ""}<span class="t">${esc(mm[2])}</span><span class="pv"></span><span class="n"></span></summary><div class="gb"></div></details>`);
         lthk = tb.lastElementChild.querySelector(".gb");
         while (tb.childElementCount > 300) tb.firstElementChild.remove();
         const box = $("#lact"); box.querySelectorAll(".turn.on").forEach(t => { t.classList.remove("on"); const e = t.querySelector(".el"); if (e) e.textContent = ""; });

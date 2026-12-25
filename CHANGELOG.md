@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The top of the page names the agent as the log does**: "BitCruncher læser prompten" instead of "Subagent spejder". The same on the Live tab, and
+  the field no longer runs past the edge of a phone.
 - **A message you send before a task starts is followed too.** It stood only once, in the middle of the worker's long instruction, and was easily
   overlooked, such as "use sub_agent for help". It now goes with every model call, as a message you send while the worker works. Tried
   with DeepSeek V4.1 Flash on a small task: 0 of 3 workers used a subagent before, 3 of 3 now.
