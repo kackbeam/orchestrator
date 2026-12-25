@@ -4043,6 +4043,7 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #pjback.show{opacity:1;pointer-events:auto}
 #wake{margin-left:auto;font-size:13px;padding:3px 9px;border-radius:99px;border:1px solid var(--line);
   background:transparent;color:var(--dim);white-space:nowrap;cursor:pointer}
+#dknew{flex:none;font-size:13px;padding:3px 9px;border-radius:99px;border:1px solid #4f7ba6;background:#22303f;color:#cfe6ff;white-space:nowrap;cursor:pointer}
 #wake.on{background:#3d3418;color:var(--amber);border-color:rgba(230,180,80,.5)}
 .pill.ask{background:#3d3418;color:var(--amber)}
 .pill.off{background:#3a2222;color:var(--red)}
@@ -5487,6 +5488,108 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 /* the other tabs: less in them than on the computer */
 .ph #lnow,.ph #lfold,.ph #setgrp{display:none!important}
 .ph #set{padding-top:10px}
+/* ================================================================ 🖥 the computer's new dashboard
+   Everything here is under html.dk: a computer that has not chosen the old view (Mere → "Gå til den gamle visning"). The old view has
+   none of it. dkStart() builds the menu on the left and Hjem, and moves the page's own elements into them; .phc and .phl come from the phone. */
+.dk body{flex-direction:row} .dk body.info-on{padding:0}
+.dk nav,.dk #infoL,.dk #infoR,.dk #infobar,.dk #wake{display:none!important}
+#dkmain{flex:1;min-width:0;display:flex;flex-direction:column}
+#dkside{flex:none;width:228px;display:flex;flex-direction:column;gap:12px;padding:14px 12px 12px;background:var(--panel);border-right:1px solid var(--line)}
+#dkproj{display:flex;align-items:center;flex-wrap:wrap;gap:7px 8px;padding:0 4px}
+.dk h1#pjbtn{max-width:100%;font-size:19px}
+#dkmenu{flex:1;min-height:0;overflow-y:auto;scrollbar-width:none}
+#dkmenu button{position:relative;display:flex;align-items:center;gap:11px;width:100%;margin:0 0 3px;padding:9px 11px;border:1px solid transparent;border-radius:11px;background:none;
+  color:var(--dim);font:500 15px/1.3 system-ui,sans-serif;text-align:left;cursor:pointer;transition:background .15s,color .15s}
+#dkmenu i{flex:none;width:24px;font-style:normal;font-size:18px;text-align:center}
+#dkmenu span{flex:1;min-width:0}
+#dkmenu button:hover{color:var(--text);background:#262b33}
+#dkmenu .on{color:#fff;font-weight:600;background:linear-gradient(180deg,#34506f,#263a52);border-color:#4f7ba6}
+#dkmenu .on:hover{background:linear-gradient(180deg,#34506f,#263a52)}
+#dkmenu .in{color:var(--text)}   /* Mere, while one of its pages is open */
+#dkmenu u{flex:none;min-width:19px;padding:0 5px;border-radius:99px;background:#e7c84a;color:#1b1e24;font:700 11.5px/19px system-ui,sans-serif;text-align:center;text-decoration:none}
+#dkmenu u:empty{display:none}
+#dksub{margin:2px 0 0 21px;padding-left:8px;border-left:1px solid var(--line)} #dksub[hidden]{display:none}
+#dksub button{padding:7px 9px;font-size:14px;gap:8px} #dksub i{width:20px;font-size:15px}
+#dkmenu .t{display:none}
+.dk footer{flex:none;flex-direction:column;align-items:stretch;gap:9px;padding:12px 0 0;background:none}
+.dk footer .sp{display:none}
+.dk #crew:not([hidden]){flex-direction:column} .dk #crew button{margin:0}
+.dk #fbtn{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.dk #fbtn button{margin:0;padding:10px 6px;font-size:14px;white-space:normal}
+.dk #fbtn:has(#kill[style*="none"]) #pause{grid-column:1 / -1}
+.dk #jump{right:18px} .dk #toast{bottom:22px} .dk #qpill{bottom:16px}
+/* the top: the models, the numbers of the task, and what happens now */
+.dk header{padding:11px 16px 12px} .dk header>*{max-width:none}
+.dk header .row{min-height:34px} .dk #foot{margin-left:auto;flex:none;flex-wrap:nowrap} .dk body[data-dk="home"] #foot{display:none}
+.dk #note{flex:none;margin:10px 16px 0} .dk #note[hidden]{display:none}
+.dk #hnow{display:flex;align-items:center;gap:12px;min-height:58px;margin-top:9px;padding:5px 322px 5px 14px}
+.dk #hnow .hn1{flex:none;flex-wrap:nowrap} .dk #hnow .hdo{flex:1;margin:0;flex-wrap:nowrap}
+.dk #hnow .hwhim{flex:none} .dk #hnow .hwt{flex:none;margin:0} .dk #hnow .hwt .wb{width:120px}
+.dk #planng{display:block} .dk .gl-pc{display:none} .dk .gl-phone{display:inline}
+.dk #rings{gap:6px} .dk .hring{width:46px;height:46px} .dk .hring b{font-size:12px;padding-bottom:6px}
+.dk .hring small,.dk #ctxg small{bottom:9px;font-size:6.5px;letter-spacing:.02em}
+/* on Hjem the same card is big, and the gauges have their names below */
+.dk body[data-dk="home"] #hnow{display:block;min-height:112px;padding:17px 510px 14px 18px}
+.dk body[data-dk="home"] #hnow .hph{font-size:21px;padding:4px 14px} .dk body[data-dk="home"] #hnow .hc{font-size:15px}
+.dk body[data-dk="home"] #hnow .hdo{margin-top:12px;font-size:17px} .dk body[data-dk="home"] #hnow .hwhim{font-size:15.5px}
+.dk body[data-dk="home"] #hnow .hwt{margin-top:9px} .dk body[data-dk="home"] #hnow .hwt .wb{width:auto}
+.dk body[data-dk="home"] #rings{right:18px;gap:14px;transform:translateY(calc(-50% - 9px))}
+.dk body[data-dk="home"] .hring{width:66px;height:66px} .dk body[data-dk="home"] .hring b{font-size:16px;padding:0}
+.dk body[data-dk="home"] #rings .hring small{bottom:-19px;left:-10px;right:-10px;font-size:11px;letter-spacing:.03em}
+/* Hjem */
+.dk #p-home{padding:14px 16px 22px} .dk #p-home>*{margin:0 0 14px}
+#dkgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}
+.dkc,.dkc>div:not([class]){display:flex;flex-direction:column;gap:14px;min-width:0}
+.dkc .phc,.dkc .ibox{margin:0;padding:14px 16px;border-radius:16px}
+.dkc>div:empty{display:none}
+.dk #phms{display:block;width:100%;text-align:left;font:inherit;color:var(--text);cursor:pointer;transition:border-color .15s} .dk #phms:hover{border-color:#4f7ba6}
+.dk #phms .t{display:flex;gap:9px;align-items:baseline;font-weight:650;font-size:16.5px;line-height:1.35} .dk #phms .t span{flex:1;min-width:0}
+.dk #phms .t i{flex:none;font-style:normal;color:var(--dim);font-weight:400}
+.dk #phms .r{display:flex;gap:9px;margin-top:9px;font-size:14.5px;line-height:1.4} .dk #phms .r em{flex:0 0 62px;font-style:normal;color:var(--dim)} .dk #phms .r span{min-width:0}
+.dk #xp{margin:12px 0 2px} .dk #xpn small+small{display:none}
+.dk .agents{gap:14px} .dk .ag{display:flex;align-items:center;gap:11px;padding:11px 13px;text-align:left;border-radius:16px}
+.dk .ag svg{flex:none;width:44px;height:44px;margin:0} .dk .ag b{margin:0;font-size:14px}
+#dkgrid .ag{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 11px} #dkgrid .ag svg{grid-row:1 / 3} #dkgrid .ag b{align-self:end} #dkgrid .ag small{align-self:start}
+.dk #revs{display:block} .dk #revs button{padding:7px 4px;font-size:14px} .dk #revs .rm{display:inline} .dk #revs .rp{display:none}
+#dkrev h3{margin:0 0 5px;font-size:15px}
+@media (max-width:1499px){
+  #dkgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #dkgrid .dkc:last-child{grid-column:1 / -1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+}
+/* Mere */
+.dk #p-more{padding:18px} .dk #p-more>*{max-width:1080px;margin-left:auto;margin-right:auto} .dk #p-more h3{font-size:14px}
+.dk .phl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line)}
+.dk .phl>button{padding:16px 18px;border:0;background:var(--panel);cursor:pointer} .dk .phl>button:hover{background:#262b33}
+.dk .phl>button:last-child:nth-child(odd){grid-column:1 / -1}
+.dk #setgrp{display:none!important} .dk #set{padding-top:14px}   /* the menu on the left has the same choices */
+/* a narrow window: the menu becomes a strip of icons */
+@media (max-width:1199px){
+  #dkside{width:92px;padding:12px 7px 9px} #dkproj{justify-content:center;padding:0} .dk h1#pjbtn{font-size:13.5px;justify-content:center}
+  #dkmenu button{flex-direction:column;gap:1px;padding:6px 2px;font-size:12px;text-align:center} #dkmenu i{line-height:24px} #dkmenu span{flex:none;max-width:100%}
+  #dkmenu button.t{display:flex} #dkmenu u{position:absolute;top:3px;right:12px}
+  #dksub{margin:0;padding:3px 0;border:solid var(--line);border-width:1px 0} #dksub button{padding:5px 0} #dksub span{display:none}
+  .dk #crew button{justify-content:center;padding:4px} .dk #crew span{display:none}
+  .dk #fbtn{grid-template-columns:1fr;gap:6px} .dk #fbtn button{padding:8px 2px;font-size:12.5px} .dk footer #wishb .wl{display:inline}
+  .dk #foot{display:none}
+}
+@media (max-width:1099px){
+  .dk body #ramg,.dk body #tmpg,.dk body #gpug{display:none}
+  .dk #hnow{padding-right:172px} .dk body[data-dk="home"] #hnow{padding-right:270px}
+}
+@media (max-width:899px){
+  #dkgrid,#dkgrid .dkc:last-child{grid-template-columns:minmax(0,1fr)}
+  .dk #hnow .hwhim{display:none}
+}
+/* a low window: everything in the menu is still there, but closer together, and the crew stands side by side */
+@media (max-height:860px){
+  #dkside{gap:8px;padding-top:10px} #dkmenu button{margin:0 0 1px;padding-top:6px;padding-bottom:6px} #dksub button{padding-top:4px;padding-bottom:4px}
+  .dk footer{gap:7px;padding-top:8px} .dk #fbtn{gap:6px} .dk #fbtn button{padding:7px 6px}
+  .dk #crew:not([hidden]){flex-direction:row} .dk #crew button{flex:1 1 0;justify-content:center;padding:2px 4px} .dk #crew span{display:none}
+}
+@media (max-width:1199px) and (max-height:860px){
+  #dkmenu button{padding:3px 2px;font-size:11px} #dkmenu i{font-size:16px;line-height:20px} #dkmenu u{top:1px}
+  .dk #fbtn button{padding:6px 2px;font-size:12px} .dk #crew svg{height:20px} .dk #crew .b1 svg{height:26px;margin-top:-6px}
+}
 </style>
 <script>
 // The phone has a dashboard of its own (📱 at the end of the script). The choice is made before anything is drawn.
@@ -5496,6 +5599,12 @@ let phWas = null;   // the tab from before a reload
 try { phWas = sessionStorage.getItem("orchPane"); } catch (e) {}
 const PH = phIs();
 document.documentElement.classList.toggle("ph", PH);
+// The computer has a new dashboard too (🖥 at the end of the script). The old view is kept, and each browser remembers which one it uses.
+const DK_CAN = !PH && matchMedia("(hover:hover) and (pointer:fine)").matches;
+let dkOld = false;
+try { dkOld = localStorage.orchPc === "old"; } catch (e) {}
+const DK = DK_CAN && !dkOld;
+document.documentElement.classList.toggle("dk", DK);
 </script></head><body>
 <aside id="infoL" aria-label="Det store billede"><div class="agents" id="agL"></div><div id="infoLtext"></div></aside><aside id="infoR" aria-label="Lige nu"></aside>
 <header>
@@ -10226,13 +10335,16 @@ const PH_SET = {run: "Indstillinger", test: "Modeller og test", sys: "System og 
 let phWork = "log", phPushed = false, phBackSkip = false, phHtml = {};
 const phMain = p => p in PH_SUB ? "log" : p in PH_MORE ? "more" : p;
 function phPut(sel, html){ if (phHtml[sel] !== html) $(sel).innerHTML = phHtml[sel] = html; }   // leave alone what has not changed
-function phGo(p){
-  if (p === "log") p = phWork;
-  if (p !== "home" && p !== "more") { document.querySelector(`nav button[data-p="${p}"]`).click(); return; }   // the click ends in phSync()
+function ownPane(p){   // Hjem and Mere, which the computer's old tab bar does not have
   pane = p;
   document.querySelectorAll("nav button").forEach(x => x.classList.remove("on"));
   document.querySelectorAll(".pane").forEach(x => x.classList.toggle("on", x.id === "p-" + p));
-  updJump(); phSync();
+  updJump();
+}
+function phGo(p){
+  if (p === "log") p = phWork;
+  if (p !== "home" && p !== "more") { document.querySelector(`nav button[data-p="${p}"]`).click(); return; }   // the click ends in phSync()
+  ownPane(p); phSync();
 }
 function phSync(){   // the bars follow the tab, also when something else than the bottom bar changed it
   const m = phMain(pane), bar = $("#phbar");
@@ -10262,18 +10374,16 @@ function phStep(step){   // swipe
   p.classList.add(c); setTimeout(() => p.classList.remove(c), 400);
 }
 const PH_NEWS = /^\[(\d+:\d+):\d+\]\s*(▶|✔|✘|⚠|⛔|⏸|❓|⭐|↩|»|⇄ testen (?:bestod|fejlede))\s*(.*)$/u;
-function phNews(){   // the newest lines worth knowing, newest first
+function phNews(max = 5){   // the newest lines worth knowing, newest first
   const out = [];
-  for (let i = logLines.length - 1; i >= 0 && i > logLines.length - 3000 && out.length < 5; i--) {
+  for (let i = logLines.length - 1; i >= 0 && i > logLines.length - 3000 && out.length < max; i--) {
     const m = logLines[i].match(PH_NEWS); if (!m || /^(RESULTAT:|værktøj fejlede)/.test(m[3])) continue;   // a tool that fails is everyday work for the worker
     const test = m[2].startsWith("⇄"), bad = /^[✘⚠⛔]|fejlede/u.test(m[2]), ok = m[2] === "✔" || /bestod/.test(m[2]);
     out.push(`<p class="${bad ? "bad" : ok ? "ok" : ""}"><time>${m[1]}</time><i style="font-style:normal">${test ? "🧪" : m[2] === "»" ? "💬" : m[2]}</i><span>${esc(test ? "T" + m[2].slice(3) : m[3])}</span></p>`);
   }
   return out.join("");
 }
-function phDraw(){
-  const s = state; if (!s) return;
-  const pb = $("#pause"); pb.classList.toggle("long", pb.textContent.trim().split(/\s+/).length > 2);   // e.g. "⏸ efter milepælen" wraps as usual
+function homeDraw(s, news){   // the milestone, the newest events and the badges: the same on the phone and the computer
   const m = s.milestone, t = curTask(s), num = x => String(x.id || "").replace(/^M\d+\./, "");
   if (m) {
     const left = m.tasks.filter(x => x !== t && !T_ENDED.includes(x.status)), eta = s.running ? msEta(m.tasks, t, s.now) : 0, at = t && s.running && t.started ? dur(s.now - t.started) : "";
@@ -10282,22 +10392,30 @@ function phDraw(){
       (left.length ? `<div class="r"><em>Bagefter</em><span>${esc(num(left[0]))} · ${esc(left[0].title || "")}</span></div>` : "") +
       (at || eta ? `<div class="r"><em>Tid</em><span>${[at && at + " på opgaven", eta && "≈ " + dur(eta) + " tilbage"].filter(Boolean).join(" · ")}</span></div>` : ""));
   } else { phPut("#phmt", `<span>Ingen milepæl endnu</span><i>›</i>`); phPut("#phmr", ""); }
-  const news = phNews(); $("#phlog").hidden = !news; phPut("#phlogl", news);
-  const st = $("#hph").textContent; if ($("#phst").textContent !== st) $("#phst").textContent = st;
+  $("#phlog").hidden = !news; phPut("#phlogl", news);
   phPut("#phnu", s.lessons ? String(s.lessons) : ""); phPut("#phlu", s.lessons ? String(s.lessons) : "");
   { const n = Object.values(crewOn).filter(a => !a.done).length; phPut("#phcu", n ? String(n) : ""); }
-  $("#phmod").hidden = !$("#hpw").firstChild;
   $("#phwake").setAttribute("aria-checked", String($("#wake").classList.contains("on")));
 }
+function phDraw(){
+  const s = state; if (!s) return;
+  const pb = $("#pause"); pb.classList.toggle("long", pb.textContent.trim().split(/\s+/).length > 2);   // e.g. "⏸ efter milepælen" wraps as usual
+  homeDraw(s, phNews());
+  const st = $("#hph").textContent; if ($("#phst").textContent !== st) $("#phst").textContent = st;
+  $("#phmod").hidden = !$("#hpw").firstChild;
+}
+const mkEl = (html, where) => { const d = document.createElement("div"); d.innerHTML = html; const e = d.firstElementChild; where.append(e); return e; };
+// What is under Mere: [pane, icon, name, what it is, group of the settings]
+const MORE = [["reviews", "⭐", "Reviews", "Workerens karakterer"], ["orch", "🧠", "Orchestrator", "Regler, læring og reverse engineering"],
+  ["docs", "📄", "Dokumentation", "Projektets dokumenter"], ["set", "🖥", "System og forbrug", "Grafikkort, hukommelse, penge og beskeder", "sys"],
+  ["set", "⚙️", "Indstillinger", "Hvordan orchestratoren kører", "run"], ["set", "🧪", "Modeller og test", "Prøv modeller, og mål deres fart", "test"]];
+const moreRow = ([p, i, n, x, g]) => `<button type="button" data-p="${p}"${g ? ` data-g="${g}"` : ""}><i>${i}</i><span>${n}<small>${x}</small></span>${p === "orch" ? `<u id="phlu"></u>` : ""}</button>`;
+const WAKE_ROW = `<button type="button" role="switch" id="phwake"><i>☀️</i><span>Hold skærmen tændt<small>Mens siden er åben</small></span></button>`;
 function phStart(){
-  const el = (html, where) => { const d = document.createElement("div"); d.innerHTML = html; const e = d.firstElementChild; where.append(e); return e; };
+  const el = mkEl, rows = MORE.filter(r => r[0] !== "docs").map(moreRow);   // too much to read on a phone
   const main = $("main"), home = el(`<div class="pane" id="p-home"></div>`, main);
-  const row = (p, i, n, x, g) => `<button type="button" data-p="${p}"${g ? ` data-g="${g}"` : ""}><i>${i}</i><span>${n}<small>${x}</small></span>${p === "orch" ? `<u id="phlu"></u>` : ""}</button>`;
-  el(`<div class="pane" id="p-more"><div id="phmod"><h3>Modeller</h3></div><h3>Se mere</h3><div class="phc phl">` +
-    row("reviews", "⭐", "Reviews", "Workerens karakterer") + row("orch", "🧠", "Orchestrator", "Regler, læring og reverse engineering") +
-    row("set", "🖥", "System og forbrug", "Grafikkort, hukommelse, penge og beskeder", "sys") + `</div><h3>Indstil</h3><div class="phc phl">` +
-    row("set", "⚙️", "Indstillinger", "Hvordan orchestratoren kører", "run") + row("set", "🧪", "Modeller og test", "Prøv modeller, og mål deres fart", "test") +
-    `<button type="button" role="switch" id="phwake"><i>☀️</i><span>Hold skærmen tændt<small>Mens siden er åben</small></span></button></div></div>`, main);
+  el(`<div class="pane" id="p-more"><div id="phmod"><h3>Modeller</h3></div><h3>Se mere</h3><div class="phc phl">` + rows.slice(0, 3).join("") +
+    `</div><h3>Indstil</h3><div class="phc phl">` + rows.slice(3).join("") + WAKE_ROW + `</div></div>`, main);
   $("#phmod").append($("#hpw"));
   home.append($("#hnow"));
   const ms = el(`<button type="button" class="phc" id="phms"><div class="t" id="phmt"></div><div id="phmr"></div></button>`, home);
@@ -10330,6 +10448,65 @@ function phStart(){
 }
 if (PH) phStart();
 PH_MQ.addEventListener("change", () => { if (phIs() !== PH) location.reload(); });
+// ---------------------------------------------------------------- 🖥 the computer's new dashboard
+// Made the same way as the phone's: the page's own elements and panes, moved into a menu on the left and a Hjem. The CSS is under html.dk.
+// The buttons, the crew and the status card are on every tab; the panels »Lige nu« and »Det store billede« are on Hjem.
+const DK_TABS = [["home", "🏠", "Hjem"], ["log", "📜", "Log"], ["live", "📡", "Live"], ["todo", "📋", "To-do"], ["plan", "🗺️", "Plan"], ["crew", "👾", "Crew"], ["more", "☰", "Mere"]];
+function dkGo(p, g){
+  if (g) setGroup(g);
+  if (p === "home" || p === "more") { ownPane(p); dkSync(); } else document.querySelector(`nav button[data-p="${p}"]`).click();   // the click ends in dkSync()
+}
+function dkSync(){   // the menu follows the tab, also when something else than the menu changed it
+  const more = pane in PH_MORE, g = $("#set").dataset.g;
+  document.body.dataset.dk = pane;
+  $("#dksub").hidden = !more && pane !== "more";
+  document.querySelectorAll("#dkmenu button").forEach(b => {
+    const on = b.dataset.p === pane && (!b.dataset.g || b.dataset.g === (g === "all" ? "run" : g));
+    b.classList.toggle("on", on); b.classList.toggle("in", more && b.dataset.p === "more");
+    if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  });
+  { const on = [...document.querySelectorAll("#dkmenu .on")].pop(); if (on) on.scrollIntoView({block: "nearest"}); }   // a low window: the menu scrolls
+  if (pane === "log") { tdFit(); if (follow.log) $("#p-log").scrollTop = 1e9; }   // the top is lower here than on Hjem
+}
+function dkView(old){   // to the old view and back; the tab is kept when both have it
+  try { localStorage.orchPc = old ? "old" : "new"; sessionStorage.setItem("orchPane", pane); } catch (e) { toast("Browseren vil ikke gemme valget"); return; }
+  location.reload();
+}
+function dkDraw(){ if (state) homeDraw(state, phNews(12)); }
+function dkStart(){
+  const main = $("main"), body = document.body, side = document.createElement("aside"), wrap = document.createElement("div");
+  side.id = "dkside"; wrap.id = "dkmain"; body.prepend(side, wrap);
+  const top = mkEl(`<div id="dkproj"></div>`, side); top.append($("#pjbtn"), $("#pill"), $("#pjq"));
+  const sub = MORE.map(([p, i, n, , g]) => `<button type="button" data-p="${p}"${g ? ` data-g="${g}"` : ""} title="${n}"><i>${i}</i><span>${n}</span></button>`).join("");
+  mkEl(`<div id="dkmenu" role="navigation" aria-label="Faner">` + DK_TABS.map(([p, i, n]) =>
+    `<button type="button" data-p="${p}"${p === "todo" ? ` class="t"` : ""}><i>${i}</i><span>${n}</span>${p === "crew" ? `<u id="phcu"></u>` : p === "more" ? `<u id="phnu"></u>` : ""}</button>`).join("") +
+    `<div id="dksub" hidden>${sub}</div></div>`, side);
+  side.append($("footer"));
+  wrap.append($("header"), $("#note"), $("#other"), main);
+  $("header .row").append($("#foot"));
+  const home = mkEl(`<div class="pane" id="p-home"></div>`, main);
+  home.append($("#rep"));
+  const grid = mkEl(`<div id="dkgrid"><div class="dkc"></div><div class="dkc"></div><div class="dkc"></div></div>`, home), [a, b, c] = grid.children;
+  mkEl(`<button type="button" class="phc" id="phms"><div class="t" id="phmt"></div><div id="phmr"></div></button>`, a);
+  $("#phmt").after($("#xp"));
+  mkEl(`<div class="phc" id="phlog" hidden><h3>Seneste nyt<button type="button">Hele loggen ›</button></h3><div id="phlogl"></div></div>`, a);
+  b.append($("#agB"), $("#infobR"));
+  c.append($("#infobL")); mkEl(`<div class="phc" id="dkrev"><h3>🔎 Hvem gennemgår arbejdet</h3></div>`, c).append($("#revs"));
+  const more = mkEl(`<div class="pane" id="p-more"><h3>Se mere</h3><div class="phc phl">${MORE.slice(0, 4).map(moreRow).join("")}</div>` +
+    `<h3>Indstil</h3><div class="phc phl">${MORE.slice(4).map(moreRow).join("")}${WAKE_ROW}` +
+    `<button type="button" id="dkold"><i>↩️</i><span>Gå til den gamle visning<small>Du kan altid skifte tilbage øverst på siden</small></span></button></div></div>`, main);
+  $("#dkmenu").onclick = e => { const x = e.target.closest("button"); if (x) dkGo(x.dataset.p, x.dataset.g); };
+  more.addEventListener("click", e => { const x = e.target.closest(".phl button[data-p]"); if (x) dkGo(x.dataset.p, x.dataset.g); });
+  $("#phwake").onclick = () => { $("#wake").click(); setTimeout(dkDraw, 300); };
+  $("#dkold").onclick = () => dkView(true);
+  $("#phms").onclick = () => { pPick({k: "m", n: state && state.milestone ? state.milestone.number : 0}); dkGo("plan"); };
+  $("#phlog h3 button").onclick = () => dkGo("log");
+  document.querySelector("nav").addEventListener("click", dkSync);
+  dkGo(phWas === "more" || document.querySelector(`nav button[data-p="${phWas}"]`) ? phWas : "home");
+  setInterval(dkDraw, 1000);
+}
+if (DK) dkStart();
+else if (DK_CAN) mkEl(`<button id="dknew" title="Skift til den nye visning med menu i venstre side">✨ Ny visning</button>`, $("header .row")).onclick = () => dkView(false);
 loadReport();
 poll();
 </script><div id="qpick"><div class="qb" id="qpb"></div></div>

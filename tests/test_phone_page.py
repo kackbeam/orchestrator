@@ -10,7 +10,7 @@ NODE = shutil.which("node")
 SOURCE = (ROOT / "webview.py").read_text(encoding="utf-8")
 PAGE = next(ast.literal_eval(n.value) for n in ast.parse(SOURCE).body
             if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "PAGE")
-CSS = PAGE.split("📱 the phone's own dashboard", 1)[1].split("</style>", 1)[0].split("*/", 1)[1]
+CSS = PAGE.split("📱 the phone's own dashboard", 1)[1].split("/* ====", 1)[0].split("*/", 1)[1]   # up to the computer's part
 
 
 class PhonePage(unittest.TestCase):

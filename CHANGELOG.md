@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **The computer has a new dashboard, and the old one is one click away.** The tabs are a menu on the left: **Hjem**, Log, Live, Plan, 👾 Crew and **Mere**, which
+  gathers Reviews, Orchestrator, Dokumentation, System og forbrug, Indstillinger and Modeller og test. **Hjem** shows it all on one screen: what happens now with six
+  gauges (the planner's context is new here), the milestone, the newest events, **Lige nu**, **Det store billede** and who reviews the work. On the other tabs the
+  status is one line, so the log, Live and the plan get more room. The buttons and the crew stand at the bottom of the menu on every tab. **Mere → Gå til den
+  gamle visning** brings the old page back as it was, and **✨ Ny visning** at the top of it goes to the new one again. Each browser remembers its own choice.
 - **A wish there was no room for comes along by itself next time.** Before, the planner's "no room, take it later" put the wish aside for good, and the
   project could be called finished without it. Now it keeps waiting, and the list says for example "venter, ikke plads i M4". Only a wish that cannot be done,
   or that there was no room for three times in a row, is put off (**udsat**); then you get a push message with the reason and choose Ret, Prøv igen or Slet.
