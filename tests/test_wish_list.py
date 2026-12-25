@@ -56,6 +56,10 @@ class WishListTest(unittest.TestCase):
         self.assertIn("planlagt i M4", html)
         self.assertEqual(toasts, ["Fejl: x"])
 
+    def test_a_waiting_wish_tells_why_it_was_not_taken(self):
+        html = self.js("state.wishes[0].note = 'ikke plads i M4: M er fuld'; wishList(state); console.log(JSON.stringify(list.html));")
+        self.assertIn("⏳ venter, ikke plads i M4: M er fuld", html)
+
     def test_the_poll_does_not_draw_under_a_focused_button(self):
         """A redraw between mouse down and mouse up would lose the click."""
         self.assertEqual(self.js("document.activeElement = buttons[0]; wishList(state); const n = list.draws;"

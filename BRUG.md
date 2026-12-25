@@ -380,12 +380,17 @@ Knappen **💡 Ønske** nederst på websiden sender et ønske til *planlæggeren
 - **Næste planlægning:** Planlæggeren får alle ventende ønsker og laver opgaver med kode, test og
   dokumentation til dem. Du godkender milepælen som altid. Store ønsker kan fordeles over flere
   milepæle.
+- **Ikke plads i milepælen:** Ønsket bliver ved med at vente og kommer selv med næste gang. Listen viser
+  fx "venter, ikke plads i M4". Er der ikke plads tre gange i træk, bliver det udsat, så det ikke holder
+  projektet i gang for evigt.
+- **Udsat:** Ønsket kan ikke lade sig gøre, eller der var ikke plads tre gange. Du får en push-besked med
+  begrundelsen og vælger selv: ret det, prøv igen eller slet det.
 - **Status i listen:** ⏳ venter, 📋 planlagt i M.., ✅ færdig, ❔ udsat (med planlæggerens
   begrundelse). Ventende og udsatte ønsker kan rettes eller slettes. **Prøv igen** sender et
   udsat ønske med ved næste planlægning.
 - **Målet:** Planlagte ønsker skrives ind i projektets mål under "Ønsker tilføjet undervejs", så
   senere milepæle holder funktionen i live.
-- **Push:** Der kommer en besked, når et ønske er planlagt, og når det er bygget færdigt.
+- **Push:** Der kommer en besked, når et ønske er planlagt, udsat eller bygget færdigt.
 - **Ventende ønsker** betyder, at målet ikke er nået, så planlæggeren stopper ikke før de er med.
 - **Kommandolinjen:** `python orchestrator.py ønske <projekt> "tekst"` gemmer et ønske; uden
   tekst viser den listen. Ønskerne ligger i `<projekt>\.orch\WISHES.json` (ikke i git).

@@ -454,7 +454,8 @@ def milestone_detail(orch, number):
     rv = m.get("review") if isinstance(m.get("review"), dict) else None
     return {"number": number, "title": m.get("title", ""), "status": m.get("status", ""),
             "rationale": m.get("rationale", ""), "finished": m.get("finished_at"), "tasks": task_rows(m, claude_worker_of(orch)),
-            "wishes": [{"text": str(texts[w["id"]])[:600], "planned": bool(w.get("planned")), "reason": w.get("reason") or ""}
+            "wishes": [{"text": str(texts[w["id"]])[:600], "planned": bool(w.get("planned")), "later": bool(w.get("later")),
+                        "reason": w.get("reason") or ""}
                        for w in (m.get("wishes") or []) if isinstance(w, dict) and texts.get(w.get("id"))],
             "review": rv and {"summary": str(rv.get("summary") or "")[:3000], "findings": _findings(rv.get("findings"))},
             "score": {**m["worker_score"], "reviewed": _was_reviewed(m)} if isinstance(m.get("worker_score"), dict) else None,
@@ -1111,6 +1112,7 @@ def wish_edit(orch, body):
                         return "tomt ønske"
                     x["text"] = text
                 x.update(status="waiting", note="")
+                x.pop("postponed", None)
             else:
                 return "ukendt handling"
         _exclude(orch.parent, ".orch/WISHES*")
@@ -7790,7 +7792,7 @@ function planMilestone(d, s){
     pGate(d, s) +
     pCard("💡", "Hvorfor denne milepæl?", d.rationale ? `<div class="ptx">${esc(d.rationale)}</div>` : "") +
     pCard("📋", "Opgaver", rows, "tryk på en opgave for at læse mere") +
-    pCard("🙋", "Dine ønsker", d.wishes.map(w => `<div class="pwish"><b>${w.planned ? "✅ Med i milepælen" : "⏭ Udsat"}</b>${esc(w.text)}${!w.planned && w.reason ? `<small>${esc(w.reason)}</small>` : ""}</div>`).join("")) +
+    pCard("🙋", "Dine ønsker", d.wishes.map(w => `<div class="pwish"><b>${w.planned ? "✅ Med i milepælen" : w.later ? "⏳ Ikke plads i denne milepæl" : "⏭ Udsat"}</b>${esc(w.text)}${!w.planned && w.reason ? `<small>${esc(w.reason)}</small>` : ""}</div>`).join("")) +
     pCard("⭐", "Workerens karakter", d.score && (d.score.workers || []).length ? pScore(d.score) : "", d.score ? pScoreBy(d.score) : "") +
     pCard("🧐", "Gennemgang af milepælen", d.review ? (d.review.summary ? `<div class="ptx">${esc(d.review.summary)}</div>` : "") +
       (d.review.findings.length ? `<details class="pmore" data-k="rev"><summary>Se ${cnt(d.review.findings.length, "fund", "fund")}</summary>${pNotes(d.review.findings)}</details>` : "") : "") +
@@ -10071,7 +10073,7 @@ function wishList(s, clicked){
   lst.sort((a, b) => (ord[a.status] ?? 4) - (ord[b.status] ?? 4));
   const label = x => x.status === "planned" ? [`📋 planlagt i ${esc(x.milestone || "")}`, "plan"]
     : x.status === "done" ? [`✅ færdig i ${esc(x.milestone || "")}${x.done_at ? " · " + hhmm(x.done_at) : ""}`, "done"]
-    : x.status === "deferred" ? [`❔ udsat: ${esc(x.note || "")}`, "def"] : ["⏳ venter på næste planlægning", "wait"];
+    : x.status === "deferred" ? [`❔ udsat: ${esc(x.note || "")}`, "def"] : [x.note ? `⏳ venter, ${esc(x.note)}` : "⏳ venter på næste planlægning", "wait"];
   e.innerHTML = lst.length ? `<h4 class="wh">Dine ønsker</h4>` + lst.map(x => { const [t, c] = label(x);
     const can = x.status === "waiting" || x.status === "deferred";
     return `<div class="tipr wishr"><span class="tx3">${esc(x.text)}<span class="ts ${c}">${t} · skrevet ${hhmm(x.at)}</span></span>` +

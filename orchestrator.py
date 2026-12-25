@@ -2943,8 +2943,9 @@ PLAN_SCHEMA = {
         "tasks": {"type": "array", "items": TASK_SCHEMA},
         "wishes": {"type": "array", "items": {
             "type": "object",
-            "properties": {"id": {"type": "string"}, "planned": {"type": "boolean"}, "reason": {"type": "string"}},
-            "required": ["id", "planned", "reason"], "additionalProperties": False}},
+            "properties": {"id": {"type": "string"}, "planned": {"type": "boolean"}, "later": {"type": "boolean"},
+                           "reason": {"type": "string"}},
+            "required": ["id", "planned", "later", "reason"], "additionalProperties": False}},
     },
     "required": ["goal_complete", "title", "rationale", "tasks", "wishes"],
     "additionalProperties": False,
@@ -3326,7 +3327,8 @@ Order tasks so each builds on committed results of the earlier ones.
 Ids look like "M3.T1". Write titles, rationale and prompts in Danish.
 Set goal_complete=true (and tasks=[]) only when the overall goal is achieved.
 "wishes": one entry per wish listed under "FEATURE WISHES FROM THE USER" (empty list if there is
-none): planned=true if this milestone has tasks for it, else false with the reason in Danish."""
+none): planned=true if this milestone has tasks for it, else false with the reason in Danish.
+later=true only with planned=false, for a wish that can be done but does not fit in this milestone."""
 
 REVIEW_SYSTEM = """You review a failed task in an orchestrated project. The worker is a
 local 35B model with {USABLE} usable context and a fresh context per attempt.
@@ -3826,8 +3828,11 @@ def project_context(st, limit=60000):
 
 # Feature wishes from the user (web page 💡 / `ønske` command): .orch/WISHES.json, a list of
 # {id, text, at, status, milestone, note}. status: waiting -> planned (milestone approved) -> done
-# (milestone finished); "deferred" when the planner could not fit it in (the reason is in note).
+# (milestone finished). No room in this milestone ("later"): it stays waiting and comes along next time by itself
+# (postponed counts the times in a row). "deferred": it cannot be done, or there was no room WISH_POSTPONE_MAX
+# times; then the user decides. The reason is in note.
 WISHES_FILE = None   # set in main
+WISH_POSTPONE_MAX = 3
 
 
 def wishes_load():
@@ -3850,6 +3855,8 @@ def wishes_save(lst):
 
 
 def wishes_context():
+    def postponed(x):
+        return f" (postponed {x['postponed']} of at most {WISH_POSTPONE_MAX - 1} times)" if x.get("postponed") else ""
     w = [x for x in wishes_load() if x.get("status") == "waiting" and x.get("text")]
     if not w:
         return ""
@@ -3858,16 +3865,18 @@ def wishes_context():
             "plan real tasks that build it, test it in the task's test, and update all documentation the\n"
             "project has for it (README, analyse.md, HANDOVER.md, user manual, help texts). Keep the normal\n"
             "task sizes: a big wish may take several tasks, and if the milestone gets too big, plan the\n"
-            "rest of the wishes in a later milestone (planned=false, reason). Set planned=false with a reason\n"
-            "only if a wish cannot be done (needs hardware or access the worker lacks, or conflicts with the\n"
-            "goal). Waiting wishes mean the goal is NOT complete.\n"
-            + "\n".join(f"- id {x['id']}: {' '.join(str(x['text']).split())[:1500]}" for x in w) + "\n")
+            "rest of the wishes in a later milestone (planned=false, later=true, reason): you get them again\n"
+            "next time. Set planned=false and later=false with a reason only if a wish cannot be done (needs\n"
+            "hardware or access the worker lacks, or conflicts with the goal). Take postponed wishes first.\n"
+            "Waiting wishes mean the goal is NOT complete.\n"
+            + "\n".join(f"- id {x['id']}{postponed(x)}: {' '.join(str(x['text']).split())[:1500]}" for x in w) + "\n")
 
 
 def wishes_proposed(m, plan_wishes):
     """Store the planner's answer for the waiting wishes on the proposed milestone."""
     ids = {x["id"] for x in wishes_load() if x.get("status") == "waiting"}
-    m["wishes"] = [{"id": str(w.get("id")), "planned": bool(w.get("planned")), "reason": str(w.get("reason") or "")[:400]}
+    m["wishes"] = [{"id": str(w.get("id")), "planned": bool(w.get("planned")),
+                    "later": bool(w.get("later")) and not w.get("planned"), "reason": str(w.get("reason") or "")[:400]}
                    for w in (plan_wishes or []) if str(w.get("id")) in ids]
 
 
@@ -3877,21 +3886,31 @@ def milestone_label(st, m):
 
 
 def wishes_approved(st, m):
-    """The milestone was approved: its wishes become planned, the others deferred, and the planned
-    ones are written into the goal so later milestones keep the feature alive."""
+    """The milestone was approved: its wishes become planned, those there was no room for keep waiting, and
+    those that cannot be done are deferred. The planned ones are written into the goal so later milestones
+    keep the feature alive."""
     ans = {w["id"]: w for w in m.get("wishes") or []}
     if not ans:
         return
-    lst, label, added = wishes_load(), milestone_label(st, m), []
+    lst, label, added, waiting, deferred = wishes_load(), milestone_label(st, m), [], [], []
     for x in lst:
         a = ans.get(x.get("id"))
         if not a or x.get("status") != "waiting":
             continue
         if a["planned"]:
             x.update(status="planned", milestone=label, note="")
+            x.pop("postponed", None)
             added.append(x)
+            continue
+        n, why = int(x.get("postponed") or 0) + 1, f": {a['reason']}" if a["reason"] else ""
+        if a.get("later") and n < WISH_POSTPONE_MAX:
+            x.update(postponed=n, note=f"ikke plads i {label}{why}")
+            waiting.append(x)
         else:
-            x.update(status="deferred", note=a["reason"] or "planlæggeren fik ikke plads til det")
+            x.update(status="deferred", note=f"ikke plads {n} gange i træk{why}" if a.get("later")
+                     else a["reason"] or "planlæggeren gav ingen begrundelse")
+            x.pop("postponed", None)
+            deferred.append(x)
     wishes_save(lst)
     if added:
         head = "## Ønsker tilføjet undervejs"
@@ -3904,9 +3923,11 @@ def wishes_approved(st, m):
         st.save()
         say(f"💡 {len(added)} ønske(r) planlagt i {label} og skrevet ind i målet")
         notify(f"💡 {len(added)} ønske(r) er planlagt i {label}", 3, "info")
-    deferred = [x for x in lst if x.get("status") == "deferred" and ans.get(x.get("id"))]
+    for x in waiting:
+        say(f"💡 ønske venter til næste milepæl: {x['text'][:80]} – {x['note'][:160]}")
     for x in deferred:
         say(f"💡 ønske udsat: {x['text'][:80]} – {x['note'][:160]}")
+        notify(f"💡 Et ønske er udsat, og du skal vælge: {x['text'][:80]} – {x['note'][:160]}", 4, "info")
 
 
 def wishes_done(st, m):
@@ -5728,7 +5749,7 @@ def show_milestone(m):
         print(f"        færdig når: {t['done_when']}")
     wt = {x["id"]: x["text"] for x in wishes_load()}
     for w in m.get("wishes") or []:
-        print(f" 💡 {'med' if w['planned'] else 'udsat'}: {' '.join(str(wt.get(w['id'], w['id'])).split())[:90]}"
+        print(f" 💡 {'med' if w['planned'] else 'ikke plads endnu' if w.get('later') else 'udsat'}: {' '.join(str(wt.get(w['id'], w['id'])).split())[:90]}"
               + ("" if w["planned"] else f" ({w['reason'][:120]})"))
     if WORKER != "claude" and not CLOUD_ONLY and any(t.get("worker") == "cloud" for t in m["tasks"]):
         print(" ☁ = køres af DeepSeek i skyen (koster credits). Skriv fx \"M5.T2 lokalt\" for at ændre.")
