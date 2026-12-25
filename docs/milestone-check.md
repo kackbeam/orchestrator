@@ -1,7 +1,16 @@
 # Milestone check: agreement between the orchestrator and PeekaBug
 
-Status: **approved by the user 2026-12-24, not built.** The measurements in "Before it is built" come first.
-Revised the same day after PeekaBug had read it. Sketch of the page: `milestone-check-sketch.html` (open it in a browser).
+Status: **dropped by the user 2026-12-25, never built. Do not suggest it again.** The rest of this page is the agreement as it was approved on
+2026-12-24, kept only as a record.
+
+Why: the measurements in "Before it is built" were done with the local model Qwen4. It was exact enough, but the check found too little of use.
+- 24 finished tasks from Bailey and CastArkade against today's code: 341 requirements in 101 minutes, and one shown as missing. That one was true
+  but of no use (3 decimals instead of 2).
+- Six tasks with two requirements removed from the code on purpose: 11 of the 12 were shown as missing.
+- Over all 30 tasks 23 were shown as missing: 2 were false alarms and 1 was doubtful.
+
+The full numbers are in PeekaBug's `HANDOVER.md`, "The measurement on old tasks". The sketch of the page was deleted with this note; it is in the
+git history (commit 2ef1511, `docs/milestone-check-sketch.html`).
 
 The user presses a button in the orchestrator. PeekaBug then checks whether the finished milestones of a project still meet what
 was ordered, in the code as it is today. The orchestrator shows the progress and the result.
