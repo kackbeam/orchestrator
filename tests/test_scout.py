@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import liveproxy, scout
+import liveproxy, scout, webview
 import orchestrator as o
 
 ANSWER = "STEDER AT RETTE: src/big.py:10-20, funktionen load\n" + "x" * 100
@@ -28,13 +28,14 @@ class Scout(unittest.TestCase):
         self.live = liveproxy.LiveProxy("http://127.0.0.1:1")
         self.addCleanup(self.live.close)
         for target, k, v in ((o, "say", lambda *a: self.said.append(a[0])), (o, "LIVE", self.live), (o, "WORKER", "dsh"),
-                             (scout, "ON", True), (scout, "run", self.fake_run)):
+                             (scout, "on", lambda: True), (scout, "run", self.fake_run)):
             p = mock.patch.object(target, k, v)
             p.start()
             self.addCleanup(p.stop)
 
-    def fake_run(self, cmd, prompt, *a, **k):
+    def fake_run(self, cmd, prompt, cwd, err_path, kill, max_s):
         self.runs.append(prompt)
+        self.max_s = max_s
         if isinstance(self.got, Exception):
             raise self.got
         return self.got
@@ -53,13 +54,13 @@ class Scout(unittest.TestCase):
         for change in ({"files": ["new.py"]}, {"files": []}, {"base": ""}, {"attempts": 2}):
             with self.subTest(change), mock.patch.dict(self.task, change):
                 self.assertEqual(self.go(), "")
-        for target, k, v in ((scout, "ON", False), (o, "LIVE", None), (o, "WORKER", "claude")):
+        for target, k, v in ((scout, "on", lambda: False), (o, "LIVE", None), (o, "WORKER", "claude")):
             with self.subTest(k), mock.patch.object(target, k, v):
                 self.assertEqual(self.go(), "")
         self.assertEqual(self.runs, [])
 
     def test_on_unless_turned_off(self):
-        code = "import scout; print(scout.ON)"
+        code = "import scout; print(scout.on())"
         for value, on in ((None, "True"), ("0", "False"), ("1", "True")):
             env = {k: v for k, v in os.environ.items() if k != "ORCH_SCOUT"} | ({"ORCH_SCOUT": value} if value else {})
             out = subprocess.run([sys.executable, "-c", code], cwd=Path(scout.__file__).parent, env=env, capture_output=True, text=True)
@@ -112,7 +113,21 @@ class Scout(unittest.TestCase):
     def test_it_must_answer_in_its_last_call(self):
         self.assertEqual(self.requests(scout.MAX_CALLS), [None] * (scout.MAX_CALLS - 1) + ["none"])
 
-    def requests(self, n):
+    def test_it_must_answer_when_the_time_is_up(self):
+        """The first call is always a search; with no time left the next one is the answer, and so is every later one."""
+        self.assertEqual(self.requests(3, 0.001), [None, "none", "none"])
+
+    def test_a_local_model_gets_more_time_and_is_told_to_answer_long_before_the_end(self):
+        for cloud, limits in ((True, (scout.MAX_S, scout.ANSWER_AFTER_S)), (False, (scout.LOCAL_MAX_S, scout.LOCAL_ANSWER_AFTER_S))):
+            with self.subTest(cloud), mock.patch.object(o, "is_cloud", lambda t: cloud):
+                self.task["base"] = str(cloud)      # a report of its own
+                self.go()
+                self.assertEqual((self.max_s, self.live.agents[-1]["answer_after"]), limits)
+        self.assertGreater(scout.LOCAL_MAX_S, scout.MAX_S)
+        # a call of a minute and a half just before the time is up, and then an answer of several minutes
+        self.assertGreater(scout.LOCAL_MAX_S - scout.LOCAL_ANSWER_AFTER_S - 90, 4 * 60)
+
+    def requests(self, n, answer_after=scout.ANSWER_AFTER_S):
         """What reaches the model from the scout's n requests through the real proxy: the tool_choice of each."""
         seen = []
 
@@ -132,7 +147,7 @@ class Scout(unittest.TestCase):
         live = liveproxy.LiveProxy(f"http://127.0.0.1:{srv.server_address[1]}")
         try:
             prompt = scout.make_prompt(self.dir, self.task, "ab12cd")
-            scout.register(live, prompt)
+            scout.register(live, prompt, answer_after)
             tools = [{"type": "function", "function": {"name": x}} for x in ("read", "pwsh")]
             for _ in range(n):
                 body = json.dumps({"messages": [{"role": "user", "content": prompt}], "tools": tools}).encode()
@@ -173,6 +188,31 @@ class Run(unittest.TestCase):
         self.assertIn("error", self.run_code("pass"))
         got = self.run_code(f"import json\nprint(json.dumps({{'type':'final','text':{ANSWER!r},'reason':{{'error':'429 quota'}}}}))")
         self.assertNotIn("answer", got)
+
+
+class Switch(unittest.TestCase):
+    def ask(self, settings, run=None):
+        with TemporaryDirectory() as d:
+            (Path(d) / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
+            return webview.scout_on(Path(d), run or {})
+
+    def test_what_it_shows(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("ORCH_SCOUT", None)
+            self.assertEqual([self.ask(s) for s in ({}, {"scout": "1"}, {"scout": "0"})], [True, True, False])
+            self.assertIsNone(self.ask({"worker": "claude"}))
+            self.assertIsNone(self.ask({}, {"worker": "hermes"}))
+
+    def test_the_setting_reaches_the_run(self):
+        """scout.py is loaded before the project's settings are read, so the choice must not be fixed at import."""
+        self.assertEqual(webview.clean_settings({"scout": "0"}), ({"scout": "0"}, None))
+        with TemporaryDirectory() as d:
+            (Path(d) / ".orch").mkdir()
+            (Path(d) / ".orch/settings.json").write_text('{"scout": "0"}', encoding="utf-8")
+            code = "import sys; sys.argv = ['orchestrator.py', 'run', sys.argv[1]]; import orchestrator as o; print(o.scout.on())"
+            env = {k: v for k, v in os.environ.items() if k != "ORCH_SCOUT"} | {"ORCH_CHILD": "1"}
+            out = subprocess.run([sys.executable, "-c", code, d], cwd=Path(scout.__file__).parent, env=env, capture_output=True, text=True)
+            self.assertEqual(out.stdout.strip().splitlines()[-1:], ["False"], out.stderr[-500:])
 
 
 class InThePrompt(unittest.TestCase):

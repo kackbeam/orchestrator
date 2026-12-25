@@ -266,6 +266,15 @@ videre, selvom du lukker siden. En test stoppes af sig selv efter 30 minutter.
 Knapperne er slået fra, mens projektet arbejder, men ikke, mens det venter på et svar fra dig. Starter du projektet under en
 test, venter kørslen, til testen er færdig.
 
+### 🧩 Spejder før store opgaver (fanen 👾 Crew)
+
+Fylder filerne i en opgave over 50 KB, sender orchestratoren først en hjælper ud, spejderen. Den finder de steder i koden, workeren
+skal bruge, og workeren venter, til den er færdig. I skyen tager det under et minut. En lokal model bruger flere minutter: efter
+2½ minut får den besked på at svare med det, den har fundet, og efter 10 minutter bliver den stoppet.
+
+Kontakten øverst på fanen **👾 Crew** slår spejderen til og fra for det projekt, du ser. Den gemmes med det samme og gælder fra næste
+opgave. Den findes også under ⚙. Spejderen bruges kun, når workeren er dsh.
+
 ### Fælles webside, der altid kører
 
 Websiden kører i baggrunden (`pythonw.exe`, intet vindue) og viser alle projekter, også når intet projekt kører. Den startes automatisk, når du logger ind i Windows, via genvejen "Orchestrator webside" i Startup-mappen. Kører en `run` allerede siden, venter den fælles webside og overtager, når kørslen slutter.

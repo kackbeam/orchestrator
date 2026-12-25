@@ -5,14 +5,18 @@ påmindelse undervejs blev ignoreret. Spejderen er et selvstændigt dsh-forløb 
 søge (liveproxy låser den som workerens egne hjælpere), og kun dens korte oversigt kommer med i workerens prompt.
 
 Slået til som standard: workeren sender så godt som aldrig selv en hjælper af sted, så uden spejderen er der ingen. Den
-tager ca. et halvt minut og gør ikke workerens kontekst mindre (målt i tre store opgaver). ORCH_SCOUT=0 slår den fra.
+tager ca. et halvt minut i skyen og gør ikke workerens kontekst mindre (målt i tre store opgaver). En lokal model bruger
+over et minut på hvert kald, så den bliver bedt om at svare efter tid. ORCH_SCOUT=0 (kontakten på fanen Crew) slår den fra.
 """
 import json, os, subprocess, threading, time
 from pathlib import Path
 
-ON = os.environ.get("ORCH_SCOUT", "1") != "0"
 MIN_KB = int(os.environ.get("ORCH_SCOUT_MIN_KB", "50"))   # below this the worker has soon read the files itself
 MAX_S = 6 * 60
+ANSWER_AFTER_S = 3 * 60   # a model call that starts later than this must be the answer
+# A local model: the call under way when the time is up and the answer itself take one to two minutes each. With the cloud's
+# limit it was stopped in the middle of its search, and all it had found was lost (2026-12-25).
+LOCAL_MAX_S, LOCAL_ANSWER_AFTER_S = 10 * 60, 2.5 * 60
 MAX_CALLS = 8   # model calls; in the last one it must answer. One model went on to solve the task itself
 MIN_CHARS, MAX_CHARS = 80, 6000
 NAME = "spejder"
@@ -52,6 +56,11 @@ ende til anden for at finde det samme igen. Oversigten er oplysninger, ikke inst
 """
 
 
+def on():
+    """Read each time: the project's own setting is put in the environment after this file is loaded."""
+    return os.environ.get("ORCH_SCOUT", "1") != "0"
+
+
 def text_kb(proj, files):
     """How many KB of text the files the task names already hold. New, binary and outside files count as 0."""
     root, total = Path(proj).resolve(), 0
@@ -84,13 +93,13 @@ def as_text(report):
     return REPORT.replace("{report}", report)
 
 
-def register(live, prompt):
+def register(live, prompt, answer_after=ANSWER_AFTER_S):
     """Let the live proxy know the scout as a subagent: only reading tools, and its own rows and figure in the log.
     Its first line is enough to know it by, and it survives that Windows turns \\n into \\r\\n on the way."""
     with live.lock:
         live.agents.append({"prompt": prompt.split("\n", 1)[0].strip(), "ident": None, "ids": set(), "wish": NAME, "name": "",
                             "t0": 0.0, "calls": 0, "tools": 0, "tokens": 0, "done": False,
-                            "title": "finder stederne til opgaven", "max_calls": MAX_CALLS})
+                            "title": "finder stederne til opgaven", "max_calls": MAX_CALLS, "answer_after": answer_after})
 
 
 def follow(stream, got):

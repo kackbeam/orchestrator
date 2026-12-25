@@ -517,6 +517,7 @@ def project_state(orch):
         "timeout_min": _timeout_min(orch, run),
         "settings_pending": bool(running and run.get("settings", "") != settings_sig(orch)),
         "sky_only": sky_only(orch, run if running else {}),
+        "scout": scout_on(orch, run if running else {}),
         "worker_next": worker_next(orch, run) if running else None,
         "reviewers": reviewers(orch, run if running else {}),
         "milestone_test": milestone_test.state(orch),
@@ -1176,6 +1177,7 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "review_milestone": ("choice", ["", "1", "0"]), "review_tests": ("choice", ["", "1", "0"]),
     "review_reports": ("choice", ["", "1", "0"]),   # analysis reports against the code (report_review.py)
     "craft_anything": ("choice", ["", "1", "0"]),   # reading tools for programs (craft_proxy.py)
+    "scout": ("choice", ["", "1", "0"]),   # the helper before a big task (scout.py)
     "test_reviewer": ("choice", ["", "deepseek", "claude", "nvidia", "gemini", "opencode", "local"]),   # who reviews the tests
     "test_review_nvidia_model": ("model", None), "test_review_gemini_model": ("model", None), "test_review_opencode_model": ("model", None),
     "test_review_local_model": ("model", None), "test_review_claude_model": ("choice", ["", "opus", "sonnet", "haiku"]),
@@ -1211,6 +1213,14 @@ def sky_only(orch, run):
     if (s.get("worker") or run.get("worker")) == "claude":
         return None
     return s["cloud"] == "only" if s.get("cloud") else bool(run.get("cloud_only"))
+
+
+def scout_on(orch, run):
+    """For the scout's switch on the Crew tab. None = no switch: only dsh as worker has a scout."""
+    s = read_json(orch / "settings.json") or {}
+    if (s.get("worker") or run.get("worker") or "dsh") != "dsh":
+        return None
+    return str(s.get("scout") or os.environ.get("ORCH_SCOUT", "1")) != "0"
 
 
 def reviewers(orch, run):
@@ -4713,7 +4723,13 @@ footer .sp{flex:1}
 @keyframes crewd{50%{transform:translateY(-7px) scale(1.08)}}
 @media (prefers-reduced-motion:reduce){#crew button svg,.cwp .cwf svg{animation:none!important}}
 /* 👾 Crew: a profile for each of them */
-#p-crew{padding:14px} #crewp{max-width:1240px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
+#p-crew{padding:14px}
+#scoutsw{display:flex;align-items:center;gap:14px;width:100%;max-width:1240px;margin:0 auto 14px;padding:12px 16px;border-radius:16px;text-align:left} #scoutsw[hidden]{display:none}
+#scoutsw span{flex:1;min-width:0} #scoutsw b{display:block;font-size:15px} #scoutsw small{display:block;margin-top:2px;font-size:12.5px;color:var(--dim)}
+#scoutsw u{position:relative;flex:none;width:42px;height:24px;border-radius:99px;background:#4a5260;text-decoration:none}
+#scoutsw u::after{content:"";position:absolute;top:4px;left:4px;width:16px;height:16px;border-radius:50%;background:#dfe5ec;transition:left .15s}
+#scoutsw.on u{background:#3b82c4} #scoutsw.on u::after{left:22px}
+#crewp{max-width:1240px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
 .cwp{display:flex;flex-direction:column;gap:12px;min-width:0;padding:0 16px 16px;border-radius:16px;overflow:hidden;background:var(--panel);
   border:1px solid color-mix(in srgb,var(--c) 35%,var(--line))}
 .cwp.hit{box-shadow:0 0 0 2px var(--c)}
@@ -5537,7 +5553,7 @@ document.documentElement.classList.toggle("ph", PH);
     <div id="revcard"><i>🔬</i><div><h3>Reverse engineering</h3><p>Vælg et program på pc'en eller telefonen, og skriv, hvad du vil vide om det. Værktøjet vælges automatisk: Ghidra, REA, ILSpy, jadx eller 7-Zip.</p></div><button id="revbtn2">Vælg et program</button></div>
     <div id="orchc"></div></div>
   <div class="pane" id="p-reviews"><div id="rvw"></div></div>
-  <div class="pane" id="p-crew"><div id="crewp"></div></div>
+  <div class="pane" id="p-crew"><button type="button" id="scoutsw" role="switch" hidden><span><b>🧩 Spejder før store opgaver</b><small></small></span><u></u></button><div id="crewp"></div></div>
   <div class="pane" id="p-set"><div id="set"><div id="setstat"><span class="si">⏳</span><span>Henter indstillinger …</span></div>
     <div id="setgrp"><button data-g="run">⚙ Kørsel</button><button data-g="test">🧪 Modeller og test</button><button data-g="sys">🖥 System</button><button data-g="all">Alle</button></div>
     <div id="sysc" data-g="sys"></div><div id="push" data-g="sys"></div><div id="spend" data-g="sys"></div><div id="mstat" data-g="sys"></div><div id="bench" data-g="test"></div><div id="speed1" data-g="test"></div><div id="speed" data-g="test"></div><div class="presets" id="presets" data-g="run"></div><div id="setform" data-g="run"></div><div id="notec" data-g="run"></div><div id="setdiff"></div><button class="sreset" id="setreset">Nulstil alt til standard</button>
@@ -5969,7 +5985,21 @@ function crewCard(p, k){
        : `<div class="cwx">Har ikke været på opgave endnu.</div>`) + "</section>";
 }
 let crewPageHtml = "";
+function scoutDraw(){
+  const b = $("#scoutsw"), on = state ? state.scout : null;
+  b.hidden = on == null; if (b.hidden) return;
+  b.classList.toggle("on", on); b.setAttribute("aria-checked", on);
+  const t = on ? "Til: en hjælper finder stederne i koden, før workeren går i gang. Workeren venter imens, længst med en lokal model." : "Fra: workeren går i gang med det samme og finder selv stederne.";
+  const s = b.querySelector("small"); if (s.textContent !== t) s.textContent = t;
+}
+$("#scoutsw").addEventListener("click", async () => {
+  const b = $("#scoutsw"), on = !b.classList.contains("on");
+  b.disabled = true;
+  if (await saveSwitch({scout: on ? "1" : "0"})) { if (state) state.scout = on; scoutDraw(); toast(`🧩 Spejderen er slået ${on ? "til" : "fra"}${state && state.running ? " fra næste opgave" : ""}`); }
+  b.disabled = false;
+});
 function crewPage(){
+  scoutDraw();
   const h = crewData ? crewData.map(crewCard).join("") : `<div class="sub">Henter profilerne …</div>`;
   if (h !== crewPageHtml) $("#crewp").innerHTML = crewPageHtml = h;
 }
@@ -7229,21 +7259,28 @@ async function qpOpen(kind){
   });
   $("#qpick").classList.add("on");
 }
+// A switch outside the ⚙ tab: its setting is saved at once. False = not saved (a toast has said why).
+async function saveSwitch(changes){
+  try {
+    const j = await post("/api/settings", {changes});
+    if (setLoaded && setData) {   // the ⚙ tab is built: show it there too, and keep what is changed but not saved
+      const kept = setChanges(); for (const k in changes) delete kept[k];
+      setData.settings = j.settings; setData.saved = Date.now() / 1000; buildSettings({...j.settings, ...kept});
+    } else setData = null;
+    if (state) state.settings_pending = !!state.running;
+    return true;
+  } catch (e) { toast("Ikke gemt: " + e.message); return false; }
+}
 // The "kun sky" switch: on = every task goes to the cloud; off = only the local model, which never costs money.
 async function skyToggle(btn){
   const on = !btn.classList.contains("on");
   btn.disabled = true;
-  try {
-    const j = await post("/api/settings", {changes: {cloud: on ? "only" : "off"}});
-    if (setLoaded && setData) {   // the ⚙ tab is built: show it there too, and keep what is changed but not saved
-      const kept = setChanges(); delete kept.cloud;
-      setData.settings = j.settings; setData.saved = Date.now() / 1000; buildSettings({...j.settings, ...kept});
-    } else setData = null;
+  if (await saveSwitch({cloud: on ? "only" : "off"})) {
     btn.classList.toggle("on", on); btn.setAttribute("aria-checked", on);
-    if (state) { state.sky_only = on; state.settings_pending = !!state.running; }
+    if (state) state.sky_only = on;
     toast((on ? "☁ Kun sky er slået til" : "🖥 Kun sky er slået fra: den lokale model laver opgaverne") +
       (state && state.running ? " fra næste opgave" : ""));
-  } catch (e) { toast("Ikke gemt: " + e.message); }
+  }
   btn.disabled = false;
 }
 document.addEventListener("click", e => {
@@ -8671,6 +8708,7 @@ const SET = [
   ["worker", "🛠", "Worker", "seg", [["dsh","dsh"],["hermes","Hermes"],["claude","Claude"]], "dsh: lokal model eller sky. Claude: Claude Code løser alle opgaver på dit abonnement (ingen API-pris). Mens et projekt kører, kan du også vælge worker i toppen."],
   ["claude_worker_model", "🟠", "Claude-model som worker", "seg", [["opus","Opus"],["haiku","Haiku"]], "Kun med worker = Claude. Opus er stærkest, Haiku er hurtigst og bruger mindst af abonnementet. Standard: Opus."],
   ["cloud", "☁️", "Cloud-worker", "seg", [["auto","Til"],["off","Fra"],["only","Kun sky"]], "Til: svære opgaver og efter 2 fejl. Koster API-kredit. Med Claude som worker bruges skyen kun til reviews."],
+  ["scout", "🧩", "Spejder før store opgaver", "seg", [["1","Til"],["0","Fra"]], "En hjælper finder stederne i koden, før workeren går i gang med en opgave, hvis filer fylder over 50 KB. Workeren venter imens: under et minut i skyen, flere minutter med en lokal model. Kun med worker = dsh. Kan også slås til og fra på fanen Crew. Standard: Til."],
   ["🤖", "Modeller"],
   ["hermes_model", "🪶", "Lokal model til Hermes", "ollama", null, "Kun med worker = Hermes. Standard: Qwen4 35B · 64k."],
   ["deepseek_model", "🧠", "Planlægger-model (DeepSeek)", "deepseek", null, "Standard: DeepSeek Flash."],

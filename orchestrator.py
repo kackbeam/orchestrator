@@ -34,7 +34,7 @@ SETTINGS_ENV = {
     "claude_model": "ORCH_CLAUDE_MODEL", "claude_escalate": "ORCH_CLAUDE_ESCALATE_AFTER",
     "claude_worker_model": "ORCH_CLAUDE_WORKER_MODEL",
     "cloud_max": "ORCH_CLOUD_MAX", "review_milestone": "ORCH_REVIEW_MILESTONE",
-    "review_tests": "ORCH_REVIEW_TESTS", "review_reports": "ORCH_REVIEW_REPORTS", "craft_anything": "ORCH_CRAFT_ANYTHING", "worker_timeout_min": "ORCH_WORKER_TIMEOUT_MIN",
+    "review_tests": "ORCH_REVIEW_TESTS", "review_reports": "ORCH_REVIEW_REPORTS", "craft_anything": "ORCH_CRAFT_ANYTHING", "scout": "ORCH_SCOUT", "worker_timeout_min": "ORCH_WORKER_TIMEOUT_MIN",
     "notify_hours": "ORCH_NOTIFY_HOURS", "vision_model": "ORCH_VISION_MODEL",
     "test_reviewer": "ORCH_TEST_REVIEWER", "test_review_nvidia_model": "ORCH_TEST_REVIEW_NVIDIA_MODEL",
     "test_review_gemini_model": "ORCH_TEST_REVIEW_GEMINI_MODEL", "test_review_opencode_model": "ORCH_TEST_REVIEW_OPENCODE_MODEL",
@@ -4249,7 +4249,7 @@ def craft_on():
 def scout_report(st, task, cmd, final):
     """What a scout found out for a big task, as text for the worker's prompt, or "". It is sent out once, before the
     first attempt; later attempts get the same report. A scout that fails never stops or delays the task further."""
-    if not scout.ON or WORKER != "dsh" or not task.get("base"):   # no base: a model test
+    if not scout.on() or WORKER != "dsh" or not task.get("base"):   # no base: a model test
         return ""
     try:
         saved = scout.report_file(st.logs, task)
@@ -4261,8 +4261,9 @@ def scout_report(st, task, cmd, final):
             return ""
         say(f"    🧩 stor opgave (dens filer fylder {kb} KB): en hjælper finder stederne, før workeren går i gang")
         prompt, t0 = scout.make_prompt(st.proj, task, os.urandom(3).hex()), time.time()
-        scout.register(LIVE, prompt)
-        got = scout.run(cmd, prompt, st.proj, st.logs / f"scout-{task['id']}.err.txt", kill_tree)
+        max_s, answer_after = (scout.MAX_S, scout.ANSWER_AFTER_S) if is_cloud(task) else (scout.LOCAL_MAX_S, scout.LOCAL_ANSWER_AFTER_S)
+        scout.register(LIVE, prompt, answer_after)
+        got = scout.run(cmd, prompt, st.proj, st.logs / f"scout-{task['id']}.err.txt", kill_tree, max_s)
         for k in ("tok_in", "tok_cache", "tok_out"):   # its tokens are part of what the task costs
             final[k] = final.get(k, 0) + got.get(k, 0)
         used = f"{time.time() - t0:.0f} s, {(got.get('tok_in', 0) + got.get('tok_cache', 0)) / 1000:.0f}k tokens læst"

@@ -116,6 +116,12 @@ def only_reading(body):
     return json.dumps(d, ensure_ascii=False).encode("utf-8")
 
 
+def out_of_time(agent):
+    """Must this subagent's next model call be its answer? Only the scout has limits: a number of calls and a time."""
+    late = agent.get("answer_after") and agent["t0"] and time.time() - agent["t0"] >= agent["answer_after"]
+    return bool(late or agent.get("max_calls") and agent["calls"] + 1 >= agent["max_calls"])
+
+
 def must_answer(body):
     """The request of a subagent that has looked long enough: no more tool calls, only its answer."""
     try:
@@ -572,7 +578,7 @@ class LiveProxy:
         helper = bool(agent) or is_chat and self._is_helper(body)
         if helper:
             body = only_reading(body)
-            if agent and agent.get("max_calls") and agent["calls"] + 1 >= agent["max_calls"]:
+            if agent and out_of_time(agent):
                 body = must_answer(body)
         plain = body   # without a tip: a restart adds the newest one
         note = None
