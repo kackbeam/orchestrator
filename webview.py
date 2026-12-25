@@ -955,13 +955,14 @@ def wishes_state(orch):
             if isinstance(x, dict)]
 
 
-def planner_tip_working(orch, question):
+def planner_tip_working(orch, question, check=None):
     """Write a 'working' PLANNER_TIP.json at once, before the planner subprocess has even started,
     so the previous tip and its send button disappear immediately. The subprocess overwrites this, as long as the
-    file still has the id returned here: an answer to a tip that was stopped or asked for again is thrown away."""
+    file still has the id returned here: an answer to a tip that was stopped or asked for again is thrown away.
+    check: the running task, when the planner is to look at the worker."""
     s = read_json(orch / "settings.json") or {}
     planner = s.get("planner") if s.get("planner") in ("claude", "deepseek", "local", "nvidia", "gemini", "opencode") else "deepseek"
-    data = {"id": secrets.token_hex(4), "started": time.time(), "planner": planner, "question": question, "status": "working"}
+    data = {"id": secrets.token_hex(4), "started": time.time(), "planner": planner, "question": question, "check": check, "status": "working"}
     try:
         tmp = orch / "PLANNER_TIP.tmp"
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -3532,7 +3533,7 @@ def _route_post(self):
             planner_tip_stop(orch)   # one that was given up after 15 minutes may still be running
             question = " ".join(str(body.get("question", "")).split())[:1000]
             _exclude(orch.parent, ".orch/PLANNER_TIP*")   # the tip file is never committed
-            tip_id = planner_tip_working(orch, question)   # the old tip (and its send button) is gone at once
+            tip_id = planner_tip_working(orch, question, running_task(orch))   # the old tip (and its send button) is gone at once
             # In an environment variable, so the question cannot be read as a command-line option.
             ask_planner(orch, ORCH_TIP_QUESTION=question, ORCH_TIP_ID=tip_id)
             return self._send(200, {"ok": True, "planner_tip": planner_tip_state(orch)})
@@ -9634,7 +9635,7 @@ $("#plan").addEventListener("click", e => {
 });
 // ---------------------------------------------------------------- 📝 tips to the worker
 $("#tipb").onclick = () => { if (!state) return;
-  openG("tip", "📝 Tip og besked til workeren", `<div class="ptipbox"><input id="ptipq" maxlength="1000" placeholder="Valgfrit spørgsmål til planlæggeren (ellers får du det vigtigste tip)"><button class="gbtn" id="ptipask">💡 Bed planlæggeren om et tip</button><div class="gnote">Er tippet til workeren, bliver det sendt til den med det samme.</div><div id="ptip"></div></div><textarea id="tipt" maxlength="1500" placeholder="Fx: Brug den eksisterende Gem-Log i stedet for at skrive en ny"></textarea>` +
+  openG("tip", "📝 Tip og besked til workeren", `<div class="ptipbox"><input id="ptipq" maxlength="1000"><button class="gbtn" id="ptipask"></button><div class="gnote" id="ptipn"></div><div id="ptip"></div></div><textarea id="tipt" maxlength="1500" placeholder="Fx: Brug den eksisterende Gem-Log i stedet for at skrive en ny"></textarea>` +
     `<div class="gnote">Workeren får beskeden i sit næste modelkald (mens den arbejder) og i alle senere forsøg på opgaven. ` +
     `Din besked går forud for opgaven. Følger workeren den ikke, får du det at vide. ` +
     `Kører der ingen opgave, får den næste opgave beskeden.</div><button class="pri gbtn" id="tips">Send til workeren</button><div id="tipl"></div>`);
@@ -9643,8 +9644,9 @@ $("#tipb").onclick = () => { if (!state) return;
   $("#ptipask").onclick = async () => {
     $("#ptipask").disabled = true;
     // Hide the previous tip right away, so it can never be sent by mistake while the new one is on its way.
-    if (state) { state.planner_tip = {status: "working", planner: (state.run && state.run.planner) || ""}; ptipRender(state); }
-    try { const r = await post("/api/planner_tip", {question: $("#ptipq").value.trim()}); state.planner_tip = r.planner_tip; ptipRender(state); toast("💡 Planlæggeren arbejder på et tip og sender det selv til workeren"); }
+    const chk = ptipTask(state);
+    if (state) { state.planner_tip = {status: "working", check: chk, planner: (state.run && state.run.planner) || ""}; ptipRender(state); }
+    try { const r = await post("/api/planner_tip", {question: $("#ptipq").value.trim()}); state.planner_tip = r.planner_tip; ptipRender(state); toast(chk ? "💡 Planlæggeren ser på workeren og sender kun et tip, hvis der er brug for det" : "💡 Planlæggeren arbejder på et tip og sender det selv til workeren"); }
     catch (e) { toast("Fejl: " + e.message); }
     $("#ptipask").disabled = false;
   };
@@ -9668,15 +9670,21 @@ function tipList(s){
     try { const r = await post("/api/tip", {remove: b.dataset.rm}); state.tips = r.tips; tipList(state); } catch (err) { toast("Fejl: " + err.message); } });
 }
 // The planner's tip (PLANNER_TIP.json), shown in the tip sheet while it works and after it answers.
+const ptipTask = s => { const t = s && s.running && curTask(s); return t && t.started ? t.id : null; };   // the task the worker is on now
+const PTIP_VERDICT = {on_track: "✅ På rette kurs", looping: "🔁 Kører i ring", off_course: "↪ På vildspor"};
 function ptipRender(s){
   const e = $("#ptip"); if (!e) return;
-  const t = s.planner_tip;
+  const t = s.planner_tip, on = ptipTask(s), put = (q, k, v) => { const x = $(q); if (x && x[k] !== v) x[k] = v; };
+  put("#ptipask", "textContent", on ? "💡 Bed planlæggeren tjekke workeren" : "💡 Bed planlæggeren om et tip");
+  put("#ptipq", "placeholder", on ? "Valgfrit spørgsmål til planlæggeren" : "Valgfrit spørgsmål til planlæggeren (ellers får du det vigtigste tip)");
+  put("#ptipn", "textContent", on ? "Planlæggeren ser, hvad workeren laver lige nu, og om den kører i ring eller er på vildspor. Er den på rette kurs, får den intet tip. Ellers bliver tippet sendt med det samme."
+    : "Er tippet til workeren, bliver det sendt til den med det samme.");
   if (!t) { e.innerHTML = ""; if ($("#ptipask")) $("#ptipask").hidden = false; return; }
   const who = {claude: "Claude", deepseek: "DeepSeek", local: "Den lokale planlægger", nvidia: "NVIDIA", gemini: "Gemini", opencode: "OpenCode Go"}[t.planner] || "Planlæggeren";
   if ($("#ptipask")) $("#ptipask").hidden = t.status === "working";
   if (t.status === "working") {
     const w = t.waited || 0, slow = w >= 20 ? (t.planner === "local" ? " Den lokale model svarer på én ting ad gangen, så tippet kan stå i kø bag workeren, planlæggeren eller et andet program på pc'en. Det kan tage flere minutter." : w >= 90 ? " Det tager længere tid end normalt." : "") : "";
-    e.innerHTML = `<div class="gnote">⏳ ${esc(who)} arbejder på et tip${w >= 5 ? ` · ventet ${w < 60 ? w + " s" : Math.floor(w / 60) + " min " + w % 60 + " s"}` : " …"}.${slow}</div><button class="gbtn" id="ptipstop">⏹ Stop tippet</button>`;
+    e.innerHTML = `<div class="gnote">⏳ ${esc(who)} ${t.check ? "ser på, hvad workeren laver i " + esc(t.check) : "arbejder på et tip"}${w >= 5 ? ` · ventet ${w < 60 ? w + " s" : Math.floor(w / 60) + " min " + w % 60 + " s"}` : " …"}.${slow}</div><button class="gbtn" id="ptipstop">⏹ Stop tippet</button>`;
     $("#ptipstop").onclick = async () => {
       $("#ptipstop").disabled = true;
       try { const r = await post("/api/planner_tip", {stop: true}); state.planner_tip = r.planner_tip; ptipRender(state); toast(r.planner_tip ? "Tippet nåede at blive færdigt" : "⏹ Tippet er stoppet"); }
@@ -9684,10 +9692,11 @@ function ptipRender(s){
     };
     return;
   }
-  if (t.status === "error") { e.innerHTML = `<div class="gnote">⚠ ${esc(who)} kunne ikke give et tip: ${esc(t.error || "")}</div>`; return; }
+  if (t.status === "error") { e.innerHTML = `<div class="gnote">⚠ ${esc(who)} kunne ikke ${t.check ? "tjekke workeren" : "give et tip"}: ${esc(t.error || "")}</div>`; return; }
   const msg = (t.worker_message || t.tip || "").trim();
-  const head = `<div class="tipr"><span class="tx3"><b>${esc(t.tip || "")}</b><span class="ts">${esc(t.why || "")}</span></span></div>`;
+  const head = (PTIP_VERDICT[t.verdict] ? `<div class="gnote"><b>${PTIP_VERDICT[t.verdict]}</b>${t.check ? " · " + esc(t.check) : ""}${t.at ? " · kl. " + hhmm(t.at) : ""}</div>` : "") + `<div class="tipr"><span class="tx3"><b>${esc(t.tip || "")}</b><span class="ts">${esc(t.why || "")}</span></span></div>`;
   if (t.sent) { e.innerHTML = head + `<div class="ptipmsg"><span class="ptiplbl">${t.delivered ? "✓ Givet til workeren:" : "⏳ Lagt i kø til workeren (se Sendte beskeder nedenfor):"}</span>${esc(msg)}</div>`; return; }
+  if (t.kept === "on_track") { e.innerHTML = head + `<div class="gnote">Workeren har ikke fået et tip, for der er ikke brug for det.</div>`; return; }
   const kept = {no_message: "Tippet er til dig og ikke til workeren, så det er ikke sendt.", other_task: "Workeren gik i gang med en anden opgave imens, så tippet er ikke sendt."}[t.kept];
   e.innerHTML = head + (kept ? `<div class="gnote">${kept}</div>` : "") +
     (msg && msg !== (t.tip || "").trim() ? `<div class="ptipmsg"><span class="ptiplbl">📨 Sendes til workeren:</span>${esc(msg)}</div>` : "") +

@@ -5734,7 +5734,8 @@ def tip_write(st, data):
 
 
 def cmd_tip(st, planner_name, question):
-    """Ask the planner for one concrete tip about the project and how the orchestrator runs.
+    """Ask the planner for one concrete tip about the project and how the orchestrator runs. While a task runs, a tip asked for
+    on the page is a check of the worker instead (worker_check.py): one that is on track gets no message.
     The answer is written to PLANNER_TIP.json; the web page shows it in the tip sheet. A tip asked for on
     the page is also sent to the worker at once, unless it is not about the coding or the task has changed."""
     tip_id = os.environ.get("ORCH_TIP_ID", "")   # from the web page, which has written the file already
@@ -5751,10 +5752,11 @@ def cmd_tip(st, planner_name, question):
     if dropped():
         return
     started = (current().get("started") if tip_id else 0) or time.time()
-    base = {"id": tip_id, "started": started, "planner": planner_name, "question": question}
-    tip_write(st, {**base, "status": "working"})
-    import webview
+    import webview, worker_check
     task = webview.running_task(st.dir) if tip_id else None
+    checked = worker_check.find_task(st.data, task)
+    base = {"id": tip_id, "started": started, "planner": planner_name, "question": question, "check": task if checked else None}
+    tip_write(st, {**base, "status": "working"})
     planner = {"claude": ClaudePlanner, "deepseek": DeepSeekPlanner, "local": LocalPlanner,
                "nvidia": NvidiaPlanner, "gemini": GeminiPlanner, "opencode": OpenCodePlanner}[planner_name]()
     log_path = st.logs / "orchestrator.log"
@@ -5766,18 +5768,32 @@ def cmd_tip(st, planner_name, question):
               "ikke handler om kodningen. Beskeden sendes direkte til workeren, uden at brugeren læser den først, så den "
               "skal passe til den opgave, der er i gang. Foreslå aldrig at svække, springe over eller mocke en test. "
               "Brug ikke firkantede parenteser.")
-    user = (f"{project_context(st, 20000)}\n\n# BRUGERENS SPØRGSMÅL\n"
-            f"{question or '(intet spørgsmål; giv det vigtigste tip nu)'}\n\n"
-            f"# SENESTE LOG\n{tail(log_text, 40, 3000)}")
     try:
-        r = pcall(planner, "tip", system, user, TIP_SCHEMA, effort="medium")
+        if checked:
+            system, schema = worker_check.SYSTEM, worker_check.SCHEMA
+            tips = webview.read_json(st.dir / "TIPS.json")
+            user = worker_check.make_prompt(
+                st.logs, checked, log_text, tips if isinstance(tips, list) else [],
+                work_diff(st, checked["base"], 30000) if checked.get("base") else "",
+                with_ctx(WORKER_RULES) + worker_extra_rules_block(), question, project_context(st, 20000) if question else "")
+        else:
+            schema = TIP_SCHEMA
+            user = (f"{project_context(st, 20000)}\n\n# BRUGERENS SPØRGSMÅL\n"
+                    f"{question or '(intet spørgsmål; giv det vigtigste tip nu)'}\n\n"
+                    f"# SENESTE LOG\n{tail(log_text, 40, 3000)}")
+        r = pcall(planner, "tip", system, user, schema, effort="medium")
         if not isinstance(r, dict):
             raise RuntimeError("planlæggeren gav intet brugbart svar")
         if dropped():
             return
         msg, sent, kept = " ".join(str(r.get("worker_message") or "").split())[:1500], None, ""
+        verdict = worker_check.verdict_of(r) if checked else ""
+        if verdict == "on_track":
+            msg = ""   # also when the planner wrote one all the same
         if tip_id:
-            if not msg:
+            if verdict == "on_track":
+                kept = "on_track"
+            elif not msg:
                 kept = "no_message"
             elif task and webview.running_task(st.dir) != task:
                 kept = "other_task"
@@ -5788,8 +5804,9 @@ def cmd_tip(st, planner_name, question):
                     say(f"⚠ Tippet kunne ikke sendes til workeren: {str(e)[:120]}")
         tip_write(st, {**base, "status": "done", "at": time.time(),
                        "tip": str(r.get("tip", "")), "why": str(r.get("why", "")),
-                       "worker_message": msg, "sent": sent, "kept": kept})
-        say(f"💡 Tip fra {planner_name}{' (sendt til workeren)' if sent else ''}: {str(r.get('tip', ''))[:200]}")
+                       "worker_message": msg, "sent": sent, "kept": kept, "verdict": verdict})
+        what = f"{planner_name} har set på workeren: {worker_check.VERDICTS[verdict]}" if verdict else f"Tip fra {planner_name}"
+        say(f"💡 {what}{' (tip sendt til workeren)' if sent else ' (intet tip sendt)' if verdict else ''}: {str(r.get('tip', ''))[:200]}")
     except Exception as e:
         if dropped():
             return

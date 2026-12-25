@@ -78,7 +78,7 @@ class PlannerTipWorking(unittest.TestCase):
         def answer(*a, **k):
             during()
             return {"tip": "nyt tip", "why": "w", "worker_message": message}
-        st = SimpleNamespace(dir=self.dir, logs=self.dir)
+        st = SimpleNamespace(dir=self.dir, logs=self.dir, data={"milestones": []})
         with mock.patch.multiple(orchestrator, DeepSeekPlanner=mock.Mock(), pcall=mock.Mock(side_effect=answer), say=mock.Mock(),
                                  project_context=mock.Mock(return_value="")), mock.patch.dict(os.environ, {"ORCH_TIP_ID": tip_id}):
             orchestrator.cmd_tip(st, "deepseek", "")

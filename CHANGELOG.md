@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **The planner checks the worker before it sends a tip.** While a task runs, the button under 📝 Tip is now "Bed planlæggeren tjekke workeren".
+  The planner sees the worker's newest steps and thoughts, the changes so far and the last test, and decides: on track, going round in
+  circles, or on a wrong way. A worker on track gets no tip; else the tip is sent at once, as before. The sheet shows the verdict and
+  why. When no task runs, the button gives a tip about the project as before. Tried with Claude Opus on five real situations: the two
+  where the guard had stepped in got a tip, the three others did not.
 - **The web page starts again by itself.** If it closes, Windows starts it again within a minute, and it no longer ends with the program it was
   started from. Run `autostart.ps1` once to turn it on. `web --stop` still keeps it down, and the new `web --restart` restarts it without touching the
   projects that run.
