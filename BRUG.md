@@ -275,6 +275,12 @@ skal bruge, og workeren venter, til den er færdig. I skyen tager det under et m
 Kontakten øverst på fanen **👾 Crew** slår spejderen til og fra for det projekt, du ser. Den gemmes med det samme og gælder fra næste
 opgave. Den findes også under ⚙. Spejderen bruges kun, når workeren er dsh.
 
+### 🤝 Workerens egne subagenter (fanen 👾 Crew)
+
+Mens workeren arbejder, kan den selv sende hjælpere ud, som læser og søger for den: højst 3 ad gangen i skyen og én ad gangen med en
+lokal model. Kontakten ved siden af spejderens slår dem til og fra for det projekt, du ser, fra næste opgave. Slået fra får workeren
+slet ikke værktøjet og læser selv. Den findes også under ⚙ (`ORCH_SUBAGENTS`). De to kontakter er uafhængige af hinanden.
+
 ### Fælles webside, der altid kører
 
 Websiden kører i baggrunden (`pythonw.exe`, intet vindue) og viser alle projekter, også når intet projekt kører. Den startes automatisk, når du logger ind i Windows, via genvejen "Orchestrator webside" i Startup-mappen. Kører en `run` allerede siden, venter den fælles webside og overtager, når kørslen slutter.

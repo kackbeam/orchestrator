@@ -1,6 +1,6 @@
 """dsh's subagents in the live proxy: known by their first message, named in the live file and the log, and never
 mixed with the worker's own model calls. Also the overlay and the prompt that let the worker use them."""
-import json, sys, threading, unittest
+import json, os, subprocess, sys, threading, unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -243,6 +243,34 @@ class Setup(unittest.TestCase):
         for i in ("tool-workflow", "tool-subagent-fork", "mcp-browser", "tool-goal", "tool-skill"):
             self.assertIn(f"\n- id: {i}\n  disabled: true\n", text)
         self.assertNotIn("- id: tool-subagent\n", text)   # the prompt tells the worker to use it
+
+    def test_turned_off_the_tools_and_the_rule_are_gone(self):
+        with mock.patch.dict(os.environ, {"ORCH_SUBAGENTS": "0"}), mock.patch.object(o, "WORKER", "dsh"):
+            text = o.tools_off_patch()
+            self.assertEqual(o.subagent_txt({"id": "M1.T1", "base": "abc"}, True), "")
+        for i in ("tool-subagent", "tool-subagent-control", "tool-goal"):
+            self.assertIn(f"\n- id: {i}\n  disabled: true\n", text)
+        self.assertNotIn('"subagent"', o.BIG_FILE_TXT)   # this rule stays when they are off
+
+    def test_the_switch(self):
+        def ask(settings, run=None):
+            (Path(d) / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
+            return webview.helper_on(Path(d), run or {}, "subagents", "ORCH_SUBAGENTS")
+        with TemporaryDirectory() as d, mock.patch.dict(os.environ):
+            os.environ.pop("ORCH_SUBAGENTS", None)
+            self.assertEqual([ask(s) for s in ({}, {"subagents": "1"}, {"subagents": "0"}, {"scout": "0"})], [True, True, False, True])
+            self.assertIsNone(ask({"worker": "claude"}))
+            self.assertIsNone(ask({}, {"worker": "hermes"}))
+
+    def test_the_setting_reaches_the_run(self):
+        self.assertEqual(webview.clean_settings({"subagents": "0"}), ({"subagents": "0"}, None))
+        with TemporaryDirectory() as d:
+            (Path(d) / ".orch").mkdir()
+            (Path(d) / ".orch/settings.json").write_text('{"subagents": "0"}', encoding="utf-8")
+            code = "import sys; sys.argv = ['orchestrator.py', 'run', sys.argv[1]]; import orchestrator as o; print(o.subagents_on(), o.scout.on())"
+            env = {k: v for k, v in os.environ.items() if k not in ("ORCH_SUBAGENTS", "ORCH_SCOUT")} | {"ORCH_CHILD": "1"}
+            out = subprocess.run([sys.executable, "-c", code, d], cwd=Path(o.__file__).parent, env=env, capture_output=True, text=True)
+            self.assertEqual(out.stdout.strip().splitlines()[-1:], ["False True"], out.stderr[-500:])
 
     def test_log_line_shows_what_it_is_for(self):
         self.assertEqual(o._args_summary({"prompt": "lang " * 200, "description": "Find X"}), "Find X")

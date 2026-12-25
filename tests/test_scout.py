@@ -194,7 +194,7 @@ class Switch(unittest.TestCase):
     def ask(self, settings, run=None):
         with TemporaryDirectory() as d:
             (Path(d) / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
-            return webview.scout_on(Path(d), run or {})
+            return webview.helper_on(Path(d), run or {}, "scout", "ORCH_SCOUT")
 
     def test_what_it_shows(self):
         with mock.patch.dict(os.environ):

@@ -34,7 +34,7 @@ SETTINGS_ENV = {
     "claude_model": "ORCH_CLAUDE_MODEL", "claude_escalate": "ORCH_CLAUDE_ESCALATE_AFTER",
     "claude_worker_model": "ORCH_CLAUDE_WORKER_MODEL",
     "cloud_max": "ORCH_CLOUD_MAX", "review_milestone": "ORCH_REVIEW_MILESTONE",
-    "review_tests": "ORCH_REVIEW_TESTS", "review_reports": "ORCH_REVIEW_REPORTS", "craft_anything": "ORCH_CRAFT_ANYTHING", "scout": "ORCH_SCOUT", "worker_timeout_min": "ORCH_WORKER_TIMEOUT_MIN",
+    "review_tests": "ORCH_REVIEW_TESTS", "review_reports": "ORCH_REVIEW_REPORTS", "craft_anything": "ORCH_CRAFT_ANYTHING", "scout": "ORCH_SCOUT", "subagents": "ORCH_SUBAGENTS", "worker_timeout_min": "ORCH_WORKER_TIMEOUT_MIN",
     "notify_hours": "ORCH_NOTIFY_HOURS", "vision_model": "ORCH_VISION_MODEL",
     "test_reviewer": "ORCH_TEST_REVIEWER", "test_review_nvidia_model": "ORCH_TEST_REVIEW_NVIDIA_MODEL",
     "test_review_gemini_model": "ORCH_TEST_REVIEW_GEMINI_MODEL", "test_review_opencode_model": "ORCH_TEST_REVIEW_OPENCODE_MODEL",
@@ -4172,9 +4172,14 @@ BESKEDER UNDERVEJS: brugeren kan skrive til dig, mens du arbejder. En ægte besk
 """
 
 
+def subagents_on():
+    """May the worker send out subagents? The switch on the Crew tab; the scout has its own (scout.py)."""
+    return os.environ.get("ORCH_SUBAGENTS", "1") != "0"
+
+
 def subagent_txt(task, cloud):
     """How the worker may use dsh's subagents. Not in a model test (no base): the prompts there must stay the same."""
-    if WORKER != "dsh" or not task.get("base"):
+    if WORKER != "dsh" or not task.get("base") or not subagents_on():
         return ""
     return SUBAGENT_TXT.replace("{files}", str(SUBAGENT_FILES)).replace("{limit}", f"Højst {SUBAGENTS_CLOUD} ad gangen." if cloud
                                 else "Kun én ad gangen: I deler det samme grafikkort.")
@@ -4234,11 +4239,13 @@ def subagent_patch(cloud):
 # Parts of dsh the worker does without: their tools were as good as never used, but their descriptions went with every
 # model call (about 3,200 tokens). dsh ignores an id the profile does not have.
 DSH_OFF = ("tool-workflow", "tool-subagent-fork", "mcp-browser", "tool-goal", "tool-skill")
+SUBAGENT_TOOLS = ("tool-subagent", "tool-subagent-control")   # subagent, and wait_agent, list_agents and send_message
 
 
 def tools_off_patch():
-    """dsh --patch entries that switch DSH_OFF off for the worker only; the user's own profile is not changed."""
-    return "".join(f"\n- id: {i}\n  disabled: true\n" for i in DSH_OFF)
+    """dsh --patch entries that switch DSH_OFF off for the worker only; the user's own profile is not changed.
+    With the subagents turned off their tools go too: a rule in the prompt alone would not be followed."""
+    return "".join(f"\n- id: {i}\n  disabled: true\n" for i in DSH_OFF + (() if subagents_on() else SUBAGENT_TOOLS))
 
 
 def craft_on():
@@ -4362,7 +4369,7 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
     if WORKER == "dsh" and task.get("base"):   # not in a model test: the prompts there must stay the same
         prompt += TIP_LIVE_TXT.replace("{code}", TIP_CODE)
     helper_txt = subagent_txt(task, WORKER == "dsh" and is_cloud(task))
-    prompt += helper_txt + (BIG_FILE_TXT if helper_txt else "")
+    prompt += helper_txt + (BIG_FILE_TXT if WORKER == "dsh" and task.get("base") else "")
     # the learned rules belong to the model, so they go in once it is chosen
     prompt += worker_lessons_block(CLOUD_MODEL if WORKER == "dsh" and is_cloud(task) else worker_model_name(), task)
     log(".prompt.txt").write_text(prompt, encoding="utf-8")

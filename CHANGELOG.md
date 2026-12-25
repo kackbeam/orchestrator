@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The worker's own subagents have a switch.** **🤝 Workerens egne subagenter** on the 👾 Crew tab, next to the scout's, turns on or off the helpers the worker
+  sends out itself; it is also under ⚙ (`ORCH_SUBAGENTS`). Off, the worker does not get the tools at all. Only with the dsh worker, from the next task.
 - **The scout has a switch, and it answers in time on a local model.** **🧩 Spejder før store opgaver** on the 👾 Crew tab turns the helper before a big task on or
   off; it is also under ⚙. A local model takes over a minute per call, so the scout was stopped after 6 minutes with nothing to show, and the worker had waited
   in vain. Now it is told to answer after 2½ minutes with what it has found, and it has 10 minutes to finish. In the cloud it still takes about a minute.
