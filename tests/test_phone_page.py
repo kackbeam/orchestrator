@@ -36,6 +36,7 @@ class PhonePage(unittest.TestCase):
     def test_the_phone_says_stop_and_the_computer_says_pause(self):
         self.assertIn('PH ? "⏹ Stop" : "⏸ Pause"', PAGE)
         self.assertIn('id="pause">⏸ Pause<', PAGE)
+        self.assertIn('data-a="pause">${PH ? "⏹ Stop" : "⏸ Pause"}</button>', PAGE)   # the project picker
         self.assertIn(".ph #fbtn button.armed{word-spacing:normal}", CSS)   # "Tryk igen for at stoppe" must not get a line per word
 
 

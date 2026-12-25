@@ -379,7 +379,7 @@ På telefonen har siden sit eget dashboard: fanerne ligger i bunden (Hjem, Plan,
   laver en programfil om til et analyseprojekt (se [Reverse engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering-da)).
   Samme ark åbnes fra kortet **🔬 Reverse engineering** øverst på Orchestrator-fanen.
 - **▶ Start:** når det viste projekt er stoppet, bliver **⏸ Pause** nederst på siden til **▶ Start**.
-  På telefonen står knapperne i Hjem, og Pause hedder **⏹ Stop**; den åbner samme menu.
+  På telefonen står knapperne i Hjem, og Pause hedder **⏹ Stop**, også i projektvælgeren; den gør det samme.
 - **⛔ Nødstop:** stopper kørslen med det samme (tryk to gange), uden at gøre den aktuelle
   opgave færdig. Det andet tryk skal komme 1–5 sek. efter det første, og knappen bliver rød,
   mens den venter på det. **⏸ Pause** gør opgaven færdig først. Websiden tjekker, at processen

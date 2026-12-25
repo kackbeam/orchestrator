@@ -6,7 +6,7 @@
   three gauges (the worker's and the planner's context, and VRAM), the milestone, the crew at work, the buttons and the newest events. The tabs are at the bottom,
   within reach of the thumb: Hjem, Plan, Arbejde (Log, Live and To-do), 👾 Crew and Mere (models, Reviews, Orchestrator, system and settings).
   The phone's back button goes one step back instead of leaving the page, and a tap on a gauge tells what it shows. Pause is
-  called **⏹ Stop** there. The computer's page is unchanged.
+  called **⏹ Stop** there, also in the project picker. The computer's page is unchanged.
 - **See the picture behind a 👁 line in the log.** Tap a line such as "billede … beskrevet af qwen2.5vl:7b" to see the picture, what the worker
   asked and what the vision model answered. A copy of what the model saw is kept (the newest 200 per project), so it is right even when the
   file is overwritten later. A video shows the frames the model got. Older picture lines show the file as it is now, without question and answer.

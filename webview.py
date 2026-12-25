@@ -6022,7 +6022,7 @@ async function pjLoad(){
   if (!$("#pj").classList.contains("show")) return;
   $("#pjl").innerHTML = pjData.projects.map(p => {
     const [ic, tx, cls] = PJS[p.status] || PJS.stop;
-    const st = p.pause ? "⏸ pause efter opgaven" : tx;
+    const st = p.pause ? (PH ? "⏹ stop" : "⏸ pause") + " efter opgaven" : tx;
     const btns = [];
     // Changed outside the orchestrator since the last run: only "Review og vis" can be pressed until the plan is reviewed
     const o = p.outside, lock = !!o && o.status !== "done", off = lock ? ` disabled title="Projektet er ændret uden om orkestratoren. Tryk Review og vis først"` : "";
@@ -6034,8 +6034,8 @@ async function pjLoad(){
     if (p.line > 1) btns.push(`<button data-a="lineup" title="Tidligere i køen">⬆</button>`);
     if (p.line) btns.push(`<button data-a="linerm">✕ Ud af køen</button>`);
     if (p.queued) btns.push(`<button data-a="uncue">✕ Fortryd kø</button>`);
-    if (p.status !== "stop") btns.push(p.pause ? `<button data-a="unpause">▶ Fortryd pause</button>`
-                                               : `<button class="pz" data-a="pause">⏸ Pause</button>`);
+    if (p.status !== "stop") btns.push(p.pause ? `<button data-a="unpause">▶ Fortryd ${PH ? "stop" : "pause"}</button>`
+                                               : `<button class="pz" data-a="pause">${PH ? "⏹ Stop" : "⏸ Pause"}</button>`);
     if (p.status === "stop" && !p.queued && !p.line) btns.push(`<button class="rm" data-a="remove" title="Fjern projektet fra listen, eller slet det">🗑 Slet</button>`);
     return `<div class="pjr${p.current ? " cur" : ""}" data-id="${p.id}" data-name="${esc(p.name)}">
       <div class="t"><span class="n">${esc(p.name)}</span><span class="pill ${cls}">${ic} ${st}</span></div>
