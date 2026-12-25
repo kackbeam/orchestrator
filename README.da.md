@@ -129,7 +129,7 @@ hvor du slap.
 | 📱 **Webside til telefonen** | Log, live-visning af modellen, plan, svar på spørgsmål, pause og indstillinger. Stryg til siden på telefonen for at skifte fane (til venstre = næste, til højre = forrige). Vigtige beskeder (fejl, budget, at modellen går i ring, lange opgaver) vises stort i bunden i 12 timer; tryk for at skjule. |
 | 👾 **Crew** | Tre figurer – BitCruncher, J-Rod og Boo – spiller workerens subagenter, i bunden, øverst på siden mens den arbejder, og i loggen (figurens navn på hver række, og `agent · <navn>` på den første og sidste). En ledig vælges tilfældigt, og hver har sine egne tal (løste opgaver, tokens og hvor mange gange den har været på arbejde) på tværs af alle projekter, stiger i level med en titel og optjener badges; fanen **👾 Crew** viser hver profil, også hvor mange gange figuren har været på arbejde. Kun for sjov: intet ændrer, hvad en subagent gør, eller hvad den får at vide. |
 | 🔔 **Push-beskeder** | Besked via ntfy, når den stopper, spørger om noget eller sidder fast. |
-| 🗂️ **Flere projekter** | Én fælles webside til alle projekter. Start og pause fra telefonen. |
+| 🗂️ **Flere projekter** | Én fælles webside til alle projekter. Start og pause fra telefonen. Siden starter igen af sig selv, hvis den lukkes. |
 | 🔍 **Review og vis** | Er et projekt ændret uden om orkestratoren siden sidste kørsel (commits eller filer), er **Vis** og **Start** låst i projektlisten. »Review og vis« lader planlæggeren sammenligne de åbne opgaver og milepælene med ændringerne, og derefter kan projektet startes. Du kan give rettelserne videre til workeren med ét tryk; planen selv ændres ikke. |
 | 🌉 **Test-bro** | Workeren kører i en sandkasse, men kan få opgavens egen test kørt uden for den, fx til browsertests. |
 | 👁️ **Billedværktøj** | Workeren kan få et screenshot eller en video beskrevet af en model i Ollama, valgt på Orchestrator-fanen (Qwen4 35B som standard, eller den mindre Qwen 2.5 VL 7B); en video sendes som 8 enkeltbilleder. |
@@ -266,7 +266,7 @@ python orchestrator.py svar   <projekt> <tekst>
 python orchestrator.py ønske <projekt> <tekst>
 python orchestrator.py tip    <projekt> [--planner deepseek|nvidia|gemini|opencode|claude|local]
 python orchestrator.py live   <projekt>
-python orchestrator.py web    [<projekt>] [--port N] [--wait] [--stop]
+python orchestrator.py web    [<projekt>] [--port N] [--wait] [--stop] [--restart]
 python orchestrator.py notify
 
 python bench.py planner --kind deepseek|claude|nvidia|gemini|opencode|local [--model M] [--cases quick|full]
@@ -283,14 +283,15 @@ python bench.py worker  --kind cloud|nvidia|gemini|opencode|local [--model M] [-
 | `ønske` | Ønsk en ny funktion; planlæggeren tager den med i næste milepæl. Uden tekst vises listen over ønsker. |
 | `tip` | Beder planlæggeren om ét tip til projektet; svaret vises i **📝 Tip**-vinduet på websiden. |
 | `live` | Viser modellens tekst og tænkning i terminalen, mens den skriver. |
-| `web` | Starter websiden. Uden projekt: den fælles side for alle projekter. |
+| `web` | Starter websiden. Uden projekt: den fælles side for alle projekter. Den starter igen af sig selv, hvis den lukkes; `--stop` holder den stoppet, til du selv starter den, og `--restart` starter den igen uden at røre projekterne, der kører. |
 | `notify` | Opsætter og tester push-beskeder. |
 | `bench.py` | Modeltest af en planlægger- eller worker-model; resultaterne vises under ⚙ på websiden. |
 
 ## Websiden
 
 `run` starter selv en webside på port 8765. Der er også en fælles side, der kører altid og
-viser alle projekter.
+viser alle projekter; den starter igen inden for et minut, hvis den lukkes (`autostart.ps1`
+sætter vagten op), og `web --stop` holder den stoppet, til du selv starter den.
 
 - **Modelstatus (top-kortet):** workerens seneste værktøjskald – filen og ± linjer, eller
   kommandoen – med samme mærke og farver som i Live, på tværs af faser, når der er et

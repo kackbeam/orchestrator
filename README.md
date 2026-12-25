@@ -131,7 +131,7 @@ left off.
 | 📱 **Phone web view** | Log, live view of the model, plan, answering questions, pause and settings. Swipe sideways on the phone to switch tab (left = next, right = previous). Important messages (errors, budget, going in circles, long tasks) are shown large in the bottom bar for 12 hours; tap to hide. |
 | 👾 **Crew** | Three characters – BitCruncher, J-Rod and Boo – play the worker's subagents, in the bottom bar, at the top of the page while it works, and in the log (the character's name on every row, and `agent · <name>` on the first and last). A free one is picked at random, and each keeps its own numbers (solved tasks, tokens and how many times it has been at work) across all projects, rises in level with a title and earns badges; the **👾 Crew** tab shows each profile, also how many times it has been at work. Only for fun: nothing changes what a subagent does or is told. |
 | 🔔 **Push notifications** | Notification via ntfy when it stops, asks something or gets stuck. |
-| 🗂️ **Multiple projects** | One shared web page for all projects. Start and pause from the phone. |
+| 🗂️ **Multiple projects** | One shared web page for all projects. Start and pause from the phone. The page starts again by itself if it closes. |
 | 🔍 **Review and show** | If a project was changed outside the orchestrator since its last run (commits or files), **Vis** (show) and **Start** are locked in the project list. "Review og vis" has the planner compare the open tasks and the milestones with those changes, and then the project can be started. You can pass the corrections on to the worker with one tap; the plan itself is not changed. |
 | 🌉 **Test bridge** | The worker runs in a sandbox but can get the task's own test run outside it, e.g. for browser tests. |
 | 👁️ **Image tool** | The worker can get a screenshot or a video described by a model in Ollama, chosen on the Orchestrator tab (Qwen4 35B by default, or the smaller Qwen 2.5 VL 7B); a video is sent as 8 single frames. |
@@ -269,7 +269,7 @@ python orchestrator.py svar   <project> <text>
 python orchestrator.py ønske <project> <text>
 python orchestrator.py tip    <project> [--planner deepseek|nvidia|gemini|opencode|claude|local]
 python orchestrator.py live   <project>
-python orchestrator.py web    [<project>] [--port N] [--wait] [--stop]
+python orchestrator.py web    [<project>] [--port N] [--wait] [--stop] [--restart]
 python orchestrator.py notify
 
 python bench.py planner --kind deepseek|claude|nvidia|gemini|opencode|local [--model M] [--cases quick|full]
@@ -286,14 +286,15 @@ python bench.py worker  --kind cloud|nvidia|gemini|opencode|local [--model M] [-
 | `ønske` ("wish") | Ask for a new feature; the planner takes it into the next milestone. Without text it shows the list of wishes. |
 | `tip` | Asks the planner for one tip about the project; the answer shows in the **📝 Tip** sheet on the web view. |
 | `live` | Shows the model's text and thinking in the terminal as it writes. |
-| `web` | Starts the web view. Without a project: the shared page for all projects. |
+| `web` | Starts the web view. Without a project: the shared page for all projects. It starts again by itself if it closes; `--stop` keeps it stopped until you start it yourself, and `--restart` starts it again without touching the projects that run. |
 | `notify` | Sets up and tests push notifications. |
 | `bench.py` | Model test of a planner or worker model; the results show under ⚙ in the web view. |
 
 ## The web view
 
 `run` starts a web page on port 8765 by itself. There is also a shared page that is always
-running and shows all projects. The interface is in Danish.
+running and shows all projects; if it closes, it starts again within a minute (`autostart.ps1`
+sets up the watchdog), and `web --stop` keeps it stopped until you start it yourself. The interface is in Danish.
 
 - **Model status (top card):** the worker's latest tool call – the file and ± lines, or the
   command – with the same chip and colours as in Live, across phases while there is a tool
