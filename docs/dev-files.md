@@ -13,6 +13,7 @@ What each file does. The rules for working on the project are in `CLAUDE.md`.
 | `project_delete.py` | "🗑 Slet" in the project list: off the list, or the folder to the Recycle Bin. `why_not()` lists folders that are never deleted. |
 | `outside_work.py` | "🔍 Review og vis" in the project list: finds commits and files changed outside the orchestrator since the last run (logs + git reflog) and holds the prompt for the review of the plan. `/api/start` answers 409 until `PROJECT_REVIEW.json` is done for those changes. `python orchestrator.py run` in a terminal is not blocked. |
 | `infopanel.py` | The panels »Lige nu« and »Det store billede« on the computer page: facts from the project's files, plus a text the planner writes only when something has happened (`due()`). Saved in `.orch\INFO.json`. |
+| `image_looks.py` | 👁 lines in the log: keeps a copy of each picture the vision model described, with question and answer, in `.orch/logs/vision` (newest 200). The log line ends with its id (`#1a2b3c4d`, hidden on the page); `/api/look` and `/api/look/image` read it. A line without an id shows the project's file as it is now. |
 | `docfiles.py` | Files behind the Dokumentation tab. Only documentation can be opened. |
 | `reverse.py` | "🔬 Reverse engineering": unpacks a program, picks ILSpy/jadx/Ghidra and sets up the project. |
 | `amiga.py` | Amiga for `reverse.py`: reads files from `.adf` disks and rewrites 68000 programs (hunk files) as ELF for Ghidra, with names on the hardware registers. `prepareAmiga()` in `Query.java` does the Ghidra part. |

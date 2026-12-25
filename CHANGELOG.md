@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **See the picture behind a 👁 line in the log.** Tap a line such as "billede … beskrevet af qwen2.5vl:7b" to see the picture, what the worker
+  asked and what the vision model answered. A copy of what the model saw is kept (the newest 200 per project), so it is right even when the
+  file is overwritten later. A video shows the frames the model got. Older picture lines show the file as it is now, without question and answer.
 - **The planner checks the worker before it sends a tip.** While a task runs, the button under 📝 Tip is now "Bed planlæggeren tjekke workeren".
   The planner sees the worker's newest steps and thoughts, the changes so far and the last test, and decides: on track, going round in
   circles, or on a wrong way. A worker on track gets no tip; else the tip is sent at once, as before. The sheet shows the verdict and

@@ -3374,6 +3374,14 @@ def _route_get(self):
                 return self._send(200, *img) if img else self._send(404, {"error": "findes ikke"})
             d = docfiles.read_doc(self.orch, root, name)
             return self._send(200, d) if d else self._send(404, {"error": "findes ikke"})
+        if u.path in ("/api/look", "/api/look/image"):
+            import image_looks
+            look, name, n = ((q.get(k) or [""])[0] for k in ("id", "path", "n"))
+            if u.path.endswith("image"):
+                img = image_looks.image(self.orch, look, int(n) if re.fullmatch(r"\d{1,3}", n) else 0, name)
+                return self._send(200, *img) if img else self._send(404, {"error": "findes ikke"})
+            d = image_looks.info(self.orch, look, name)
+            return self._send(200, d) if d else self._send(404, {"error": "findes ikke"})
         if u.path == "/api/orch":
             return self._send(200, orch_info(self.orch))
         if u.path == "/api/orch/prompt":
@@ -4818,6 +4826,11 @@ footer #wishb .bd{position:absolute;top:-5px;right:-5px;min-width:17px;height:17
 #wishd .wd .q{color:var(--amber)} #wishd .wdb{display:flex;gap:7px;flex-wrap:wrap;margin-top:11px} #wishd .wdb button{padding:7px 13px;font-size:13.5px}
 .wishr .wb{display:flex;flex-direction:column;gap:5px;flex:none}
 #gbody h4.wh{margin:14px 0 7px}
+.lr.look{cursor:pointer} .lr.look u{text-underline-offset:3px;text-decoration-color:#ffffff40} .lr.look:hover u{text-decoration-color:currentColor}
+.lkp{color:var(--dim);font:12.5px ui-monospace,"Cascadia Mono",Consolas,monospace;word-break:break-all;margin-bottom:9px}
+.lki a{display:block} .lki img{display:block;max-width:100%;max-height:56vh;margin:0 auto;border:1px solid var(--line);border-radius:9px;background:#0c0e11}
+.lki.many{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:7px}
+.lkt{white-space:pre-wrap;word-break:break-word;font-size:14px;line-height:1.5} .lkn{color:var(--dim);font-size:13.5px;margin-top:10px}
 footer #tipb .bd{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;border-radius:9px;background:var(--amber);color:#1b1e24;
   font-size:11px;font-weight:700;line-height:17px;text-align:center;padding:0 3px;box-sizing:border-box}
 footer #pause.set{background:#3d3418;border-color:#6b5720;color:var(--amber)}
@@ -6637,6 +6650,11 @@ function whoTag(k, cb){
   if (!cb) return `<span class="who">${k.tag ? "" : "agent · "}${job}</span>`;
   return `<b class="crn" style="color:${cb.c}">${cb.name}</b>` + (k.tag ? "" : `<span class="who">agent · ${job}</span>`);
 }
+// "billede a\b.png beskrevet af qwen (3 s) #1a2b3c4d": the id is the kept copy; older lines have none.
+function lookOf(t){
+  const m = t.match(/^(billede|video) (.+) (beskrevet af .+?)(?: #([0-9a-f]{8}))?$/);
+  return m && (m[4] || m[1] === "billede") ? {id: m[4] || "", path: m[2], html: `${m[1]} <u>${esc(m[2])}</u> ${esc(m[3])}`} : null;
+}
 function logRow(line){
   line = line.replace(/\r/g, "");
   if (!line.trim()) return `<div class="lr blank"></div>`;
@@ -6657,7 +6675,9 @@ function logRow(line){
   if (k.tag === "venter") txt = waitText(logWait, +(txt.match(/op til (\d+) s/) || [])[1]);
   const pad = !tm && ind > 3 ? ` style="padding-left:${Math.min(ind - 3, 6) * 0.3}em"` : "";
   txt = stripRoot(txt);
-  let html = esc(txt), extra = "";
+  let html = esc(txt), extra = "", attr = "";
+  const lk = k.i === "👁️" && lookOf(txt);
+  if (lk) { html = lk.html; extra = " look"; attr = ` role="button" tabindex="0" title="Se billedet" data-look="${lk.id}" data-path="${encodeURIComponent(lk.path)}"`; }
   if (k.tag && /^(read|edit|write|grep|glob|ls|list|rea)$/i.test(k.tag)) {
     const pm = txt.match(/^[\\\/]?((?:[^\s\\\/]+[\\\/])*)([^\s\\\/]+)$/);
     if (pm) html = `<span class="dir">${escPath(pm[1])}</span><b>${esc(pm[2])}</b>`;
@@ -6671,7 +6691,7 @@ function logRow(line){
   const hm = tm.slice(0, 5), beat = /worker arbejder|mellem modelkald/.test(body), again = hm && hm === logMin;
   if (hm && !beat) logMin = hm;   // a heartbeat row is replaced later, so it must not carry the minute alone
   const cr = k.who ? crewWho[k.who] : null, cb = CREW[cr];   // the subagent's character: its name on every row, its job where it starts and ends
-  return `<div class="lr ${k.c}${extra}${tm ? "" : " cont"}"><span class="tm${again ? " rep" : ""}">${hm}<i>${tm.slice(5)}</i></span><span class="ic">${cb ? crewIcon(cr) : k.i}</span>` +
+  return `<div class="lr ${k.c}${extra}${tm ? "" : " cont"}"${attr}><span class="tm${again ? " rep" : ""}">${hm}<i>${tm.slice(5)}</i></span><span class="ic">${cb ? crewIcon(cr) : k.i}</span>` +
     `<span class="tx"${pad}>${whoTag(k, cb)}${k.tag ? `<span class="tag ${toolCls(k.tag)}">${esc(k.tag)}</span><span class="tt">${html}</span>` : html}${ctx}</span></div>`;
 }
 // Start-up blocks and review reports are folded into cards; everything else is a row.
@@ -6803,6 +6823,8 @@ $("#log").addEventListener("click", e => { const s = e.target.closest(".tsec>sum
 $("#log").addEventListener("click", e => {   // not while text is being selected
   const r = e.target.closest(".lr.k-tool"); if (r && !String(getSelection())) r.classList.toggle("full");
 });
+$("#log").addEventListener("click", e => { const r = e.target.closest(".lr.look"); if (r && !String(getSelection())) lookOpen(r.dataset.look, decodeURIComponent(r.dataset.path)); });
+$("#log").addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches(".lr.look")) { e.preventDefault(); e.target.click(); } });
 $("#lsb").onclick = () => {
   const bar = $("#logbar"), on = !bar.classList.toggle("srch");
   if (on) { $("#lq").value = ""; logSearch(); logCount(); } else { $("#lq").focus(); $("#logn").textContent = ""; }
@@ -9537,6 +9559,24 @@ function closeG(){ $("#gsheet").classList.remove("show"); if (!$("#msheet").clas
   if (startPick) { const f = startPick; startPick = null; f(null); } }   // closed without a choice
 $("#gclose").onclick = closeG;
 { const r = sessionStorage.getItem("orchReview"); sessionStorage.removeItem("orchReview"); if (r) reviewOpen(...JSON.parse(r)); }   // "Review og vis" switched to this project
+// ---------------------------------------------------------------- 👁 a picture the vision model described
+function lookHtml(d, id, path){
+  const q = id && d.kept ? "id=" + id : "path=" + encodeURIComponent(path);
+  const pics = Array.from({length: d.count}, (_, i) => { const u = `/api/look/image?${q}&n=${i}`; return `<a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Billede ${i + 1}"></a>`; }).join("");
+  return `<div class="lkp">${esc(d.path || path)}</div><div class="lki${d.count > 1 ? " many" : ""}">${pics}</div>` +
+    (d.kept ? (d.question ? `<h4 class="wh">Workeren spurgte</h4><div class="lkt">${esc(d.question)}</div>` : "") +
+        `<h4 class="wh">${esc(d.model || "Billedmodellen")} svarede</h4><div class="lkt">${esc(d.answer || "(tomt svar)")}</div>`
+      : `<div class="lkn">Det er filen, som den ser ud nu (ændret kl. ${hhmm(d.at)}). Linjen er fra før, siden begyndte at gemme det, billedmodellen så.</div>`);
+}
+async function lookOpen(id, path){
+  openG("look", "👁 Billede til workeren", `<div class="lkn">Henter …</div>`);
+  let html;
+  try {
+    const r = await fetch(`/api/look?id=${id}&path=${encodeURIComponent(path)}`, {cache: "no-store"});
+    html = r.ok ? lookHtml(await r.json(), id, path) : r.status === 404 ? `<div class="lkp">${esc(path)}</div><div class="lkn">Billedet findes ikke mere.</div>` : `<div class="lkn">Fejl: ${r.status}</div>`;
+  } catch (e) { html = `<div class="lkn">Fejl: ${esc(e.message)}</div>`; }
+  if (gKind === "look") { $("#gbody").innerHTML = html; $("#gbody").scrollTop = 0; }
+}
 // ---------------------------------------------------------------- ⏸ stop menu
 function stopMenu(s, refresh){
   const sp = s.stop || {}, cur = s.pause_pending ? "task" : sp.mode || "";

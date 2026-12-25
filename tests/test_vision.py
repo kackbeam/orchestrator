@@ -25,7 +25,7 @@ class Vision(unittest.TestCase):
         self.image = Path(d.name) / "shot.png"
         self.image.write_bytes(b"png")
 
-    def ask(self, path, loaded=(), strata=False, released=True, choice="qwen4-35b-64k"):
+    def ask(self, path, loaded=(), strata=False, released=True, choice="qwen4-35b-64k", said=None):
         sent = []
 
         def urlopen(req, timeout=0):
@@ -34,7 +34,7 @@ class Vision(unittest.TestCase):
             sent.append(json.loads(req.data))
             return io.BytesIO(json.dumps({"message": {"content": "a picture"}}).encode())
 
-        with mock.patch.object(o.urllib.request, "urlopen", urlopen), mock.patch.object(o, "say"), \
+        with mock.patch.object(o.urllib.request, "urlopen", urlopen), mock.patch.object(o, "say", (said if said is not None else []).append), \
              mock.patch.object(o, "vision_choice", return_value=choice), \
              mock.patch.object(o.strata_server, "loaded", return_value=strata), \
              mock.patch.object(o.strata_server, "status", return_value={}), \
@@ -73,6 +73,18 @@ class Vision(unittest.TestCase):
             orch_common.set_vision_choice("qwen2.5vl:7b")
             self.assertEqual(orch_common.vision_choice(), "qwen2.5vl:7b")
             self.assertRaises(ValueError, orch_common.set_vision_choice, "noget-andet")
+
+    def test_the_log_line_names_the_kept_copy(self):
+        self.image.write_bytes(b"as the model saw it")
+        said = []
+        with mock.patch.object(o.image_looks.uuid, "uuid4", return_value=mock.Mock(hex="1a2b3c4d" + "0" * 24)):
+            (ok, _), _, _ = self.ask(self.image, said=said)
+        self.assertTrue(ok)
+        self.assertRegex(said[-1], r"billede shot\.png beskrevet af qwen4-35b-64k \(\d+ s\) #1a2b3c4d$")
+        self.image.unlink()
+        orch = self.st.proj / ".orch"
+        self.assertEqual(o.image_looks.image(orch, "1a2b3c4d"), (b"as the model saw it", "image/png"))
+        self.assertEqual(o.image_looks.info(orch, "1a2b3c4d")["answer"], "a picture")
 
     @unittest.skipUnless(cv2, "OpenCV mangler")
     def test_a_video_is_sent_as_frames_in_order(self):
