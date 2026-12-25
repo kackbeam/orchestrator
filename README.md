@@ -384,6 +384,7 @@ On a phone the page has a dashboard of its own: the tabs sit at the bottom (Hjem
   turns a program file into an analysis project (see [Reverse Engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering)).
   The same sheet opens from the **🔬 Reverse engineering** card at the top of the Orchestrator tab.
 - **▶ Start:** when the project shown is stopped, **⏸ Pause** at the bottom becomes **▶ Start**.
+  On the phone the buttons are in Hjem, and Pause is called **⏹ Stop**; it opens the same menu.
 - **⛔ Nødstop** (emergency stop): stops the run at once (tap twice) without finishing the
   current task. The second tap must come 1–5 seconds after the first, and the button turns
   red while it waits for it. **⏸ Pause** finishes the task first. The web page checks that the

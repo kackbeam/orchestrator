@@ -5396,7 +5396,7 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 .ph #note{width:100%} .ph #note[hidden]{display:none}
 .ph #fbtn{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;max-width:none}
 .ph #fbtn button{margin:0;min-height:52px;padding:6px 4px;border-radius:14px;font-size:13.5px;line-height:1.3;white-space:normal;word-spacing:100vw}   /* the icon always stands over the word */
-.ph #fbtn button.long{word-spacing:normal} .ph #fbtn .wl{display:inline}
+.ph #fbtn button.long,.ph #fbtn button.armed{word-spacing:normal} .ph #fbtn .wl{display:inline}
 .ph #fbtn button{position:relative} .ph #fbtn .bd{position:absolute;top:-5px;right:-3px;min-width:19px;height:19px;padding:0 4px;border-radius:10px;background:#e7c84a;color:#1b1e24;font:700 12px/19px system-ui,sans-serif;text-align:center}
 .ph #fbtn #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .ph #fbtn:has(#kill[style*="none"]){grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -7308,13 +7308,13 @@ function render(s){
   renderXP(s); renderFoot(s);
   setStat();
   if (pane === "set") renderNote();
-  const pb = $("#pause"), sp = s.stop || {};
+  const pb = $("#pause"), sp = s.stop || {}, si = PH ? "⏹" : "⏸";   // the phone calls it Stop
   $("#kill").style.display = s.running ? "" : "none";
   const canStart = !s.running && !!s.pid;
   if (s.running) startClicked = 0;
   const starting = canStart && Date.now() - startClicked < 45000;
-  pb.textContent = starting ? "⏳ Starter …" : canStart ? "▶ Start" : s.pause_pending ? "⏸ efter opgaven" : sp.mode === "milestone" ? "⏸ efter milepælen"
-    : sp.mode === "time" ? "⏸ kl. " + (sp.at || "?") : "⏸ Pause";
+  pb.textContent = starting ? "⏳ Starter …" : canStart ? "▶ Start" : s.pause_pending ? si + " efter opgaven" : sp.mode === "milestone" ? si + " efter milepælen"
+    : sp.mode === "time" ? si + " kl. " + (sp.at || "?") : PH ? "⏹ Stop" : "⏸ Pause";
   pb.classList.toggle("set", !canStart && !!(s.pause_pending || sp.mode));
   pb.classList.toggle("go", canStart);
   pb.dataset.start = canStart ? "1" : "";
@@ -10125,7 +10125,7 @@ function phStart(){
   home.append($("#hnow"));
   const ms = el(`<button type="button" class="phc" id="phms"><div class="t" id="phmt"></div><div id="phmr"></div></button>`, home);
   $("#phmt").after($("#xp"));
-  home.append($("#crew"), $("#note"), $("#fbtn"), $("#rep"));
+  $("#pause").textContent = "⏹ Stop"; home.append($("#crew"), $("#note"), $("#fbtn"), $("#rep"));
   el(`<div class="phc" id="phlog" hidden><h3>Seneste nyt<button type="button">Hele loggen ›</button></h3><div id="phlogl"></div></div>`, home);
   $("#wake").style.display = "none"; $("header .row").append(el(`<span id="phst"></span>`, home));
   main.before(el(`<div id="phbar" hidden></div>`, home));

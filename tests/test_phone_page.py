@@ -33,6 +33,11 @@ class PhonePage(unittest.TestCase):
         shown = re.search(r"([^\n{}]*)\{display:block\} \.ph #ramg", CSS)[1]
         self.assertEqual(re.findall(r"#(\w+)", shown), ["ctxg", "planng", "vramg"])
 
+    def test_the_phone_says_stop_and_the_computer_says_pause(self):
+        self.assertIn('PH ? "⏹ Stop" : "⏸ Pause"', PAGE)
+        self.assertIn('id="pause">⏸ Pause<', PAGE)
+        self.assertIn(".ph #fbtn button.armed{word-spacing:normal}", CSS)   # "Tryk igen for at stoppe" must not get a line per word
+
 
 @unittest.skipUnless(NODE, "node is not installed")
 class PhoneScript(unittest.TestCase):
