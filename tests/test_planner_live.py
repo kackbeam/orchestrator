@@ -71,6 +71,41 @@ class PlannerLiveTest(unittest.TestCase):
             orch.claude_live_line(live, json.dumps({"type": "assistant", "message": {}}))
         self.assertIn('--- skriver ---\n{"a":1}', self.text())
 
+    def minute(self, hidden=True, *lines):
+        """The log line one minute into a call, after these stream lines from Claude."""
+        said = []
+        with mock.patch.object(orch, "say", said.append), mock.patch.object(orch, "PLANNER_LABEL", "planlægning"), \
+                orch.PlannerLive("Claude opus", hidden=hidden) as live:
+            for d in lines:
+                live.add(*d)
+            live.t0 = live.last = live.t0 - 61
+            orch.claude_live_line(live, json.dumps({"type": "system"}))
+        return said
+
+    def earlier(self, day, head, end):
+        self.dir.mkdir(parents=True, exist_ok=True)
+        (self.dir / f"planner-202601{day:02}-120000.live.txt").write_text(f"Live: {head} kl. 12:00:00\n\nsvar\n\n{end}\n", encoding="utf-8")
+
+    def test_silent_claude_is_thinking_not_waiting(self):
+        self.assertEqual(self.minute(), ["  planlægning ... 1 min · tænker · intet skrevet endnu"])
+        self.assertEqual(self.minute(False), ["  planlægning ... 1 min · venter · 0 tokens"])
+        self.assertEqual(self.minute(True, ("skriver", "a")), ["  planlægning ... 1 min · skriver · 1 tokens"])
+
+    def test_the_usual_time_is_the_newest_three_of_the_same_kind(self):
+        mine, end = "planlægning (Claude opus)", "===== slut: 9 tokens på {} min ====="
+        self.earlier(1, mine, end.format("55.0"))   # the fourth newest: too old to count
+        for day, mins in ((2, "15.7"), (3, "27.6"), (4, "20.0")):
+            self.earlier(day, mine, end.format(mins))
+        self.earlier(5, mine, "(afbrudt efter 30.0 min: timeout)")
+        self.earlier(8, mine, "===== slut: 0 tokens på 1.1 min =====")
+        self.earlier(6, "review (Claude opus)", end.format("2.0"))
+        self.earlier(7, "planlægning (Claude sonnet)", end.format("3.0"))
+        self.assertEqual(self.minute(), ["  planlægning ... 1 min · tænker · plejer at tage 16–28 min i alt"])
+
+    def test_one_earlier_call_gives_one_number(self):
+        self.earlier(1, "planlægning (Claude opus)", "===== slut: 9 tokens på 15.7 min =====")
+        self.assertEqual(self.minute(), ["  planlægning ... 1 min · tænker · plejer at tage 16 min i alt"])
+
     def test_run_capped_on_line(self):
         seen = []
 

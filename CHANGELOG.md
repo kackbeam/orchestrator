@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The log no longer says "venter · 0 tokens" while Claude thinks.** Claude does not show its thoughts, so a long planning looked stuck. The line now says
+  "tænker · plejer at tage 16–28 min i alt": how long the newest three finished calls of the same kind took in this project.
 - **The phone has its own dashboard.** It no longer is the computer's page squeezed together. **Hjem** shows it all on one screen: what happens now,
   three gauges (the worker's and the planner's context, and VRAM), the milestone, the crew at work, the buttons and the newest events. The tabs are at the bottom,
   within reach of the thumb: Hjem, Plan, Arbejde (Log, Live and To-do), 👾 Crew and Mere (models, Reviews, Orchestrator, system and settings).

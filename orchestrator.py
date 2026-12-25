@@ -1328,7 +1328,7 @@ def claude_cli_call(system, user, schema, timeout=600, model=None, live=True, on
                + (["--model", model] if model else []) + (["--effort", effort] if effort else []))
         kw = dict(stdin_text=user, cwd=tmp, env=claude_cli_env())
         if live and planner_live_on():   # the last line is the same result object as with plain json
-            with PlannerLive(f"Claude {model or ''}".strip()) as live:
+            with PlannerLive(f"Claude {model or ''}".strip(), hidden=True) as live:
                 rc, out, err = run_capped(cmd + ["--output-format", "stream-json", "--verbose", "--include-partial-messages"],
                                           timeout, on_line=lambda line: claude_live_line(live, line), **kw)
         else:
@@ -2985,8 +2985,9 @@ class PlannerLive:
     page shows the newest one. The header is written before the model is asked, so the page can
     tell that it is waiting for the first word."""
 
-    def __init__(self, model):
-        self.label, self.model = PLANNER_LABEL, model
+    def __init__(self, model, hidden=False):
+        """hidden: the model thinks without showing it (Claude), so silence means that it thinks."""
+        self.label, self.model, self.hidden, self.usual = PLANNER_LABEL, model, hidden, None
         self.phase, self.n, self.t0 = None, 0, time.time()
         self.last = self.t0
 
@@ -3011,9 +3012,32 @@ class PlannerLive:
     def tick(self):
         """A line in the log once a minute."""
         if time.time() - self.last >= 60:
-            say(f"  {self.label} ... {(time.time() - self.t0) / 60:.0f} min · {self.phase or 'venter'} · "
-                f"{self.n:,} tokens".replace(",", "."))
+            if self.hidden and not self.phase:
+                if self.usual is None:
+                    self.usual = self.usual_time()
+                what = "tænker · " + (f"plejer at tage {self.usual} min i alt" if self.usual else "intet skrevet endnu")
+            else:
+                what = f"{self.phase or 'venter'} · {self.n:,} tokens".replace(",", ".")
+            say(f"  {self.label} ... {(time.time() - self.t0) / 60:.0f} min · {what}")
             self.last = time.time()
+
+    def usual_time(self):
+        """How long the newest three finished calls of the same kind took: "16–28", "16", or "" when there are none.
+        A call that streamed nothing (0 tokens) says nothing about the time."""
+        head, mins = f"Live: {self.label} ({self.model}) kl.", []
+        for f in sorted(PLANNER_LIVE_DIR.glob("planner-*.live.txt"), reverse=True):
+            try:
+                with open(f, encoding="utf-8", errors="replace") as h:
+                    if not h.readline().startswith(head):
+                        continue
+                    end = re.search(r"===== slut: [1-9]\d* tokens på ([\d.]+) min =====\s*$", h.read())
+            except OSError:
+                continue
+            if end:
+                mins.append(max(1, round(float(end[1]))))
+            if len(mins) == 3:
+                break
+        return "–".join(str(m) for m in sorted({min(mins), max(mins)})) if mins else ""
 
     def __exit__(self, typ, e, tb):
         mins = (time.time() - self.t0) / 60
