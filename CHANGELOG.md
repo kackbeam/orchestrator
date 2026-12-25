@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A stopped scout no longer stands as "at work".** When the scout before a big task was stopped or failed, its character stayed on the 👾 Crew tab and in the
+  bottom bar as "På arbejde nu: ukendt opgave" until the next task. It now leaves at once. When the page does not know a helper's task, it shows the helper's name.
 - **A deleted wish leaves the list at once.** Under 💡 Ønske, **Slet** and **Prøv igen** now update the list right away on the computer too. Before, the old line
   stayed until you clicked somewhere else.
 - **The worker's own subagents have a switch.** **🤝 Workerens egne subagenter** on the 👾 Crew tab, next to the scout's, turns on or off the helpers the worker

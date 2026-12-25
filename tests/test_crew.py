@@ -55,6 +55,25 @@ class Crew(unittest.TestCase):
             with self.subTest(end=end):
                 self.assertEqual(self.read(sub(1, "startet: A"), end), {})
 
+    def test_a_scout_that_was_stopped_is_gone(self):
+        """It never says "færdig". Boo stood as "På arbejde nu: ukendt opgave" for an hour after it was stopped."""
+        scout = ["[20:06:36]     🧩 subagent spejder/Boo startet: finder stederne", "[20:11:45]     🧩 subagent spejder/Boo ▸ grep: receiver"]
+        self.assertIn("spejder/Boo", self.read(*scout))
+        for end in ("🧩 ingen oversigt (361 s, 105k tokens læst): ikke færdig efter 6 min. Workeren går i gang uden",
+                    "🧩 spejderen fejlede (fejl). Workeren går i gang uden",
+                    "🧩 spejderens oversigt er med i workerens prompt (54 s, 304k tokens læst, 33 linjer)"):
+            with self.subTest(end=end):
+                lines = [*scout, "[20:12:34]     " + end, "[20:12:35]     🧩 subagent spejder: modelkaldet blev afbrudt"]
+                self.assertEqual(self.read(*lines), {})
+                self.assertEqual(self.js(f"({json.dumps([TASK, *lines])}.forEach(crewNote), crewBusy)"), {})
+                self.assertEqual(list(self.read(*lines, "[20:19:45]     🧩 subagent testmap/J-Rod startet: Kortlæg")), ["testmap/J-Rod"])
+
+    def test_the_run_still_says_it_so(self):
+        """The page knows the end of the scout by these words in the log."""
+        source = (ROOT / "orchestrator.py").read_text(encoding="utf-8")
+        for words in ("🧩 ingen oversigt (", "🧩 spejderen fejlede (", "🧩 spejderens oversigt er med i "):
+            self.assertIn(f'say(f"    {words}', source)
+
     def who(self, *lines):
         """The character each name has after every line."""
         return self.js(f"{json.dumps([TASK, *lines])}.map(l => (crewNote(l), {{...crewWho}})).slice(1)")
