@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A deleted wish leaves the list at once.** Under 💡 Ønske, **Slet** and **Prøv igen** now update the list right away on the computer too. Before, the old line
+  stayed until you clicked somewhere else.
 - **The worker's own subagents have a switch.** **🤝 Workerens egne subagenter** on the 👾 Crew tab, next to the scout's, turns on or off the helpers the worker
   sends out itself; it is also under ⚙ (`ORCH_SUBAGENTS`). Off, the worker does not get the tools at all. Only with the dsh worker, from the next task.
 - **The scout has a switch, and it answers in time on a local model.** **🧩 Spejder før store opgaver** on the 👾 Crew tab turns the helper before a big task on or

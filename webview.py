@@ -10063,9 +10063,10 @@ function wishDraft(s){
   };
   $("#wdx").onclick = wishDrop;
 }
-function wishList(s){
+function wishList(s, clicked){
   const e = $("#wishl"); if (!e) return;
-  if (document.activeElement && e.contains(document.activeElement)) return;
+  // The poll must not redraw a button that is being clicked. After the click it has to: on a PC the button keeps the focus.
+  if (!clicked && document.activeElement && e.contains(document.activeElement)) return;
   const lst = (s.wishes || []).slice().reverse(), ord = {waiting: 0, deferred: 1, planned: 2, done: 3};
   lst.sort((a, b) => (ord[a.status] ?? 4) - (ord[b.status] ?? 4));
   const label = x => x.status === "planned" ? [`📋 planlagt i ${esc(x.milestone || "")}`, "plan"]
@@ -10077,7 +10078,7 @@ function wishList(s){
       (can || x.status === "done" ? `<span class="wb">` + (can ? `<button data-we="${esc(x.id)}">Ret</button>` : "") +
         (x.status === "deferred" ? `<button data-wr="${esc(x.id)}">Prøv igen</button>` : "") +
         `<button data-wd="${esc(x.id)}">${x.status === "done" ? "Fjern" : "Slet"}</button></span>` : "") + `</div>`; }).join("") : "";
-  const act = async (body, msg) => { try { const r = await post("/api/wish", body); state.wishes = r.wishes; toast(msg); wishList(state); } catch (err) { toast("Fejl: " + err.message); } };
+  const act = async (body, msg) => { try { const r = await post("/api/wish", body); state.wishes = r.wishes; toast(msg); } catch (err) { toast("Fejl: " + err.message); } wishList(state, true); };
   e.querySelectorAll("[data-wd]").forEach(b => b.onclick = () => act({action: "remove", id: b.dataset.wd}, "Ønsket er fjernet"));
   e.querySelectorAll("[data-wr]").forEach(b => b.onclick = () => act({action: "retry", id: b.dataset.wr}, "💡 Ønsket kommer med igen ved næste planlægning"));
   e.querySelectorAll("[data-we]").forEach(b => b.onclick = () => { const x = (s.wishes || []).find(w => w.id === b.dataset.we); if (!x) return;
