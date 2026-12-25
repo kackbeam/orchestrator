@@ -132,6 +132,7 @@ left off.
 | 👾 **Crew** | Three characters – BitCruncher, J-Rod and Boo – play the worker's subagents, in the bottom bar, at the top of the page while it works, and in the log (the character's name on every row, and `agent · <name>` on the first and last). A free one is picked at random, and each keeps its own numbers (solved tasks, tokens and how many times it has been at work) across all projects, rises in level with a title and earns badges; the **👾 Crew** tab shows each profile, also how many times it has been at work. Only for fun: nothing changes what a subagent does or is told. |
 | 🔔 **Push notifications** | Notification via ntfy when it stops, asks something or gets stuck. |
 | 🗂️ **Multiple projects** | One shared web page for all projects. Start and pause from the phone. The page starts again by itself if it closes. |
+| ➕ **Add a project** | **➕ Tilføj projekt** in the project picker puts a folder from the PC on the list (a folder with a plan as it is; any other folder gets a plan with your goal and becomes a git project if it is not one), or downloads one of your own GitHub repositories to its own folder. The GitHub list needs GitHub CLI (`gh`) signed in. |
 | 🔍 **Review and show** | If a project was changed outside the orchestrator since its last run (commits or files), **Vis** (show) and **Start** are locked in the project list. "Review og vis" has the planner compare the open tasks and the milestones with those changes, and then the project can be started. You can pass the corrections on to the worker with one tap; the plan itself is not changed. |
 | 🌉 **Test bridge** | The worker runs in a sandbox but can get the task's own test run outside it, e.g. for browser tests. |
 | 👁️ **Image tool** | The worker can get a screenshot or a video described by a model in Ollama, chosen on the Orchestrator tab (Qwen4 35B by default, or the smaller Qwen 2.5 VL 7B); a video is sent as 8 single frames. A copy of what the model saw is kept in `.orch/logs/vision` (the newest 200 per project) with the question and the answer; click the 👁 line in the log to see it. An older line shows the project's file as it is now. |
@@ -180,6 +181,7 @@ left off.
   - [Strata](https://github.com/Niko1221/Strata) for a faster local worker or planner (see [Strata as local worker](#strata-as-local-worker))
   - [ntfy](https://ntfy.sh) for push notifications
   - [Tailscale](https://tailscale.com) to use the web view away from home (see [Remote access](#remote-access-tailscale))
+  - [GitHub CLI](https://cli.github.com) (`gh`, signed in with `gh auth login`) to add a project from one of your own GitHub repositories in the web view
   - Node.js for `kontekst.mjs`
 
 ## Installation
@@ -380,7 +382,7 @@ On a phone the page has a dashboard of its own: the tabs sit at the bottom (Hjem
 - **Project picker:** switch between projects, and start or pause them. When you
   start one while another runs, you can pause the other first; a project can also be queued. Only one
   project runs at a time, also when you start it from a terminal. When another project than the one shown is running or waiting
-  for an answer, a bar above the tabs says so, and one tap switches to it. The **🔬 Reverse engineer et program** button in the picker
+  for an answer, a bar above the tabs says so, and one tap switches to it. **➕ Tilføj projekt** in the picker adds a project from a folder on the PC or downloads one of your own GitHub repositories; see [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#several-projects). The **🔬 Reverse engineer et program** button in the picker
   turns a program file into an analysis project (see [Reverse Engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering)).
   The same sheet opens from the **🔬 Reverse engineering** card at the top of the Orchestrator tab.
 - **▶ Start:** when the project shown is stopped, **⏸ Pause** at the bottom becomes **▶ Start**.
@@ -694,6 +696,7 @@ page in Google AI Studio.
 | `milestone_restart.py` | Starts a milestone over from the Plan tab, and rolls the project back one or more milestones. |
 | `milestone_test.py` | Runs a milestone's last passed test or all its passed tests again from the Plan tab: the run, its output and the files it changed. |
 | `project_delete.py` | Removes a project from the list, and moves its folder to the Recycle Bin if you ask for it. |
+| `project_add.py` | Adds a project from the web page: a folder on the PC (with an existing plan, or with a new goal) or one of the user's own GitHub repositories, downloaded with GitHub CLI. |
 | `docfiles.py` | Lists and reads the documentation files behind the Dokumentation tab. |
 | `liveproxy.py` | Proxy between worker and the model server (Ollama, Strata or a cloud provider), so the live view can watch the model write and a stalled cloud call can be restarted. |
 | `strata_server.py` | Starts Strata when the worker needs it, and makes Strata and Ollama take turns on the graphics card. |

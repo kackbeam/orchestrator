@@ -130,6 +130,7 @@ hvor du slap.
 | 👾 **Crew** | Tre figurer – BitCruncher, J-Rod og Boo – spiller workerens subagenter, i bunden, øverst på siden mens den arbejder, og i loggen (figurens navn på hver række, og `agent · <navn>` på den første og sidste). En ledig vælges tilfældigt, og hver har sine egne tal (løste opgaver, tokens og hvor mange gange den har været på arbejde) på tværs af alle projekter, stiger i level med en titel og optjener badges; fanen **👾 Crew** viser hver profil, også hvor mange gange figuren har været på arbejde. Kun for sjov: intet ændrer, hvad en subagent gør, eller hvad den får at vide. |
 | 🔔 **Push-beskeder** | Besked via ntfy, når den stopper, spørger om noget eller sidder fast. |
 | 🗂️ **Flere projekter** | Én fælles webside til alle projekter. Start og pause fra telefonen. Siden starter igen af sig selv, hvis den lukkes. |
+| ➕ **Tilføj et projekt** | **➕ Tilføj projekt** i projektvælgeren lægger en mappe fra pc'en på listen (en mappe med en plan som den er; enhver anden mappe får en plan med dit mål og bliver et git-projekt, hvis den ikke er det), eller henter et af dine egne GitHub-repositories til sin egen mappe. GitHub-listen kræver GitHub CLI (`gh`), logget ind. |
 | 🔍 **Review og vis** | Er et projekt ændret uden om orkestratoren siden sidste kørsel (commits eller filer), er **Vis** og **Start** låst i projektlisten. »Review og vis« lader planlæggeren sammenligne de åbne opgaver og milepælene med ændringerne, og derefter kan projektet startes. Du kan give rettelserne videre til workeren med ét tryk; planen selv ændres ikke. |
 | 🌉 **Test-bro** | Workeren kører i en sandkasse, men kan få opgavens egen test kørt uden for den, fx til browsertests. |
 | 👁️ **Billedværktøj** | Workeren kan få et screenshot eller en video beskrevet af en model i Ollama, valgt på Orchestrator-fanen (Qwen4 35B som standard, eller den mindre Qwen 2.5 VL 7B); en video sendes som 8 enkeltbilleder. En kopi af det, modellen så, gemmes i `.orch/logs/vision` (de nyeste 200 pr. projekt) med spørgsmål og svar; tryk på 👁-linjen i loggen for at se det. En ældre linje viser projektets fil, som den ser ud nu. |
@@ -178,6 +179,7 @@ hvor du slap.
   - [Strata](https://github.com/Niko1221/Strata) til en hurtigere lokal worker eller planlægger (se [Strata som lokal worker](#strata-som-lokal-worker))
   - [ntfy](https://ntfy.sh) til push-beskeder
   - [Tailscale](https://tailscale.com) til at bruge websiden uden for huset (se [Adgang hjemmefra](#adgang-hjemmefra-tailscale))
+  - [GitHub CLI](https://cli.github.com) (`gh`, logget ind med `gh auth login`) til at tilføje et projekt fra et af dine egne GitHub-repositories på websiden
   - Node.js til `kontekst.mjs`
 
 ## Installation
@@ -375,7 +377,7 @@ På telefonen har siden sit eget dashboard: fanerne ligger i bunden (Hjem, Plan,
 - **Projektvælger:** skift mellem projekter, og start eller sæt dem på pause. Starter du ét,
   mens et andet kører, kan du sætte det andet på pause først; et projekt kan også sættes i kø. Kun ét
   projekt kører ad gangen, også når du starter det fra en terminal. Kører et andet projekt end det viste, eller venter det på
-  svar, står det i en bjælke over fanerne, og ét tryk skifter til det. Knappen **🔬 Reverse engineer et program** i vælgeren
+  svar, står det i en bjælke over fanerne, og ét tryk skifter til det. **➕ Tilføj projekt** i vælgeren lægger et projekt fra en mappe på pc'en eller henter et af dine egne GitHub-repositories; se [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#flere-projekter). Knappen **🔬 Reverse engineer et program** i vælgeren
   laver en programfil om til et analyseprojekt (se [Reverse engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering-da)).
   Samme ark åbnes fra kortet **🔬 Reverse engineering** øverst på Orchestrator-fanen.
 - **▶ Start:** når det viste projekt er stoppet, bliver **⏸ Pause** nederst på siden til **▶ Start**.
@@ -687,6 +689,7 @@ tager Google penge for kaldene; se forbruget i Google AI Studio.
 | `milestone_restart.py` | Starter en milepæl forfra fra Plan-fanen og ruller projektet en eller flere milepæle tilbage. |
 | `milestone_test.py` | Kører en milepæls sidste beståede test eller alle dens beståede tests igen fra Plan-fanen: kørslen, dens udskrift og de filer, den ændrede. |
 | `project_delete.py` | Fjerner et projekt fra listen og lægger dets mappe i Papirkurven, hvis du beder om det. |
+| `project_add.py` | Tilføjer et projekt fra websiden: en mappe på pc'en (med en eksisterende plan eller med et nyt mål) eller et af brugerens egne GitHub-repositories, hentet med GitHub CLI. |
 | `docfiles.py` | Viser og læser dokumentationsfilerne bag Dokumentation-fanen. |
 | `liveproxy.py` | Proxy mellem worker og modelserveren (Ollama, Strata eller en cloud-udbyder), så live-visningen kan se modellen skrive, og et cloud-kald, der går i stå, kan startes igen. |
 | `strata_server.py` | Starter Strata, når workeren skal bruge den, og får Strata og Ollama til at skiftes til grafikkortet. |
