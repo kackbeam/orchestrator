@@ -262,12 +262,15 @@ test, venter kørslen, til testen er færdig.
 
 Websiden kører i baggrunden (`pythonw.exe`, intet vindue) og viser alle projekter, også når intet projekt kører. Den startes automatisk, når du logger ind i Windows, via genvejen "Orchestrator webside" i Startup-mappen. Kører en `run` allerede siden, venter den fælles webside og overtager, når kørslen slutter.
 
+Bliver siden lukket, starter Windows den igen inden for et minut. Det gør en vagt i Windows' Opgavestyring, som også hedder "Orchestrator webside". Projekter, der kører, bliver ikke startet igen af vagten.
+
 | Kommando | Hvad den gør |
 |---|---|
 | `python orchestrator.py web --wait` | starter den fælles webside (venter, hvis porten er optaget) |
-| `python orchestrator.py web --stop` | stopper den fælles webside |
-| `powershell -File autostart.ps1` | lægger genvejen i Startup-mappen |
-| `powershell -File autostart.ps1 -Remove` | fjerner genvejen igen |
+| `python orchestrator.py web --stop` | stopper den fælles webside, til du selv starter den igen (vagten lader den være) |
+| `python orchestrator.py web --restart` | genstarter den fælles webside; projekter, der kører, fortsætter |
+| `powershell -File autostart.ps1` | lægger genvejen i Startup-mappen og slår vagten til |
+| `powershell -File autostart.ps1 -Remove` | fjerner genvejen og vagten igen |
 
 Den kører kun én ad gangen (`web-service.pid`). Siden kan starte programmer på pc'en, men kun `orchestrator.py run` på projekter fra listen, og kun med nøglen.
 

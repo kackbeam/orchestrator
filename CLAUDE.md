@@ -23,8 +23,9 @@ Personal paths and setup are in `CLAUDE.local.md` (not in git).
 
 ## How to work on it
 
-- **Restart the web page** after changing `webview.py`: `python orchestrator.py web --stop`, wait 3 s, then
-  `python orchestrator.py web --wait` in the background. This does **not** stop a running project or model test.
+- **Restart the web page** after changing `webview.py`: `python orchestrator.py web --restart`. This does **not** stop a running
+  project or model test. Never kill the page with everything under it (`taskkill /T`, or stopping the background task it runs in): the
+  projects started from it end too. After `web --stop` the page stays down until someone starts it.
 - A change to `orchestrator.py` reaches a running project at its next task (it reloads when the code changes).
 - `python check.py` runs syntax, page JavaScript and all tests (~45 s); it is also the pre-commit hook.
 - Verify page changes in the browser (desktop and phone width). The PC layout (columns) must stay as it is.

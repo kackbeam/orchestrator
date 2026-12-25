@@ -189,7 +189,7 @@ cd orchestrator
 # API-nøgle til planlæggeren (og cloud-workeren)
 setx DEEPSEEK_API_KEY "din-nøgle"
 
-# Valgfrit: den fælles webside starter automatisk ved login
+# Valgfrit: den fælles webside starter automatisk ved login og igen inden for et minut, hvis den lukker
 .\autostart.ps1
 ```
 
@@ -690,7 +690,7 @@ tager Google penge for kaldene; se forbruget i Google AI Studio.
 | `worker_score.py` | Efter hver milepæl: et kort review og en karakter fra 1 til 10 til hver worker-model ud fra forsøg, fejlede tests, gentagne kald og værktøjsfejl. Claude bedømmer som standard (⚙ → Karakter til workeren). Et rent lokalt projekt får en beregnet karakter. Vises på fanen Plan. |
 | `worker_lessons.py` | Lærte regler pr. worker-model: en tilbagevendende slags fejl, som test-reviewet (eller rapport-reviewet i reverse engineering-projekter) sender modellens opgaver tilbage for, eller en tilbagevendende svaghed i dens milepæls-karakterer, bliver til et regelforslag, som du godkender på Orchestrator-fanen. Gemmes i `worker-lessons.json` (ikke i git). Modeltesten bruger dem aldrig. |
 | `speed_test.py` | Hastighedstest: samme prompt, 3 kørsler pr. model, uden værktøjer. Gennemsnit i tok/s. Kan startes under ⚙ på websiden. |
-| `autostart.ps1` | Lægger den fælles webside i Windows' Startup-mappe. |
+| `autostart.ps1` | Lægger den fælles webside i Windows' Startup-mappe og laver en opgave i Opgavestyring, der starter den igen, hvis den lukker. |
 | `docs_sync.py` | Holder README og wiki i takt med koden efter hvert commit, merge og pull i hovedmappen via post-commit- og post-merge-hooks og DeepSeek; gør intet i et git-worktree. |
 | `profiles/` | dsh-profiler til DeepSeek-cloud-workeren. |
 | `examples/` | Eksempel på en målfil. |

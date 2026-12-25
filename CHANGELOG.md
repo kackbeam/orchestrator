@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The web page starts again by itself.** If it closes, Windows starts it again within a minute, and it no longer ends with the program it was
+  started from. Run `autostart.ps1` once to turn it on. `web --stop` still keeps it down, and the new `web --restart` restarts it without touching the
+  projects that run.
 - **The top of the page names the agent as the log does**: "BitCruncher læser prompten" instead of "Subagent spejder". The same on the Live tab, and
   the field no longer runs past the edge of a phone.
 - **A message you send before a task starts is followed too.** It stood only once, in the middle of the worker's long instruction, and was easily

@@ -191,7 +191,7 @@ cd orchestrator
 # API key for the planner (and the cloud worker)
 setx DEEPSEEK_API_KEY "your-key"
 
-# Optional: the shared web page starts automatically at login
+# Optional: the shared web page starts automatically at login, and again within a minute if it closes
 .\autostart.ps1
 ```
 
@@ -697,7 +697,7 @@ page in Google AI Studio.
 | `worker_score.py` | After each milestone: a short review and a 1-10 score of each worker model, from attempts, failed tests, repeated calls and tool errors. Claude grades it by default (⚙ → Karakter til workeren). An all-local project gets a calculated score. Shown in the Plan tab. |
 | `worker_lessons.py` | Learned rules per worker model: a recurring fault that the test review (or the report review in reverse engineering projects) sends the model's tasks back for, or a recurring weakness in its milestone scores, becomes a suggested rule, which you approve on the Orchestrator tab. Kept in `worker-lessons.json` (not in git). The model test never uses them. |
 | `speed_test.py` | Speed test: the same prompt, 3 runs per model, without tools. Average in tokens/s. Can be started under ⚙ in the web view. |
-| `autostart.ps1` | Puts the shared web page in Windows' Startup folder. |
+| `autostart.ps1` | Puts the shared web page in Windows' Startup folder, and makes a task in the Task Scheduler that starts it again if it closes. |
 | `docs_sync.py` | Keeps README and wiki in step with the code after every commit, merge and pull in the main folder, via post-commit and post-merge hooks and DeepSeek; does nothing in a git worktree. |
 | `profiles/` | dsh profiles for the DeepSeek cloud worker. |
 | `examples/` | Example goal file (Danish). |

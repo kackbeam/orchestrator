@@ -2219,9 +2219,29 @@ def start_web(st):
     return False
 
 
+WEB_PID = Path(__file__).resolve().with_name("web-service.pid")
+WEB_OFF = Path(__file__).resolve().with_name("web-service.off")   # the user stopped the page: the watchdog leaves it alone
+WEB_TASK = "Orchestrator webside"   # the watchdog, a task in Windows' Task Scheduler (autostart.ps1 makes it)
+
+
+def run_web_task():
+    """Let the Task Scheduler start the page. Then it does not belong to the program that asked for it (a terminal, the
+    Claude app), and does not end with it. False when autostart.ps1 has not made the task."""
+    if os.name != "nt":
+        return False
+    try:
+        return subprocess.run(["schtasks", "/Run", "/TN", WEB_TASK], capture_output=True, timeout=15,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def start_web_service():
     """Start the always-on web service (`web` without a project) in the background, so the
     page stays up when this run ends. It waits for the port to be free."""
+    WEB_OFF.unlink(missing_ok=True)
+    if run_web_task():
+        return True
     exe = Path(sys.executable)
     w = exe.with_name("pythonw.exe")
     flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
@@ -6698,24 +6718,32 @@ def cmd_web(orch, a):
     projects (the always-on service)."""
     webview = _webview()
     port = a.port or webview.DEFAULT_PORT
-    pidf = Path(__file__).resolve().with_name("web-service.pid")
     if orch is None:   # the always-on service: one at a time
+        if a.auto and WEB_OFF.exists():
+            return
         try:
-            old = int(read(pidf).strip() or 0)
-        except ValueError:
-            old = 0
-        if a.stop:
-            if old and old != os.getpid() and webview.pid_alive(old):
+            old = int(read(WEB_PID).strip() or 0)
+            # Windows reuses pids: after a restart of the PC the old one may be any program, and the page would never start
+            alive = old != os.getpid() and webview.run_alive({"pid": old, "started": WEB_PID.stat().st_mtime})
+        except (ValueError, OSError):
+            old, alive = 0, False
+        if a.stop or a.restart:
+            if a.stop:
+                WEB_OFF.write_text("stopped with web --stop", encoding="utf-8")   # first, or the watchdog may start it at once
+            if alive:   # only the page itself (no /T): a project started from it goes on
                 subprocess.run(["taskkill", "/F", "/PID", str(old)], capture_output=True)
                 say(f"Den fælles webside (pid {old}) er stoppet.")
             else:
                 say("Den fælles webside kører ikke.")
-            pidf.unlink(missing_ok=True)
+            WEB_PID.unlink(missing_ok=True)
+            if a.restart:
+                say("Den fælles webside starter igen." if start_web_service() else "Den fælles webside kunne ikke startes.")
             return
-        if old and old != os.getpid() and webview.pid_alive(old):
+        if alive:
             say(f"Den fælles webside kører allerede (pid {old}).")
             return
-        pidf.write_text(str(os.getpid()), encoding="utf-8")
+        WEB_OFF.unlink(missing_ok=True)
+        WEB_PID.write_text(str(os.getpid()), encoding="utf-8")
     while True:
         try:
             srv = webview.serve(orch, port)
@@ -6769,7 +6797,9 @@ def main():
     wb.add_argument("project", nargs="?", help="udelad: fælles webside for alle projekter")
     wb.add_argument("--port", type=int, default=None)
     wb.add_argument("--wait", action="store_true", help="vent på, at porten bliver fri (fx når en run slutter)")
-    wb.add_argument("--stop", action="store_true", help="stop den fælles webside, der kører i baggrunden")
+    wb.add_argument("--stop", action="store_true", help="stop den fælles webside, der kører i baggrunden, til du selv starter den igen")
+    wb.add_argument("--restart", action="store_true", help="genstart den fælles webside; projekter, der kører, fortsætter")
+    wb.add_argument("--auto", action="store_true", help=argparse.SUPPRESS)   # from the watchdog: not when the user stopped the page
     gt = sub.add_parser("gate", help="kør en milepæls test igen (startes fra websidens fane Plan)")
     gt.add_argument("project"); gt.add_argument("number", type=int); gt.add_argument("--id", default="")
     sub.add_parser("notify", help="opsæt og test push-beskeder (ntfy)")
