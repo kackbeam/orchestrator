@@ -5395,7 +5395,8 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 .ph #crew:not([hidden]){display:flex;flex-wrap:wrap} .ph #crew button{flex:1 1 40%;padding:6px 9px;background:var(--panel)} .ph #crew span{font-size:12px}
 .ph #note{width:100%} .ph #note[hidden]{display:none}
 .ph #fbtn{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;max-width:none}
-.ph #fbtn button{margin:0;min-height:52px;padding:6px 4px;border-radius:14px;font-size:13.5px;line-height:1.25;white-space:normal} .ph #fbtn .wl{display:inline}
+.ph #fbtn button{margin:0;min-height:52px;padding:6px 4px;border-radius:14px;font-size:13.5px;line-height:1.3;white-space:normal;word-spacing:100vw}   /* the icon always stands over the word */
+.ph #fbtn button.long{word-spacing:normal} .ph #fbtn .wl{display:inline}
 .ph #fbtn button{position:relative} .ph #fbtn .bd{position:absolute;top:-5px;right:-3px;min-width:19px;height:19px;padding:0 4px;border-radius:10px;background:#e7c84a;color:#1b1e24;font:700 12px/19px system-ui,sans-serif;text-align:center}
 .ph #fbtn #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .ph #fbtn:has(#kill[style*="none"]){grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -10087,7 +10088,7 @@ const PH_NEWS = /^\[(\d+:\d+):\d+\]\s*(▶|✔|✘|⚠|⛔|⏸|❓|⭐|↩|»|�
 function phNews(){   // the newest lines worth knowing, newest first
   const out = [];
   for (let i = logLines.length - 1; i >= 0 && i > logLines.length - 3000 && out.length < 5; i--) {
-    const m = logLines[i].match(PH_NEWS); if (!m || /^RESULTAT:/.test(m[3])) continue;
+    const m = logLines[i].match(PH_NEWS); if (!m || /^(RESULTAT:|værktøj fejlede)/.test(m[3])) continue;   // a tool that fails is everyday work for the worker
     const test = m[2].startsWith("⇄"), bad = /^[✘⚠⛔]|fejlede/u.test(m[2]), ok = m[2] === "✔" || /bestod/.test(m[2]);
     out.push(`<p class="${bad ? "bad" : ok ? "ok" : ""}"><time>${m[1]}</time><i style="font-style:normal">${test ? "🧪" : m[2] === "»" ? "💬" : m[2]}</i><span>${esc(test ? "T" + m[2].slice(3) : m[3])}</span></p>`);
   }
@@ -10095,6 +10096,7 @@ function phNews(){   // the newest lines worth knowing, newest first
 }
 function phDraw(){
   const s = state; if (!s) return;
+  const pb = $("#pause"); pb.classList.toggle("long", pb.textContent.trim().split(/\s+/).length > 2);   // e.g. "⏸ efter milepælen" wraps as usual
   const m = s.milestone, t = curTask(s), num = x => String(x.id || "").replace(/^M\d+\./, "");
   if (m) {
     const left = m.tasks.filter(x => x !== t && !T_ENDED.includes(x.status)), eta = s.running ? msEta(m.tasks, t, s.now) : 0, at = t && s.running && t.started ? dur(s.now - t.started) : "";
@@ -10153,7 +10155,7 @@ function phStart(){
 }
 if (PH) phStart();
 else if (phIs()) {   // the old view, chosen on the phone: the way back is at the top
-  const b = document.createElement("button"); b.id = "phnew"; b.textContent = "📱 Prøv den nye telefonvisning"; b.style.cssText = "flex:none;margin:8px 12px 0;padding:9px;border-radius:12px;font-size:14px";
+  const b = document.createElement("button"); b.id = "phnew"; b.className = "pri"; b.textContent = "📱 Tilbage til den nye visning"; b.style.cssText = "flex:none;margin:8px 12px 0;padding:12px;border-radius:12px;font-size:15px;font-weight:600";
   b.onclick = () => { try { localStorage.removeItem("orchPhOld"); } catch (e) {} location.reload(); };
   document.querySelector("nav").before(b);
 }

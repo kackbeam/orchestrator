@@ -46,7 +46,7 @@ class PhoneScript(unittest.TestCase):
 
     def test_news_are_the_lines_worth_knowing_newest_first(self):
         log = ["[10:00:00] ▶ M1.T1 Start (forsøg 1)", "[10:01:00]     ▸ read: a.py", "[10:02:00]     ⇄ testen fejlede",
-               "[10:03:00]     » RESULTAT: ```json {", "[10:04:00]   ... worker arbejder ...", "[10:05:00] ✔ M1.T1 bestået og committet"]
+               "[10:03:00]     » RESULTAT: ```json {", '[10:03:30]     ✘ værktøj fejlede: {"name": "FsError"}', "[10:04:00]   ... worker arbejder ...", "[10:05:00] ✔ M1.T1 bestået og committet"]
         html = self.js(f"logLines = {json.dumps(log)}; console.log(JSON.stringify(phNews()));")
         self.assertEqual(re.findall(r"<time>(.*?)</time>", html), ["10:05", "10:02", "10:00"])
         self.assertEqual(re.findall(r'<p class="(.*?)">', html), ["ok", "bad", ""])

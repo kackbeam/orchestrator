@@ -15,9 +15,9 @@ Den er lavet til at køre i mange timer uden opsyn, fx om natten, på en lokal m
 ![Websiden på en computer: milepælens fremskridt, tid, pris og opgaver](docs/screenshots/desktop-plan.png)
 
 <p align="center">
+  <img src="docs/screenshots/phone-home.png" width="32%" alt="Hjem på telefonen: status, målere, milepæl og knapper">
   <img src="docs/screenshots/phone-plan.png" width="32%" alt="Plan på telefonen">
   <img src="docs/screenshots/phone-live.png" width="32%" alt="Live-visning på telefonen">
-  <img src="docs/screenshots/phone-plan-tasks.png" width="32%" alt="Opgaver i milepælen på telefonen">
 </p>
 
 ---
@@ -400,9 +400,9 @@ forklaret i almindeligt dansk af planlæggeren, plus om du skal gøre noget. Øv
 viser en hjerne og et tandhjul, om planlæggeren og workeren arbejder lige nu; i den
 sammenfoldede bjælke står de to kort også.
 
-| Plan | Live | Indstillinger |
-|---|---|---|
-| ![Plan](docs/screenshots/phone-plan.png) | ![Live](docs/screenshots/phone-live.png) | ![Indstillinger](docs/screenshots/phone-settings.png) |
+| Hjem | Plan | Live | Indstillinger |
+|---|---|---|---|
+| ![Hjem](docs/screenshots/phone-home.png) | ![Plan](docs/screenshots/phone-plan.png) | ![Live](docs/screenshots/phone-live.png) | ![Indstillinger](docs/screenshots/phone-settings.png) |
 
 **Live** viser modellens overvejelser, dens handlinger (læs, ret, kør) og en to-do-liste. På
 computeren står de som tre lige store vinduer side om side. På telefonen, under Arbejde, viser

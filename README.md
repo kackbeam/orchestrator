@@ -16,9 +16,9 @@ the cloud (DeepSeek) or a mix. You follow along and answer from your phone.
 ![The web view on a computer: milestone progress, time, cost and tasks](docs/screenshots/desktop-plan.png)
 
 <p align="center">
+  <img src="docs/screenshots/phone-home.png" width="32%" alt="Home on the phone: status, gauges, milestone and buttons">
   <img src="docs/screenshots/phone-plan.png" width="32%" alt="Plan on the phone">
   <img src="docs/screenshots/phone-live.png" width="32%" alt="Live view on the phone">
-  <img src="docs/screenshots/phone-plan-tasks.png" width="32%" alt="Milestone tasks on the phone">
 </p>
 
 ---
@@ -405,9 +405,9 @@ planner, and whether you need to do anything. At the top of the left panel a bra
 show whether the planner and the worker are working right now; folded, the two cards sit in
 the bar.
 
-| Plan | Live | Settings |
-|---|---|---|
-| ![Plan](docs/screenshots/phone-plan.png) | ![Live](docs/screenshots/phone-live.png) | ![Settings](docs/screenshots/phone-settings.png) |
+| Home (Hjem) | Plan | Live | Settings |
+|---|---|---|---|
+| ![Home](docs/screenshots/phone-home.png) | ![Plan](docs/screenshots/phone-plan.png) | ![Live](docs/screenshots/phone-live.png) | ![Settings](docs/screenshots/phone-settings.png) |
 
 **Live** shows the model's thoughts, its actions (read, edit, run) and a to-do list. On a
 computer they are three equal panes side by side. On the phone, under Arbejde, Live shows
