@@ -5429,9 +5429,9 @@ nav .nbd{display:inline-block;min-width:17px;height:17px;margin-left:6px;border-
 // The phone has a dashboard of its own (📱 at the end of the script). The choice is made before anything is drawn.
 const PH_MQ = matchMedia("(pointer:coarse) and (max-width:760px),(pointer:coarse) and (max-height:500px)");
 const phIs = () => PH_MQ.matches || /Android.*Mobile|iPhone/.test(navigator.userAgent);
-let phOld = false, phWas = null;   // phOld: the user went back to the old view; phWas: the tab from before a reload
-try { phOld = localStorage.orchPhOld === "1"; phWas = sessionStorage.getItem("orchPane"); } catch (e) {}
-const PH = phIs() && !phOld;
+let phWas = null;   // the tab from before a reload
+try { phWas = sessionStorage.getItem("orchPane"); } catch (e) {}
+const PH = phIs();
 document.documentElement.classList.toggle("ph", PH);
 </script></head><body>
 <aside id="infoL" aria-label="Det store billede"><div class="agents" id="agL"></div><div id="infoLtext"></div></aside><aside id="infoR" aria-label="Lige nu"></aside>
@@ -10120,8 +10120,7 @@ function phStart(){
     row("reviews", "⭐", "Reviews", "Workerens karakterer") + row("orch", "🧠", "Orchestrator", "Regler, læring og reverse engineering") +
     row("set", "🖥", "System og forbrug", "Grafikkort, hukommelse, penge og beskeder", "sys") + `</div><h3>Indstil</h3><div class="phc phl">` +
     row("set", "⚙️", "Indstillinger", "Hvordan orchestratoren kører", "run") + row("set", "🧪", "Modeller og test", "Prøv modeller, og mål deres fart", "test") +
-    `<button type="button" role="switch" id="phwake"><i>☀️</i><span>Hold skærmen tændt<small>Mens siden er åben</small></span></button>` +
-    `<button type="button" id="phold"><i>↩️</i><span>Gå til den gamle visning<small>Du kan altid skifte tilbage</small></span></button></div></div>`, main);
+    `<button type="button" role="switch" id="phwake"><i>☀️</i><span>Hold skærmen tændt<small>Mens siden er åben</small></span></button></div></div>`, main);
   $("#phmod").append($("#hpw"));
   home.append($("#hnow"));
   const ms = el(`<button type="button" class="phc" id="phms"><div class="t" id="phmt"></div><div id="phmr"></div></button>`, home);
@@ -10139,7 +10138,6 @@ function phStart(){
   $("#phbar").onclick = e => { const b = e.target.closest("button"); if (b) { if (b.dataset.p in PH_SUB) phWork = b.dataset.p; phGo(b.dataset.p); } };
   $("#p-more").addEventListener("click", e => { const b = e.target.closest(".phl button[data-p]"); if (!b) return; if (b.dataset.g) setGroup(b.dataset.g); phGo(b.dataset.p); $("#p-" + pane).scrollTop = 0; });
   $("#phwake").onclick = () => { $("#wake").click(); setTimeout(phDraw, 300); };
-  $("#phold").onclick = () => { try { localStorage.orchPhOld = "1"; } catch (e) {} location.reload(); };
   ms.onclick = () => { pPick({k: "m", n: state && state.milestone ? state.milestone.number : 0}); phGo("plan"); };
   $("#phlog h3 button").onclick = () => { phWork = "log"; phGo("log"); };
   $("#rings").onclick = e => { const g = e.target.closest(".hring"); if (g && g.title) toast(g.title); };   // a phone has no tooltips
@@ -10154,12 +10152,7 @@ function phStart(){
   setInterval(phDraw, 1000);
 }
 if (PH) phStart();
-else if (phIs()) {   // the old view, chosen on the phone: the way back is at the top
-  const b = document.createElement("button"); b.id = "phnew"; b.className = "pri"; b.textContent = "📱 Tilbage til den nye visning"; b.style.cssText = "flex:none;margin:8px 12px 0;padding:12px;border-radius:12px;font-size:15px;font-weight:600";
-  b.onclick = () => { try { localStorage.removeItem("orchPhOld"); } catch (e) {} location.reload(); };
-  document.querySelector("nav").before(b);
-}
-PH_MQ.addEventListener("change", () => { if (!phOld && phIs() !== PH) location.reload(); });
+PH_MQ.addEventListener("change", () => { if (phIs() !== PH) location.reload(); });
 loadReport();
 poll();
 </script><div id="qpick"><div class="qb" id="qpb"></div></div>
