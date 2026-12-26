@@ -82,9 +82,11 @@ HIDDEN_LOCAL_MODELS = ("qwen2.5vl:7b",)
 
 
 # The model that reads images and video for the worker; chosen on the Orchestrator tab, for all projects.
-# The first one is the standard. VISION_SMALL fits beside the worker's model, the others do not.
+# The first one is the standard. VISION_SMALL fits beside the worker's model, qwen4 does not. VISION_CLOUD runs on
+# OpenCode Go and uses nothing on the PC; VISION_SMALL takes over when it cannot answer.
 VISION_SMALL = "qwen2.5vl:7b"
-VISION_MODELS = ("qwen4-35b-64k", VISION_SMALL)
+VISION_CLOUD = "hy4-flash"
+VISION_MODELS = ("qwen4-35b-64k", VISION_SMALL, VISION_CLOUD)
 VISION_FILE = Path(__file__).resolve().with_name("vision-model.txt")
 
 

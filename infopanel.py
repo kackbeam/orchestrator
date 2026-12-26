@@ -169,7 +169,8 @@ def _planner_busy(orch, running, now):
                     "plan" if label.startswith("planlægning") else "tip")
             return kind, label, since
     for name, label in (("PLANNER_TIP.json", "tip til projektet"), ("QUESTION_ADVICE.json", "råd til et spørgsmål"),
-                        ("WISHES_DRAFT.json", "gør et ønske præcist"), ("PROJECT_REVIEW.json", "gennemgår ændringer")):
+                        ("WISHES_DRAFT.json", "gør et ønske præcist"), ("PROJECT_REVIEW.json", "gennemgår ændringer"),
+                        ("FINISH_CHECK.json", "færdig-tjek")):
         d = read_json(orch / name)
         if isinstance(d, dict) and d.get("status") == "working":
             since = d.get("started")
@@ -179,7 +180,7 @@ def _planner_busy(orch, running, now):
                 except OSError:
                     continue
             if now - since < SILENT_S:
-                return ("review" if name == "PROJECT_REVIEW.json" else "tip"), label, since
+                return ("review" if name in ("PROJECT_REVIEW.json", "FINISH_CHECK.json") else "tip"), label, since
     return None
 
 

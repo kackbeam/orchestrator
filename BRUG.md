@@ -205,6 +205,8 @@ spørger den først, om det andet skal holde pause; kun ét projekt kører ad ga
 - Når planlæggeren arbejder, står der en stor lilla **🧠 PLANLÆGGER**-knap øverst på alle faner med, hvad den laver, og
   hvor længe den har været i gang. Tryk på den for at læse med på fanen Plan. Er knappen væk, er det ikke planlæggeren,
   der arbejder.
+- Arbejder en reviewer, er knappen gul med dens navn: TEST REVIEW, RAPPORT REVIEW, MILEPÆL REVIEW, FEJL REVIEW, WORKER REVIEW (karakteren til
+  workeren), SNYDVAGT eller FÆRDIG-TJEK.
 - Ændringer i `webview.py` tages i brug af den kørende webside ved næste sideindlæsning
   (genindlæs siden på telefonen); en fil med fejl ignoreres, og den gamle side bliver.
 - Ved start skriver den links med en hemmelig nøgle (`?k=...`). Åbn et af dem ÉN gang på
@@ -507,7 +509,9 @@ testen. Orchestratoren sender billedet til en billedmodel og giver workeren en
 tekstbeskrivelse tilbage: al tekst ordret, layout og farver, og om billedet ser sort,
 tomt eller forkert ud.
 
-- Model: `qwen4-35b-64k` (37 GB, i Ollama). En indlæst Qwen4 bruges, som den er. Skift til `qwen2.5vl:7b` (lille og hurtig, ligger ved siden af workeren) på Orchestrator-fanen.
+- Model: `qwen4-35b-64k` (37 GB, i Ollama). En indlæst Qwen4 bruges, som den er. Skift til `qwen2.5vl:7b` (lille og hurtig, ligger ved siden af workeren) eller `hy4-flash` på Orchestrator-fanen.
+- `hy4-flash` kører i skyen på OpenCode Go (kræver `OPENCODE_GO_API_KEY`): få sekunder pr. billede, og intet på grafikkortet. Billederne sendes
+  til skyen. Er skyen slået fra i projektet, eller svarer den ikke, tager `qwen2.5vl:7b` over.
 - Video (mp4/webm/mov/avi/mkv) ses som 8 enkeltbilleder uden lyd og kræver OpenCV.
 - Kører workeren på Strata, giver Strata slip på grafikkortet imens og startes igen bagefter. Det tager ekstra tid,
   og workeren skal læse sin prompt forfra.

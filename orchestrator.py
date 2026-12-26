@@ -17,7 +17,7 @@ import base64, argparse, datetime, fnmatch, functools, json, os, re, shutil, sub
 from pathlib import Path
 import urllib.parse
 import attempt_notes, craft_proxy, crew, image_looks, report_review, scout, strata_server
-from orch_common import cloud_config, patch_files, vision_choice, VISION_SMALL, model_provider, CLOUD_PRESETS, FREE_PROVIDERS, FREE_WORDS, provider_headers, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, think_levels, ollama_think_levels, openai_think, pick_think, migrate_settings, THINK_NAMES, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
+from orch_common import cloud_config, patch_files, vision_choice, VISION_SMALL, VISION_CLOUD, model_provider, CLOUD_PRESETS, FREE_PROVIDERS, FREE_WORDS, provider_headers, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, think_levels, ollama_think_levels, openai_think, pick_think, migrate_settings, THINK_NAMES, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
 
 # ---------------------------------------------------------------- settings from the web page
 # The phone page's ⚙ tab saves <project>/.orch/settings.json. The `run` child reads it here,
@@ -225,6 +225,7 @@ TEST_REVIEWER = None # set in start_test_reviewer
 # Not chosen: milestones and failures use REVIEWER, the score and the guard their own order (score_judges, guard_judges).
 ROLE_ENV = {"milestone": ("ORCH_MILESTONE_REVIEWER", "Milepæl-review"), "fail": ("ORCH_FAIL_REVIEWER", "Fejl-review"),
             "worker": ("ORCH_WORKER_SCORE", "Karakter til workeren"), "guard": ("ORCH_GUARD_JUDGE", "Snydvagt")}
+NO_CLOUD = False     # the cloud is turned off for this run; set in main
 ROLE_REVIEWERS = {}  # {job: reviewer, or None = turned off}, only the chosen ones; set in start_role_reviewers
 CLOUD_SPENT = {"in": 0, "cache": 0, "out": 0, "usd": 0.0}
 # USD per 1M tokens (peak), from DeepSeek's price page 2026-12: cache hit, cache miss, output.
@@ -1445,6 +1446,8 @@ def guard_analyse(st, task, found, base):
             f"OPGAVENS FILER: {', '.join(task.get('files', []))}\n\n"
             "VAGTEN REAGEREDE PÅ:\n" + "\n".join("- " + f for f in found) +
             f"\n\nÆNDREDE FILER:\n{stat}\n\nDIFF (staged, det der committes nu):\n{diff}")
+    global PLANNER_LABEL
+    PLANNER_LABEL = "review (snydvagt)"   # the planner's own model may be the judge, and it is asked without pcall
     r, errs, judges = None, [], guard_judges()
     say(f"  ◆ {judges[0][0]} analyserer ændringen ({len(diff) // 1000}k tegn diff) …")
     for who, call, trusted in judges:
@@ -2031,6 +2034,13 @@ def review_milestone(st, m):
 WORKER_SCORE = os.environ.get("ORCH_WORKER_SCORE", "") or "claude"   # who grades the worker: claude | deepseek | 0 | provider:model
 
 
+def claude_score_call(what, system, user, schema):
+    """Claude as the worker's reviewer. The label is what the page's yellow button shows while it works."""
+    global PLANNER_LABEL
+    PLANNER_LABEL = f"review ({what})"
+    return claude_cli_call(system, user, schema, timeout=240, model="sonnet")
+
+
 def score_judges(st, what):
     """Who may read the worker's reviews: [(name, ask(system, user, schema))]. Empty when a project keeps
     everything local: nothing is sent to a cloud."""
@@ -2042,7 +2052,7 @@ def score_judges(st, what):
         if own:
             judges.append((own.label, ask_own))
         elif WORKER_SCORE.partition(":")[0] == "claude":
-            judges.append(("Claude", lambda s, u, sc: claude_cli_call(s, u, sc, timeout=240, model="sonnet", live=False)))
+            judges.append(("Claude", lambda s, u, sc: claude_score_call(what, s, u, sc)))
         if REVIEWER:
             judges.append(("DeepSeek", lambda s, u, sc: REVIEWER.review(st, what, s, u, sc)))
     return judges
@@ -5478,6 +5488,33 @@ def loaded_vision_model():
     return next((n for n in names if re.sub(r"-\d+k(:latest)?$", "", n) == family), "")
 
 
+def cloud_look(ask, images, kind):
+    """The cloud model's description of the images. Raises when it cannot be asked or gives no answer."""
+    if NO_CLOUD:
+        raise RuntimeError("skyen er slået fra i projektet")
+    provider = model_provider(VISION_CLOUD)
+    cfg = cloud_config(provider)
+    if not cfg["key"]:
+        raise RuntimeError(f"{cfg['key_env']} mangler")
+    body = {"model": VISION_CLOUD, "max_tokens": 4000,
+            **think_fields(think_levels(provider, VISION_CLOUD)["off"]),   # thinking took 4 times as long and used up the room for the answer
+            "messages": [{"role": "user", "content": [{"type": "text", "text": ask}] + [
+                {"type": "image_url", "image_url": {"url": f"data:{kind};base64,{base64.b64encode(b).decode()}"}} for b in images]}]}
+    req = urllib.request.Request(cfg["base_url"] + "/chat/completions", json.dumps(body).encode(),
+                                 {"Authorization": f"Bearer {cfg['key']}", "Content-Type": "application/json", **provider_headers(provider)})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            out = json.load(r)
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"{cfg['label']} API {e.code}: {e.read().decode(errors='replace')[:300]}") from e
+    text = (((out.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+    if not text:
+        raise RuntimeError("tomt svar")
+    u = out.get("usage") or {}
+    ledger({"task": "billede", "model": VISION_CLOUD, "in": u.get("prompt_tokens") or 0, "cache": 0, "out": u.get("completion_tokens") or 0, "usd": 0})
+    return text
+
+
 def describe_image(st, path, question=""):
     """Ask the vision model about an image or a video inside the project. Returns (ok, text)."""
     try:
@@ -5508,7 +5545,23 @@ def describe_image(st, path, question=""):
         images = [p.read_bytes()]
     if question.strip():
         ask += f"\n\nSpørgsmål fra programmøren: {question}"
+    rel = p.relative_to(Path(st.proj).resolve())
+
+    def seen(model, text, t0):
+        look = image_looks.save(Path(st.proj) / ".orch", rel, images, ".jpg" if video else p.suffix.lower(), question, text, model)
+        say(f"    👁 {'video' if video else 'billede'} {rel} beskrevet af {model} ({time.time() - t0:.0f} s)" + (f" #{look}" if look else ""))
+        return True, f"[{model} om {rel}]\n{text or '(tomt svar)'}"
+
     wanted = vision_model()
+    if wanted == VISION_CLOUD:
+        t0 = time.time()
+        try:
+            text = cloud_look(ask, images, "image/jpeg" if video else image_looks.TYPES[p.suffix.lower()])
+        except Exception as e:   # no key, the limit is reached, no network: the worker must still have its answer
+            say(f"  ⚠ {VISION_CLOUD} kunne ikke se på {rel} ({_short(str(e), 160)}): {VISION_SMALL} tager det")
+            wanted = VISION_SMALL
+        else:
+            return seen(VISION_CLOUD, text, t0)
     small = wanted == VISION_SMALL
     loaded = "" if small else loaded_vision_model()
     model, strata = loaded or wanted, ""
@@ -5535,10 +5588,7 @@ def describe_image(st, path, question=""):
             err = strata_server.start(say, strata)
             if err:
                 say(f"  ⚠ Strata kom ikke tilbage efter billedet: {err}")
-    rel = p.relative_to(Path(st.proj).resolve())
-    look = image_looks.save(Path(st.proj) / ".orch", rel, images, ".jpg" if video else p.suffix.lower(), question, text, model)
-    say(f"    👁 {'video' if video else 'billede'} {rel} beskrevet af {model} ({time.time() - t0:.0f} s)" + (f" #{look}" if look else ""))
-    return True, f"[{model} om {rel}]\n{text or '(tomt svar)'}"
+    return seen(model, text, t0)
 
 
 class TestBridge:
@@ -7187,7 +7237,7 @@ def main():
             say(f"⚠ En gammel PAUSE-fil kunne ikke slettes ({', '.join(stuck)}). Den stopper kørslen igen; slet den i {st.dir}.")
         elif found:
             say("En gammel PAUSE-fil er fjernet ved start.")
-    global PLANNER_LIVE_DIR, SPENT_FILE, TIPS_FILE
+    global PLANNER_LIVE_DIR, SPENT_FILE, TIPS_FILE, NO_CLOUD
     PLANNER_LIVE_DIR = st.logs
     CREW.file, CREW.project = crew.FILE, st.proj.name
     TIPS_FILE = st.dir / "TIPS.json"
@@ -7195,6 +7245,7 @@ def main():
     SPENT_FILE = st.logs / "cloud-spent.json"
     spend(0)   # the page shows this run's total from the start
     CLOUD_ONLY = (CLOUD_ONLY or a.cloud_only) and not a.no_cloud
+    NO_CLOUD = bool(a.no_cloud)
     start_live(st)
     start_cloud(st, not a.no_cloud)
     start_test_reviewer(not a.no_cloud)

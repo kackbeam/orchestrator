@@ -8,6 +8,11 @@
   to change or remove it. The yellow number on **Mere** leads straight to the suggestion.
 - **Your own rules have a switch each** instead of one text field with `//` in front. The switch turns the rule off without deleting it, and rules you have
   already written work as before. A rule of several lines is switched off as a whole.
+- **A cloud model can describe pictures and video for the worker.** Choose **☁ HY4 Flash** (OpenCode Go) under **Billeder og video** on the Orchestrator tab.
+  It answers in a few seconds, uses nothing on the PC and only a little of the subscription. The pictures are sent to the cloud. When the cloud is turned off in
+  the project, the key is missing or it does not answer, `qwen2.5vl:7b` takes over.
+- **A big yellow button at the top while a reviewer works**, like the purple one for the planner: TEST REVIEW, RAPPORT REVIEW, MILEPÆL REVIEW, FEJL REVIEW,
+  WORKER REVIEW, SNYDVAGT and FÆRDIG-TJEK, with a clock. Press it to see what the reviewer writes. Claude's grade of the worker can now be followed live too.
 
 ## What's new in 1.9
 

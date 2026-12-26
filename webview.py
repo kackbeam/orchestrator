@@ -19,7 +19,7 @@ import milestone_test
 import strata_server
 if "_LOADED_MTIME" in globals():   # hot reload of the page: take the shared rules and model lists along
     __import__("importlib").reload(orch_common)
-from orch_common import think_info, ollama_think_levels, migrate_settings, CLOUD_MODELS, go_prices, CLOUD_PRESETS, FREE_PROVIDERS, provider_headers, HIDDEN_LOCAL_MODELS, VISION_MODELS, vision_choice, set_vision_choice, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
+from orch_common import think_info, ollama_think_levels, migrate_settings, CLOUD_MODELS, go_prices, CLOUD_PRESETS, FREE_PROVIDERS, provider_headers, HIDDEN_LOCAL_MODELS, VISION_MODELS, VISION_CLOUD, cloud_config, model_provider, vision_choice, set_vision_choice, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
 
 HERE = Path(__file__).resolve().parent
 TOKEN_FILE = HERE / "web-token.txt"
@@ -647,12 +647,15 @@ def pool_status(orch, entries):
 
 
 def vision_info():
-    """The two vision models, the chosen one and which of them Ollama has."""
+    """The vision models, the chosen one and why one cannot be used: a local one Ollama does not have, a cloud one without a key."""
     try:
         have = {m["name"].removesuffix(":latest") for m in _http_json("http://127.0.0.1:11434/api/tags").get("models", [])}
     except Exception:
         have = None
-    return {"chosen": vision_choice(), "models": [{"name": m, "missing": have is not None and m not in have} for m in VISION_MODELS]}
+    cfg = cloud_config(model_provider(VISION_CLOUD))
+    why = lambda m: ("" if cfg["key"] else f"{cfg['key_env']} mangler.") if m == VISION_CLOUD else \
+        "Ikke hentet i Ollama." if have is not None and m not in have else ""
+    return {"chosen": vision_choice(), "models": [{"name": m, "missing": why(m)} for m in VISION_MODELS]}
 
 
 NOTICE_HOURS = 12
@@ -4307,6 +4310,7 @@ button.fv:hover{background:#2a303b;color:#ff8fa3} button.fv.on{color:#ff5c77} .f
 #plnow i{flex:none;font-style:normal;font-size:24px;line-height:1;animation:pulse 1.6s ease-in-out infinite}
 #plnow b{flex:none;font-size:20px;letter-spacing:.05em} #plnow u{flex:none;margin-left:auto;text-decoration:none;font-variant-numeric:tabular-nums}
 #plnow span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#ddd3ff}
+#plnow.rv{border-color:#ffe08a;background:linear-gradient(90deg,#f7cb4d,#d9a32c);color:#231a02} #plnow.rv:hover{border-color:#fff} #plnow.rv span{color:#463506}
 .pill.off{background:#3a2222;color:var(--red)}
 .pill.net{background:#3a2222;color:var(--red)}
 /* the header "now" card: what the orchestrator/model is doing right now (phase, task, last line) */
@@ -5859,7 +5863,7 @@ document.documentElement.classList.toggle("dk", !PH);
 </script></head><body>
 <header>
   <div class="row"><h1 id="pjbtn" title="Skift projekt"><span>@@PROJECT@@</span></h1><span id="pill" class="pill">…</span><span id="hpw"></span><span id="pjq"></span></div>
-  <button type="button" id="plnow" title="Planlæggeren arbejder lige nu. Tryk for at se, hvad den skriver." hidden></button>
+  <button type="button" id="plnow" hidden></button>
   <div id="hnow"><div class="hn1"><span class="hph" id="hph">Henter status …</span><span class="hc" id="hnt"></span>
     <span class="hc" id="hel"></span><span class="hctx" id="hctx"></span></div>
     <div class="hdo" id="hdo"><span class="hact" id="hact"></span><span class="hwhim" id="hwhim"></span></div>
@@ -6442,13 +6446,18 @@ function hnow(){
   hwait(run && ph === "wait");
 }
 function mmss(s){ s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
-// The big button at the top of every tab while the planner works. Reviews have their own reviewers and do not count.
-let plBtn = null, plBtnAt = 0;   // what the last poll said, and when the planner started
+// The big button at the top of every tab: purple while the planner works, yellow while a reviewer does.
+const RVB = {test: ["🧪", "TEST REVIEW"], report: ["📄", "RAPPORT REVIEW"], milestone: ["🔎", "MILEPÆL REVIEW"], fail: ["🩹", "FEJL REVIEW"], worker: ["⭐", "WORKER REVIEW"],
+  guard: ["🛡️", "SNYDVAGT"], finish: ["🏁", "FÆRDIG-TJEK"], "": ["🔎", "REVIEW"]};
+let plBtn = null, plBtnAt = 0;   // what the last poll said, and when the work started
 function plannerNow(busy){
-  const e = $("#plnow"), p = busy && busy.kind !== "review" ? busy : null;
-  if (busy !== plBtn) { plBtn = busy; plBtnAt = p ? Date.now() - p.seconds * 1000 : 0; }
-  e.hidden = !p; if (!p) return;
-  e.innerHTML = `<i>🧠</i><b>PLANLÆGGER</b><span>${esc(hcap(p.text))}</span><u>⏱ ${mmss((Date.now() - plBtnAt) / 1000)}</u>`;
+  const e = $("#plnow"), rv = !!busy && busy.kind === "review";
+  if (busy !== plBtn) { plBtn = busy; plBtnAt = busy ? Date.now() - busy.seconds * 1000 : 0; }
+  e.hidden = !busy; if (!busy) return;
+  const k = revKind(busy), [icon, name] = rv ? RVB[k] : ["🧠", "PLANLÆGGER"], text = busy.text.replace(/^review \((.*?)\)?$/, "$1");
+  e.className = rv ? "rv" : "";
+  e.title = `${rv ? "En reviewer" : "Planlæggeren"} arbejder lige nu. Tryk for at se mere.`;
+  e.innerHTML = `<i>${icon}</i><b>${name}</b><span>${k === "finish" ? "Holder målet op mod projektet" : esc(hcap(text))}</span><u>⏱ ${mmss((Date.now() - plBtnAt) / 1000)}</u>`;
 }
 function hwait(on){   // a bar that fills up while the worker waits on a tool with a known time limit
   const e = $("#hwt"); if (!e) return;
@@ -6465,7 +6474,14 @@ function hwait(on){   // a bar that fills up while the worker waits on a tool wi
   e.title = "Værktøjet venter højst så længe. Er jobbet færdigt før, går workeren videre med det samme.";
 }
 setInterval(hnow, 1000);
-$("#plnow").onclick = () => { pPick({k: "o"}); (PH ? phGo : dkGo)("plan"); };   // its words are shown live on the Plan tab
+$("#plnow").onclick = async () => {
+  const open = plBtn && {"færdig-tjek": finishOpen, "gennemgår ændringer": reviewOpen}[plBtn.text];
+  if (open) {   // these two have a window of their own
+    await pjLoad();
+    const p = pjData && pjData.projects.find(x => x.current); if (p) return open(p.id, p.name);
+  }
+  pPick({k: "o"}); (PH ? phGo : dkGo)("plan");   // the words of the others are shown live on the Plan tab
+};
 // ---------------------------------------------------------------- project picker
 let pjData = null;
 const PJS = {run: ["🟢", "kører", "run"], ask: ["❓", "venter på dig", "ask"], stop: ["⏹", "stoppet", "off"], fin: ["🏁", "færdigt", "fin"]};
@@ -7833,10 +7849,13 @@ const REVS = {test: ["Test reviewer", "Gennemgår nye og ændrede tests"], miles
   fail: ["Fejl reviewer", "Hjælper workeren, når en test fejler, eller den går i ring"], worker: ["Worker reviewer", "Giver workeren karakter efter hver milepæl"],
   guard: ["Snydvagt", "Afgør, om en mistænkelig ændring må gemmes"], finish: ["Færdig-tjek", "Holder målet op mod det færdige projekt, når du beder om det"]};
 const REV_WHO = {off: "fra", calc: "beregnet", you: "dig"};
-function revBusy(planner){   // which line the review that runs now belongs to ("" = none)
+function revKind(planner){   // what the review that runs now is about: a key in REVS, "report", or "" = none of them
   const t = planner && planner.kind === "review" ? planner.text : "";
-  return !/^review \(/.test(t) || / rapport\)?$/.test(t) ? "" : /fejlet test|går i ring/.test(t) ? "fail" : / test\)?$/.test(t) ? "test" : /karakter til/.test(t) ? "worker" : /snydvagt/.test(t) ? "guard" : "milestone";
+  if (/^(review \()?færdig-tjek/.test(t)) return "finish";
+  return !/^review \(/.test(t) ? "" : / rapport\)?$/.test(t) ? "report" : /fejlet test|går i ring/.test(t) ? "fail" : / test\)?$/.test(t) ? "test" :
+    /^review \((karakter til|regler til|måling af lærte regler)/.test(t) ? "worker" : /^review \(snydvagt/.test(t) ? "guard" : "milestone";
 }
+const revBusy = planner => { const k = revKind(planner); return k === "report" ? "" : k; };   // which line in the header it belongs to
 let revNow = "";
 const revWho = r => REV_WHO[r.who] || PLN[r.who] || hcap(r.who);
 const revModel = r => r.model ? niceModel(r.model) : revWho(r);
@@ -8191,10 +8210,10 @@ function planLiveShow(s){
   const box = $("#pinfo"), pre = e.querySelector("pre"), top = pre.scrollTop;
   let moved = false;
   if (!box.contains(e)) { const c = box.querySelector(".pc"); c ? c.before(e) : box.append(e); moved = true; }
-  const head = t.match(/^Live: (.+?) \((.+)\) kl\. /m), i = t.lastIndexOf("--- skriver ---"), words = t.replace(/^#####.*\n/, "").replace(/^\s*Live: .*\n?/, "").trim();
+  const head = t.match(/^Live: (.+) \(([^()]*)\) kl\. /m), i = t.lastIndexOf("--- skriver ---"), words = t.replace(/^#####.*\n/, "").replace(/^\s*Live: .*\n?/, "").trim();
   // the answer is JSON: line breaks and quotes inside its texts are shown as such
   const txt = !words ? "" : i < 0 ? words : (t.slice(0, i).replace(/^\s*Live: .*\n?/, "") + t.slice(i).replace(/\\r?\\n|\\n/g, "\n").replace(/\\"/g, '"')).trim();
-  e.querySelector("h3 span").textContent = done ? `${hcap(head ? head[1] : "planlæggeren")}: svaret er færdigt` : words ? (i < 0 ? "Planlæggeren tænker" : "Planlæggeren skriver") : "Planlæggeren læser opgaven";
+  e.querySelector("h3 span").textContent = done ? `${hcap(head ? head[1] : "planlæggeren")}: svaret er færdigt` : (head && /^review/.test(head[1]) ? "Revieweren " : "Planlæggeren ") + (words ? (i < 0 ? "tænker" : "skriver") : "læser opgaven");
   e.querySelector("small").textContent = (head ? niceModel(head[2]) : "") + (!done && pLive.age > 20 ? ` · sidst nyt for ${dur(pLive.age)} siden` : "");
   e.classList.toggle("busy", !done);
   if (txt !== pLive.shown || moved) {
@@ -8928,13 +8947,14 @@ function orchSet(id, name, help, field){
   return `<div class="oset"><label for="${id}">${name}<small>${help}</small></label>${field.replace("@id", id)}</div>`;
 }
 const VISION_TEXT = {"qwen4-35b-64k": ["Qwen4 35B", "Grundigere. 37 GB: et opslag kan tage minutter, og Strata holder pause imens."],
-  "qwen2.5vl:7b": ["Qwen 2.5 VL 7B", "Lille og hurtig. Ligger ved siden af workerens model."]};
+  "qwen2.5vl:7b": ["Qwen 2.5 VL 7B", "Lille og hurtig. Ligger ved siden af workerens model."],
+  "hy4-flash": ["☁ HY4 Flash", "OpenCode Go: hurtig, bruger intet på pc'en og kun lidt af abonnementet. Billederne sendes til skyen. Er skyen slået fra i projektet, eller svarer den ikke, tager Qwen 2.5 VL over."]};
 function visionHtml(v){
   if (!v) return "";
   return `<h3><i>👁</i>Billeder og video</h3><div class="ogn">Modellen, der beskriver billeder og video for workeren. Gælder alle projekter fra næste opslag.</div>` +
     `<div class="ovis">${v.models.map(m => { const [name, help] = VISION_TEXT[m.name] || [m.name, ""], on = m.name === v.chosen;
       return `<button type="button" data-vision="${esc(m.name)}" class="${on ? "on" : ""}" aria-pressed="${on}"${m.missing && !on ? " disabled" : ""}>` +
-        `<b>${esc(name)}</b><small>${m.missing ? "Ikke hentet i Ollama. " : ""}${esc(help)}</small></button>`; }).join("")}</div>`;
+        `<b>${esc(name)}</b><small>${m.missing ? esc(m.missing) + " " : ""}${esc(help)}</small></button>`; }).join("")}</div>`;
 }
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-vision]"); if (!b) return;

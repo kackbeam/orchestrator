@@ -66,6 +66,55 @@ class Vision(unittest.TestCase):
         self.assertEqual((sent[0]["model"], sent[0]["options"]), ("qwen2.5vl:7b", {"num_gpu": 0}))
         start.assert_not_called()
 
+    def ask_cloud(self, answer, key="k", no_cloud=False, path=None):
+        """hy4-flash is chosen. answer: its text, or an exception. Returns (result, calls to the cloud, calls to Ollama, log)."""
+        cloud, local, said = [], [], []
+
+        def urlopen(req, timeout=0):
+            if "opencode" not in req.full_url:
+                local.append(json.loads(req.data))
+                return io.BytesIO(json.dumps({"message": {"content": "a local answer"}}).encode())
+            cloud.append(req)
+            if isinstance(answer, Exception):
+                raise answer
+            return io.BytesIO(json.dumps({"choices": [{"message": {"content": answer}}], "usage": {}}).encode())
+
+        cfg = {"key": key, "key_env": "OPENCODE_GO_API_KEY", "label": "OpenCode Go", "base_url": "https://opencode.test/v1"}
+        with mock.patch.object(o.urllib.request, "urlopen", urlopen), mock.patch.object(o.strata_server, "loaded", return_value=True), \
+             mock.patch.object(o.strata_server, "release") as release, \
+             mock.patch.multiple(o, vision_choice=lambda: "hy4-flash", cloud_config=lambda p: cfg, NO_CLOUD=no_cloud, say=said.append, ledger=mock.Mock()):
+            result = o.describe_image(self.st, path or self.image)
+        release.assert_not_called()   # the worker keeps the graphics card
+        return result, cloud, local, said
+
+    def test_the_cloud_model_gets_the_picture_and_answers(self):
+        (ok, text), cloud, local, said = self.ask_cloud("a red button")
+        self.assertEqual((ok, local), (True, []))
+        self.assertIn("a red button", text)
+        body = json.loads(cloud[0].data)
+        self.assertEqual((body["model"], body["reasoning_effort"]), ("hy4-flash", "none"))
+        self.assertEqual(body["messages"][0]["content"][1]["image_url"]["url"], "data:image/png;base64,cG5n")
+        self.assertTrue(cloud[0].get_header("X-opencode-session"))
+        self.assertRegex(said[-1], r"beskrevet af hy4-flash \(\d+ s\) #")
+
+    def test_the_small_model_takes_over_from_the_cloud(self):
+        for name, kw, asked in (("no network", {"answer": OSError("down")}, 1), ("empty answer", {"answer": ""}, 1),
+                                ("no key", {"answer": "x", "key": ""}, 0), ("cloud turned off", {"answer": "x", "no_cloud": True}, 0)):
+            with self.subTest(name):
+                (ok, text), cloud, local, said = self.ask_cloud(**kw)
+                self.assertTrue(ok)
+                self.assertIn("a local answer", text)
+                self.assertEqual((len(cloud), local[0]["model"]), (asked, "qwen2.5vl:7b"))
+                self.assertIn("hy4-flash kunne ikke se på shot.png", said[0])
+
+    def test_the_page_says_why_a_model_cannot_be_chosen(self):
+        import webview
+        for key, tags, want in (("", {"models": []}, ["Ikke hentet i Ollama.", "Ikke hentet i Ollama.", "OPENCODE_GO_API_KEY mangler."]),
+                                ("k", {"models": [{"name": "qwen2.5vl:7b"}]}, ["Ikke hentet i Ollama.", "", ""])):
+            with mock.patch.object(webview, "_http_json", return_value=tags), \
+                 mock.patch.object(webview, "cloud_config", return_value={"key": key, "key_env": "OPENCODE_GO_API_KEY"}):
+                self.assertEqual([m["missing"] for m in webview.vision_info()["models"]], want)
+
     def test_the_choice_is_saved(self):
         import orch_common
         with mock.patch.object(orch_common, "VISION_FILE", self.st.proj / "vision-model.txt"):
