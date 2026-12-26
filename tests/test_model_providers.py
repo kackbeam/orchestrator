@@ -58,7 +58,8 @@ console.log(JSON.stringify({expr}));""")
                                "☁ DeepSeek Flash DeepSeek": ["401/3", "301/3", "333"]})   # one row: "deepseek" and "cloud" are the same provider
 
     def test_the_worker_picker_has_a_heading_for_each_provider(self):
-        parts = [line("const esc") if re.search(r"^const esc\b", SRC, re.M) else line("function esc("), *map(fn, ("niceModel", "isGo", "cloudModelOf", "qpOpen"))]
+        parts = [line("const esc") if re.search(r"^const esc\b", SRC, re.M) else line("function esc("), line("let favs"), *map(line, ("async function favLoad", "function favKey")),
+                 *map(fn, ("niceModel", "isGo", "cloudModelOf", "favHeart", "favClicks", "qpOpen"))]
         html = self.js("\n".join(parts) + """
 const box = {innerHTML: "", querySelectorAll: () => [], classList: {add(){}, remove(){}}}, $ = () => box, state = null, lastRun = null;
 let setData = {settings: {worker: "dsh", cloud: "only", cloud_provider: "opencode", cloud_model: "hy4-flash"}, options: {dsh: ["qwen4-35b-64k"],

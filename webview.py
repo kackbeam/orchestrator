@@ -3402,6 +3402,8 @@ def _route_get(self):
                 return self._send(200, {"crew": crew.info()})
             except OSError as e:
                 return self._send(503, {"error": str(e)})
+        if u.path == "/api/favorites":
+            return self._send(200, {"favorites": orch_common.favorites()})
         if u.path == "/api/worker-reviews":
             return self._send(200, worker_scores(self.orch_default, items=True))
         if u.path == "/api/speed":
@@ -3529,6 +3531,12 @@ def _route_post(self):
             except (OSError, ValueError) as e:
                 return self._send(400, {"error": str(e)})
             return self._send(200, {"ok": True, "vision": vision_info()})
+        if u.path == "/api/favorite":
+            b = body if isinstance(body, dict) else {}
+            try:
+                return self._send(200, {"favorites": orch_common.set_favorite(b.get("model"), bool(b.get("on")))})
+            except (OSError, ValueError) as e:
+                return self._send(400, {"error": str(e)})
         if u.path == "/api/lesson":
             import worker_lessons
             b = body if isinstance(body, dict) else {}
@@ -3962,11 +3970,15 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #hpw .pw .tps{margin-left:4px;padding-left:7px;border-left:1px solid #3a404c;color:#f2c84b;font-weight:600;font-variant-numeric:tabular-nums}
 #qpick{position:fixed;inset:0;z-index:60;display:none;background:#0008;align-items:flex-start;justify-content:center;padding-top:70px}
 #qpick.on{display:flex}
-#qpick .qb{width:min(420px,94vw);max-height:75vh;overflow:auto;background:#191c22;border:1px solid var(--line);border-radius:14px;padding:10px;box-shadow:0 12px 40px #000a}
+#qpick .qb{width:min(480px,94vw);max-height:75vh;overflow:auto;background:#191c22;border:1px solid var(--line);border-radius:14px;padding:10px;box-shadow:0 12px 40px #000a}
 #qpick h3{margin:2px 6px 8px;font-size:15px} #qpick .qn{margin:0 6px 8px;font-size:12px;color:var(--dim)}
 #qpick .qg{margin:10px 6px 4px;font-size:11.5px;letter-spacing:.05em;color:var(--dim);text-transform:uppercase}
 #qpick .qo{display:flex;width:100%;align-items:center;gap:8px;text-align:left;padding:9px 10px;margin:2px 0;border-radius:10px;border:1px solid transparent;background:none;color:var(--text);font:inherit;font-size:14px;cursor:pointer}
 #qpick .qo:hover{background:#232833} #qpick .qo.cur{border-color:#3b5f8a;background:#1c2634}
+.fvr{display:flex;align-items:center} .fvr>button:first-child{flex:1;min-width:0}   /* a model and its heart */
+button.fv{flex:none;width:38px;height:40px;padding:0;border:0;border-radius:10px;background:none;color:#6b7380;font-size:21px;line-height:1;cursor:pointer}
+@media (max-width:640px){ #qpick button.fv,#qpick .fvr>i{width:32px} }
+button.fv:hover{background:#2a303b;color:#ff8fa3} button.fv.on{color:#ff5c77} .fvr>i{flex:none;width:38px}
 .mopt.off{cursor:not-allowed} .mopt.off .nm,.mopt.off .mmeta{opacity:.38} .mopt .why{color:var(--amber);font-size:12px;margin-top:2px}
 #qpick .qo.off{cursor:not-allowed} #qpick .qo.off:hover{background:none} #qpick .qo.off .nm,#qpick .qo.off .cx,#qpick .qo.off em{color:#5c6470} #qpick .qo .why{display:block;margin-top:2px;color:var(--amber);font-size:11.5px}
 #qpick .qo .tk{display:block;color:#9fc9ff;font-size:11.5px;font-weight:400;margin-top:1px} #qpick .qo small{color:var(--dim);font-size:11.5px} #qpick .qr{margin-left:auto;display:flex;align-items:center;gap:10px;flex:none}
@@ -3974,7 +3986,8 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #qpick .qo .pr{display:inline-block;padding:0 7px;border-radius:99px;font-size:11px;font-weight:600;line-height:17px;white-space:nowrap}
 #qpick .qo .pr.low{background:#1f3a29;color:var(--green)} #qpick .qo .pr.high{background:#3a2222;color:#ff9b9b} #qpick .qo .pr.usd{background:#3d3418;color:var(--amber)}
 #qpick .qo .cx{min-width:34px;text-align:right;font-size:12px;font-weight:600;color:#a9c7ee;font-variant-numeric:tabular-nums}
-@media (max-width:640px){ #qpick .qr{gap:7px} #qpick .qo em{min-width:78px} #qpick .qo small{max-width:88px;text-align:right} }
+/* phone: the small facts stand under each other, so the name keeps its room beside the heart */
+@media (max-width:640px){ #qpick .qr{flex-direction:column;align-items:flex-end;gap:1px} #qpick .qo em:empty{display:none} #qpick .qo small{max-width:110px;text-align:right} }
 #qpick .qo em{font-style:normal;font-size:12px;font-weight:600;min-width:86px;text-align:right;color:var(--green);font-variant-numeric:tabular-nums} #qpick .qo em.slow{color:var(--amber)} #qpick .qo em.bad{color:#ff9b9b;font-weight:400}
 @media (max-width:640px){ #hpw{font-size:11.5px;gap:3px} #hpw .pw,#hpw button.pw{padding:2px 7px} #hpw .lb{display:none} }
 /* phone: the squeezed worker button is too narrow for the chosen model's name, so it gets the whole row below */
@@ -6677,6 +6690,7 @@ function revDraw(d){
       `<optgroup label="Lokal (dit grafikkort)">${locs.map(l => op(...l)).join("")}</optgroup>`;
     if (lo) { if (!has(revKeep.plannerLocal)) revKeep.plannerLocal = has(revKeep.planner) ? revKeep.planner : localP(); }
     else if (!has(revKeep.planner)) revKeep.planner = revKeep.planner === "local" ? localP() : "deepseek";   // a remembered model that is gone
+    favOptions(ps);
     ps.value = lo ? revKeep.plannerLocal : revKeep.planner;
   };
   const drawW = () => {   // with "only the local model" the list holds nothing else
@@ -6686,6 +6700,7 @@ function revDraw(d){
       `<optgroup label="Lokal (dit grafikkort)">${locs.map(l => opw(...l)).join("")}</optgroup>`;
     if (lo) { if (!has(revKeep.workerLocal)) revKeep.workerLocal = has(revKeep.worker) ? revKeep.worker : locs[0][0]; }
     else if (!has(revKeep.worker)) revKeep.worker = "deepseek";
+    favOptions(ws);
     ws.value = lo ? revKeep.workerLocal : revKeep.worker;
     noteW();
   };
@@ -7246,6 +7261,29 @@ function scoreTxt(scores, m){   // a worker model's average score over its miles
   const x = (scores || {})[String(m || "").replace(/:latest$/, "")];
   return x ? `⭐ ${String(x.avg).replace(".", ",")} (${x.n})` : "";
 }
+// ❤️ Favourites: the models with a heart, "provider:model". They are kept on the PC, the same for every project and device,
+// and stand at the top of every model list. A local model with the cloud as its helper is a choice of its own (local+sky).
+let favs = [];
+async function favLoad(){ try { const j = await (await fetch("/api/favorites", {cache: "no-store"})).json(); if (Array.isArray(j.favorites)) favs = j.favorites; } catch (e) {} }
+function favKey(who, m){ m = String(m || "").replace(/:latest$/, ""); return who && m ? who + ":" + m : ""; }
+function favHeart(key){   // "" as key: a choice that is not a model, with nothing but the room for the heart
+  const on = favs.includes(key), t = on ? "Fjern fra favoritter" : "Gør til favorit, så den står øverst i listerne";
+  return !key ? "<i></i>" : `<button type="button" class="fv${on ? " on" : ""}" data-fav="${esc(key)}" aria-pressed="${on}" aria-label="${t}" title="${t}">${on ? "♥" : "♡"}</button>`;
+}
+function favClicks(box, draw){   // the list is drawn again with the row kept under the finger; a list at its top shows its new favourite
+  box.querySelectorAll("button.fv").forEach(b => b.onclick = async () => {
+    const key = b.dataset.fav, on = !favs.includes(key);
+    try { favs = (await post("/api/favorite", {model: key, on})).favorites; } catch (e) { toast("Fejl: " + e.message); return; }
+    const top = box.scrollTop, h = box.scrollHeight; draw(); box.scrollTop = top ? top + box.scrollHeight - h : 0;
+    toast(on ? "❤️ Favorit: står nu øverst i listerne" : "Ikke længere favorit");
+  });
+}
+function favOptions(sel){   // a plain <select> cannot have hearts, but it shows the favourites first
+  const has = v => favKey(...(v === "deepseek" ? [v, "deepseek-flash"] : [v.split(":")[0], v.split(":").slice(1).join(":")])), all = [...sel.options];
+  const mine = favs.map(k => all.find(o => has(o.value) === k)).filter(Boolean); if (!mine.length) return;
+  const g = document.createElement("optgroup"); g.label = "❤️ Favoritter"; g.append(...mine.map(o => { const c = o.cloneNode(true), p = o.value.split(":")[0]; if (/^(nvidia|gemini|opencode)$/.test(p)) c.textContent += " · " + PLN[p]; return c; })); sel.prepend(g);
+}
+favLoad();
 const isStrata = m => /^strata-/.test(m || "");
 // The graphics card holds one Strata model, so planner and worker can only use the same one.
 function strataInUse(st, lastRun){
@@ -7318,6 +7356,7 @@ async function qpOpen(kind){
     x.ch = {...x.ch, local_model: x.ch.dsh_model};
     x.note = (x.note ? x.note + " · " : "") + "planlæggeren skifter med";
   }
+  const favReady = favLoad();
   let sp = []; try { sp = (await (await fetch("/api/speed", {cache: "no-store"})).json()).results || []; } catch (e) {}
   let wsc = {}; if (kind === "worker") try { const r = await fetch("/api/worker-scores", {cache: "no-store"}); if (r.ok) wsc = await r.json(); } catch (e) {}
   const starOf = ch => { const m = ch.claude_worker_model ? "claude-" + ch.claude_worker_model : modelOf(ch), t = scoreTxt(wsc, m), x = wsc[String(m).replace(/:latest$/, "")];
@@ -7336,10 +7375,18 @@ async function qpOpen(kind){
     const tip = `Hastighedstest ${n.time.slice(0, 16)}` + (n.error ? `: ${n.error}` : "") + (x.usual ? `. Normalt ${Math.round(x.usual)} tok/s` : "");
     return `<em class="${!n.tps ? "bad" : n.tps < 15 ? "slow" : ""}" title="${esc(tip)}">${speedTxt(n)}</em>`;
   };
+  const whoOf = x => rev ? x.who : x.ch.dsh_model ? (x.ch.cloud === "auto" ? "local+sky" : "local") : x.ch.planner || (x.ch.claude_worker_model ? "claude" : x.ch.cloud_provider);
+  for (const x of items) if (x.ch) x.fav = favKey(whoOf(x), modelOf(x.ch));
+  const row = (x, i, top) => { const note = x.note || (top && !rev && /^(nvidia|gemini|opencode)$/.test(whoOf(x)) ? PLN[whoOf(x)] : "");   // two providers can have the same model
+    return `<div class="fvr"><button class="qo${x.cur ? " cur" : ""}${x.off ? " off" : ""}" data-i="${i}"${x.off ? ' aria-disabled="true"' : ""}><span class="nm">${esc(x.label.replace(/ · \d+k\b/, ""))}${x.cur ? " ✓" : ""}${priceOf(x.ch)}${starOf(x.ch)}${thinkOf(x.ch)}${x.off ? `<span class="why">${esc(x.off)}</span>` : ""}</span><span class="qr">${note ? `<small>${esc(note)}</small>` : ""}${ctxOf(x.ch)}${tag(x.ch) || "<em></em>"}</span></button>${favHeart(x.fav)}</div>`; };
+  await favReady;
+  const draw = () => {
+  const mine = favs.map(k => items.findIndex(x => x.fav === k)).filter(i => i >= 0);
   $("#qpb").innerHTML = `<h3>${{planner: "🧠 Vælg planlægger", cloud: "☁ Vælg, hvordan skyen bruges"}[kind] || (rev ? "🔎 Vælg " + REVS[rev][0].toLowerCase() : "🛠 Vælg worker")}</h3>` +
     `<div class="qn">${state && state.running ? "Gemmes nu og bruges fra næste opgave. Den opgave, der kører, gøres færdig først." : "Gemmes nu og bruges, næste gang orchestratoren startes."}${rev ? ` ${REVS[rev][1]}.` : ""} 256k eller 1M er, hvor mange tokens modellen kan rumme${kind !== "planner" && !rev ? " (orchestratoren bruger højst 256k af dem hos sky-modellerne)" : ""}.${rev ? "" : ` 💭 er, hvad ⚙ → ${kind === "planner" ? "Planlægger" : "Worker"}-tænkning kan sættes til hos modellen.`}${go.length ? " Billigst og dyrest gælder OpenCode Go: hvor mange kald abonnementet rækker til." : ""}${sp.length ? " ⚡ er farten i den seneste hastighedstest." : ""}${Object.keys(wsc).length ? " ⭐ er workerens gennemsnitskarakter (antal milepæle i parentes)." : ""}</div>` +
-    items.map((x, i) => x.g ? `<div class="qg">${esc(x.g)}</div>` :
-      `<button class="qo${x.cur ? " cur" : ""}${x.off ? " off" : ""}" data-i="${i}"${x.off ? ' aria-disabled="true"' : ""}><span class="nm">${esc(x.label.replace(/ · \d+k\b/, ""))}${x.cur ? " ✓" : ""}${priceOf(x.ch)}${starOf(x.ch)}${thinkOf(x.ch)}${x.off ? `<span class="why">${esc(x.off)}</span>` : ""}</span><span class="qr">${x.note ? `<small>${esc(x.note)}</small>` : ""}${ctxOf(x.ch)}${tag(x.ch) || "<em></em>"}</span></button>`).join("");
+    (mine.length ? `<div class="qg">❤️ Favoritter</div>` + mine.map(i => row(items[i], i, true)).join("") : "") +
+    items.map((x, i) => x.g ? `<div class="qg">${esc(x.g)}</div>` : row(x, i)).join("");
+  favClicks($("#qpb"), draw);
   $("#qpb").querySelectorAll(".qo").forEach(b => b.onclick = async () => {
     const x = items[+b.dataset.i];
     if (x.off && rev) { toast(x.off + ". Slå den til under Cloud-worker i ⚙, eller vælg en lokal model."); return; }
@@ -7356,6 +7403,8 @@ async function qpOpen(kind){
     catch (e) { toast("Fejl: " + e.message); }
     $("#qpick").classList.remove("on");
   });
+  };
+  draw(); $("#qpb").scrollTop = 0;
   $("#qpick").classList.add("on");
 }
 // A switch outside the ⚙ tab: its setting is saved at once. False = not saved (a toast has said why).
@@ -7436,7 +7485,8 @@ function revItems(role, st, o, run){
   const why = who => !noSky || who === "local" || (who === "claude" && (role === "guard" || (role === "worker" && asks))) ? "" : "Skyen er slået fra";
   const row = (who, label, ch, cur, note, m) => items.push({label, ch: {...on, ...ch}, cur: !isOff && cur, note, m: m || "", off: who ? why(who) : ""});
   const tWho = st.test_reviewer || "deepseek", tDef = {claude: "sonnet", nvidia: (cm.nvidia || [])[0], gemini: "gemini-3.8-flash", opencode: "deepseek-v4.1-flash", local: "qwen4-35b-64k"};
-  const pick = (who, icon, name, m, note) => role === "test"
+  const pick = (...a) => { pickRow(...a); items[items.length - 1].who = a[0]; };   // a model that can be a favourite
+  const pickRow = (who, icon, name, m, note) => role === "test"
     ? row(who, `${icon} ${name}`, {test_reviewer: who, [`test_review_${who}_model`]: m}, tWho === who && base(st[`test_review_${who}_model`] || tDef[who]) === base(m), note, m)
     : row(who, `${icon} ${name}`, {[key]: role === "worker" && who === "claude" && m === "sonnet" ? "claude" : `${who}:${m}`},
         base(val) === base(`${who}:${m}`) || (who === "claude" && m === "sonnet" && (val === "claude" || (role === "worker" && !val))), note, m);
@@ -9715,17 +9765,24 @@ function openPick(btn){
   const leg = (kind === "dsh" || kind === "ollama") && o.vram ? `<div class="mleg">🎮 Grafikkort: ${o.vram} GB. ` +
     `🟢 passer helt = hurtigst · 🟡 delvist · 🔴 mest i RAM = langsom. ~ = anslået ud fra størrelse og kontekst; ` +
     `uden ~ er målt, da modellen sidst var indlæst. MoE-modeller tåler RAM bedst.</div>` : "";
-  $("#mlist").innerHTML = leg + [""].concat(list).map(v => `<button type="button" class="mopt${v === cur ? " on" : ""}${offs(v) ? " off" : ""}" data-v="${esc(v)}" data-s="${esc((v + " " + mDisp(v)).toLowerCase())}">` +
-    `<span class="rd"></span><span style="min-width:0">${pickHTML(k, kind, v).replace(/<span class="ar">›<\/span>$/, "")}${offs(v) ? `<div class="why">Workeren bruger ${esc(mDisp(used))}</div>` : ""}</span></button>`).join("");
+  const who = {dsh: "local", ollama: "local", deepseek: "deepseek", cloudm: cloudProvider(), nvm: "nvidia", gmm: "gemini", gom: "opencode"}[kind], favAt = v => favs.indexOf(favKey(who, v));
+  const draw = () => {
+  const mine = list.filter(v => favAt(v) >= 0).sort((a, b) => favAt(a) - favAt(b));
+  $("#mlist").innerHTML = leg + [""].concat(mine, list.filter(v => favAt(v) < 0)).map(v => `<div class="fvr"><button type="button" class="mopt${v === cur ? " on" : ""}${offs(v) ? " off" : ""}" data-v="${esc(v)}" data-s="${esc((v + " " + mDisp(v)).toLowerCase())}">` +
+    `<span class="rd"></span><span style="min-width:0">${pickHTML(k, kind, v).replace(/<span class="ar">›<\/span>$/, "")}${offs(v) ? `<div class="why">Workeren bruger ${esc(mDisp(used))}</div>` : ""}</span></button>${favHeart(favKey(who, v))}</div>`).join("");
+  favClicks($("#mlist"), draw); mFilter();
   $("#mlist").querySelectorAll(".mopt").forEach(el => el.onclick = () => {
     if (el.classList.contains("off")) { toast("Kun én Strata-model kan være på grafikkortet ad gangen."); return; }
     inp.value = el.dataset.v; btn.innerHTML = pickHTML(k, kind, el.dataset.v); markSet(); closePick(); });
+  };
+  draw(); favLoad().then(() => { if (pickKey === k) draw(); });
   $("#mback").classList.add("show"); $("#msheet").classList.add("show");
 }
 function closePick(){ $("#mback").classList.remove("show"); $("#msheet").classList.remove("show"); pickKey = null; }
 $("#mclose").onclick = closePick; $("#mback").onclick = () => { closePick(); closeG(); };
-$("#msearch").addEventListener("input", e => { const t = e.target.value.toLowerCase().trim();
-  $("#mlist").querySelectorAll(".mopt").forEach(el => el.style.display = !t || !el.dataset.v || el.dataset.s.includes(t) ? "" : "none"); });
+function mFilter(){ const t = $("#msearch").value.toLowerCase().trim();
+  $("#mlist").querySelectorAll(".mopt").forEach(el => el.parentElement.style.display = !t || !el.dataset.v || el.dataset.s.includes(t) ? "" : "none"); }
+$("#msearch").addEventListener("input", mFilter);
 function buildPresets(){
   $("#presets").innerHTML = PRESETS.map(([i, n, d], x) => `<button type="button" class="preset" data-x="${x}"><span class="pi">${i}</span><b>${esc(n)}</b><small>${esc(d)}</small></button>`).join("");
   $("#presets").querySelectorAll(".preset").forEach(el => el.onclick = () => {

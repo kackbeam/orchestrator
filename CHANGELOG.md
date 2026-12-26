@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Favourite models.** Click the heart ♡ next to a model, and it stands at the top under **❤️ Favoritter** when you choose a planner, a worker, a cloud model
+  or a reviewer. The model lists under ⚙ and the lists for a new reverse engineering project show the favourites first too. They are saved on the PC, so the
+  phone and all projects have the same ones.
 - **Switch one of your own rules off without deleting it.** Put `#` or `//` first on a line under **Ekstra regler til workeren** on the Orchestrator tab. The
   line stays there, but the worker does not see it, and the page says how many rules are off. Remove the sign to use the rule again.
 - **A big PLANLÆGGER button at the top while the planner works.** It is on every tab, on the phone too, and says what the planner is doing and for how long.

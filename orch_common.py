@@ -5,6 +5,7 @@ No imports from either module, so both can use the same code without drift or an
 import json
 import os
 import re
+import threading
 import uuid
 from pathlib import Path
 
@@ -99,6 +100,31 @@ def set_vision_choice(model):
     if model not in VISION_MODELS:
         raise ValueError("ukendt billedmodel")
     VISION_FILE.write_text(model + "\n", encoding="utf-8")
+
+
+FAVORITES_FILE = Path(__file__).resolve().with_name("model-favorites.json")
+FAVORITE = re.compile(r"(deepseek|claude|nvidia|gemini|opencode|local|local\+sky):[\w./:@+-]{1,120}")
+_FAVORITES_LOCK = threading.Lock()
+
+
+def favorites():
+    """The models with a heart on the web page, oldest first: "provider:model", the same for all projects."""
+    try:
+        data = json.loads(FAVORITES_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [m for m in data if isinstance(m, str) and FAVORITE.fullmatch(m)] if isinstance(data, list) else []
+
+
+def set_favorite(model, on):
+    if not isinstance(model, str) or not FAVORITE.fullmatch(model):
+        raise ValueError("ukendt model")
+    with _FAVORITES_LOCK:
+        now = [m for m in favorites() if m != model] + ([model] if on else [])
+        tmp = FAVORITES_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(now, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, FAVORITES_FILE)
+    return now
 
 
 def model_provider(model):
