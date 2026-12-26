@@ -46,5 +46,7 @@ Why the code is as it is. Read this before changing the worker, the cloud calls,
   the worker may still fetch it with `--vent`.
 - A test run by the worker that passed is reused by the final check when nothing changed, and the worker did not
   change files while it ran (`worker_acts`; files the test itself writes do not count). `ORCH_TEST_REUSE=0` turns it off.
+- `orchestrator.py tip` has no `PLANNER_LIVE_DIR`, so a Claude call there is not streamed unless `on_event` is given. Seen with 🔎 Find årsagen
+  (2026-12-26): the steps never showed, and Stop threw the answer away but let Claude work on. Measure a stop by the process, not by the page.
 - The worker runs without dsh's `workflow`, `subagent_fork`, goal, `skill` and browser tools (`DSH_OFF`): they were as good as never used, but
   took about 2,600 tokens of every model call. dsh ignores an id the profile does not have.

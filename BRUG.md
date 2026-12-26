@@ -390,6 +390,10 @@ Tryk **📝 Tip**, mens en opgave kører. Der er to slags hjælp:
   Det kan tage nogle minutter (højst 13) og er et større kald på dit Claude-abonnement. Står Sky på "fra", og er både planner og
   worker lokale, sendes der intet til Claude.
 
+**Det sker også af sig selv.** Er den samme del af testen fejlet tre gange i træk, starter 🔎 Find årsagen, mens workeren arbejder videre
+(højst én gang pr. forsøg). Er Claude ret sikker, får workeren svaret som et råd; dine egne beskeder går stadig forud. Er Claude usikker,
+sendes intet, og du får en push-besked. Slå det fra på fanen 👾 Crew eller under ⚙ (**Find årsagen af sig selv**, `ORCH_AUTO_CAUSE=0`).
+
 ## Ønsk en ny funktion (💡 Ønske)
 
 Knappen **💡 Ønske** nederst på websiden sender et ønske til *planlæggeren* (📝 Tip går til

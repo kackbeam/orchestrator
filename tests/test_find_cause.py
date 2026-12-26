@@ -110,6 +110,19 @@ class ReadOnly(unittest.TestCase):
         self.assertNotIn("--allowedTools", cmd)
         self.assertIn("Read(**/.env*)", cmd[cmd.index("--disallowedTools") + 1])
 
+    def test_the_steps_are_heard_and_stop_ends_claude(self):
+        """With a real program in Claude's place, and without a live file (as the page's command runs)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "fake.py"
+            fake.write_text("import json, sys, time\nsys.stdin.read()\nprint(json.dumps({'type': 'assistant', 'n': 1}), flush=True)\ntime.sleep(30)\n", encoding="utf-8")
+            heard, real, t0 = [], o.run_capped, time.time()
+            with mock.patch.object(o.shutil, "which", return_value="claude"), mock.patch.object(o, "PLANNER_LIVE_DIR", None), \
+                    mock.patch.object(o, "run_capped", lambda cmd, *a, **kw: real([sys.executable, str(fake)], *a, **kw)):
+                with self.assertRaises(RuntimeError):
+                    o.ClaudeReader(tmp, heard.append, lambda: bool(heard)).call("s", "u", {})
+        self.assertEqual(heard, [{"type": "assistant", "n": 1}])
+        self.assertLess(time.time() - t0, 15)
+
     def test_the_other_questions_still_have_no_tools(self):
         cmd, cwd = self.cmd()
         self.assertEqual(cmd[cmd.index("--tools") + 1], "")
@@ -117,7 +130,8 @@ class ReadOnly(unittest.TestCase):
         self.assertNotEqual(Path(cwd), Path("C:/p"))
 
 
-class FindCause(Project):
+class Asked(Project):
+    """A project whose task M1.T2 runs, with a Claude that answers from here."""
     def setUp(self):
         super().setUp()
         self.ask = self.patch(webview, "ask_planner", mock.Mock())
@@ -141,6 +155,8 @@ class FindCause(Project):
                 mock.patch.dict(os.environ, {"ORCH_TIP_ID": self.state()["id"]}):
             o.cmd_find_cause(self.st, "local")
 
+
+class FindCause(Asked):
     def test_from_the_button_to_the_worker(self):
         self.assertIsNone(self.post(question="hvorfor?"))
         self.assertEqual(self.ask.call_args.args, (self.dir, "--find-cause"))
@@ -202,6 +218,110 @@ class FindCause(Project):
                 find_cause.clean(bad)
 
 
+class ByItself(Asked):
+    """After three equal failures the run asks Claude without the user."""
+    def setUp(self):
+        super().setUp()
+        self.task["base"] = "abc"
+        self.patch(o.shutil, "which", mock.Mock(return_value="claude"))
+        self.patch(o, "work_diff", mock.Mock(return_value=""))
+        self.told = self.patch(o, "notify", mock.Mock())
+        self.patch(o, "SPENT_FILE", None)
+        self.patch(o, "ACTIVE_PLANNER", SimpleNamespace(name="deepseek"))
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("ORCH_AUTO_CAUSE", None)
+
+    def fail(self, *numbers):
+        for i in numbers:
+            self.run_file(i, RUN.format(n=i))
+        o.auto_find_cause(self.st, self.task)
+        return self.ask.call_count
+
+    def sent(self):
+        return [(t["text"], t["task"], t.get("by")) for t in webview.read_json(self.dir / "TIPS.json") or []]
+
+    def test_the_third_equal_failure_starts_it_once(self):
+        self.assertEqual([self.fail(1), self.fail(2), self.fail(3)], [0, 0, 1])
+        self.assertEqual((self.state()["auto"], self.state()["task"]), (3, "M1.T2"))
+        self.answer()
+        self.assertEqual(self.fail(4, 5, 6, 7), 1)                 # once per attempt
+        self.task["attempts"] = 2
+        self.assertEqual(self.fail(8), 1)                          # and the runs before the answer do not count again
+        for i in (11, 12, 13):
+            self.run_file(i, RUN.format(n=i), age=-i)
+        self.assertEqual(self.fail(), 2)
+
+    def test_when_it_does_not_start(self):
+        for name, change in {"off": lambda: os.environ.update(ORCH_AUTO_CAUSE="0"), "model test": lambda: self.task.pop("base"),
+                             "no claude": lambda: setattr(o.shutil.which, "return_value", None)}.items():
+            with self.subTest(name), mock.patch.dict(os.environ), mock.patch.dict(self.task):
+                change()
+                self.assertEqual(self.fail(1, 2, 3), 0)
+            o.shutil.which.return_value = "claude"
+        with mock.patch.object(o, "ACTIVE_PLANNER", SimpleNamespace(name="local")), mock.patch.object(o, "CLOUD", False):
+            self.assertEqual(self.fail(1, 2, 3), 0)                # nothing of the project leaves the machine
+        with mock.patch.object(webview, "find_cause_post", side_effect=OSError("x")):
+            self.fail(1, 2, 3)                                     # never stops the run
+        self.assertEqual(self.fail(1, 2, 3), 1)
+
+    def test_a_stopped_search_does_not_start_again(self):
+        self.fail(1, 2, 3)
+        self.post(stop=True)
+        self.assertEqual(self.fail(4), 1)
+
+    def test_a_sure_answer_goes_to_the_worker_as_advice(self):
+        self.fail(1, 2, 3)
+        self.answer()
+        self.assertEqual(self.sent(), [("Ret rom.py linje 12", "M1.T2", "claude")])
+        self.assertTrue(self.state()["sent"])
+        self.told.assert_not_called()
+        with mock.patch.multiple(o, TIPS_FILE=self.dir / "TIPS.json", CURRENT_TASK=self.task, ATTEMPT_TIPS=set(), TIP_SHOWN={}, LOOP_FINAL=None):
+            text = o.live_tip()
+            self.assertIn("TIP FRA CLAUDE", text)
+            self.assertIn("så længe det ikke strider mod opgaven", text)
+            self.assertNotIn("FRA BRUGEREN", text)
+            self.assertEqual(o.user_messages(self.task), "")       # and the reviews do not take it for the user's wish
+
+    def test_an_unsure_answer_is_only_told(self):
+        for answer, words in (({**ANSWER, "confidence": "middel"}, "ikke sikker"), ({**ANSWER, "found": False}, "ikke fundet")):
+            (self.dir / "CAUSE.json").unlink(missing_ok=True)
+            self.task.pop("_cause", None)
+            self.told.reset_mock()
+            self.fail(1, 2, 3)
+            self.answer(answer)
+            self.assertEqual((self.sent(), self.state()["kept"]), ([], "unsure"))
+            self.assertIn(words, self.told.call_args.args[0])
+        self.assertIsNone(self.post(send="Ret den", id=self.state()["id"]))      # the user can still send it
+        self.assertEqual(self.sent(), [("Ret den", "M1.T2", None)])
+
+    def test_not_sent_when_the_test_has_passed_or_the_task_is_over(self):
+        self.fail(1, 2, 3)
+        self.answer(during=lambda: self.run_file(4, "alt bestod"))
+        self.assertEqual((self.sent(), self.state()["kept"]), ([], "changed"))
+        (self.logs / "M1.T2-1.bridge4.txt").unlink()
+        (self.dir / "CAUSE.json").unlink()
+        self.task.pop("_cause")
+        self.fail(1, 2, 3)
+        self.answer(during=lambda: setattr(self.running, "return_value", "M1.T3"))
+        self.assertEqual((self.sent(), self.state()["kept"]), ([], "changed"))
+        self.told.assert_not_called()
+
+    def test_the_page_cannot_ask_as_the_run(self):
+        self.assertIn('if k != "auto"', Path(webview.__file__).read_text(encoding="utf-8"))
+        self.post()
+        self.answer()
+        self.assertEqual((self.sent(), "auto" in self.state()), ([], False))
+
+    def test_the_switch(self):
+        self.assertTrue(webview.switch_on(self.dir, "auto_cause", "ORCH_AUTO_CAUSE"))
+        self.assertEqual(webview.clean_settings({"auto_cause": "0"}), ({"auto_cause": "0"}, None))
+        (self.dir / "settings.json").write_text('{"auto_cause": "0"}', encoding="utf-8")
+        self.assertFalse(webview.switch_on(self.dir, "auto_cause", "ORCH_AUTO_CAUSE"))
+        self.assertEqual(o.SETTINGS_ENV["auto_cause"], "ORCH_AUTO_CAUSE")
+
+
 class Sheet(unittest.TestCase):
     def show(self, cause, tip=None, running=True):
         page = check.page_script(Path(webview.__file__).read_text(encoding="utf-8"))
@@ -223,6 +343,11 @@ class Sheet(unittest.TestCase):
         for x in ("Sandsynlig årsag", 'id="causet"', 'id="causes"', "ikke kørt noget"):
             self.assertIn(x, h)
         self.assertNotIn("causes", self.show({**base, "sent": True})["#cause"]["innerHTML"])
+        auto = {**base, "auto": 3, "tokens": 84000}
+        self.assertIn("af sig selv som et råd", self.show({**auto, "sent": True, "delivered": True})["#cause"]["innerHTML"])
+        self.assertIn("84.000 tokens", self.show({**auto, "kept": "unsure"})["#cause"]["innerHTML"])
+        self.assertIn('id="causes"', self.show({**auto, "kept": "unsure"})["#cause"]["innerHTML"])
+        self.assertIn("ikke længere", self.show({**auto, "kept": "changed"})["#cause"]["innerHTML"])
         self.assertIn("ikke fundet", self.show({**base, "found": False})["#cause"]["innerHTML"])
         self.assertEqual(self.show({**base, "task": "M1.T1"})["#cause"].get("innerHTML") or "", "")      # an old answer to another task
 

@@ -152,7 +152,7 @@ def same_failure(logs, task):
 
 
 def given_tips(tips, task_id):
-    return "\n".join([f"- {'planlæggeren' if t.get('by') == 'planner' else 'brugeren'}: {_cut(t.get('text') or '', 500)}"
+    return "\n".join([f"- { {'planner': 'planlæggeren', 'claude': 'Claude'}.get(t.get('by'), 'brugeren')}: {_cut(t.get('text') or '', 500)}"
                       for t in tips or [] if isinstance(t, dict) and t.get("task") == task_id][-8:])
 
 

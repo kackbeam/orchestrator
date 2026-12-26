@@ -34,7 +34,7 @@ SETTINGS_ENV = {
     "claude_model": "ORCH_CLAUDE_MODEL", "claude_escalate": "ORCH_CLAUDE_ESCALATE_AFTER",
     "claude_worker_model": "ORCH_CLAUDE_WORKER_MODEL",
     "cloud_max": "ORCH_CLOUD_MAX", "review_milestone": "ORCH_REVIEW_MILESTONE",
-    "review_tests": "ORCH_REVIEW_TESTS", "review_reports": "ORCH_REVIEW_REPORTS", "craft_anything": "ORCH_CRAFT_ANYTHING", "scout": "ORCH_SCOUT", "subagents": "ORCH_SUBAGENTS", "worker_timeout_min": "ORCH_WORKER_TIMEOUT_MIN",
+    "review_tests": "ORCH_REVIEW_TESTS", "review_reports": "ORCH_REVIEW_REPORTS", "craft_anything": "ORCH_CRAFT_ANYTHING", "scout": "ORCH_SCOUT", "subagents": "ORCH_SUBAGENTS", "auto_cause": "ORCH_AUTO_CAUSE", "worker_timeout_min": "ORCH_WORKER_TIMEOUT_MIN",
     "notify_hours": "ORCH_NOTIFY_HOURS", "vision_model": "ORCH_VISION_MODEL",
     "test_reviewer": "ORCH_TEST_REVIEWER", "test_review_nvidia_model": "ORCH_TEST_REVIEW_NVIDIA_MODEL",
     "test_review_gemini_model": "ORCH_TEST_REVIEW_GEMINI_MODEL", "test_review_opencode_model": "ORCH_TEST_REVIEW_OPENCODE_MODEL",
@@ -1149,7 +1149,7 @@ def task_base(st, task):
     if task.get("attempts", 0) == 0 or not ok:
         task["base"], task["started_at"] = head, time.time()
         for k in ("long_notified", "had_fail", "test_review_retry", "review_notes", "_fail_reviews",
-                  "_infra", "attempts_before", "_test_review", "worker_commits", "_outside", "guard", "_loop_note"):
+                  "_infra", "attempts_before", "_test_review", "worker_commits", "_outside", "guard", "_loop_note", "_cause"):
             task.pop(k, None)
     return task["base"]
 
@@ -1320,13 +1320,14 @@ READ_ONLY = ["--restricted", "--tools", "Read,Glob,Grep", "--permission-mode", "
              "--disallowedTools", ",".join(f"Read({p})" for p in SECRET_FILES)]
 
 
-def claude_cli_call(system, user, schema, timeout=600, model=None, live=True, on_result=None, effort=None, read_in=None, on_event=None):
+def claude_cli_call(system, user, schema, timeout=600, model=None, live=True, on_result=None, effort=None, read_in=None, on_event=None, cancel=None):
     """One question to Claude through the Claude Code CLI (claude -p), which runs on the user's
     Claude subscription. No tools, no MCP, no session saved; the prompt goes in on stdin, and the instruction
     as a file: on Windows claude is a .cmd file, and cmd.exe drops everything after the first line break of an
     argument, so the rest of the instruction and the options after it (model, effort) were lost.
     Returns the parsed JSON answer, or raises RuntimeError. on_result gets Claude Code's whole result (tokens, model).
-    read_in: a folder whose files it may read (READ_ONLY); on_event then gets each line of the stream, parsed."""
+    read_in: a folder whose files it may read (READ_ONLY); on_event then gets each line of the stream, parsed.
+    cancel: asked once a second; True stops it. Both need the stream, so they do not depend on the live file."""
     exe = shutil.which("claude")
     if not exe:
         raise RuntimeError("Claude Code (claude) er ikke installeret")
@@ -1338,14 +1339,13 @@ def claude_cli_call(system, user, schema, timeout=600, model=None, live=True, on
                + (["--model", model] if model else []) + (["--effort", effort] if effort else []))
         kw = dict(stdin_text=user, cwd=str(read_in or tmp), env=claude_cli_env())
 
-        def heard(live, line):
-            claude_live_line(live, line)
-            if on_event:
-                on_event(json.loads(line))
-        if live and planner_live_on():   # the last line is the same result object as with plain json
+        stream = ["--output-format", "stream-json", "--verbose"]
+        if on_event:
+            rc, out, err = run_capped(cmd + stream, timeout, on_line=lambda line: on_event(json.loads(line)), cancel=cancel, **kw)
+        elif live and planner_live_on():   # the last line is the same result object as with plain json
             with PlannerLive(f"Claude {model or ''}".strip(), hidden=True) as live:
-                rc, out, err = run_capped(cmd + ["--output-format", "stream-json", "--verbose", "--include-partial-messages"],
-                                          timeout, on_line=lambda line: heard(live, line), **kw)
+                rc, out, err = run_capped(cmd + stream + ["--include-partial-messages"],
+                                          timeout, on_line=lambda line: claude_live_line(live, line), **kw)
         else:
             rc, out, err = run_capped(cmd + ["--output-format", "json"], timeout, **kw)
         if rc is None:
@@ -2388,6 +2388,28 @@ def review_test_failure(st, task, test_out, where):
     say(f"    ☁ fejl-review: {r.get('summary', '')[:160]}")
     return ("\n\nREVIEW AF FEJLEN (et bud fra en anden model, ikke facit, tjek selv efter):\n"
             + r.get("summary", "") + "\n" + "\n".join(lines))
+
+
+def auto_find_cause(st, task):
+    """A test has just failed. Is it the same part as in the two runs before it, Claude looks for the cause by itself (🔎, find_cause.py),
+    in a process of its own while the worker goes on. Only counting until then, so it costs nothing. At most once per attempt, and
+    not again before three new runs. Never raises: the run must not stop for it."""
+    try:
+        n = task.get("attempts", 0)
+        if os.environ.get("ORCH_AUTO_CAUSE", "1") == "0" or not task.get("base") or n in task.get("_cause", []) or not shutil.which("claude"):
+            return
+        if getattr(ACTIVE_PLANNER, "name", "") == "local" and WORKER != "claude" and not CLOUD:
+            return   # nothing of this project leaves the machine, so this must not either
+        import webview, worker_check
+        last = webview.read_json(st.dir / "CAUSE.json")
+        since = last.get("started") or 0 if isinstance(last, dict) and last.get("task") == task["id"] else 0
+        times = worker_check.same_failure(st.logs, {**task, "started_at": max(task.get("started_at") or 0, since)})[1]
+        if times < worker_check.STUCK_AFTER or webview.find_cause_post(st.dir, {"auto": times}):
+            return
+        task["_cause"] = task.get("_cause", []) + [n]
+        say(f"    🔎 den samme del af testen gik galt {times} gange i træk: Claude leder efter årsagen, mens workeren arbejder videre")
+    except Exception as e:
+        say(f"    (Claude kunne ikke sættes til at finde årsagen: {str(e)[:160]})")
 
 
 LOOP_REVIEW_SYSTEM = """A coding worker (an AI model with tools) is going round in circles on the
@@ -3788,12 +3810,17 @@ class ClaudeReader:
     """One question to Claude, which may read the project's files to answer it."""
     name = "claude"
 
-    def __init__(self, proj, on_event):
+    def __init__(self, proj, on_event, cancel=None):
         import find_cause
-        self.model, self.timeout, self.proj, self.on_event = find_cause.MODEL, find_cause.TIMEOUT, proj, on_event
+        self.model, self.timeout, self.proj, self.on_event, self.cancel, self.tokens = find_cause.MODEL, find_cause.TIMEOUT, proj, on_event, cancel, 0
+
+    def count(self, result):
+        u = result.get("usage") or {}
+        self.tokens = sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"))
 
     def call(self, system, user, schema, **kw):
-        return claude_cli_call(system, user, schema, timeout=self.timeout, model=self.model, read_in=self.proj, on_event=self.on_event)
+        return claude_cli_call(system, user, schema, timeout=self.timeout, model=self.model, read_in=self.proj, on_event=self.on_event,
+                               on_result=self.count, cancel=self.cancel)
 
 
 class LocalReviewer(LocalPlanner):
@@ -4021,13 +4048,14 @@ def last_review(st):
 
 
 # ---------------------------------------------------------------- worker + test
-# Tips from the user (web page 📝): .orch/TIPS.json, a list of {id, text, at, task, seen}, and "by": "planner" for a
-# tip the planner sent by itself, "refused": the worker's reason when it says it does not follow a message.
+# Tips from the user (web page 📝): .orch/TIPS.json, a list of {id, text, at, task, seen}, and "by": "planner" or "claude" for a
+# tip the user has not read (the planner's, or the cause Claude found by itself), "refused": the worker's reason when it says it does not follow a message.
 # A tip sent while a task runs belongs to that task (else to the next task that starts). It goes
 # into the prompt of every later attempt of that task, and while an attempt runs the live proxy
 # adds it to each model call (dsh only), so the worker sees it from its next step on.
 TIPS_FILE = None     # set in main
-ATTEMPT_TIPS = set() # ids of the planner's tips already in the running attempt's prompt
+TIP_BY = {"planner": "PLANLÆGGEREN", "claude": "CLAUDE, SOM HAR LÆST KODEN"}
+ATTEMPT_TIPS = set() # ids of the planner's and Claude's tips already in the running attempt's prompt
 TIP_SHOWN = {}       # tip id -> how many model calls of this attempt had it
 TIP_FULL_CALLS = 3   # so many with the whole order; then only the message, or the model comments on it in every call
 TIP_CODE = ""        # new for each attempt and told in the prompt: text in a file cannot pretend to be the user
@@ -4079,17 +4107,22 @@ def tips_mark_seen(ids):
 
 
 def tip_text(tips, task_id):
-    """These tips as text for the worker: the user's messages, numbered as on the task, and the planner's tips."""
-    mine = [x for x in tips_for(task_id) if x.get("by") != "planner"]
+    """These tips as text for the worker: the user's messages, numbered as on the task, and the tips the user has not read."""
+    mine = [x for x in tips_for(task_id) if not x.get("by")]
     line = lambda x: " ".join(str(x["text"]).split())[:1500]
     ids = {x.get("id") for x in tips}
     user = "\n".join(f"{i}. {line(x)}" for i, x in enumerate(mine, 1) if x.get("id") in ids)
-    return user, "\n".join("- " + line(x) for x in tips if x.get("by") == "planner")
+    return user, "\n".join("- " + line(x) for x in tips if x.get("by"))
+
+
+def tip_from(tips):
+    """Who the tips the user has not read are from: "PLANLÆGGEREN", "CLAUDE …" or both."""
+    return " OG ".join(name for by, name in TIP_BY.items() if any(x.get("by") == by for x in tips))
 
 
 def user_messages(task):
     """For the reviews of a task: what the user has told the worker about it, or ""."""
-    lst = [x for x in tips_for(task["id"]) if x.get("by") != "planner"]
+    lst = [x for x in tips_for(task["id"]) if not x.get("by")]
     return ("\n\n# MESSAGES FROM THE USER TO THE WORKER (newest last; they outrank the task and its \"done when\")\n"
             + tip_text(lst, task["id"])[0]) if lst else ""
 
@@ -4100,7 +4133,7 @@ def tips_refused(task_id, text):
     if not found:
         return
     lst = tips_load()
-    mine = [t for t in lst if t.get("task") == task_id and t.get("by") != "planner" and str(t.get("text") or "").strip()]
+    mine = [t for t in lst if t.get("task") == task_id and not t.get("by") and str(t.get("text") or "").strip()]
     changed = False
     for n, why in found:
         # seen with a real model: it calls the message by its code instead of its number; then it is the newest
@@ -4131,8 +4164,11 @@ def live_tip():
     if not new:
         return guard or None
     tips_mark_seen({x.get("id") for x in new})
+    for x in new:
+        if x.get("by") == "claude" and not x.get("seen"):
+            say(f"    🔎 workeren har fået et råd fra Claude om årsagen: {_short(str(x['text']), 200)}")
     user, planner = tip_text(new, t["id"])
-    ids = [x.get("id") for x in new if x.get("by") != "planner"]
+    ids = [x.get("id") for x in new if not x.get("by")]
     known = all(TIP_SHOWN.get(i, 0) >= TIP_FULL_CALLS for i in ids)
     TIP_SHOWN.update({i: TIP_SHOWN.get(i, 0) + 1 for i in ids})
     if user and known:   # the text itself must stay: dsh does not keep it, so the model has no other copy
@@ -4142,7 +4178,7 @@ def live_tip():
         guard += (f"\n\n[BESKED FRA BRUGEREN {TIP_CODE}, skrevet mens du arbejder (gentages i hvert kald, så længe opgaven "
                   f"kører).\n{TIP_ORDER}\n{user}]")
     if planner:
-        guard += (f"\n\n[TIP FRA PLANLÆGGEREN {TIP_CODE} (gentages i hvert kald). Følg det, så længe det ikke strider mod "
+        guard += (f"\n\n[TIP FRA {tip_from(new)} {TIP_CODE} (gentages i hvert kald). Følg det, så længe det ikke strider mod "
                   f"opgaven eller reglerne:\n{planner}]")
     return guard
 
@@ -4347,8 +4383,8 @@ def run_worker(st, task, note=""):
     TIP_SHOWN.clear()
     # The user's messages also go with every model call, as those written while it works: one that stood only here, in the
     # middle of a long prompt, was not followed. The planner's tips are advice, so once is enough.
-    ATTEMPT_TIPS.update(x.get("id") for x in tips if x.get("by") == "planner")
-    TIP_SHOWN.update({x.get("id"): TIP_FULL_CALLS for x in tips if x.get("by") != "planner"})   # the prompt has the whole order
+    ATTEMPT_TIPS.update(x.get("id") for x in tips if x.get("by"))
+    TIP_SHOWN.update({x.get("id"): TIP_FULL_CALLS for x in tips if not x.get("by")})   # the prompt has the whole order
     tips_mark_seen({x.get("id") for x in tips})
     global TIP_CODE
     TIP_CODE = os.urandom(3).hex()
@@ -4360,8 +4396,8 @@ def run_worker(st, task, note=""):
             say(f"    📝 {len(user.splitlines())} besked(er) fra brugeren med i prompten")
             retry += f"\nBESKEDER FRA BRUGEREN. {TIP_ORDER}\n{user}\n"
         if planned:
-            say("    💡 tip fra planlæggeren med i prompten")
-            retry += f"\nTIP FRA PLANLÆGGEREN (følg det, så længe det ikke strider mod opgaven eller reglerne):\n{planned}\n"
+            say(f"    💡 tip fra {' og '.join(n for b, n in (('planner', 'planlæggeren'), ('claude', 'Claude')) if any(x.get('by') == b for x in tips))} med i prompten")
+            retry += f"\nTIP FRA {tip_from(tips)} (følg det, så længe det ikke strider mod opgaven eller reglerne):\n{planned}\n"
     left_over = attempt_notes.handover(st.logs, task, st.proj, git(st.proj, "status", "--short", "-uall", "--", ".", ":(exclude).orch", check=False))
     if left_over:
         say("    ↪ overlevering fra det forrige forsøg er med i prompten")
@@ -5658,6 +5694,7 @@ class TestBridge:
                     say(f"    review sprunget over: {e}")
             else:
                 say("    ⇄ testen fejlede")
+                auto_find_cause(self.st, self.task)
                 try:
                     out += review_test_failure(self.st, self.task, out, f"testkørsel #{self.runs}")
                 except Exception as e:   # a review must never break the bridge
@@ -5913,8 +5950,11 @@ def cmd_tip(st, planner_name, question):
 
 def cmd_find_cause(st, planner_name):
     """🔎 Find årsagen (find_cause.py): Claude reads the project and says why the running task's test fails. The page has written
-    .orch/CAUSE.json; the answer goes there. Nothing is sent to the worker: the user reads the message first."""
-    import find_cause, webview
+    .orch/CAUSE.json; the answer goes there. When the user asked, nothing is sent: the user reads the message first. When the run
+    asked ("auto", auto_find_cause), a sure answer goes to the worker, and the user is told about an unsure one."""
+    import find_cause, webview, worker_check
+    global SPENT_FILE
+    SPENT_FILE = SPENT_FILE or st.logs / "cloud-spent.json"   # notify() finds the user's push choices beside it
     name, cause_id = find_cause.FILE, os.environ.get("ORCH_TIP_ID", "")
 
     def current():
@@ -5945,8 +5985,21 @@ def cmd_find_cause(st, planner_name):
             if step := find_cause.step_of(e, st.proj):
                 seen.append(step)
                 put(step=step, steps=len(seen))
-        r = find_cause.clean(pcall(ClaudeReader(st.proj, on_event), "find årsagen", find_cause.SYSTEM, user, find_cause.SCHEMA))
-        if put(status="done", at=time.time(), step="", **r):
+        reader = ClaudeReader(st.proj, on_event, lambda: current() is None)
+        r = find_cause.clean(pcall(reader, "find årsagen", find_cause.SYSTEM, user, find_cause.SCHEMA))
+        more, told = {"tokens": reader.tokens}, ""
+        if c.get("auto") and current():
+            if webview.running_task(st.dir) != task["id"] or worker_check.same_failure(st.logs, task)[1] < worker_check.STUCK_AFTER:
+                more["kept"] = "changed"   # passed, or it fails in another way now
+            elif r["found"] and r["confidence"] == "høj" and r["worker_message"]:
+                more["sent"] = webview.tip_add(st.dir, r["worker_message"], by="claude")
+            else:
+                more["kept"] = "unsure"
+                told = (f"🔎 {task['id']}: den samme del af testen er fejlet {c['auto']} gange. Claude har "
+                        + ("et bud på årsagen, men er ikke sikker. Læs det under Tip" if r["found"] else "ledt, men ikke fundet årsagen. Se hvad den har udelukket under Tip"))
+        if put(status="done", at=time.time(), step="", **r, **more):
+            if told:
+                notify(told, 3, "loop")
             say(f"🔎 Claude har ledt efter årsagen i {task['id']} ({'fundet' if r['found'] else 'ikke fundet'}): {r['cause'][:200]}")
     except Exception as e:
         if put(status="error", at=time.time(), error=str(e)[:300]):
@@ -6518,6 +6571,7 @@ def execute_task(st, planner, m, task):
             return
         say(f"✘ test fejlede:\n{tail(test_out, 12, 1200)}")
         check_long_task()
+        auto_find_cause(st, task)
         if tries(task) < MAX_ATTEMPTS and not note:
             note = f"Testen fejlede med:\n{test_out}" + review_test_failure(st, task, test_out, "slut-test")
             continue

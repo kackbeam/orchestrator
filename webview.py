@@ -525,6 +525,7 @@ def project_state(orch):
         "sky_only": sky_only(orch, run if running else {}),
         "scout": helper_on(orch, run if running else {}, "scout", "ORCH_SCOUT"),
         "subagents": helper_on(orch, run if running else {}, "subagents", "ORCH_SUBAGENTS"),
+        "auto_cause": switch_on(orch, "auto_cause", "ORCH_AUTO_CAUSE"),
         "worker_next": worker_next(orch, run) if running else None,
         "reviewers": reviewers(orch, run if running else {}),
         "milestone_test": milestone_test.state(orch),
@@ -906,7 +907,7 @@ def tips_state(orch):
     for t in lst[-8:]:
         _, _, task = find_task(plan, t.get("task") or "")
         out.append({"id": t.get("id"), "text": str(t.get("text") or "")[:1500], "at": t.get("at"),
-                    "task": t.get("task"), "seen": t.get("seen"), "refused": t.get("refused"),
+                    "task": t.get("task"), "seen": t.get("seen"), "refused": t.get("refused"), "by": t.get("by"),
                     "task_done": bool(task) and task.get("status") in ("done", "failed", "skipped")})
     return out
 
@@ -939,7 +940,7 @@ def running_task(orch):
 
 
 def tip_add(orch, text, remove=None, task=None, by=None):
-    """Add a message to the worker and return its id, or remove one the worker has not seen. by="planner": a tip the
+    """Add a message to the worker and return its id, or remove one the worker has not seen. by="planner" or "claude": a tip the
     user has not read, so it does not outrank the task as the user's own messages do."""
     new = None
     lst = read_json(orch / "TIPS.json")
@@ -995,7 +996,8 @@ def planner_tip_stop(orch, name="PLANNER_TIP.json", procs=_TIP_PROCS):
 
 
 def find_cause_post(orch, body):
-    """🔎 Find årsagen: start or stop the search, or send the message the user has read. Returns an error or None."""
+    """🔎 Find årsagen: start or stop the search, or send the message the user has read. Returns an error or None.
+    "auto": the run asks by itself, after so many failures of the same part (auto_find_cause in orchestrator.py)."""
     name = "CAUSE.json"
     cur, task = planner_tip_state(orch, name) or {}, running_task(orch)
     if body.get("stop"):
@@ -1022,7 +1024,8 @@ def find_cause_post(orch, body):
     _exclude(orch.parent, ".orch/CAUSE*")
     cause_id = secrets.token_hex(4)
     _write_json(orch / name, {"id": cause_id, "started": time.time(), "task": task, "status": "working",
-                              "question": " ".join(str(body.get("question") or "").split())[:1000]})
+                              "question": " ".join(str(body.get("question") or "").split())[:1000],
+                              **({"auto": body["auto"]} if body.get("auto") else {})})
     try:
         ask_planner(orch, "--find-cause", ORCH_TIP_ID=cause_id)
     except OSError as e:
@@ -1227,6 +1230,7 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "craft_anything": ("choice", ["", "1", "0"]),   # reading tools for programs (craft_proxy.py)
     "scout": ("choice", ["", "1", "0"]),   # the helper before a big task (scout.py)
     "subagents": ("choice", ["", "1", "0"]),   # the helpers the worker sends out itself
+    "auto_cause": ("choice", ["", "1", "0"]),   # Claude looks for the cause by itself after three equal failures
     "test_reviewer": ("choice", ["", "deepseek", "claude", "nvidia", "gemini", "opencode", "local"]),   # who reviews the tests
     "test_review_nvidia_model": ("model", None), "test_review_gemini_model": ("model", None), "test_review_opencode_model": ("model", None),
     "test_review_local_model": ("model", None), "test_review_claude_model": ("choice", ["", "opus", "sonnet", "haiku"]),
@@ -1265,12 +1269,16 @@ def sky_only(orch, run):
     return s["cloud"] == "only" if s.get("cloud") else bool(run.get("cloud_only"))
 
 
+def switch_on(orch, key, env):
+    return str((read_json(orch / "settings.json") or {}).get(key) or os.environ.get(env, "1")) != "0"
+
+
 def helper_on(orch, run, key, env):
     """For a switch on the Crew tab: "scout" or "subagents". None = no switch: only dsh as worker has them."""
     s = read_json(orch / "settings.json") or {}
     if (s.get("worker") or run.get("worker") or "dsh") != "dsh":
         return None
-    return str(s.get(key) or os.environ.get(env, "1")) != "0"
+    return switch_on(orch, key, env)
 
 
 def reviewers(orch, run):
@@ -3772,7 +3780,7 @@ def _route_post(self):
             ask_planner(orch, ORCH_TIP_QUESTION=question, ORCH_TIP_ID=tip_id)
             return self._send(200, {"ok": True, "planner_tip": planner_tip_state(orch)})
         if u.path == "/api/find_cause":
-            err = find_cause_post(orch, body if isinstance(body, dict) else {})
+            err = find_cause_post(orch, {k: v for k, v in body.items() if k != "auto"} if isinstance(body, dict) else {})
             return self._send(409, {"error": err}) if err else self._send(
                 200, {"ok": True, "cause": planner_tip_state(orch, "CAUSE.json"), "tips": tips_state(orch)})
         if u.path == "/api/user_note":
@@ -5848,7 +5856,7 @@ document.documentElement.classList.toggle("dk", !PH);
     <div id="revcard"><i>🔬</i><div><h3>Reverse engineering</h3><p>Vælg et program på pc'en eller telefonen, og skriv, hvad du vil vide om det. Værktøjet vælges automatisk: Ghidra, REA, ILSpy, jadx eller 7-Zip.</p></div><button id="revbtn2">Vælg et program</button></div>
     <div id="orchc"></div></div>
   <div class="pane" id="p-reviews"><div id="rvw"></div></div>
-  <div class="pane" id="p-crew"><div id="crewsw"><button type="button" data-sw="scout" role="switch" hidden><span><b>🧩 Spejder før store opgaver</b><small></small></span><u></u></button><button type="button" data-sw="subagents" role="switch" hidden><span><b>🤝 Workerens egne subagenter</b><small></small></span><u></u></button></div><div id="crewp"></div></div>
+  <div class="pane" id="p-crew"><div id="crewsw"><button type="button" data-sw="scout" role="switch" hidden><span><b>🧩 Spejder før store opgaver</b><small></small></span><u></u></button><button type="button" data-sw="subagents" role="switch" hidden><span><b>🤝 Workerens egne subagenter</b><small></small></span><u></u></button><button type="button" data-sw="auto_cause" role="switch" hidden><span><b>🔎 Find årsagen af sig selv</b><small></small></span><u></u></button></div><div id="crewp"></div></div>
   <div class="pane" id="p-set"><div id="set"><div id="setstat"><span class="si">⏳</span><span>Henter indstillinger …</span></div>
     <div id="sysc" data-g="sys"></div><div id="push" data-g="sys"></div><div id="spend" data-g="sys"></div><div id="mstat" data-g="sys"></div><div id="bench" data-g="test"></div><div id="speed1" data-g="test"></div><div id="speed" data-g="test"></div><div class="presets" id="presets" data-g="run"></div><div id="setform" data-g="run"></div><div id="notec" data-g="run"></div><div id="setdiff"></div><button class="sreset" id="setreset">Nulstil alt til standard</button>
     <div id="setbar"><span class="n">Ingen ændringer</span><button id="setundo" disabled>Fortryd</button>
@@ -6282,7 +6290,8 @@ function crewCard(p, k){
 let crewPageHtml = "";
 const CREW_SW = {   // setting: [what the toast calls it, text when on, text when off]
   scout: ["🧩 Spejderen", "Til: en hjælper finder stederne i koden, før workeren går i gang. Workeren venter imens, længst med en lokal model.", "Fra: workeren går i gang med det samme og finder selv stederne."],
-  subagents: ["🤝 Subagenter", "Til: workeren må selv sende hjælpere ud, som læser og søger for den, mens den arbejder.", "Fra: workeren læser og søger selv alt."]};
+  subagents: ["🤝 Subagenter", "Til: workeren må selv sende hjælpere ud, som læser og søger for den, mens den arbejder.", "Fra: workeren læser og søger selv alt."],
+  auto_cause: ["🔎 Find årsagen af sig selv", "Til: er den samme del af testen fejlet 3 gange i træk, leder Claude efter årsagen, mens workeren arbejder videre. Sikre svar sendes til workeren, og du får besked om de usikre.", "Fra: Claude leder kun, når du trykker på knappen under Tip."]};
 function crewSwDraw(){
   for (const b of $("#crewsw").children) {
     const k = b.dataset.sw, on = state ? state[k] : null;
@@ -9139,6 +9148,7 @@ const SET = [
   ["cloud", "☁️", "Cloud-worker", "seg", [["auto","Til"],["off","Fra"],["only","Kun sky"]], "Til: svære opgaver og efter 2 fejl. Koster API-kredit. Med Claude som worker bruges skyen kun til reviews."],
   ["scout", "🧩", "Spejder før store opgaver", "seg", [["1","Til"],["0","Fra"]], "En hjælper finder stederne i koden, før workeren går i gang med en opgave, hvis filer fylder over 50 KB. Workeren venter imens: under et minut i skyen, flere minutter med en lokal model. Kun med worker = dsh. Kan også slås til og fra på fanen Crew. Standard: Til."],
   ["subagents", "🤝", "Workerens egne subagenter", "seg", [["1","Til"],["0","Fra"]], "Workeren må selv sende hjælpere ud, som læser og søger for den, mens den arbejder. De kan ikke rette noget. Slået fra får workeren slet ikke værktøjet. Spejderen har sin egen kontakt. Kun med worker = dsh. Kan også slås til og fra på fanen Crew. Standard: Til."],
+  ["auto_cause", "🔎", "Find årsagen af sig selv", "seg", [["1","Til"],["0","Fra"]], "Er den samme del af testen fejlet 3 gange i træk, læser Claude projektet og leder efter årsagen, mens workeren arbejder videre. Er Claude ret sikker, får workeren svaret som et råd. Ellers får du besked og kan læse det under Tip. Højst ét kald på dit Claude-abonnement pr. forsøg. Kan også slås til og fra på fanen Crew. Standard: Til."],
   ["🤖", "Modeller"],
   ["hermes_model", "🪶", "Lokal model til Hermes", "ollama", null, "Kun med worker = Hermes. Standard: Qwen4 35B · 64k."],
   ["deepseek_model", "🧠", "Planlægger-model (DeepSeek)", "deepseek", null, "Standard: DeepSeek Flash."],
@@ -10387,7 +10397,7 @@ function tipList(s){
   e.innerHTML = lst.length ? `<h4>Sendte beskeder</h4>` + lst.map(t => {
     const st = t.refused ? [`✋ workeren følger den ikke${t.task ? " · " + esc(t.task) : ""}: ${esc(t.refused)}`, "no"] : t.task_done ? [t.seen ? `✓ ${esc(t.task || "")} er færdig` : `⚠ ${esc(t.task || "")} er færdig: aldrig givet til workeren`, ""] : t.seen ? [`👁 givet til modellen${t.task ? " · " + esc(t.task) : ""} kl. ${hhmm(t.seen)}`, "seen"]
       : [`⏳ venter${t.task ? " · " + esc(t.task) : " på næste opgave"}`, "wait"];
-    return `<div class="tipr"><span class="tx3">${esc(t.text)}<span class="ts ${st[1]}">${st[0]} · skrevet kl. ${hhmm(t.at)}</span></span>` +
+    return `<div class="tipr"><span class="tx3">${esc(t.text)}<span class="ts ${st[1]}">${st[0]} · skrevet ${t.by === "claude" ? "af Claude " : t.by === "planner" ? "af planlæggeren " : ""}kl. ${hhmm(t.at)}</span></span>` +
       (!t.seen ? `<button data-rm="${esc(t.id)}">${t.task_done ? "Fjern" : "Fortryd"}</button>` : "") + `</div>`; }).join("") : "";
   e.querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => {
     try { const r = await post("/api/tip", {remove: b.dataset.rm}); state.tips = r.tips; tipList(state); } catch (err) { toast("Fejl: " + err.message); } });
@@ -10466,10 +10476,12 @@ function causeRender(s){
   }
   if (c.status === "error") { e.innerHTML = `<div class="gnote">⚠ Claude kunne ikke finde årsagen: ${esc(c.error || "")}</div>`; return; }
   const sure = {"høj": "Claude er ret sikker", middel: "Claude er nogenlunde sikker", lav: "Claude er usikker"}[c.confidence] || "";
-  e.innerHTML = `<div class="gnote"><b>${c.found ? "🎯 Sandsynlig årsag" : "❔ Årsagen er ikke fundet"}</b> · ${esc(c.task)} · kl. ${hhmm(c.at)}${c.found && sure ? " · " + sure : ""}</div>` +
+  e.innerHTML = `<div class="gnote"><b>${c.found ? "🎯 Sandsynlig årsag" : "❔ Årsagen er ikke fundet"}</b> · ${esc(c.task)} · kl. ${hhmm(c.at)}${c.found && sure ? " · " + sure : ""}${c.auto ? ` · startet af sig selv efter ${c.auto} ens fejl` : ""}</div>` +
     `<div class="tipr"><span class="tx3">${esc(c.cause)}${(c.evidence || []).length ? `<ul>${c.evidence.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</span></div>` +
-    `<div class="gnote">Claude har læst filerne, men ikke kørt noget.</div>` +
-    (c.sent ? `<div class="ptipmsg"><span class="ptiplbl">${c.delivered ? "✓ Givet til workeren:" : "⏳ Lagt i kø til workeren:"}</span>${esc(c.worker_message)}</div>`
+    `<div class="gnote">Claude har læst filerne, men ikke kørt noget.${c.tokens ? ` Brugte ${c.tokens.toLocaleString("da-DK")} tokens, mest genlæsning.` : ""}</div>` +
+    (c.sent ? "" : c.kept === "unsure" ? `<div class="gnote">⚠ Ikke sendt til workeren, for Claude er ikke sikker nok. Læs det, og send det selv, hvis det lyder rigtigt.</div>`
+      : c.kept === "changed" ? `<div class="gnote">Ikke sendt til workeren, for testen fejler ikke længere på samme måde.</div>` : "") +
+    (c.sent ? `<div class="ptipmsg"><span class="ptiplbl">${c.delivered ? "✓ Givet til workeren" : "⏳ Lagt i kø til workeren"}${c.auto && !c.kept ? " af sig selv som et råd" : ""}:</span>${esc(c.worker_message)}</div>`
       : c.worker_message ? `<div class="ptipmsg"><span class="ptiplbl">Besked til workeren. Ret den, hvis du vil:</span><textarea id="causet" maxlength="1500">${esc(c.worker_message)}</textarea></div><button class="pri gbtn" id="causes">📨 Send til workeren</button>` : "");
   if ($("#causes")) $("#causes").onclick = () => { const t = $("#causet").value.trim(); if (t) causePost({id: c.id, send: t}, "📝 Sendt – workeren får den i næste modelkald"); };
 }

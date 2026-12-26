@@ -7,6 +7,11 @@
   commands, no changes, no web, nothing outside the project folder, and not files that usually hold keys. You read and can edit the message before you send it
   to the worker; nothing is sent by itself. It is one larger call on your Claude subscription, only when you press. Claude has not run anything, so it can be
   wrong. A project that keeps everything on the PC is not sent to Claude.
+- **Claude looks for the cause by itself after three equal failures.** The orchestrator counts the test runs itself, which costs nothing. When the same part of
+  the test has failed three times in a row, 🔎 Find årsagen starts while the worker goes on, at most once per attempt. If Claude is quite sure, the worker
+  gets the answer as advice from Claude, which ranks below the task and your own messages. If not, nothing is sent: you get a push message and can
+  read it under 📝 Tip and send it yourself. An answer is dropped when the test no longer fails in the same way. It is on by default and uses your Claude
+  subscription; **🔎 Find årsagen af sig selv** on the 👾 Crew tab or under ⚙ turns it off (`ORCH_AUTO_CAUSE=0`). The answer shows how many tokens it used.
 - **The planner's tip no longer says "på rette kurs" when the worker is stuck.** When the same part of the test has failed three times in a row, the answer is
   **🧩 Sidder fast** (or "kører i ring" / "på vildspor"), and it points to 🔎 Find årsagen. The numbers in the test's output may differ from run to run.
 - **A finished project says "🏁 færdigt", and why.** When the planner finds that the goal is reached, the page shows that with its reason instead of
