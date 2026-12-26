@@ -237,6 +237,10 @@ spørger den først, om det andet skal holde pause; kun ét projekt kører ad ga
 - **Dine egne regler til workeren** (Mere → 🎓 Worker-regler): hver regel har en kontakt, som slår den fra uden at slette den.
   I `settings.json` er en linje, der starter med `#` eller `//`, slået fra. En indrykket linje hører til reglen over den.
 - **Foreslåede regler** står øverst på samme side. En regel, du tilføjer, lægges til modellens andre regler (højst 8) og erstatter intet.
+- **Farven på en lært regel** siger, om netop den fejl, reglen er imod, stadig kommer: 🟢 højst halvt så tit som før, 🟠 lidt sjældnere,
+  🔴 lige så tit eller oftere, ⚪ for tidligt at sige (under 10 opgaver eller 5 milepæle efter reglen). Den måles efter hver milepæl af den
+  model, der også foreslår reglerne. Det er et fingerpeg: du bestemmer selv, om en regel skal rettes eller fjernes. Retter du teksten, begynder
+  målingen forfra.
 - "standard" / "som ved start" betyder: det, `run` blev startet med (flag og miljøvariabler).
   Indstillingerne på siden vinder over flagene, fx `--planner`.
 - Lokal model til dsh: kun modeller, som dsh-profilen kender (`cordis.patch.yml`);

@@ -5271,6 +5271,9 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 #rulec summary:hover{background:#ffffff08} #rulec .rm>summary{font-weight:600;flex-wrap:wrap} #rulec .rm details{background:#12151b}
 #rulec .rl>summary>span{min-width:0;white-space:pre-line} #rulec .rl .rb{padding-top:0}
 #rulec .rt{flex:none;border-radius:8px;padding:1px 8px;background:#262d38;color:#aab4c2;font-size:12px;font-weight:400} #rulec .rt.on{background:#1f3d28;color:#7fd494} #rulec .rt.full{background:#3d3418;color:#f0c674}
+#rulec .re{flex:none;font-style:normal;font-size:12px} #rulec .rt.bad{background:#41201f;color:#f2a19b}
+#rulec .rm details.e-good{background:#14211a;box-shadow:inset 4px 0 #3f8f57} #rulec .rm details.e-unsure{background:#241c11;box-shadow:inset 4px 0 #c98a2e} #rulec .rm details.e-bad{background:#261617;box-shadow:inset 4px 0 #c4504a}
+#rulec .ref{padding:8px 11px;border-radius:8px;background:#ffffff0a;color:#aab4c2} #rulec .ref b{color:#dbe1e9;font-weight:600}
 #rulec .lesb{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px} #rulec .lesb button{padding:8px 14px;font-size:14px}
 #rulec textarea{display:block;width:100%;box-sizing:border-box;min-height:88px;background:#101318;color:var(--text);border:1px solid #303744;border-radius:8px;padding:9px;font:15px/1.45 system-ui,sans-serif;resize:vertical} #rulec textarea:focus{outline:none;border-color:#4f7bb8}
 #rulec .rrow{display:flex;align-items:flex-start} #rulec .rrow details{flex:1;min-width:0;border:0} #rulec .rrow.off summary>span{color:#7d8794}
@@ -9041,22 +9044,29 @@ function ownChange(t, i, act, text){   // i counts the rules, not the blank line
   else r.raw = act === "flip" ? ownRaw(r.text, !r.off) : ownRaw(text, r.off);
   return ownText(list);
 }
+// Does the rule work? The colour is a hint: harder tasks and other rules count too, so the page never removes a rule itself.
+const LES_EFF = {good: "🟢", unsure: "🟠", bad: "🔴", early: "⚪", new: "⚪"};
+function lesEffect(r){
+  const e = r.status === "active" && r.effect; if (!e) return "";
+  const w = n => e.unit === "tasks" ? cnt(n, "opgave", "opgaver") : cnt(n, "milepæl", "milepæle"), [h, n] = e.after, was = e.before[1] ? `${e.before[0]} af ${w(e.before[1])} før reglen` : "ingen målte før reglen";
+  const say = {good: "Virker. Behold den.", unsure: "Usikker. Fejlen kommer lidt sjældnere. Vent, eller ret teksten.", bad: "Virker ikke. Fejlen kommer lige så tit eller oftere. Ret teksten, eller fjern reglen.",
+    early: n < e.need ? `For tidligt at sige. Der skal ${w(e.need)} til efter reglen.` : "For tidligt at sige. Der er for lidt at sammenligne med.", new: "Ikke målt endnu. Det sker, når en milepæl er færdig."}[e.state];
+  return `<small class="ref ${e.state}">${LES_EFF[e.state]} <b>${say}</b>${e.state === "new" ? "" : `<br>Netop denne fejl: ${was}, ${h} af ${n} efter.`}</small>`;
+}
 function renderRules(){
   const d = orchData; if (!d) return;
-  const n1 = x => String(x.avg).replace(".", ","), ms = x => x.n + (x.n === 1 ? " milepæl" : " milepæle");
-  const bk = x => `${x.back} af ${cnt(x.n, "opgave", "opgaver")} (${Math.round(100 * x.back / x.n)} %)`;
   const btn = (a, id, t, c) => `<button data-les="${a}" data-id="${esc(id)}"${c ? ` class="${c}"` : ""}>${t}</button>`;
   const fold = (k, cls, head, body) => `<details class="${cls}" data-k="${esc(k)}"${rulOpen[k] ? " open" : ""}><summary>${head}</summary>${body}</details>`;
   const of = (g, st) => g.rules.filter(r => r.status === st), max = d.lessons_max;
   const about = r => (r.why ? `<small>Fordi: ${esc(r.why.replace(/[.\s]+$/, ""))}.${r.seen ? ` ${r.from === "reviews" ? `Fik ${r.seen} opgaver sendt tilbage` : `Set i ${r.seen} milepæle`}${r.projects > 1 ? ` i ${r.projects} projekter` : ""}.` : ""}</small>` : "") +
     (r.only ? `<small>🔬 Kun til opgaver om reverse engineering eller firmware</small>` : "") +
     (r.sharpens ? `<small>Gør en fast regel mere præcis. Den faste regel bliver stående: »${esc(r.sharpens)}«</small>` : "") +
-    (r.status === "active" && (r.back_before || r.back_after) ? `<small>↩ Sendt tilbage før reglen: ${r.back_before ? bk(r.back_before) : "–"} · efter: ${r.back_after ? bk(r.back_after) : "ingen opgaver endnu"}</small>` : "") +
-    (r.status === "active" && (r.before || r.after) ? `<small>⭐ Karakter før reglen: ${r.before ? `${n1(r.before)} (${ms(r.before)})` : "–"} · efter: ${r.after ? `${n1(r.after)} (${ms(r.after)})` : "ingen milepæle endnu"}</small>` : "");
+    lesEffect(r);
   const edit = r => `<textarea id="lestxt" maxlength="240">${esc(lesEdit.text)}</textarea><div class="lesb">` + btn(r.status === "active" ? "save" : "saveuse", r.id, r.status === "active" ? "✔ Gem" : "✔ Gem og tilføj", "pri") +
     btn("scope", r.id, r.only ? "Brug til alle opgaver" : "🔬 Kun til reverse eng.") + btn("cancel", r.id, "Annuller") + `</div>`;
   const ed = r => lesEdit && lesEdit.id === r.id;
-  const learned = r => fold("r" + r.id, "rl", `<span>${esc(r.text)}</span>`, `<div class="rb">${ed(r) ? edit(r) : ""}${about(r)}${ed(r) ? "" :
+  const eff = r => r.status === "active" && r.effect ? r.effect.state : "";
+  const learned = r => fold("r" + r.id, "rl e-" + eff(r), `${eff(r) ? `<i class="re" title="${{good: "Virker", unsure: "Usikker", bad: "Virker ikke", early: "For tidligt at sige", new: "Ikke målt endnu"}[eff(r)]}">${LES_EFF[eff(r)]}</i>` : ""}<span>${esc(r.text)}</span>`, `<div class="rb">${ed(r) ? edit(r) : ""}${about(r)}${ed(r) ? "" :
     `<div class="lesb">${r.status === "rejected" ? btn("use", r.id, "↩ Brug alligevel") : btn("edit", r.id, "✎ Ret") + btn("reject", r.id, "✕ Fjern")}</div>`}</div>`);
   const waiting = d.lessons.flatMap(g => of(g, "waiting").map(r => ({g, r}))), off = d.lessons_off ? `<b>Slået fra i dette projekt (⚙ → Kontrol).</b> ` : "";
   const news = waiting.length ? `<section class="new"><h3><i>🔔</i>${cnt(waiting.length, "nyt forslag", "nye forslag")}</h3><p class="rs">${off}En regel mod en fejl, modellen bliver ved med at lave. Den bruges kun, hvis du siger ja.</p>` +
@@ -9069,13 +9079,13 @@ function renderRules(){
   if (now && !groups.some(g => g.m === now)) groups.push({m: now, l: []});
   groups.sort((a, b) => (b.m === now) - (a.m === now) || b.l.length - a.l.length);
   const rej = d.lessons.flatMap(g => of(g, "rejected").map(r => ({g, r})));
-  const models = groups.map(g => fold(g.m, "rm", `${esc(niceModel(g.m))}${g.m === now ? ` <span class="rt on">${state && state.running ? "i brug nu" : "brugt sidst"}</span>` : ""} <span class="rt${g.l.length >= max ? " full" : ""}">${g.l.length} af ${max}${g.l.length >= max ? ", fuldt" : ""}</span>`,
+  const models = groups.map(g => fold(g.m, "rm", `${esc(niceModel(g.m))}${g.m === now ? ` <span class="rt on">${state && state.running ? "i brug nu" : "brugt sidst"}</span>` : ""} <span class="rt${g.l.length >= max ? " full" : ""}">${g.l.length} af ${max}${g.l.length >= max ? ", fuldt" : ""}</span>${(n => n ? ` <span class="rt bad">🔴 ${n} virker ikke</span>` : "")(g.l.filter(r => eff(r) === "bad").length)}`,
     (g.l.length >= max ? `<div class="rs">Fjern en regel, hvis modellen skal kunne få nye forslag.</div>` : "") + (g.l.length ? g.l.map(learned).join("") : `<div class="rs">Ingen regler endnu. Det første forslag kan komme, når en milepæl er færdig.</div>`))).join("");
   const own = ownRules(d.extra).filter(r => !r.blank), oed = i => rulEdit && rulEdit.i === i;
   const obtn = (a, i, t, c) => `<button data-own="${a}" data-i="${i}"${c ? ` class="${c}"` : ""}>${t}</button>`;
   const oedit = i => `<textarea id="rultxt" maxlength="4000" placeholder="fx: Skriv kommentarer på dansk.">${esc(rulEdit.text)}</textarea><div class="lesb">${obtn("save", i, i < 0 ? "✔ Tilføj" : "✔ Gem", "pri")}${obtn("cancel", i, "Annuller")}</div>`;
   $("#rulec").innerHTML = news +
-    `<div class="rcol"><section><h3><i>🎓</i>Lærte regler</h3><p class="rs">${off}Kommer af modellens egne fejl og følger den i alle dine projekter.</p>${models}` +
+    `<div class="rcol"><section><h3><i>🎓</i>Lærte regler</h3><p class="rs">${off}Kommer af modellens egne fejl og følger den i alle dine projekter.<br>🟢 virker · 🟠 usikker · 🔴 virker ikke · ⚪ for tidligt. Farven er et fingerpeg, ikke et bevis.</p>${models}` +
     (rej.length ? fold("rejected", "rm", `Afviste og fjernede <span class="rt">${rej.length}</span>`, rej.map(({g, r}) => learned({...r, why: `${niceModel(g.model)}. ${r.why || ""}`})).join("")) : "") + `</section></div>` +
     `<div class="rcol"><section><h3><i>✍️</i>Dine egne regler</h3><p class="rs">Gælder ${esc(state && state.project || "dette projekt")}, uanset model. Bruges fra næste forsøg.</p>` +
     own.map((r, i) => `<div class="rrow${r.off ? " off" : ""}">${fold("o" + i, "rl", `<span>${esc(r.text)}</span>`, `<div class="rb">${oed(i) ? oedit(i) : `<div class="lesb">${obtn("edit", i, "✎ Ret")}${obtn("del", i, "✕ Slet")}</div>`}</div>`)}` +

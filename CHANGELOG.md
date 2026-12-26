@@ -13,6 +13,10 @@
   the project, the key is missing or it does not answer, `qwen2.5vl:7b` takes over.
 - **A big yellow button at the top while a reviewer works**, like the purple one for the planner: TEST REVIEW, RAPPORT REVIEW, MILEPÆL REVIEW, FEJL REVIEW,
   WORKER REVIEW, SNYDVAGT and FÆRDIG-TJEK, with a clock. Press it to see what the reviewer writes. Claude's grade of the worker can now be followed live too.
+- **A learned rule shows whether it works.** 🟢 its fault comes at most half as often as before, 🟠 a little less often, 🔴 as often or more, ⚪ too early to
+  tell. Press the rule to see the numbers. They count only the fault the rule was written against: after each milestone the model that suggests the rules
+  says which of the new faults that was (at most three short questions). This replaces the old numbers, which counted every task sent back, whatever the reason,
+  and could make a good rule look bad. The colour is a hint: the page suggests, and you decide. If you change a rule's text, its measuring starts again.
 
 ## What's new in 1.9
 

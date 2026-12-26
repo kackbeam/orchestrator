@@ -121,20 +121,6 @@ class LessonsTest(unittest.TestCase):
         for args in (("x", "edit"), ("x", "nonsense"), ("nope", "use"), ("x", "edit", " "), ("x", "edit", "a" * 241)):
             self.assertRaises(wl.Problem, wl.act, *args)
 
-    def test_score_before_and_after(self):
-        r, = self.suggest(answer())
-        with mock.patch.object(wl.time, "time", return_value=2.5):
-            wl.act(r["id"], "use")
-        row = wl.info(self.plans)[0]["rules"][0]
-        self.assertEqual((row["before"], row["after"]), ({"avg": 5.5, "n": 2}, {"avg": 8, "n": 1}))
-
-    def test_before_and_after_compare_the_same_kind(self):
-        h = lambda at, score, reviewed: {"at": at, "score": score, "reviewed": reviewed}
-        avg = lambda a, n: {"avg": a, "n": n}
-        self.assertEqual(wl.before_after([h(1, 6, True), h(1, 10, False), h(1, 10, False), h(3, 7, True)], 2), (avg(6, 1), avg(7, 1)))
-        self.assertEqual(wl.before_after([h(1, 6, True), h(3, 9, False)], 2), (avg(6, 1), None))   # nothing to compare with yet
-        self.assertEqual(wl.before_after([], 2), (None, None))
-
     def test_a_damaged_file_is_not_overwritten(self):
         wl.FILE.write_text("{broken", encoding="utf-8")
         self.assertEqual((wl.block("m"), wl.waiting(), webview.lessons_info()), ("", 0, []))
@@ -268,13 +254,105 @@ class ReviewLessonsTest(unittest.TestCase):
         r, = wl.suggest("m", plans, [("J", ask)], logs=[self.dir])
         self.assertEqual((r["text"], r.get("from")), ("Regel fra karakterer", None))
 
-    def test_send_backs_before_and_after(self):
-        a = self.project("a", [("m", 1, True), ("m", 2, True), ("m", 3, False), ("m", 9.5, True), ("m", 11, False), ("m", 12, True), ("other", 13, True)])
+    def rule(self, since, **more):
         with wl.changing() as rules:
-            rules.append({"id": "r", "model": "m", "status": "active", "text": "t", "from": "reviews", "since": 10})
-        row = wl.info([a[0]], [a[1]])[0]["rules"][0]
-        self.assertEqual((row["back_before"], row["back_after"]), ({"back": 2, "n": 3}, {"back": 1, "n": 2}))   # 9.5 was under way
-        self.assertNotIn("before", row)
+            rules.append({"id": more.get("id", "r"), "model": "m", "status": "active", "text": "Se testen fejle", "why": "w", "from": "reviews", "since": since, **more})
+
+    def judge_says(self, shows):
+        """A judge that finds the rule's fault in the cases whose text holds one of these numbers."""
+        def ask(system, user, schema):
+            self.asked.append(user)
+            cases = [x.split(". ", 1) for x in user.split("# CASES\n")[1].splitlines()]
+            return {"cases": [{"case": int(n), "rules": [1] if text.split()[-1] in shows else []} for n, text in cases]}
+        self.asked = []
+        return [("J", ask)]
+
+    def effect(self, a):
+        return wl.info([a[0]], [a[1]])[0]["rules"][0]["effect"]
+
+    def test_only_the_rules_own_fault_counts(self):
+        a = self.project("a", [("m", n, n in (1, 2, 3, 9.5)) for n in (1, 2, 3, 4, 5, 9.5)] + [("other", 6, True)], [("m", n, n in (11, 12, 13)) for n in range(11, 23)])
+        self.rule(10)
+        self.assertEqual(self.effect(a)["state"], "new")
+        wl.measure([a[0]], [a[1]], self.judge_says({"1", "2", "3", "9.5", "12"}), now=100)
+        e = self.effect(a)
+        self.assertEqual((e["before"], e["after"]), ([3, 5], [1, 12]))      # sent back for something else does not count; 9.5 was under way
+        self.assertEqual(e["state"], "good")
+        self.assertNotIn("before", "".join(self.asked).replace("before a", ""))     # the judge is not told what came when
+
+    def test_the_colour(self):
+        r = {"since": 10, "checked": 99, "from": "reviews"}
+        def state(was, before, now, after, **more):
+            cases = [{"key": f"b{i}", "start": 1, "end": 2} for i in range(before)] + [{"key": f"a{i}", "start": 11, "end": 12} for i in range(after)]
+            return wl.effect({**r, "hits": [f"b{i}" for i in range(was)] + [f"a{i}" for i in range(now)], **more}, cases)["state"]
+        for args, want in {(5, 13, 0, 27): "good", (8, 21, 4, 19): "unsure", (4, 14, 6, 14): "bad", (4, 14, 4, 14): "bad",
+                           (6, 32, 5, 8): "early",      # under ten tasks after the rule
+                           (2, 20, 0, 10): "early",     # chance alone gives this every third time
+                           (3, 4, 0, 20): "early", (0, 20, 3, 20): "early"}.items():     # too little to compare with
+            with self.subTest(args):
+                self.assertEqual(state(*args), want)
+        self.assertEqual(state(4, 6, 0, 5, **{"from": None}), "good")      # a rule from the scores is counted in milestones
+        self.assertEqual(state(5, 13, 0, 27, checked=5), "new")
+
+    def test_nothing_is_asked_twice_and_the_rest_waits(self):
+        a = self.project("a", [("m", n, True) for n in range(1, 21)])
+        self.rule(15.5)
+        judges = self.judge_says({"18"})
+        self.assertEqual(wl.measure([a[0]], [a[1]], judges, now=100, questions=2), 2)
+        self.assertEqual(self.effect(a)["after"], [0, 1])       # only what the judge has seen is counted
+        self.assertEqual(wl.measure([a[0]], [a[1]], judges, now=100), 1)
+        self.assertEqual(self.effect(a)["after"], [1, 5])
+        self.assertEqual(wl.measure([a[0]], [a[1]], judges, now=101), 0)
+        self.assertEqual([u.split("# CASES\n")[1].count("\n") + 1 for u in self.asked], [8, 8, 4])
+
+    def test_milestones_scored_at_the_same_time_are_all_measured(self):
+        p = {"milestones": [{"title": f"M{n}", "worker_score": {"by": "J", "at": 3, "workers": [{"model": "m", "score": 5, "bad": [f"svag {n}"]}]}} for n in range(1, 11)]}
+        self.rule(5, **{"from": None})
+        wl.measure([p], [self.dir], self.judge_says({"2", "10"}), now=100)
+        self.assertEqual(self.effect((p, self.dir))["before"], [2, 10])
+
+    def test_an_incomplete_answer_is_not_used(self):
+        a = self.project("a", [("m", 1, True), ("m", 2, True)])
+        self.rule(5)
+        said = []
+        self.assertEqual(wl.measure([a[0]], [a[1]], [("J", lambda *x: {"cases": [{"case": 1, "rules": [1]}]})], said.append, 100), 0)
+        self.assertEqual((self.effect(a)["state"], len(said)), ("new", 1))
+        self.assertEqual(wl.measure([a[0]], [a[1]], [("J", lambda *x: {}), *self.judge_says({"1"})], said.append, 100), 1)     # the next judge
+        self.assertEqual(self.effect(a)["before"], [1, 2])
+
+    def test_a_changed_text_is_measured_from_now(self):
+        a = self.project("a", [("m", 1, True), ("m", 11, True)])
+        self.rule(5)
+        wl.measure([a[0]], [a[1]], self.judge_says({"1", "11"}), now=100)
+        wl.act("r", "edit", "Se  testen fejle.")        # only the punctuation
+        self.assertEqual(self.effect(a)["after"], [1, 1])
+        wl.act("r", "edit", "Ødelæg koden, og se testen fejle")
+        self.assertEqual(self.effect(a)["state"], "new")
+        self.assertGreater(wl.load()[0]["since"], 5)
+
+    def test_a_rule_for_reverse_engineering_counts_only_such_tasks(self):
+        a = self.project("a", [("m", 1, True), ("m", 2, True)])
+        a[0]["milestones"][0]["tasks"][0]["prompt"] = "Kig i firmware"
+        self.rule(5, only="reverse")
+        wl.measure([a[0]], [a[1]], self.judge_says({"1", "2"}), now=100)
+        self.assertEqual(self.effect(a)["before"], [1, 1])
+
+    def test_the_run_measures_and_never_stops_for_it(self):
+        a = self.project("a", [("m", 1, True)])
+        logs = self.dir / "p" / ".orch" / "logs"
+        logs.parent.mkdir(parents=True)
+        a[1].rename(logs)
+        self.rule(5)
+        st, web = SimpleNamespace(dir=self.dir), SimpleNamespace(projects=lambda d: [("id", self.dir / "p")], read_plan=lambda d: a[0])
+        with mock.patch.multiple(orchestrator, _webview=lambda: web, score_judges=lambda *x: self.judge_says({"1"}), say=mock.Mock()):
+            with mock.patch.dict(orchestrator.os.environ, {"ORCH_WORKER_LESSONS": "0"}):
+                orchestrator.measure_lessons(st)
+                self.assertNotIn("checked", wl.load()[0])
+            with mock.patch.dict(orchestrator.os.environ, {"ORCH_WORKER_LESSONS": ""}):
+                orchestrator.measure_lessons(st)
+                self.assertEqual(wl.load()[0]["hits"], ["M1.T1@2"])
+                with mock.patch.object(wl, "measure", side_effect=OSError("x")):
+                    orchestrator.measure_lessons(st)
 
     def test_sent_back_also_when_fixed_at_once(self):
         ws = wl.worker_score
