@@ -308,7 +308,9 @@ På telefonen har siden sit eget dashboard: fanerne ligger i bunden (Hjem, Plan,
   projektnavnet viser to små mærker planlæggeren og den worker, der kører den aktuelle opgave,
   fx 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B. På telefonen står mærkerne under **Mere**. Tryk
   på et mærke for at skifte planlægger eller worker; valget gemmes med det samme og bruges fra
-  næste opgave, og listen viser hver models
+  næste opgave. Et ♥ ud for en model gør den til favorit: favoritter står først i alle lister,
+  hvor der vælges en model (planlægger, worker, sky, reviewere, listerne under ⚙ og et nyt
+  analyseprojekt); de gemmes på pc'en og er fælles for alle projekter. Listen viser hver models
   kontekstvindue og fart fra den seneste hastighedstest, for hver model et 💭-mærke med de
   tænkeniveauer, den tillader, og for workeren dens gennemsnitskarakter
   på tværs af alle projekter med antal milepæle (⭐ 7,5 (4)). I cloud-modellisterne er de to OpenCode Go-modeller, der bruger mindst af abonnementet pr. kald, mærket **billigst**, og de to, der bruger mest, **dyrest**; DeepSeeks egne modeller er mærket **koster kredit**. Hold musen over et mærke for at se prisen pr. mio. tokens ind og ud og hvor mange kald, abonnementet rækker til. Worker-mærket viser også
