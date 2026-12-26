@@ -311,7 +311,9 @@ On a phone the page has a dashboard of its own: the tabs sit at the bottom (Hjem
   top, next to the project name, two small pills show the planner and the worker on the current
   task, e.g. 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B. On the phone the pills sit under
   **Mere**. Tap a pill to switch planner or worker; the choice is saved at once and used
-  from the next task, and the list shows each
+  from the next task. A ♥ on a model makes it a favourite: favourites stand first in every
+  list where a model is chosen (planner, worker, cloud, reviewers, the lists under ⚙ and a
+  new analysis project); they are saved on the PC and shared by all projects. The list shows each
   model's context window and speed from the latest speed test, for each model a 💭 badge
   with the thinking levels it allows, and for the worker its average
   score across all projects with the number of milestones (⭐ 7,5 (4)). In the cloud model lists the two OpenCode Go models that use least of the subscription per call are marked **billigst** (cheapest) and the two that use most **dyrest** (most expensive), and DeepSeek's own models are marked **koster kredit** (costs credit); hover a mark to see the price per million tokens in and out and how many calls the subscription lasts for. The worker pill also shows
