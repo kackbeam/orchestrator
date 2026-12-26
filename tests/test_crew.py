@@ -126,6 +126,30 @@ class Crew(unittest.TestCase):
         self.assertEqual(self.js("['agent-1/J-Rod', 'agent-1', 'a/b'].map(crewIs)"),
                          [{"n": "agent-1", "k": 1}, {"n": "agent-1", "k": None}, {"n": "a/b", "k": None}])
 
+    def jobs(self, on=None, **now):
+        """Which of the three are at work, and what each does: {place: [title, what]}."""
+        now = {"run": True, "task": {"id": "M1.T1", "title": "Søgning", "started": 1}, "phase": "think", "tool": "", **now}
+        return self.js(f"Object.fromEntries(Object.values(crewJobs({json.dumps(on or {})}, {json.dumps(now)})).map(a => [a.slot, [a.title, a.what]]))")
+
+    def test_each_has_a_job_of_its_own(self):
+        self.assertEqual(self.jobs(), {"0": ["M1.T1 Søgning", "think"]})
+        self.assertEqual(self.jobs(phase="wait", tool="read: a.py"), {"0": ["M1.T1 Søgning", "read"]})
+        self.assertEqual(self.jobs(test="Kører opgavens test"), {"1": ["Kører opgavens test", "run"]})
+        self.assertEqual(self.jobs(busy={"kind": "review", "text": "review (M1.T1 test)"}), {"1": ["Review: M1.T1 test", "find"]})
+        self.assertEqual(self.jobs(task=None, busy={"kind": "plan", "text": "planlægning af næste milepæl"}), {"2": ["planlægning af næste milepæl", "think"]})
+        self.assertEqual(self.jobs(task=None, busy={"kind": "tip", "text": "dokumentation af milepælen"}), {"2": ["dokumentation af milepælen", "write"]})
+
+    def test_the_worker_goes_on_while_the_planner_writes_a_tip(self):
+        self.assertEqual(set(self.jobs(busy={"kind": "tip", "text": "tip"})), {"0", "2"})
+        self.assertEqual(set(self.jobs(busy={"kind": "tip", "text": "find årsagen"})), {"0", "1"})
+
+    def test_nobody_works_when_the_run_waits_or_has_stopped(self):
+        self.assertEqual((self.jobs(run=False), self.jobs(ask="Godkend milepælen?")), ({}, {}))
+
+    def test_a_subagent_keeps_its_character(self):
+        on = {"agent-1/BitCruncher": {"slot": 0, "title": "Find kald", "what": "find", "tool": ""}}
+        self.assertEqual(self.jobs(on), {"0": ["Find kald", "find"]})
+
     def test_same_names_as_the_run(self):
         self.assertEqual(self.js("CREW.map(c => c.name)"), list(crew.NAMES))
 

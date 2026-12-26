@@ -21,6 +21,11 @@
   documented the milestone and sent you a push message, but the planner of the next milestone did not get to know. Now it gets the test and its output, and is asked to
   plan one task first that finds out whether the product or the test is wrong. The test may not be deleted, skipped or weakened.
 
+- **👾 The three characters have jobs of their own.** They only woke up for subagents, and those are rare now. BitCruncher is the worker and counts the lines
+  and tokens it writes. J-Rod is the tests and the reviews and counts tests, faults and how often the worker was sent back. Boo is the planner and
+  counts milestones and deleted lines. The one at work moves at the bottom of the page. They keep the levels and numbers they had, each has a new badge,
+  and a subagent still gets one of them. It is only for fun and uses no tokens.
+
 ## What's new in 1.9
 
 - **The scout before big tasks is now off by default.** In 36 measured tasks the worker read the same files again afterwards, so the scout gave no clear

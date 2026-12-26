@@ -5015,7 +5015,7 @@ footer .sp{flex:1}
 .cws{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
 .cws span{padding:8px 4px;border-radius:10px;background:#14161a;text-align:center;font-size:11.5px;line-height:1.25;color:var(--dim);min-width:0}
 .cws b{display:block;font-size:17px;color:var(--text);white-space:nowrap}
-.cwb{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+.cwb{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
 .cwb button{padding:7px 2px;border-radius:10px;background:#14161a;border:1px solid color-mix(in srgb,var(--c) 45%,transparent);font-size:11px;line-height:1.2;color:var(--text);min-width:0}
 .cwb i{display:block;font-style:normal;font-size:22px;line-height:1.35} .cwb .no{border-color:transparent;color:var(--dim)} .cwb .no i{filter:grayscale(1);opacity:.3}
 #log .cri{cursor:pointer}
@@ -6230,8 +6230,8 @@ function waitsFor(){   // what the worker waits for when it is not a test: a sub
   }
   return "Venter på et baggrundsjob";
 }
-// The subagents as three small characters: in the bottom bar while they work, and on their rows in the log. Drawn here as
-// pixels: a letter is a colour.
+// Three small characters in the bottom bar while they work: BitCruncher is the worker, J-Rod the tests and reviews, Boo the planner
+// (crewJobs). They also play the worker's subagents, there and on the subagents' rows in the log. Drawn as pixels: a letter is a colour.
 const CREW = [
   {name: "BitCruncher", c: "#7db7ff", px: ["...HHHHHH...", "..HHHHHHHH..", "..HSSSSSSH..", "..SSKSSKSS..", "..SSKSSKSS..", "..SSSSSSSS..", "...SSMMSS...",
     "..TTTTTTTT..", ".STTYTTYTTS.", ".S.TTTTTT.S.", "...PPPPPP...", "...PP..PP...", "..KKK..KKK.."],
@@ -6246,7 +6246,7 @@ const CREW = [
 const CREW_DO = [[/^(read|read_image)$/, "read"], [/^(grep|glob|ls|list)$/, "find"], [/^(pwsh|bash|powershell|shell)$/, "run"],
   [/^(write|edit|apply_patch)$/, "write"], [/^web/, "web"]];
 const CREW_DONE_MS = 7000;
-let crewOn = {}, crewHtml = "";   // subagent name -> {slot, title, what, tool, done}
+let crewOn = {}, crewHtml = "", crewSeen = "";   // subagent name, or "job0" to "job2" -> {slot, title, what, tool, done, job}
 // The run writes the character after the subagent's name: "agent-1/J-Rod". k is null in logs from before that.
 function crewIs(name){
   const m = String(name).match(/^(.+)\/([^\/]+)$/), k = m ? CREW.findIndex(b => b.name === m[2]) : -1;
@@ -6303,6 +6303,20 @@ function crewRead(lines){   // the subagents at work, from the log; empty when t
   }
   return on;
 }
+// Their own jobs, from what the page already knows. busy: the planner or reviewer at work; test: a test runs; task: the current one;
+// phase: what the worker's model does; tool: the worker's newest tool call. One that plays a subagent now is not taken from it.
+function crewJobs(on, {run, ask, busy, test, task, phase, tool}){
+  const out = {...on}, taken = Object.values(on).map(a => a.slot);
+  const put = (slot, title, what, t = "") => { if (!taken.includes(slot)) out["job" + slot] = {slot, title, what, tool: t, job: true}; };
+  if (!run || ask) return out;
+  const doing = ((CREW_DO.find(d => d[0].test((tool || "").split(":")[0].trim().toLowerCase())) || [0, "other"])[1]);
+  const rev = busy && busy.kind === "review", waits = rev || busy && busy.kind === "plan";   // a tip is written while the worker goes on
+  if (rev || busy && /^(færdig-tjek|find årsagen)/.test(busy.text)) put(1, busy.text.replace(/^review \((.*?)\)?$/, "Review: $1"), "find");
+  else if (busy) put(2, busy.text, /^dokumentation/.test(busy.text) ? "write" : "think");
+  if (test) put(1, test, "run");
+  if (task && !test && !waits) put(0, `${task.id} ${task.title || ""}`.trim(), phase === "say" ? "write" : /^(tool|wait)$/.test(phase) && tool ? doing : "think", tool);
+  return out;
+}
 function crewStep(on, now){   // one that just got done says so for a moment, unless a new one needs its character
   const next = {}, busy = Object.values(on).map(a => a.slot);
   for (const [n, a] of Object.entries(crewOn))
@@ -6310,16 +6324,24 @@ function crewStep(on, now){   // one that just got done says so for a moment, un
   for (const [n, a] of Object.entries(on)) if (a.slot != null) next[n] = {...a, title: a.title || (crewOn[n] || {}).title || "", done: 0};
   return crewOn = next;
 }
+function crewNow(){
+  const s = state, xt = xpTest(), lg = xt ? null : hlog(), t = curTask(s);
+  let tool = "";
+  for (let i = logLines.length - 1; i >= 0 && i > logLines.length - 60; i--) { const m = logLines[i].match(/^\[[\d:]+\]\s+▸ (.*)/); if (m) { tool = m[1]; break; } }
+  return {run: s.running, ask: s.question, busy: s.planner_busy, test: xt ? "Kører opgavens test" : lg && lg[0] === "test" ? "Kører milepælens tests igen" : "",
+    task: t && t.started ? t : null, phase: lphase, tool};
+}
 function crewDraw(){
   const e = $("#crew"), run = state && state.running;
   if (!run) crewOn = {};
-  const l = run ? Object.entries(crewStep(crewRead(logLines), Date.now())).sort((a, b) => a[1].slot - b[1].slot) : [];
+  const l = run ? Object.entries(crewStep(crewJobs(crewRead(logLines), crewNow()), Date.now())).sort((a, b) => a[1].slot - b[1].slot) : [];
   const q = s => esc(s).replace(/"/g, "&quot;"), h = l.map(([n, a]) => { const b = CREW[a.slot];
-    return `<button type="button" class="b${a.slot}${a.done ? " done" : ""}" style="--c:${b.c}" data-n="${q(n)}" title="${q(`${b.name} er subagent ${crewIs(n).n}${a.title ? ": " + a.title : ""}`)}">` +
+    return `<button type="button" class="b${a.slot}${a.done ? " done" : ""}" style="--c:${b.c}" data-n="${q(n)}" title="${q(a.job ? `${b.name}: ${a.title}` : `${b.name} er subagent ${crewIs(n).n}${a.title ? ": " + a.title : ""}`)}">` +
       `${crewSvg(b, b.emoji && crewData ? Math.min(crewHat(crewData[a.slot].level), 4) : 0)}<span><b>${b.name}</b><i>${esc(b.say[a.done ? "done" : a.what])}</i></span></button>`; }).join("");
   if (h === crewHtml) return;
   crewHtml = e.innerHTML = h; e.hidden = !h;
-  crewLoad();   // someone came, did something or left: the numbers may be new
+  const seen = l.map(([n, a]) => n + !!a.done).join();
+  if (seen !== crewSeen) { crewSeen = seen; crewLoad(); }   // someone came or left: the numbers may be new
   document.documentElement.style.setProperty("--fh", document.querySelector("footer").offsetHeight + "px");
   e.querySelectorAll("button").forEach(x => x.onclick = () => { const a = crewOn[x.dataset.n]; if (a) crewOpen(a.slot); });
 }
@@ -6341,11 +6363,14 @@ function crewOpen(k){   // from a character in the bottom bar or the log
   document.querySelector('nav button[data-p="crew"]').click();
   const c = $("#cw" + k); if (c) c.scrollIntoView({block: "start", behavior: "smooth"});
 }
+const CREW_NUMS = [["done", "failed", "lines", "tokens", "reads", "searches", "night", "fast"], ["done", "failed", "tests", "finds", "back", "reads", "night", "caught"],
+  ["done", "failed", "plans", "gone", "reads", "searches", "night", "fast"]];
 function crewCard(p, k){
   const b = CREW[k], s = p.stats, num = n => Number(n || 0).toLocaleString("da-DK"), l = s.last;
   const now = Object.entries(crewOn).find(([, a]) => a.slot === k && !a.done), time = n => n < 60 ? `${n} s` : `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
-  const nums = [[num(s.done), "løst"], [num(s.failed), "fejlet"], [num(s.caught), "gange taget på fersk gerning"], [s.fast == null ? "–" : time(s.fast), "hurtigste opgave"],
-    [num(s.reads), "filer åbnet"], [num(s.searches), "søgninger"], [num(s.tokens), "tokens skrevet"], [num(s.night), "nattevagter"]];
+  const all = {done: "løst", failed: "fejlet", caught: "gange taget på fersk gerning", fast: "hurtigste opgave", reads: "filer åbnet", searches: "søgninger", tokens: "tokens skrevet",
+    night: "nattevagter", lines: "linjer skrevet", tests: "tests kørt", finds: "fejl fundet", back: "gange sendt workeren tilbage", plans: "milepæle planlagt", gone: "linjer slettet"};
+  const nums = CREW_NUMS[k].map(x => [x === "fast" ? (s.fast == null ? "–" : time(s.fast)) : num(s[x]), all[x]]);
   return `<section class="cwp b${k}${now ? " on" : ""}${crewHit === k ? " hit" : ""}" id="cw${k}" style="--c:${b.c}"><div class="cwf">${crewSvg(b, b.emoji ? crewHat(p.level) : 0)}</div>` +
     `<h3>${esc(p.name)}<small>Level ${p.level} · ${esc(p.title)}</small></h3>` +
     `<div class="cwt">Har været på arbejde <b>${num(s.started)}</b> ${s.started === 1 ? "gang" : "gange"}</div>` +
@@ -10932,7 +10957,7 @@ function homeDraw(s, news){   // the milestone, the newest events and the badges
   } else { phPut("#phmt", `<span>Ingen milepæl endnu</span><i>›</i>`); phPut("#phmr", ""); }
   $("#phlog").hidden = !news; phPut("#phlogl", news);
   phPut("#phnu", s.lessons ? String(s.lessons) : ""); phPut("#phlu", s.lessons ? String(s.lessons) : "");
-  { const n = Object.values(crewOn).filter(a => !a.done).length; phPut("#phcu", n ? String(n) : ""); }
+  { const n = Object.values(crewOn).filter(a => !a.done && !a.job).length; phPut("#phcu", n ? String(n) : ""); }
   $("#phwake").setAttribute("aria-checked", String(!!wakeLock));
 }
 function phDraw(){

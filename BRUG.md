@@ -289,8 +289,13 @@ model ville bruge flere minutter på det, så dér går workeren i gang med det 
 Kontakten øverst på fanen **👾 Crew** slår spejderen til og fra for det projekt, du ser. Den gemmes med det samme og gælder fra næste
 opgave. Den findes også under ⚙. Spejderen bruges kun, når workeren er dsh.
 
-Den er slået fra, fordi workeren i de opgaver, vi målte på, læste de samme filer igen bagefter. Uden den, og uden at du beder om
-subagenter i workerens ekstra regler, bruger workeren dem sjældent, så figurerne på Crew står for det meste stille. Det er ikke en fejl.
+Den er slået fra, fordi workeren i de opgaver, vi målte på, læste de samme filer igen bagefter.
+
+### 👾 De tre figurer
+
+Figurerne er kun for sjov og bruger ingen tokens. Hver har sit faste arbejde, og den bevæger sig nederst på siden, mens det står på:
+**BitCruncher** er workeren og tæller linjer og tokens, **J-Rod** er tests og reviews og tæller tests, fejl og de gange, workeren blev sendt tilbage,
+og **Boo** er planlæggeren og tæller milepæle og slettede linjer. Sender workeren en subagent ud, får den også en af de tre.
 
 ### 🤝 Workerens egne subagenter (fanen 👾 Crew)
 

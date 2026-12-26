@@ -127,6 +127,41 @@ class Numbers(unittest.TestCase):
         save.assert_not_called()
         self.assertIsNone(o.CREW.file)       # so the tests never touch the real numbers
 
+    def test_each_has_a_job_of_its_own(self):
+        for tool in ("read", "grep", "pwsh"):
+            self.c.step(tool)
+        self.assertFalse(self.file.exists())                    # not a save for each tool call
+        self.c.passed("M1.T1 Søgning", "12\t3\ta.py\n-\t-\tb.png\n5\t1\t{gammel => ny}/c.py")
+        self.c.asked("review (M1.T1 test)", {"findings": [{}, {}]})
+        self.c.asked("planlægning af næste milepæl", {"title": "M2"})
+        self.c.asked("dokumentation af milepælen", None)        # the call failed
+        got = {n: self.saved(n) for n in crew.NAMES}
+        self.assertEqual([got["BitCruncher"][k] for k in ("started", "done", "failed", "lines", "reads", "searches")], [1, 1, 0, 17, 1, 1])
+        self.assertEqual([got["J-Rod"][k] for k in ("started", "done", "finds")], [1, 1, 2])
+        self.assertEqual([got["Boo"][k] for k in ("started", "done", "failed", "plans", "gone")], [2, 1, 1, 1, 4])
+        self.assertEqual([got[n]["last"]["title"] for n in crew.NAMES], ["M1.T1 Søgning", "Review: M1.T1 test", "dokumentation af milepælen"])
+
+    def test_the_old_numbers_are_kept(self):
+        self.file.write_text(json.dumps({"crew": {"Boo": {"done": 50, "reads": 734}}}), encoding="utf-8")
+        self.c.asked("tip", {})
+        self.assertEqual([self.saved("Boo")[k] for k in ("done", "reads", "gone")], [51, 734, 0])
+
+    def test_counting_never_stops_a_run(self):
+        for bad in (lambda: self.c.count("Nobody", "x"), lambda: self.c.asked(None, 3), lambda: self.c.passed("x", None)):
+            bad()
+        with mock.patch.object(crew, "load", side_effect=RuntimeError):
+            self.c.count("Boo", "x")
+
+    def test_the_run_counts(self):
+        class Planner:
+            name = "x"
+            def call(self, *a, **k):
+                return {"findings": [{}]}
+        with mock.patch.object(o, "CREW", self.c), mock.patch.object(o, "save_planner_context"):
+            self.assertEqual(o.pcall(Planner(), "review (M1.T1 test)"), {"findings": [{}]})
+            o.give_back({"id": "M1.T1", "_test_review": {}}, [{"file": "a", "problem": "p"}])
+        self.assertEqual([self.saved("J-Rod")[k] for k in ("done", "finds", "back")], [1, 1, 1])
+
     def test_levels(self):
         self.assertEqual([crew.need(n) for n in range(1, 6)], [0, 3, 17, 47, 96])
         self.assertEqual([crew.level_of(n) for n in (0, 2, 3, 16, 17, 729)], [1, 1, 2, 2, 3, 10])
