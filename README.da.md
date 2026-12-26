@@ -149,6 +149,8 @@ hvor du slap.
 | 📟 **Modelstatus** | Øverst på siden: workerens seneste værktøjskald – filen og ± linjer, eller kommandoen – med samme mærker som i Live, eller hvad den laver i almindeligt sprog, og en bjælke med ur, når den venter på et job. Mens planlæggeren arbejder, står en stor **🧠 PLANLÆGGER**-knap øverst på alle faner med, hvad den laver, og hvor længe; tryk på den for at åbne Plan-fanen. Til højre i kortet seks ringe: workerens kontekst, planlæggerens kontekst i dens seneste kald, grafikkortets belastning, temperatur og hukommelse (VRAM og RAM). På telefonen tre ringe: workerens kontekst, planlæggerens kontekst i dens seneste kald og VRAM. På alle skærme undtagen telefonen står der under **Hvem gennemgår arbejdet** på Hjem én linje for hver, der gennemgår arbejdet (test-, milepæls-, fejl- og worker-revieweren og snydvagten); den, der arbejder lige nu, er blå. Klik på en linje for at vælge dens model; et valg, kørslen ikke har taget endnu, står i ravfarvet. |
 | 🖥 **Lige nu og det store billede** | På Hjem (alle skærme undtagen telefonen): to kort. **📍 Lige nu** viser, hvad den aktuelle opgave laver, hvad der er gjort, hvad der mangler, og hvad workeren døjer med; den får også den seneste testkørsels output, så den kan sige, hvorfor en test fejlede. **🗺️ Det store billede** viser, hvad du kan, når milepælen er færdig, de seneste hændelser og de næste opgaver – og om du skal gøre noget. Den valgte planlægger forklarer det i almindeligt dansk og bliver spurgt igen, når noget er sket. Over dem lyser en hjerne og et tandhjul op, mens planlæggeren og workeren arbejder, og er dæmpede, mens de holder fri. |
 | 🗑 **Slet et projekt** | **🗑 Slet** i projektvælgeren fjerner et stoppet projekt fra listen eller lægger også dets mappe i Papirkurven. |
+| 🏁 **Færdigt og færdig-tjek** | Når planlæggeren siger, at målet er nået, viser projektet **🏁 færdigt** i stedet for stoppet, med planlæggerens begrundelse, og start af det spørger først. **🏁 Færdig-tjek** kører den nyeste færdige milepæls sidste beståede test, samler fakta uden AI og lader én model holde målet op mod dem (Claude som standard, under ⚙); dommen regnes ud fra fakta og punkterne, så en fejlet test tæller som ikke færdig. Et punkt, der mangler, kan blive til et ønske. |
+| 📦 **Arkivér** | **📦 Arkivér** tager et stoppet projekt af listen; filer, worker-karakterer og lærte regler bevares, og det kan hentes frem igen nederst i vælgeren. |
 | 🔬 **Reverse engineering** | Vælg et program (exe, dll, msi, apk, jar, zip, adf …) i projektvælgeren eller øverst på Orchestrator-fanen, og skriv, hvad du vil vide. Vælg flere filer med Ctrl+klik (op til 20) for at få dem analyseret sammen i ét projekt; de skal være af samme slags. Du kan også vælge en hel mappe: programmerne i den findes for dig (op til 8, hovedprogrammet først), og du kan rette listen. Filtypen vælger værktøjet: 7-Zip pakker ud, ILSpy eller jadx oversætter til kildekode, Ghidra analyserer maskinkode. Amiga-disketter (.adf) virker også: programmerne findes på disketten og analyseres sammen. Du vælger selv arbejdsmappen, og hver analyse får sin egen undermappe i den. Du vælger også, hvilken planlægger der starter analysen, og hvilken worker der løser opgaverne: DeepSeek, Claude, NVIDIA eller en lokal model (du vælger selv hvilken lokal model). Du kan skrive dine egne regler til workeren. Browse virker også fra telefonen, og du kan sende én eller flere filer fra telefonens eget lager, én efter én, i stykker på 4 MB med statuslinje og Annuller. Programmerne bliver kun læst, aldrig startet eller installeret, og manglende værktøjer hentes med et klik. Mere i [Reverse engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering-da). |
 | 🎤 **Tal i stedet for at skrive** | Alle felter til fri tekst på siden har en mikrofon: tryk på den, tal dansk, og tryk igen for at stoppe. Den bruger browserens egen talegenkendelse (Chrome, Edge eller Safari, via https eller localhost), som kan sende lyden til browserens producent. |
 
@@ -371,15 +373,15 @@ På telefonen har siden sit eget dashboard: fanerne ligger i bunden (Hjem, Plan,
   Under ⚙ Kørsel ligger **🧭 Stående instrukser**: faste regler til planlæggeren (fx "commit efter
   hver milepæl"), som også milepæls-reviewet skal respektere.
   Under ⚙ → Kontrol kan hver review-opgave få sin egen model med samme vælger som linjerne i
-  toppen: milepæls-review, fejl-review (også når workeren går i ring), worker-karakter og
-  vagtens dommer; DeepSeek-modellen til test-reviewet kan også vælges. Valgene gemmes med det
-  samme. Med en OpenCode Go-nøgle viser ⚙ → System, hvor meget der er brugt af Go-abonnementets
+  toppen: milepæls-review, fejl-review (også når workeren går i ring), worker-karakter,
+  vagtens dommer og hvem der holder målet op mod projektet i 🏁 Færdig-tjek; DeepSeek-modellen
+  til test-reviewet kan også vælges. Valgene gemmes med det samme. Med en OpenCode Go-nøgle viser ⚙ → System, hvor meget der er brugt af Go-abonnementets
   loft pr. 5 timer, uge og måned.
 - **Spørgsmål:** knapper til godkendelse, et felt til rettelser og **🧭 Spørg planlæggeren, hvad du skal svare**, som forklarer spørgsmålet og markerer det svar, den anbefaler. Du svarer stadig selv.
 - **Projektvælger:** skift mellem projekter, og start eller sæt dem på pause. Starter du ét,
   mens et andet kører, kan du sætte det andet på pause først; et projekt kan også sættes i kø. Kun ét
   projekt kører ad gangen, også når du starter det fra en terminal. Kører et andet projekt end det viste, eller venter det på
-  svar, står det i en bjælke over fanerne, og ét tryk skifter til det. **➕ Tilføj projekt** i vælgeren lægger et projekt fra en mappe på pc'en eller henter et af dine egne GitHub-repositories; se [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#flere-projekter). Knappen **🔬 Reverse engineer et program** i vælgeren
+  svar, står det i en bjælke over fanerne, og ét tryk skifter til det. Et projekt, planlæggeren kalder færdigt, viser **🏁 færdigt**, og start af det spørger først; **🏁 Færdig-tjek** tjekker det mod målet, og **📦 Arkivér** tager et stoppet projekt af listen (se [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#flere-projekter)). **➕ Tilføj projekt** i vælgeren lægger et projekt fra en mappe på pc'en eller henter et af dine egne GitHub-repositories; se [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#flere-projekter). Knappen **🔬 Reverse engineer et program** i vælgeren
   laver en programfil om til et analyseprojekt (se [Reverse engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering-da)).
   Samme ark åbnes fra kortet **🔬 Reverse engineering** øverst på Orchestrator-fanen.
 - **▶ Start:** når det viste projekt er stoppet, bliver **⏸ Pause** nederst på siden til **▶ Start**.
@@ -591,6 +593,8 @@ I hvert projekt:
     ├── USER_NOTE.txt    # stående instrukser til planlæggeren (ikke i git)
     ├── INFO.json        # info-rudernes forklaring (ikke i git)
     ├── NOTICES.json     # vigtige beskeder vist på websiden
+    ├── FINISHED.json    # planlæggerens ord for, at målet er nået (ikke i git)
+    ├── FINISH_CHECK.json # det nyeste 🏁 Færdig-tjek (ikke i git)
     └── logs/            # prompts, svar, tests, reviews, priser (ikke i git)
 ```
 
@@ -647,6 +651,7 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_WORKER_LESSONS` | | `0` slår lærte regler fra: ingen forslag, og godkendte regler bruges ikke i dette projekt |
 | `ORCH_GUARD_AUTO` | til | `0` slår fra, at snyd-vagten selv afgør klare sager; den spørger så dig hver gang |
 | `ORCH_GUARD_JUDGE` | | Hvem der er dommer for en markeret ændring: `provider` eller `provider:model`. Tom = planlæggeren (Claude når planlæggeren er lokal). En lokal model giver kun et råd, og med `--no-cloud` bruges kun en lokal model eller Claude |
+| `ORCH_FINISH_JUDGE` | `claude:opus` | Hvem der holder målet op mod projektet i 🏁 Færdig-tjekket: `provider` eller `provider:model` (fx `claude:opus`, `gemini:model`, `local:model`) eller `off`; vælges også under ⚙ → Hvem laver færdig-tjekket. Med `--no-cloud` bruges kun en lokal model eller Claude, og et projekt, der holder alt lokalt, bedømmes kun af en lokal model |
 | `ORCH_WEB_PORT` | 8765 | Websidens port |
 | `ORCH_WEB_HOST` | `0.0.0.0` | `127.0.0.1` gør siden usynlig på hjemmenettet |
 | `ORCH_NTFY` | | ntfy-emne eller -adresse i stedet for `notify.txt` |
@@ -694,6 +699,7 @@ tager Google penge for kaldene; se forbruget i Google AI Studio.
 | `infopanel.py` | De to info-ruder på en computer: læser status, forsøg, de næste opgaver og om brugeren skal gøre noget fra projektets filer; planlæggeren skriver forklaringen i almindeligt dansk. |
 | `milestone_restart.py` | Starter en milepæl forfra fra Plan-fanen og ruller projektet en eller flere milepæle tilbage. |
 | `milestone_test.py` | Kører en milepæls sidste beståede test eller alle dens beståede tests igen fra Plan-fanen: kørslen, dens udskrift og de filer, den ændrede. |
+| `finish_check.py` | Planlæggerens ord for, at målet er nået, og 🏁 Færdig-tjekket: fakta uden en model, den nyeste færdige milepæls sidste test og én models punkter af målet op mod det, regnet ud til en dom. |
 | `project_delete.py` | Fjerner et projekt fra listen og lægger dets mappe i Papirkurven, hvis du beder om det. |
 | `project_add.py` | Tilføjer et projekt fra websiden: en mappe på pc'en (med en eksisterende plan eller med et nyt mål) eller et af brugerens egne GitHub-repositories, hentet med GitHub CLI. |
 | `docfiles.py` | Viser og læser dokumentationsfilerne bag Dokumentation-fanen. |

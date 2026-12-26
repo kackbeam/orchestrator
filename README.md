@@ -151,6 +151,8 @@ left off.
 | 📟 **Model status** | At the top of the page: the worker's latest tool call – the file and ± lines, or the command – with the same chips as in Live, or what it is doing in plain words, and a bar with a clock while it waits on a job. On the right of the card, six rings: the worker's context, the planner's context in its latest call, the graphics card's load, temperature and memory (VRAM and RAM). On the phone, three rings: the worker's context, the planner's context in its latest call and VRAM. On every screen except a phone, a line each under **Hvem gennemgår arbejdet** on Hjem shows who reviews what (test, milestone, failure and worker reviewer, and the cheat guard), and the one working right now is blue. Click a line to choose that reviewer's model; a choice the run has not taken yet shows in amber. |
 | 🖥 **Right now and the big picture** | On Hjem (every screen except a phone): two cards. **📍 Lige nu** (right now) shows what the current task is doing, what is done, what is missing and what the worker is struggling with; it also gets the latest test run's output, so it can say why a test failed. **🗺️ Det store billede** (the big picture) shows what you can do when the milestone is done, the latest events and the next tasks – and whether you need to do anything. The chosen planner explains it in plain Danish, and is asked again when something has happened. Above them, a brain and a gear light up while the planner and the worker work, and are dimmed while they rest. |
 | 🗑 **Delete a project** | **🗑 Slet** in the project picker removes a stopped project from the list, or also moves its folder to the Recycle Bin. |
+| 🏁 **Finished and finish check** | When the planner says the goal is reached, the project shows **🏁 færdigt** instead of stopped, with the planner's reason, and starting it asks first. **🏁 Færdig-tjek** runs the newest finished milestone's last passed test, gathers facts without AI and has one model hold the goal up against them (Claude by default, under ⚙); the verdict is worked out from the facts and the points, so a failed test counts as not finished. A point that is missing can become a wish. |
+| 📦 **Archive** | **📦 Arkivér** takes a stopped project off the list; its files, worker scores and learned rules are kept, and it can be brought back at the bottom of the picker. |
 | 🔬 **Reverse engineering** | Pick a program (exe, dll, msi, apk, jar, zip, adf …) in the project picker or at the top of the Orchestrator tab and write what you want to know. Pick several files with Ctrl+click (up to 20) to have them analysed together in one project; they must be of the same kind. You can also pick a whole folder: its programs are found for you (up to 8, the main program first), and you can edit the list. The file type picks the tool: 7-Zip unpacks, ILSpy or jadx decompiles, Ghidra analyses machine code. Amiga disks (.adf) work too: their programs are found on the disk and analysed together. You choose the working folder, and each analysis gets its own subfolder in it. You also choose the planner that starts the analysis and the worker that does the tasks: DeepSeek, Claude, NVIDIA or a local model (you pick which local model). You can add your own rules for the worker. Browse works from the phone too, and you can send one or more files from the phone's own storage, one after another, in pieces of 4 MB with a progress bar and Cancel. The programs are only read, never started or installed, and missing tools are fetched with a click. Details in [Reverse Engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering). |
 | 🎤 **Speak instead of typing** | Every free text field on the page has a microphone: press it, speak Danish, and press again to stop. It uses the browser's own speech recognition (Chrome, Edge or Safari, over https or localhost), which may send the sound to the browser's maker. |
 
@@ -377,14 +379,15 @@ On a phone the page has a dashboard of its own: the tabs sit at the bottom (Hjem
   planner (e.g. "commit after every milestone") that the milestone review must respect too.
   Under ⚙ → Kontrol each reviewer job can be given a model of its own with the same picker as
   the lines in the header: milestone review, failed-test review (also for a worker going in
-  circles), worker score and the guard's judge; the DeepSeek model for the test review can be
-  chosen too. These choices are saved at once. With an OpenCode Go key, ⚙ → System shows how
+  circles), worker score, the guard's judge and who holds the goal up against the project in
+  the 🏁 Færdig-tjek; the DeepSeek model for the test review can be chosen too. These choices
+  are saved at once. With an OpenCode Go key, ⚙ → System shows how
   much of the Go subscription's 5-hour, weekly and monthly limits is used.
 - **Questions:** buttons for approval, a field for corrections and **🧭 Spørg planlæggeren, hvad du skal svare** (ask the planner what to answer), which explains the question and marks the answer it recommends. You still answer yourself.
 - **Project picker:** switch between projects, and start or pause them. When you
   start one while another runs, you can pause the other first; a project can also be queued. Only one
   project runs at a time, also when you start it from a terminal. When another project than the one shown is running or waiting
-  for an answer, a bar above the tabs says so, and one tap switches to it. **➕ Tilføj projekt** in the picker adds a project from a folder on the PC or downloads one of your own GitHub repositories; see [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#several-projects). The **🔬 Reverse engineer et program** button in the picker
+  for an answer, a bar above the tabs says so, and one tap switches to it. A project the planner calls finished shows **🏁 færdigt**, and starting it asks first; **🏁 Færdig-tjek** checks it against the goal, and **📦 Arkivér** takes a stopped project off the list (see [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#several-projects)). **➕ Tilføj projekt** in the picker adds a project from a folder on the PC or downloads one of your own GitHub repositories; see [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#several-projects). The **🔬 Reverse engineer et program** button in the picker
   turns a program file into an analysis project (see [Reverse Engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering)).
   The same sheet opens from the **🔬 Reverse engineering** card at the top of the Orchestrator tab.
 - **▶ Start:** when the project shown is stopped, **⏸ Pause** at the bottom becomes **▶ Start**.
@@ -595,6 +598,8 @@ In each project:
     ├── USER_NOTE.txt    # standing instructions for the planner (not in git)
     ├── INFO.json        # the info panels' explanation (not in git)
     ├── NOTICES.json     # important messages shown in the web view
+    ├── FINISHED.json    # the planner's word that the goal is reached (not in git)
+    ├── FINISH_CHECK.json # the newest 🏁 Færdig-tjek (not in git)
     └── logs/            # prompts, replies, tests, reviews, costs (not in git)
 ```
 
@@ -652,6 +657,7 @@ important:
 | `ORCH_WORKER_LESSONS` | | `0` turns learned rules off: no suggestions, and approved rules are not added in this project |
 | `ORCH_GUARD_AUTO` | on | `0` turns off the cheat guard settling clear cases itself; it then asks you every time |
 | `ORCH_GUARD_JUDGE` | | Who judges a flagged change: `provider` or `provider:model`. Empty = the planner (Claude when the planner is local). A local model only gives a recommendation, and with `--no-cloud` only a local model or Claude is used |
+| `ORCH_FINISH_JUDGE` | `claude:opus` | Who holds the goal up against the project in the 🏁 Færdig-tjek: `provider` or `provider:model` (e.g. `claude:opus`, `gemini:model`, `local:model`) or `off`; also chosen under ⚙ → Hvem laver færdig-tjekket. With `--no-cloud` only a local model or Claude is used, and a project that keeps everything local is only judged by a local model |
 | `ORCH_WEB_PORT` | 8765 | The web view's port |
 | `ORCH_WEB_HOST` | `0.0.0.0` | `127.0.0.1` hides the page from the home network |
 | `ORCH_NTFY` | | ntfy topic or address instead of `notify.txt` |
@@ -702,6 +708,7 @@ page in Google AI Studio.
 | `infopanel.py` | The two info panels on a computer: reads status, attempts, the next tasks and whether the user must act from the project's files; the planner writes the explanation in plain Danish. |
 | `milestone_restart.py` | Starts a milestone over from the Plan tab, and rolls the project back one or more milestones. |
 | `milestone_test.py` | Runs a milestone's last passed test or all its passed tests again from the Plan tab: the run, its output and the files it changed. |
+| `finish_check.py` | The planner's word that the goal is reached, and the 🏁 Færdig-tjek: the facts without a model, the newest finished milestone's last test, and one model's points of the goal against it, worked out into a verdict. |
 | `project_delete.py` | Removes a project from the list, and moves its folder to the Recycle Bin if you ask for it. |
 | `project_add.py` | Adds a project from the web page: a folder on the PC (with an existing plan, or with a new goal) or one of the user's own GitHub repositories, downloaded with GitHub CLI. |
 | `docfiles.py` | Lists and reads the documentation files behind the Dokumentation tab. |
