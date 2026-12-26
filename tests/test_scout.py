@@ -58,9 +58,9 @@ class Scout(unittest.TestCase):
                 self.assertEqual(self.go(), "")
         self.assertEqual(self.runs, [])
 
-    def test_on_unless_turned_off(self):
+    def test_off_unless_turned_on(self):
         code = "import scout; print(scout.on())"
-        for value, on in ((None, "True"), ("0", "False"), ("1", "True")):
+        for value, on in ((None, "False"), ("0", "False"), ("1", "True")):
             env = {k: v for k, v in os.environ.items() if k != "ORCH_SCOUT"} | ({"ORCH_SCOUT": value} if value else {})
             out = subprocess.run([sys.executable, "-c", code], cwd=Path(scout.__file__).parent, env=env, capture_output=True, text=True)
             self.assertEqual(out.stdout.strip(), on, value)
@@ -195,25 +195,31 @@ class Switch(unittest.TestCase):
     def ask(self, settings, run=None):
         with TemporaryDirectory() as d:
             (Path(d) / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
-            return webview.helper_on(Path(d), run or {}, "scout", "ORCH_SCOUT")
+            return webview.helper_on(Path(d), run or {}, "scout", "ORCH_SCOUT", "0")
 
     def test_what_it_shows(self):
         with mock.patch.dict(os.environ):
             os.environ.pop("ORCH_SCOUT", None)
-            self.assertEqual([self.ask(s) for s in ({}, {"scout": "1"}, {"scout": "0"})], [True, True, False])
+            self.assertEqual([self.ask(s) for s in ({}, {"scout": "1"}, {"scout": "0"})], [False, True, False])
             self.assertIsNone(self.ask({"worker": "claude"}))
             self.assertIsNone(self.ask({}, {"worker": "hermes"}))
 
     def test_the_setting_reaches_the_run(self):
         """scout.py is loaded before the project's settings are read, so the choice must not be fixed at import."""
-        self.assertEqual(webview.clean_settings({"scout": "0"}), ({"scout": "0"}, None))
+        for value, on in (("1", "True"), ("0", "False")):
+            with self.subTest(value):
+                self.assertEqual(webview.clean_settings({"scout": value}), ({"scout": value}, None))
+                self.assertEqual(self.in_the_run({"scout": value}), on)
+
+    def in_the_run(self, settings):
         with TemporaryDirectory() as d:
             (Path(d) / ".orch").mkdir()
-            (Path(d) / ".orch/settings.json").write_text('{"scout": "0"}', encoding="utf-8")
+            (Path(d) / ".orch/settings.json").write_text(json.dumps(settings), encoding="utf-8")
             code = "import sys; sys.argv = ['orchestrator.py', 'run', sys.argv[1]]; import orchestrator as o; print(o.scout.on())"
             env = {k: v for k, v in os.environ.items() if k != "ORCH_SCOUT"} | {"ORCH_CHILD": "1"}
             out = subprocess.run([sys.executable, "-c", code, d], cwd=Path(scout.__file__).parent, env=env, capture_output=True, text=True)
-            self.assertEqual(out.stdout.strip().splitlines()[-1:], ["False"], out.stderr[-500:])
+            self.assertTrue(out.stdout.strip(), out.stderr[-500:])
+            return out.stdout.strip().splitlines()[-1]
 
 
 class InThePrompt(unittest.TestCase):

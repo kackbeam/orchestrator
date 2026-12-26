@@ -266,7 +266,7 @@ class Setup(unittest.TestCase):
         self.assertEqual(webview.clean_settings({"subagents": "0"}), ({"subagents": "0"}, None))
         with TemporaryDirectory() as d:
             (Path(d) / ".orch").mkdir()
-            (Path(d) / ".orch/settings.json").write_text('{"subagents": "0"}', encoding="utf-8")
+            (Path(d) / ".orch/settings.json").write_text('{"subagents": "0", "scout": "1"}', encoding="utf-8")
             code = "import sys; sys.argv = ['orchestrator.py', 'run', sys.argv[1]]; import orchestrator as o; print(o.subagents_on(), o.scout.on())"
             env = {k: v for k, v in os.environ.items() if k not in ("ORCH_SUBAGENTS", "ORCH_SCOUT")} | {"ORCH_CHILD": "1"}
             out = subprocess.run([sys.executable, "-c", code, d], cwd=Path(o.__file__).parent, env=env, capture_output=True, text=True)

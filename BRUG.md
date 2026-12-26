@@ -275,12 +275,15 @@ test, venter kørslen, til testen er færdig.
 
 ### 🧩 Spejder før store opgaver (fanen 👾 Crew)
 
-Fylder filerne i en opgave over 50 KB, sender orchestratoren først en hjælper ud, spejderen. Den finder de steder i koden, workeren
+Spejderen er slået fra som standard. Slår du den til, og fylder filerne i en opgave over 50 KB, sender orchestratoren først en hjælper ud, spejderen. Den finder de steder i koden, workeren
 skal bruge, og workeren venter, til den er færdig, som regel under et minut. Det sker kun, når workeren kører i skyen. En lokal
 model ville bruge flere minutter på det, så dér går workeren i gang med det samme, også når kontakten er slået til.
 
 Kontakten øverst på fanen **👾 Crew** slår spejderen til og fra for det projekt, du ser. Den gemmes med det samme og gælder fra næste
 opgave. Den findes også under ⚙. Spejderen bruges kun, når workeren er dsh.
+
+Den er slået fra, fordi workeren i de opgaver, vi målte på, læste de samme filer igen bagefter. Uden den, og uden at du beder om
+subagenter i workerens ekstra regler, bruger workeren dem sjældent, så figurerne på Crew står for det meste stille. Det er ikke en fejl.
 
 ### 🤝 Workerens egne subagenter (fanen 👾 Crew)
 

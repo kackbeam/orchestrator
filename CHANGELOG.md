@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The scout before big tasks is now off by default.** In 36 measured tasks the worker read the same files again afterwards, so the scout gave no clear
+  help and cost about 48 seconds each time. A project where you have turned it on yourself keeps it. **🧩 Spejder før store opgaver** on the 👾 Crew tab or
+  under ⚙ turns it on (`ORCH_SCOUT=1`). The characters on the 👾 Crew tab are therefore at work less often.
 - **🔎 Find årsagen: when the worker is stuck, Claude looks for the cause.** The button is under 📝 Tip while a task runs. Claude reads the project's files,
   screenshots and every test run of the task, also files from earlier tasks, and says why the test fails and how sure it is. It can only read: no
   commands, no changes, no web, nothing outside the project folder, and not files that usually hold keys. You read and can edit the message before you send it
@@ -141,8 +144,8 @@
   a helper of its own (🧩 *spejder* in the log). It can only read and search, and its short list of the places to change goes
   into the worker's prompt. The worker had filled its context with those files before its first change, and neither the rule in
   the prompt nor the reminder made it use a helper. It has 8 model calls and 6 minutes; if it fails, the worker starts without it.
-  It counts for the crew, takes about half a minute, and does not make the worker's context smaller. `ORCH_SCOUT=0` turns it off,
-  `ORCH_SCOUT_MIN_KB` sets the limit. Only with the dsh worker and the live view.
+  It counts for the crew, takes about half a minute, and does not make the worker's context smaller. It is off by default (see above),
+  and `ORCH_SCOUT_MIN_KB` sets the limit. Only with the dsh worker and the live view.
 - **The DeepSeek worker keeps more of its context.** 131k of its 256k was set aside for each answer, so dsh began to remove old
   text at about 90k. The largest answer in three tasks was 22k. The worker now sets 65k aside, as with the other cloud models,
   and keeps about 155k. The planner and the reviews still have 131k. `ORCH_CLOUD_MAX_TOKENS` sets both.

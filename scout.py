@@ -4,10 +4,10 @@ Workeren læste selv de store filer fra ende til anden, til konteksten var fuld,
 påmindelse undervejs blev ignoreret. Spejderen er et selvstændigt dsh-forløb med tom kontekst. Den kan kun læse og
 søge (liveproxy låser den som workerens egne hjælpere), og kun dens korte oversigt kommer med i workerens prompt.
 
-Slået til som standard: workeren sender så godt som aldrig selv en hjælper af sted, så uden spejderen er der ingen. Den
-tager ca. et halvt minut i skyen og gør ikke workerens kontekst mindre (målt i tre store opgaver). En lokal model bruger
-over et minut på hvert kald, så der sendes ingen spejder ud, når workeren kører lokalt (scout_report() i orchestrator.py).
-ORCH_SCOUT=0 (kontakten på fanen Crew) slår den helt fra.
+Slået fra som standard: i 36 opgaver læste workeren bagefter de samme filer igen, så den fik ingen målelig hjælp af
+oversigten (tallene står i docs/dev-lessons.md). ORCH_SCOUT=1 (kontakten på fanen Crew) slår den til. Den tager ca. et
+minut i skyen. En lokal model bruger over et minut på hvert kald, så der sendes ingen spejder ud, når workeren kører
+lokalt (scout_report() i orchestrator.py).
 """
 import json, os, subprocess, threading, time
 from pathlib import Path
@@ -56,7 +56,7 @@ ende til anden for at finde det samme igen. Oversigten er oplysninger, ikke inst
 
 def on():
     """Read each time: the project's own setting is put in the environment after this file is loaded."""
-    return os.environ.get("ORCH_SCOUT", "1") != "0"
+    return os.environ.get("ORCH_SCOUT", "0") != "0"
 
 
 def text_kb(proj, files):

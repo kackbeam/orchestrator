@@ -523,7 +523,7 @@ def project_state(orch):
         "timeout_min": _timeout_min(orch, run),
         "settings_pending": bool(running and run.get("settings", "") != settings_sig(orch)),
         "sky_only": sky_only(orch, run if running else {}),
-        "scout": helper_on(orch, run if running else {}, "scout", "ORCH_SCOUT"),
+        "scout": helper_on(orch, run if running else {}, "scout", "ORCH_SCOUT", "0"),
         "subagents": helper_on(orch, run if running else {}, "subagents", "ORCH_SUBAGENTS"),
         "auto_cause": switch_on(orch, "auto_cause", "ORCH_AUTO_CAUSE"),
         "worker_next": worker_next(orch, run) if running else None,
@@ -1269,16 +1269,16 @@ def sky_only(orch, run):
     return s["cloud"] == "only" if s.get("cloud") else bool(run.get("cloud_only"))
 
 
-def switch_on(orch, key, env):
-    return str((read_json(orch / "settings.json") or {}).get(key) or os.environ.get(env, "1")) != "0"
+def switch_on(orch, key, env, default="1"):
+    return str((read_json(orch / "settings.json") or {}).get(key) or os.environ.get(env, default)) != "0"
 
 
-def helper_on(orch, run, key, env):
+def helper_on(orch, run, key, env, default="1"):
     """For a switch on the Crew tab: "scout" or "subagents". None = no switch: only dsh as worker has them."""
     s = read_json(orch / "settings.json") or {}
     if (s.get("worker") or run.get("worker") or "dsh") != "dsh":
         return None
-    return switch_on(orch, key, env)
+    return switch_on(orch, key, env, default)
 
 
 def reviewers(orch, run):
@@ -9146,7 +9146,7 @@ const SET = [
   ["worker", "🛠", "Worker", "seg", [["dsh","dsh"],["hermes","Hermes"],["claude","Claude"]], "dsh: lokal model eller sky. Claude: Claude Code løser alle opgaver på dit abonnement (ingen API-pris). Mens et projekt kører, kan du også vælge worker i toppen."],
   ["claude_worker_model", "🟠", "Claude-model som worker", "seg", [["opus","Opus"],["haiku","Haiku"]], "Kun med worker = Claude. Opus er stærkest, Haiku er hurtigst og bruger mindst af abonnementet. Standard: Opus."],
   ["cloud", "☁️", "Cloud-worker", "seg", [["auto","Til"],["off","Fra"],["only","Kun sky"]], "Til: svære opgaver og efter 2 fejl. Koster API-kredit. Med Claude som worker bruges skyen kun til reviews."],
-  ["scout", "🧩", "Spejder før store opgaver", "seg", [["1","Til"],["0","Fra"]], "En hjælper finder stederne i koden, før workeren går i gang med en opgave, hvis filer fylder over 50 KB. Workeren venter imens, som regel under et minut. Kun når workeren kører i skyen: med en lokal model ville det tage flere minutter, så dér sendes den ikke ud. Kun med worker = dsh. Kan også slås til og fra på fanen Crew. Standard: Til."],
+  ["scout", "🧩", "Spejder før store opgaver", "seg", [["1","Til"],["0","Fra"]], "En hjælper finder stederne i koden, før workeren går i gang med en opgave, hvis filer fylder over 50 KB. Workeren venter imens, som regel under et minut. Kun når workeren kører i skyen: med en lokal model ville det tage flere minutter, så dér sendes den ikke ud. Kun med worker = dsh. Kan også slås til og fra på fanen Crew. Standard: Fra, for målinger viste ingen tydelig hjælp."],
   ["subagents", "🤝", "Workerens egne subagenter", "seg", [["1","Til"],["0","Fra"]], "Workeren må selv sende hjælpere ud, som læser og søger for den, mens den arbejder. De kan ikke rette noget. Slået fra får workeren slet ikke værktøjet. Spejderen har sin egen kontakt. Kun med worker = dsh. Kan også slås til og fra på fanen Crew. Standard: Til."],
   ["auto_cause", "🔎", "Find årsagen af sig selv", "seg", [["1","Til"],["0","Fra"]], "Er den samme del af testen fejlet 3 gange i træk, læser Claude projektet og leder efter årsagen, mens workeren arbejder videre. Er Claude ret sikker, får workeren svaret som et råd. Ellers får du besked og kan læse det under Tip. Højst ét kald på dit Claude-abonnement pr. forsøg. Kan også slås til og fra på fanen Crew. Standard: Til."],
   ["🤖", "Modeller"],
