@@ -71,3 +71,9 @@ Why the code is as it is. Read this before changing the worker, the cloud calls,
   (2026-12-26): the steps never showed, and Stop threw the answer away but let Claude work on. Measure a stop by the process, not by the page.
 - The worker runs without dsh's `workflow`, `subagent_fork`, goal, `skill` and browser tools (`DSH_OFF`): they were as good as never used, but
   took about 2,600 tokens of every model call. dsh ignores an id the profile does not have.
+- Does a learned rule work? Counting every task sent back says nothing about one rule: "Test hver værdi" went from 17 of 32 to 5 of 8 for reasons of all kinds. So a
+  judge says which rule each new fault is against (`worker_lessons.measure`), without being told what came before the rule. Tried on 2026-12-26 on 52 tasks that
+  were sent back: Claude Sonnet gave the same answer twice in 101 of 109 cases, and Sonnet and hy4-flash gave the same colour to 10 of the 11 rules that are counted in tasks;
+  the last one was orange with one and red with the other. A big question is slow with a model that thinks a lot (hy4-flash: 3-4 minutes for 22 tasks, 1-2 for 8), hence at most
+  8 faults per question and 3 questions per milestone. Two limits: a rule is written against the fault that was most common just then, so some of the drop would have
+  come anyway, and a project that changes judge compares two judges' views.
