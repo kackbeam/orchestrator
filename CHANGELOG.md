@@ -50,9 +50,9 @@
   stayed until you clicked somewhere else.
 - **The worker's own subagents have a switch.** **🤝 Workerens egne subagenter** on the 👾 Crew tab, next to the scout's, turns on or off the helpers the worker
   sends out itself; it is also under ⚙ (`ORCH_SUBAGENTS`). Off, the worker does not get the tools at all. Only with the dsh worker, from the next task.
-- **The scout has a switch, and it answers in time on a local model.** **🧩 Spejder før store opgaver** on the 👾 Crew tab turns the helper before a big task on or
-  off; it is also under ⚙. A local model takes over a minute per call, so the scout was stopped after 6 minutes with nothing to show, and the worker had waited
-  in vain. Now it is told to answer after 2½ minutes with what it has found, and it has 10 minutes to finish. In the cloud it still takes about a minute.
+- **The scout has a switch, and it stays home when the worker runs a local model.** **🧩 Spejder før store opgaver** on the 👾 Crew tab turns the helper before
+  a big task on or off; it is also under ⚙. A local model takes over a minute per call, so the worker waited several minutes for the scout. Now the worker
+  starts at once on a local model, also when the switch is on. In the cloud nothing changes: it still takes about a minute.
 - **Add a project from the web page.** **➕ Tilføj projekt** in the project picker works on the phone and the computer. **Fra computeren** browses the PC for the
   project's folder. **Fra din GitHub** lists your own repositories, also the private ones, and downloads the one you choose; one that is already on the PC is
   used as it is. Then you write what should be done, and the project is on the list. A folder that already has a plan goes on where it stopped. A folder that

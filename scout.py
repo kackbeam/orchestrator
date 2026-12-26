@@ -6,7 +6,8 @@ søge (liveproxy låser den som workerens egne hjælpere), og kun dens korte ove
 
 Slået til som standard: workeren sender så godt som aldrig selv en hjælper af sted, så uden spejderen er der ingen. Den
 tager ca. et halvt minut i skyen og gør ikke workerens kontekst mindre (målt i tre store opgaver). En lokal model bruger
-over et minut på hvert kald, så den bliver bedt om at svare efter tid. ORCH_SCOUT=0 (kontakten på fanen Crew) slår den fra.
+over et minut på hvert kald, så der sendes ingen spejder ud, når workeren kører lokalt (scout_report() i orchestrator.py).
+ORCH_SCOUT=0 (kontakten på fanen Crew) slår den helt fra.
 """
 import json, os, subprocess, threading, time
 from pathlib import Path
@@ -14,9 +15,6 @@ from pathlib import Path
 MIN_KB = int(os.environ.get("ORCH_SCOUT_MIN_KB", "50"))   # below this the worker has soon read the files itself
 MAX_S = 6 * 60
 ANSWER_AFTER_S = 3 * 60   # a model call that starts later than this must be the answer
-# A local model: the call under way when the time is up and the answer itself take one to two minutes each. With the cloud's
-# limit it was stopped in the middle of its search, and all it had found was lost (2026-12-25).
-LOCAL_MAX_S, LOCAL_ANSWER_AFTER_S = 10 * 60, 2.5 * 60
 MAX_CALLS = 8   # model calls; in the last one it must answer. One model went on to solve the task itself
 MIN_CHARS, MAX_CHARS = 80, 6000
 NAME = "spejder"

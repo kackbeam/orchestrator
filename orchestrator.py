@@ -4342,7 +4342,8 @@ def craft_on():
 
 def scout_report(st, task, cmd, final):
     """What a scout found out for a big task, as text for the worker's prompt, or "". It is sent out once, before the
-    first attempt; later attempts get the same report. A scout that fails never stops or delays the task further."""
+    first attempt; later attempts get the same report. Only when the worker's model is in the cloud: a local one takes
+    minutes for it. A scout that fails never stops or delays the task further."""
     if not scout.on() or WORKER != "dsh" or not task.get("base"):   # no base: a model test
         return ""
     try:
@@ -4350,14 +4351,15 @@ def scout_report(st, task, cmd, final):
         if saved.exists():
             say("    🧩 spejderens oversigt er med i prompten igen")
             return scout.as_text(read(saved))
+        if not is_cloud(task):
+            return ""
         kb = scout.text_kb(st.proj, task.get("files"))
         if task.get("attempts", 0) > 1 or kb < scout.MIN_KB or not LIVE:   # without the proxy nothing locks its tools
             return ""
         say(f"    🧩 stor opgave (dens filer fylder {kb} KB): en hjælper finder stederne, før workeren går i gang")
         prompt, t0 = scout.make_prompt(st.proj, task, os.urandom(3).hex()), time.time()
-        max_s, answer_after = (scout.MAX_S, scout.ANSWER_AFTER_S) if is_cloud(task) else (scout.LOCAL_MAX_S, scout.LOCAL_ANSWER_AFTER_S)
-        scout.register(LIVE, prompt, answer_after)
-        got = scout.run(cmd, prompt, st.proj, st.logs / f"scout-{task['id']}.err.txt", kill_tree, max_s)
+        scout.register(LIVE, prompt)
+        got = scout.run(cmd, prompt, st.proj, st.logs / f"scout-{task['id']}.err.txt", kill_tree)
         for k in ("tok_in", "tok_cache", "tok_out"):   # its tokens are part of what the task costs
             final[k] = final.get(k, 0) + got.get(k, 0)
         used = f"{time.time() - t0:.0f} s, {(got.get('tok_in', 0) + got.get('tok_cache', 0)) / 1000:.0f}k tokens læst"

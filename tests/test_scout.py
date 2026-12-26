@@ -27,15 +27,14 @@ class Scout(unittest.TestCase):
         self.got = {"answer": ANSWER, "tok_in": 5, "tok_cache": 7, "tok_out": 2}
         self.live = liveproxy.LiveProxy("http://127.0.0.1:1")
         self.addCleanup(self.live.close)
-        for target, k, v in ((o, "say", lambda *a: self.said.append(a[0])), (o, "LIVE", self.live), (o, "WORKER", "dsh"),
+        for target, k, v in ((o, "say", lambda *a: self.said.append(a[0])), (o, "LIVE", self.live), (o, "WORKER", "dsh"), (o, "is_cloud", lambda t: True),
                              (scout, "on", lambda: True), (scout, "run", self.fake_run)):
             p = mock.patch.object(target, k, v)
             p.start()
             self.addCleanup(p.stop)
 
-    def fake_run(self, cmd, prompt, cwd, err_path, kill, max_s):
+    def fake_run(self, cmd, prompt, cwd, err_path, kill):
         self.runs.append(prompt)
-        self.max_s = max_s
         if isinstance(self.got, Exception):
             raise self.got
         return self.got
@@ -117,15 +116,16 @@ class Scout(unittest.TestCase):
         """The first call is always a search; with no time left the next one is the answer, and so is every later one."""
         self.assertEqual(self.requests(3, 0.05, pause=0.1), [None, "none", "none"])
 
-    def test_a_local_model_gets_more_time_and_is_told_to_answer_long_before_the_end(self):
-        for cloud, limits in ((True, (scout.MAX_S, scout.ANSWER_AFTER_S)), (False, (scout.LOCAL_MAX_S, scout.LOCAL_ANSWER_AFTER_S))):
-            with self.subTest(cloud), mock.patch.object(o, "is_cloud", lambda t: cloud):
-                self.task["base"] = str(cloud)      # a report of its own
-                self.go()
-                self.assertEqual((self.max_s, self.live.agents[-1]["answer_after"]), limits)
-        self.assertGreater(scout.LOCAL_MAX_S, scout.MAX_S)
-        # a call of a minute and a half just before the time is up, and then an answer of several minutes
-        self.assertGreater(scout.LOCAL_MAX_S - scout.LOCAL_ANSWER_AFTER_S - 90, 4 * 60)
+    def test_a_local_model_gets_no_scout(self):
+        """It takes minutes for it, and the worker waits. A report that is already there costs nothing, so it is still used."""
+        with mock.patch.object(o, "is_cloud", lambda t: False):
+            self.assertEqual(self.go(), "")
+            self.assertEqual((self.runs, self.said, self.live.agents), ([], [], []))
+        self.go()   # in the cloud
+        self.task["attempts"] = 2
+        with mock.patch.object(o, "is_cloud", lambda t: False):
+            self.assertIn("src/big.py:10-20", self.go())
+        self.assertEqual(len(self.runs), 1)
 
     def requests(self, n, answer_after=scout.ANSWER_AFTER_S, pause=0):
         """What reaches the model from the scout's n requests through the real proxy: the tool_choice of each."""

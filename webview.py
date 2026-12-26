@@ -6289,7 +6289,7 @@ function crewCard(p, k){
 }
 let crewPageHtml = "";
 const CREW_SW = {   // setting: [what the toast calls it, text when on, text when off]
-  scout: ["🧩 Spejderen", "Til: en hjælper finder stederne i koden, før workeren går i gang. Workeren venter imens, længst med en lokal model.", "Fra: workeren går i gang med det samme og finder selv stederne."],
+  scout: ["🧩 Spejderen", "Til: en hjælper finder stederne i koden, før workeren går i gang. Workeren venter imens. Kun når workeren kører i skyen: med en lokal model sendes den ikke ud.", "Fra: workeren går i gang med det samme og finder selv stederne."],
   subagents: ["🤝 Subagenter", "Til: workeren må selv sende hjælpere ud, som læser og søger for den, mens den arbejder.", "Fra: workeren læser og søger selv alt."],
   auto_cause: ["🔎 Find årsagen af sig selv", "Til: er den samme del af testen fejlet 3 gange i træk, leder Claude efter årsagen, mens workeren arbejder videre. Sikre svar sendes til workeren, og du får besked om de usikre.", "Fra: Claude leder kun, når du trykker på knappen under Tip."]};
 function crewSwDraw(){
@@ -9146,7 +9146,7 @@ const SET = [
   ["worker", "🛠", "Worker", "seg", [["dsh","dsh"],["hermes","Hermes"],["claude","Claude"]], "dsh: lokal model eller sky. Claude: Claude Code løser alle opgaver på dit abonnement (ingen API-pris). Mens et projekt kører, kan du også vælge worker i toppen."],
   ["claude_worker_model", "🟠", "Claude-model som worker", "seg", [["opus","Opus"],["haiku","Haiku"]], "Kun med worker = Claude. Opus er stærkest, Haiku er hurtigst og bruger mindst af abonnementet. Standard: Opus."],
   ["cloud", "☁️", "Cloud-worker", "seg", [["auto","Til"],["off","Fra"],["only","Kun sky"]], "Til: svære opgaver og efter 2 fejl. Koster API-kredit. Med Claude som worker bruges skyen kun til reviews."],
-  ["scout", "🧩", "Spejder før store opgaver", "seg", [["1","Til"],["0","Fra"]], "En hjælper finder stederne i koden, før workeren går i gang med en opgave, hvis filer fylder over 50 KB. Workeren venter imens: under et minut i skyen, flere minutter med en lokal model. Kun med worker = dsh. Kan også slås til og fra på fanen Crew. Standard: Til."],
+  ["scout", "🧩", "Spejder før store opgaver", "seg", [["1","Til"],["0","Fra"]], "En hjælper finder stederne i koden, før workeren går i gang med en opgave, hvis filer fylder over 50 KB. Workeren venter imens, som regel under et minut. Kun når workeren kører i skyen: med en lokal model ville det tage flere minutter, så dér sendes den ikke ud. Kun med worker = dsh. Kan også slås til og fra på fanen Crew. Standard: Til."],
   ["subagents", "🤝", "Workerens egne subagenter", "seg", [["1","Til"],["0","Fra"]], "Workeren må selv sende hjælpere ud, som læser og søger for den, mens den arbejder. De kan ikke rette noget. Slået fra får workeren slet ikke værktøjet. Spejderen har sin egen kontakt. Kun med worker = dsh. Kan også slås til og fra på fanen Crew. Standard: Til."],
   ["auto_cause", "🔎", "Find årsagen af sig selv", "seg", [["1","Til"],["0","Fra"]], "Er den samme del af testen fejlet 3 gange i træk, læser Claude projektet og leder efter årsagen, mens workeren arbejder videre. Er Claude ret sikker, får workeren svaret som et råd. Ellers får du besked og kan læse det under Tip. Højst ét kald på dit Claude-abonnement pr. forsøg. Kan også slås til og fra på fanen Crew. Standard: Til."],
   ["🤖", "Modeller"],

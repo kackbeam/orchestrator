@@ -276,8 +276,8 @@ test, venter kørslen, til testen er færdig.
 ### 🧩 Spejder før store opgaver (fanen 👾 Crew)
 
 Fylder filerne i en opgave over 50 KB, sender orchestratoren først en hjælper ud, spejderen. Den finder de steder i koden, workeren
-skal bruge, og workeren venter, til den er færdig. I skyen tager det under et minut. En lokal model bruger flere minutter: efter
-2½ minut får den besked på at svare med det, den har fundet, og efter 10 minutter bliver den stoppet.
+skal bruge, og workeren venter, til den er færdig, som regel under et minut. Det sker kun, når workeren kører i skyen. En lokal
+model ville bruge flere minutter på det, så dér går workeren i gang med det samme, også når kontakten er slået til.
 
 Kontakten øverst på fanen **👾 Crew** slår spejderen til og fra for det projekt, du ser. Den gemmes med det samme og gælder fra næste
 opgave. Den findes også under ⚙. Spejderen bruges kun, når workeren er dsh.
