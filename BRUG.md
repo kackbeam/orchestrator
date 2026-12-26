@@ -202,6 +202,9 @@ spørger den først, om det andet skal holde pause; kun ét projekt kører ad ga
   (ca. 2/3) **🛠 Gør**: det, den skriver, værktøjskald (filer den læser/skriver, kommandoer)
   og markeringerne for hvert modelkald. Hver boks ruller for sig; "● tænker nu"/"● skriver
   nu" viser, hvilken del der er i gang. "↓ nyeste" sætter begge til at følge med igen.
+- Når planlæggeren arbejder, står der en stor lilla **🧠 PLANLÆGGER**-knap øverst på alle faner med, hvad den laver, og
+  hvor længe den har været i gang. Tryk på den for at læse med på fanen Plan. Er knappen væk, er det ikke planlæggeren,
+  der arbejder.
 - Ændringer i `webview.py` tages i brug af den kørende webside ved næste sideindlæsning
   (genindlæs siden på telefonen); en fil med fejl ignoreres, og den gamle side bliver.
 - Ved start skriver den links med en hemmelig nøgle (`?k=...`). Åbn et af dem ÉN gang på

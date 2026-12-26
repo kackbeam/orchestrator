@@ -183,11 +183,16 @@ def _planner_busy(orch, running, now):
     return None
 
 
+def planner_now(orch, running, now):
+    """Planneren til siden: {"kind", "text", "seconds"} eller None, når den holder fri."""
+    p = _planner_busy(orch, running, now)
+    return p and {"kind": p[0], "text": p[1], "seconds": max(0, int(now - p[2]))}
+
+
 def busy(orch, run_state):
     """Hvem der arbejder lige nu, til hjernen og tandhjulet."""
     now = run_state.get("now") or time.time()
     running = bool(run_state.get("running"))
-    planner = _planner_busy(orch, running, now)
     _, task, _ = current(read_json(orch / "plan.json") or {})
     worker = None
     if running and not run_state.get("question") and (task or {}).get("in_progress"):
@@ -197,7 +202,7 @@ def busy(orch, run_state):
                 worker = task.get("id")
         except OSError:
             pass
-    return {"planner": planner and {"kind": planner[0], "text": planner[1], "seconds": max(0, int(now - planner[2]))},
+    return {"planner": planner_now(orch, running, now),
             "worker": worker and {"text": worker}}
 
 

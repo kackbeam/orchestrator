@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A big PLANLÆGGER button at the top while the planner works.** It is on every tab, on the phone too, and says what the planner is doing and for how long.
+  Click it to read what the planner writes on the Plan tab. It is gone when the worker or a reviewer is at work.
+- **The log no longer shows a task's start twice.** A click on Start, Pause or Nødstop started one more status update beside the one already running, and two at
+  the same moment drew the same lines twice, for example an empty "↻ sendt tilbage" card above the real one. Now there is only ever one.
 - **The computer has a new dashboard.** The tabs are a menu on the left: **Hjem**, Log, Live, Plan, 👾 Crew and **Mere**, which gathers Reviews, Orchestrator,
   Dokumentation, System og forbrug, Indstillinger and Modeller og test. **Hjem** shows it all on one screen: what happens now with six gauges (the planner's
   context is new here), the milestone, the newest events, the planner and the worker, **Lige nu**, **Det store billede** and who reviews the work. On the other

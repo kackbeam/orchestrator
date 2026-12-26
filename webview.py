@@ -468,6 +468,7 @@ def _was_reviewed(m):
 
 
 def project_state(orch):
+    import infopanel
     plan = read_plan(orch)
     run = read_json(orch / "RUN.json") or {}
     running = run_alive(run)
@@ -513,6 +514,7 @@ def project_state(orch):
         "user_note": user_note(orch).strip(),
         "cloud_usd": spent.get("usd"),
         "notices": recent_notices(orch),
+        "planner_busy": infopanel.planner_now(orch, running, time.time()),
         "planner_context": read_json(orch / "logs" / "planner-context.json") or None,
         "task_spent": {"id": spent.get("task_id"), "usd": spent.get("task_usd")},
         "timeout_min": _timeout_min(orch, run),
@@ -4042,6 +4044,12 @@ h1#pjbtn::after{content:"▾";font-size:13px;color:var(--dim);flex:none}
 #pjback{position:fixed;inset:0;z-index:40;background:#000a;opacity:0;pointer-events:none;transition:opacity .25s}
 #pjback.show{opacity:1;pointer-events:auto}
 .pill.ask{background:#3d3418;color:var(--amber)}
+#plnow{display:flex;align-items:center;gap:12px;width:100%;margin:9px 0 0;padding:12px 16px;border:1px solid #8a6fe0;border-radius:14px;
+  background:linear-gradient(90deg,#4a3787,#2c2450);color:#fff;font:inherit;font-size:16px;text-align:left;cursor:pointer}
+#plnow[hidden]{display:none} #plnow:hover{border-color:#b7a2ff}
+#plnow i{flex:none;font-style:normal;font-size:24px;line-height:1;animation:pulse 1.6s ease-in-out infinite}
+#plnow b{flex:none;font-size:20px;letter-spacing:.05em} #plnow u{flex:none;margin-left:auto;text-decoration:none;font-variant-numeric:tabular-nums}
+#plnow span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#ddd3ff}
 .pill.off{background:#3a2222;color:var(--red)}
 .pill.net{background:#3a2222;color:var(--red)}
 /* the header "now" card: what the orchestrator/model is doing right now (phase, task, last line) */
@@ -5393,6 +5401,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 #phbar b{font-size:16px} #phbar .bk{padding:7px 13px 7px 10px;border-radius:99px;font-size:14.5px;background:#262b33;margin-right:5px}
 #phbar .sg{flex:1;padding:8px 0;border-radius:10px;border:1px solid transparent;background:none;color:var(--dim);font-size:14px}
 #phbar .sg.on{background:#22303f;border-color:#3d5b7c;color:#fff;font-weight:600}
+.ph #plnow{flex-wrap:wrap;gap:3px 11px;padding:10px 14px} .ph #plnow span{order:1;flex:1 0 100%;font-size:14.5px}   /* its words get a line of their own */
 /* Hjem */
 #p-home,#p-more{padding:10px 10px 18px}
 #p-home>*{margin:0 0 10px;max-width:none}
@@ -5572,6 +5581,7 @@ document.documentElement.classList.toggle("dk", !PH);
 </script></head><body>
 <header>
   <div class="row"><h1 id="pjbtn" title="Skift projekt"><span>@@PROJECT@@</span></h1><span id="pill" class="pill">…</span><span id="hpw"></span><span id="pjq"></span></div>
+  <button type="button" id="plnow" title="Planlæggeren arbejder lige nu. Tryk for at se, hvad den skriver." hidden></button>
   <div id="hnow"><div class="hn1"><span class="hph" id="hph">Henter status …</span><span class="hc" id="hnt"></span>
     <span class="hc" id="hel"></span><span class="hctx" id="hctx"></span></div>
     <div class="hdo" id="hdo"><span class="hact" id="hact"></span><span class="hwhim" id="hwhim"></span></div>
@@ -6144,12 +6154,21 @@ function hnow(){
       hset("ctx", p);
       g.title = on ? `Workerens kontekst: ${c[1]}k af ${c[2]}k tokens` + (lstat.tps ? ` · ${lstat.tps} tok/s` : "") : "Workerens kontekst (ingen model i gang)"; } }
   hplan(s, run);
+  plannerNow(s.planner_busy);
   if (actHtml != null) $("#hact").innerHTML = actHtml; else $("#hact").textContent = hcap(act);
   $("#hdo").title = (t ? t.id + " " + (t.title || "") : hsub) + (tip ? "\n" + tip : "");
   const wh = $("#hwhim"); wh.textContent = fun ? hwhim(ph) : ""; wh.className = "hwhim" + (ph === "idle" ? " plain" : "");
   hwait(run && ph === "wait");
 }
 function mmss(s){ s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+// The big button at the top of every tab while the planner works. Reviews have their own reviewers and do not count.
+let plBtn = null, plBtnAt = 0;   // what the last poll said, and when the planner started
+function plannerNow(busy){
+  const e = $("#plnow"), p = busy && busy.kind !== "review" ? busy : null;
+  if (busy !== plBtn) { plBtn = busy; plBtnAt = p ? Date.now() - p.seconds * 1000 : 0; }
+  e.hidden = !p; if (!p) return;
+  e.innerHTML = `<i>🧠</i><b>PLANLÆGGER</b><span>${esc(hcap(p.text))}</span><u>⏱ ${mmss((Date.now() - plBtnAt) / 1000)}</u>`;
+}
 function hwait(on){   // a bar that fills up while the worker waits on a tool with a known time limit
   const e = $("#hwt"); if (!e) return;
   const rows = on ? document.querySelectorAll("#lact .k-tool") : [], lt = rows.length ? rows[rows.length - 1] : null;
@@ -6165,6 +6184,7 @@ function hwait(on){   // a bar that fills up while the worker waits on a tool wi
   e.title = "Værktøjet venter højst så længe. Er jobbet færdigt før, går workeren videre med det samme.";
 }
 setInterval(hnow, 1000);
+$("#plnow").onclick = () => { pPick({k: "o"}); (PH ? phGo : dkGo)("plan"); };   // its words are shown live on the Plan tab
 // ---------------------------------------------------------------- project picker
 let pjData = null;
 const PJS = {run: ["🟢", "kører", "run"], ask: ["❓", "venter på dig", "ask"], stop: ["⏹", "stoppet", "off"]};
@@ -7932,7 +7952,13 @@ $("#plan").addEventListener("click", e => {
 });
 const TD_ROOM = matchMedia("(min-width:861px)");   // room for the tree and the info window side by side
 let planPart = {sig: ""};   // the milestone list and goal from the last poll that had them
+// There is one status poll, and it starts the next one itself. A second one at the same time would draw the same log lines
+// twice, so whoever wants news sooner calls pollSoon(), which moves the next poll.
+let pollTimer = 0, polling = false, pollAsked = false;
+function pollSoon(ms){ clearTimeout(pollTimer); pollTimer = setTimeout(poll, ms); pollAsked = polling; }
 async function poll(){
+  if (polling) return pollSoon(300);   // the answer on its way may be from before the click
+  polling = true; pollAsked = false;
   try {
     const u = `/api/state?log_pos=${logPos}&live_name=${encodeURIComponent(liveName)}&live_pos=${livePos}&plan=${planPart.sig}`;
     const r = await fetch(u, {cache:"no-store"});
@@ -7958,7 +7984,8 @@ async function poll(){
     fails++;
     if (fails > 1) { const p=$("#pill"); p.className="pill net"; p.textContent="ingen forbindelse"; }
   }
-  setTimeout(poll, document.hidden ? 8000 : 2000);
+  polling = false;
+  if (!pollAsked) pollSoon(document.hidden ? 8000 : 2000);
 }
 
 async function post(path, body){
@@ -8250,7 +8277,7 @@ $("#kill").onclick = async () => {
   }
   if (since < 1000) return;   // a double tap or bounce right after arming does not count
   killArmed = 0; kb.textContent = "⛔ Nødstop"; kb.classList.remove("armed"); kb.disabled = true;
-  try { await post("/api/kill", {}); toast("⛔ Kørslen er stoppet med det samme"); setTimeout(poll, 300); }
+  try { await post("/api/kill", {}); toast("⛔ Kørslen er stoppet med det samme"); pollSoon(300); }
   catch (err) { toast("Fejl: " + err.message); }
   finally { kb.disabled = false; }
 };
@@ -8265,7 +8292,7 @@ $("#pause").onclick = async () => {
     if (r.queued) toast(`⏳ ${name} starter, når ${r.after} har holdt pause`);
     else { startClicked = Date.now(); toast(`▶ ${name} startes i et nyt vindue på pc'en`); }
   } catch (e) { toast("Fejl: " + e.message); }
-  pb.disabled = false; setTimeout(poll, 1500);
+  pb.disabled = false; pollSoon(1500);
 };
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   pane = b.dataset.p;
@@ -9903,7 +9930,7 @@ function stopMenu(s, refresh){
     if (m === "time") { const v = $("#stat").value; if (!/^\d\d:\d\d$/.test(v)) return toast("Vælg et tidspunkt"); body.at = v; localStorage.setItem("orchStopAt", v); }
     try { await post("/api/stop", body);
       toast({task: "⏸ Stopper efter denne opgave", milestone: "⏸ Stopper efter milepælen", time: `⏸ Starter ingen ny opgave efter kl. ${body.at}`, cancel: "↩️ Stop fortrudt"}[m]);
-      closeG(); setTimeout(poll, 300); }
+      closeG(); pollSoon(300); }
     catch (err) { toast("Fejl: " + err.message); }
   });
   const ti = $("#stat"); if (ti) ti.onchange = () => { if (/^\d\d:\d\d$/.test(ti.value)) ti.closest(".gopt").click(); };
@@ -9934,7 +9961,7 @@ async function redoMenu(num){
       pSel = null;
       toast((k === "replan" ? `⏪ Rullet tilbage til før M${r.number}` : `↺ M${r.number} er nulstillet`) + (r.started ? ". Kørslen starter i et nyt vindue på pc'en" : `. ${r.busy} kører, så tryk ▶ Start, når den er færdig`));
     } catch (e) { closeG(); toast("Fejl: " + e.message); }
-    setTimeout(poll, 800);
+    pollSoon(800);
   });
 }
 // ---------------------------------------------------------------- ✏️ change the goal, or add to it
@@ -9974,7 +10001,7 @@ $("#plan").addEventListener("click", e => {
   armGopts(() => "⚠ Tryk igen for at slette", async () => {
     try { const r = await post("/api/task-delete", {id}); toast(r.later ? "🗑 Opgaven slettes, før næste opgave går i gang" : "🗑 Opgaven er slettet"); pSel = null; }
     catch (err) { toast("Fejl: " + err.message); }
-    closeG(); setTimeout(poll, 300);
+    closeG(); pollSoon(300);
   });
 });
 // ---------------------------------------------------------------- 📝 tips to the worker
