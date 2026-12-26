@@ -2094,6 +2094,24 @@ def suggest_lessons(st, scored, m=None):
         say(f"  forslag til regler sprunget over: {e}")
 
 
+def measure_lessons(st):
+    """After the milestone: do the faults the approved rules were written against still come? For the colours on the
+    Worker-regler page."""
+    if not lessons_on():
+        return
+    try:
+        import worker_lessons
+        judges, now = score_judges(st, "måling af lærte regler"), time.time()
+        if not judges:
+            return
+        web = _webview()
+        dirs = [d / ".orch" for _, d in web.projects(st.dir)]
+        if worker_lessons.measure([web.read_plan(d) for d in dirs], [d / "logs" for d in dirs], judges, say, now):
+            say("🎓 Lærte regler er målt: se på siden Worker-regler, om de virker")
+    except Exception as e:   # extra information only
+        say(f"  måling af lærte regler sprunget over: {e}")
+
+
 def lessons_waiting_text():
     """For the push message: ". 1 forslag til en regel venter", or nothing."""
     try:
@@ -6942,6 +6960,7 @@ def cmd_run(st, planner):
         rv = m.get("review") or review_milestone(st, m)
         summarize_milestone(st, planner, m)
         suggest_lessons(st, score_workers(st, m), m)
+        measure_lessons(st)
         show_milestone(m)
         if check_stop_milestone(st, m):
             return

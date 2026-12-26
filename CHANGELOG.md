@@ -8,6 +8,10 @@
   to change or remove it. The yellow number on **Mere** leads straight to the suggestion.
 - **Your own rules have a switch each** instead of one text field with `//` in front. The switch turns the rule off without deleting it, and rules you have
   already written work as before. A rule of several lines is switched off as a whole.
+- **A learned rule shows whether it works.** 🟢 its fault comes at most half as often as before, 🟠 a little less often, 🔴 as often or more, ⚪ too early to
+  tell. Press the rule to see the numbers. They count only the fault the rule was written against: after each milestone the model that suggests the rules
+  says which of the new faults that was (at most three short questions). This replaces the old numbers, which counted every task sent back, whatever the reason,
+  and could make a good rule look bad. The colour is a hint: the page suggests, and you decide. If you change a rule's text, its measuring starts again.
 
 ## What's new in 1.9
 
