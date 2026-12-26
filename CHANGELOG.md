@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **🎓 Worker-regler has its own page.** It is under **Mere**, on the phone and on the computer, and the rules are gone from the Orchestrator tab. New
+  suggestions stand at the top and say that the rule is added and that nothing is replaced. Below are the learned rules per model (the model in use is folded
+  out, and each shows how many of its 8 places are taken), your own rules and the fixed rules. Press a rule to see why it is there, whether it helps, and
+  to change or remove it. The yellow number on **Mere** leads straight to the suggestion.
+- **Your own rules have a switch each** instead of one text field with `//` in front. The switch turns the rule off without deleting it, and rules you have
+  already written work as before. A rule of several lines is switched off as a whole.
+
 ## What's new in 1.9
 
 - **The scout before big tasks is now off by default.** In 36 measured tasks the worker read the same files again afterwards, so the scout gave no clear

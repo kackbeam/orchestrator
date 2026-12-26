@@ -372,7 +372,7 @@ def cloud_config(provider=None):
             "planner_model": planner_model, "cloud_model": cloud_model,
             "max_tokens": max_tokens, "worker_max_tokens": worker_max_tokens}
 
-# Rules every worker gets in its prompt (orchestrator.py fills in {CTX} etc.). Shown on the Orchestrator tab.
+# Rules every worker gets in its prompt (orchestrator.py fills in {CTX} etc.). Shown on the Worker-regler tab.
 WORKER_RULES = """REGLER:
 - Din context er {CTX} tokens og skal holdes ren. Print aldrig binære data, hex-dumps eller lange filer.
   Læs kun de dele af filer du har brug for (fx Get-Content -TotalCount / Select-String).

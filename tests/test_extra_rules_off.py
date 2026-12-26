@@ -30,13 +30,51 @@ class ExtraRules(unittest.TestCase):
             with self.subTest(rule=rule):
                 self.assertIn(rule, self.block(rule))
 
-    @unittest.skipUnless(NODE, "node is not installed")
-    def test_the_page_counts_the_same_lines(self):
-        line = re.search(r"^function rulesNote\(.*$", PAGE, re.M)[0]
-        r = subprocess.run([NODE, "-"], capture_output=True, text=True, encoding="utf-8", timeout=30, input=line +
-                           '\nconsole.log(JSON.stringify(["a", "# a", "a\\n  // b\\n#c\\nhttps://x"].map(rulesNote)))')
+    def js(self, expr):
+        code = PAGE.split("function ownRules(", 1)[1].split("function renderRules()", 1)[0]
+        r = subprocess.run([NODE, "-"], capture_output=True, text=True, encoding="utf-8", timeout=30,
+                           input=f"function ownRules({code}\nconsole.log(JSON.stringify({expr}));")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(json.loads(r.stdout), ["1 / 4000 tegn", "3 / 4000 tegn · 1 regel slået fra", "21 / 4000 tegn · 2 regler slået fra"])
+        return json.loads(r.stdout)
+
+    def change(self, text, i, act, new=""):
+        return self.js(f"ownChange({json.dumps(text)}, {i}, {json.dumps(act)}, {json.dumps(new)})")
+
+    @unittest.skipUnless(NODE, "node is not installed")
+    def test_the_page_switches_off_the_same_lines(self):
+        text = "a\n  // b\n#c\nhttps://x\n\n//d\n- C# først"
+        rules = [r for r in self.js(f"ownRules({json.dumps(text)})") if not r.get("blank")]
+        self.assertEqual([(r["text"], r["off"]) for r in rules],
+                         [("a", False), ("b", True), ("c", True), ("https://x", False), ("d", True), ("- C# først", False)])
+        block = self.block(text).splitlines()
+        for r in rules:
+            with self.subTest(rule=r["text"]):
+                self.assertEqual(r["text"] in block, not r["off"])
+
+    @unittest.skipUnless(NODE, "node is not installed")
+    def test_a_switch_changes_only_its_own_rule(self):
+        text = "a\n\n#b\n   \nc"
+        self.assertEqual(self.change(text, 0, "flip"), "// a\n\n#b\n   \nc")
+        self.assertEqual(self.change(text, 1, "flip"), "a\n\nb\n   \nc")
+        self.assertEqual(self.change(text, 2, "flip"), "a\n\n#b\n   \n// c")
+        self.assertIsNone(self.change(text, 3, "flip"))
+
+    @unittest.skipUnless(NODE, "node is not installed")
+    def test_a_rule_of_several_lines_is_switched_off_whole(self):
+        text = "Svar kort:\n  - uden tabeller\n  - på dansk\nRet kun én fil"
+        off = self.change(text, 0, "flip")
+        got = self.block(off)
+        self.assertIn("Ret kun én fil", got)
+        for part in ("Svar kort", "tabeller", "dansk"):
+            self.assertNotIn(part, got)
+        self.assertEqual(self.change(off, 0, "flip"), text)
+
+    @unittest.skipUnless(NODE, "node is not installed")
+    def test_add_edit_and_delete(self):
+        self.assertEqual(self.change("", -1, "add", "en\nto"), "en\n  to")
+        self.assertEqual(self.change("a\n// b", -1, "add", " c "), "a\n// b\nc")
+        self.assertEqual(self.change("a\n// b", 1, "text", "ny"), "a\n// ny")
+        self.assertEqual(self.change("a\n// b\nc", 1, "del"), "a\nc")
 
 
 if __name__ == "__main__":

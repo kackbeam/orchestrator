@@ -3,7 +3,7 @@
 The best source is the test reviews: what they sent the model's tasks back for. When the same kind of fault shows
 up in several tasks, a judge suggests a short rule against it, and the rule may sharpen one of the fixed rules every
 worker has. The other source is the weak points in the review after each milestone (worker_score.py). A suggestion
-is only used after the user has approved it on the Orchestrator tab.
+is only used after the user has approved it on the Worker-regler tab.
 
 The rules belong to the model, not to a project: they are kept in worker-lessons.json next to this file
 and follow the model into every project. The context size in a local model's name does not matter

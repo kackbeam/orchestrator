@@ -1,5 +1,5 @@
 """Rules learned from a worker model's recurring weaknesses."""
-import json, sys, tempfile, threading, unittest
+import json, os, sys, tempfile, threading, unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -311,6 +311,20 @@ class ReviewLessonsTest(unittest.TestCase):
             orchestrator.suggest_lessons(st, {"workers": [{"model": "m-64k", "bad": ["x"]}]}, m)
             self.assertEqual(s.call_args[0][6], ["scores"])
         st.save.assert_called_once()
+
+
+class RulesPage(unittest.TestCase):
+    def test_the_page_knows_which_model_is_at_work(self):
+        with tempfile.TemporaryDirectory() as d:
+            logs = Path(d) / "logs"
+            logs.mkdir()
+            self.assertEqual(webview.orch_info(Path(d))["model_now"], "")
+            for i, model in enumerate(("hy4-flash", "qwen4-35b-64k")):
+                (logs / f"M1.T{i}-0.prompt.txt").write_text("p", encoding="utf-8")
+                os.utime(logs / f"M1.T{i}-0.prompt.txt", (1000 + i, 1000 + i))
+                (logs / f"M1.T{i}-0.context.json").write_text(json.dumps({"worker": "dsh", "model": model}), encoding="utf-8")
+            info = webview.orch_info(Path(d))
+        self.assertEqual((info["model_now"], info["lessons_max"]), ("qwen4-35b", wl.MAX_ACTIVE))
 
 
 if __name__ == "__main__":

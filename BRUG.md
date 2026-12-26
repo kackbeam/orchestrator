@@ -232,8 +232,9 @@ spørger den først, om det andet skal holde pause; kun ét projekt kører ad ga
   der kører, gøres færdig først. Står den stoppet, bruges de ved næste `run`.
 - **Favoritter:** Tryk på hjertet ♡ ud for en model, så står den øverst under **❤️ Favoritter**, når du vælger planlægger, worker,
   sky-model eller reviewer. Tryk på ♥ for at fjerne den igen. De gemmes i `model-favorites.json` og er fælles for alle projekter og telefonen.
-- **Ekstra regler til workeren** (fanen Orchestrator): sæt `#` eller `//` forrest på en linje for at slå den regel fra
-  uden at slette den. Workeren ser den ikke, før du fjerner tegnet igen. Fylder en regel flere linjer, skal tegnet stå på hver af dem.
+- **Dine egne regler til workeren** (Mere → 🎓 Worker-regler): hver regel har en kontakt, som slår den fra uden at slette den.
+  I `settings.json` er en linje, der starter med `#` eller `//`, slået fra. En indrykket linje hører til reglen over den.
+- **Foreslåede regler** står øverst på samme side. En regel, du tilføjer, lægges til modellens andre regler (højst 8) og erstatter intet.
 - "standard" / "som ved start" betyder: det, `run` blev startet med (flag og miljøvariabler).
   Indstillingerne på siden vinder over flagene, fx `--planner`.
 - Lokal model til dsh: kun modeller, som dsh-profilen kender (`cordis.patch.yml`);

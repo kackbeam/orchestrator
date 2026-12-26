@@ -667,7 +667,9 @@ def recent_notices(orch):
 
 
 def orch_info(orch):
-    """The Orchestrator tab: the worker rules as written, the user's extra rules and the latest worker prompts."""
+    """The Orchestrator and Worker-regler tabs: the worker rules as written, the user's extra rules, the learned rules
+    and the latest worker prompts. model_now is the name the newest attempt's model has its learned rules under."""
+    import worker_lessons
     s = read_json(orch / "settings.json") or {}
     try:
         pool = parse_cloud_pool(str(s.get("cloud_pool") or ""))
@@ -689,7 +691,8 @@ def orch_info(orch):
             "cloud_max": str(s.get("cloud_max") or ""), "cloud": str(s.get("cloud") or ""),
             "worker_effort": str(migrate_settings(s).get("worker_effort") or ""), "claude_escalate": str(s.get("claude_escalate") or ""),
             "pool": pool_status(orch, pool), "cloud_models": CLOUD_MODELS, "vision": vision_info(),
-            "lessons": lessons_info(orch), "lessons_off": str(s.get("worker_lessons") or "") == "0"}
+            "lessons": lessons_info(orch), "lessons_off": str(s.get("worker_lessons") or "") == "0",
+            "lessons_max": worker_lessons.MAX_ACTIVE, "model_now": worker_lessons.family(prompts[0]["model"]) if prompts else ""}
 
 
 def orch_prompt(orch, name):
@@ -1282,7 +1285,7 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "guard_auto": ("choice", ["", "1", "0"]),   # a judge settles the clear cases the cheat guard stops
     "worker_timeout_min": ("int", (5, 600)), "notify_hours": ("num", (0, 48)),
     "budget_day": ("num", (0, 1000)),
-    "worker_extra_rules": ("text", 4000),   # own rules added to every worker prompt (Orchestrator tab)
+    "worker_extra_rules": ("text", 4000),   # own rules added to every worker prompt (Worker-regler tab)
     "cloud_pool": ("text", 4000),           # cloud models the orchestrator picks from per task (Orchestrator tab)
     "finish_judge": ("reviewer", ("off",)),   # who holds the goal up against the project in the Færdig-tjek (finish_check.py)
 }
@@ -2663,7 +2666,7 @@ def worker_scores(extra=None, items=False):
 
 
 def lessons_info(extra=None):
-    """The learned rules per worker model, for the Orchestrator tab."""
+    """The learned rules per worker model, for the Worker-regler tab."""
     import worker_lessons
     try:
         dirs = [d / ".orch" for _, d in projects(extra, archived=True)]
@@ -5203,16 +5206,11 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 }
 .osec{margin:0 0 18px} .osec h3{font-size:15px;margin:4px 0 6px}
 .ogn{font-size:12.5px;color:var(--dim);margin:0 0 6px;line-height:1.4}
-#oxtra{width:100%;box-sizing:border-box;background:#14171c;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;resize:vertical}
 .obar{display:flex;align-items:center;gap:10px;margin-top:6px} .obar span{color:var(--dim);font-size:12px;margin-right:auto}
 .orules{white-space:pre-wrap;word-break:break-word;background:#14171c;border:1px solid var(--line);border-radius:8px;padding:10px;font:12.5px/1.45 ui-monospace,Consolas,monospace;max-height:55vh;overflow:auto;margin:0}
 .olist{display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
 .opool-r{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:7px 9px;border-radius:9px;background:#1b2028;border:1px solid #2e3440}
 .opool-r small{color:var(--dim);flex:1 1 100%}
-.les{padding:10px 11px;border-radius:10px;background:#101318;border:1px solid #2a303b;margin:0 0 8px;font-size:13.5px;line-height:1.45;overflow-wrap:anywhere}
-.les.new{border-color:#6b5720;background:#211d12} .les small{display:block;margin-top:4px;color:#8f9aa8;font-size:12px}
-.les .lesb{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px} .les .lesb button{padding:7px 12px;font-size:13px}
-.les textarea{width:100%;box-sizing:border-box;min-height:74px;background:#14171c;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;resize:vertical}
 .opool-r .obtns{margin-left:auto;display:flex;gap:4px}
 .opool-r .obtns button{padding:2px 8px;border-radius:7px;background:#242a33;color:#dfe5ec;border:1px solid #3a4250;cursor:pointer}
 .oprow{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;text-align:left;background:#1c2028;border:1px solid var(--line);border-radius:8px;padding:6px 8px;color:var(--text);cursor:pointer;font:inherit}
@@ -5254,6 +5252,29 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
   #docw:not(.read) #dread,#docw.read #dtree{display:none} #dread{padding:12px 14px 50px} #dback{display:block} #dhead span{display:none}
 }
 #p-orch{padding:12px 14px}
+/* Worker-regler: suggestions on top, then the learned rules, the user's own and the fixed ones */
+#p-rules{padding:12px 14px}
+#rulec{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start;max-width:1240px;margin:0 auto}
+#rulec .rcol{display:grid;gap:14px;min-width:0}
+#rulec section{background:#171b22;border:1px solid #262c36;border-radius:14px;min-width:0;overflow:hidden;font-size:14.5px;line-height:1.45;overflow-wrap:anywhere}
+#rulec section.new{background:#211d12;border-color:#6b5720}
+#rulec h3{display:flex;align-items:center;gap:8px;margin:0;padding:14px 16px 0;font-size:16px;font-weight:600;color:#e6ebf2} #rulec h3 i{font-style:normal}
+#rulec .rs{margin:0;padding:3px 16px 12px;color:#8f9aa8;font-size:13px}
+#rulec .rb{padding:0 16px 14px} #rulec small{display:block;margin-top:5px;color:#8f9aa8;font-size:13px}
+#rulec details,#rulec .rrow{border-top:1px solid #262c36}
+#rulec summary{display:flex;align-items:center;gap:8px;margin:0;padding:12px 16px;cursor:pointer;list-style:none;color:#dbe1e9;font-size:14.5px} #rulec summary::before,#rulec summary::-webkit-details-marker{display:none}
+#rulec summary::after{content:"›";margin-left:auto;color:#6d7684;font-size:19px;line-height:1;transition:transform .15s} #rulec details[open]>summary::after{transform:rotate(90deg)}
+#rulec summary:hover{background:#ffffff08} #rulec .rm>summary{font-weight:600;flex-wrap:wrap} #rulec .rm details{background:#12151b}
+#rulec .rl>summary>span{min-width:0;white-space:pre-line} #rulec .rl .rb{padding-top:0}
+#rulec .rt{flex:none;border-radius:8px;padding:1px 8px;background:#262d38;color:#aab4c2;font-size:12px;font-weight:400} #rulec .rt.on{background:#1f3d28;color:#7fd494} #rulec .rt.full{background:#3d3418;color:#f0c674}
+#rulec .lesb{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px} #rulec .lesb button{padding:8px 14px;font-size:14px}
+#rulec textarea{display:block;width:100%;box-sizing:border-box;min-height:88px;background:#101318;color:var(--text);border:1px solid #303744;border-radius:8px;padding:9px;font:15px/1.45 system-ui,sans-serif;resize:vertical} #rulec textarea:focus{outline:none;border-color:#4f7bb8}
+#rulec .rrow{display:flex;align-items:flex-start} #rulec .rrow details{flex:1;min-width:0;border:0} #rulec .rrow.off summary>span{color:#7d8794}
+#rulec .rsw{flex:none;margin:0;padding:10px 16px 10px 4px;border:0;background:none;cursor:pointer} #rulec .rsw u{position:relative;display:block;width:42px;height:24px;border-radius:99px;background:#4a5260}
+#rulec .rsw u::after{content:"";position:absolute;top:4px;left:4px;width:16px;height:16px;border-radius:50%;background:#dfe5ec;transition:left .15s} #rulec .rsw[aria-checked=true] u{background:#3b82c4} #rulec .rsw[aria-checked=true] u::after{left:22px}
+#rulec .radd{padding:12px 16px;border-top:1px solid #262c36}
+#rulec .orules{margin:0 16px 14px;max-height:none;background:#101318;border-color:#2a303b;font-size:12.5px}
+@media (min-width:900px){#rulec{grid-template-columns:repeat(2,minmax(0,1fr))} #rulec section.new{grid-column:1 / -1}}
 .ovis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-top:10px}
 .ovis button{text-align:left;padding:10px 12px;border-radius:10px;background:#1c222b;border:1px solid #303744;color:var(--text);cursor:pointer;font:14px system-ui}
 .ovis button.on{border-color:var(--blue);background:#1b2a44} .ovis button:disabled{opacity:.5;cursor:default} .ovis small{display:block;margin-top:3px;color:var(--dim);font-size:12.5px;line-height:1.4}
@@ -5293,8 +5314,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 #orchc .oset{display:grid;grid-template-columns:minmax(0,1fr) 128px;align-items:center;gap:14px;padding:9px 0;border-bottom:1px solid #222831}
 #orchc .oset label{font-size:13.5px;color:#dbe1e9} #orchc .oset small{display:block;font-size:12px;color:#8f9aa8;line-height:1.4;margin-top:2px}
 #orchc .oset input,#orchc .oset select,#orchc .oadd input,#orchc .oadd select{width:100%;box-sizing:border-box;background:#101318;color:#e6ebf2;border:1px solid #303744;border-radius:8px;padding:7px 10px;font:14px system-ui}
-#orchc .oset input:focus,#orchc .oset select:focus,#orchc .oadd input:focus,#orchc .oadd select:focus,#orchc #oxtra:focus{outline:none;border-color:#4f7bb8}
-#orchc #oxtra{font-size:13.5px;min-height:110px;background:#101318}
+#orchc .oset input:focus,#orchc .oset select:focus,#orchc .oadd input:focus,#orchc .oadd select:focus{outline:none;border-color:#4f7bb8}
 #orchc .onew{margin-top:12px} #orchc .onew label{display:block;font-size:13.5px;color:#cfd6df;margin:0 0 6px}
 #orchc .oadd{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 #orchc .oadd input{flex:1 1 160px;width:auto;min-width:0} #orchc .oadd select{flex:0 1 auto;width:auto}
@@ -5313,19 +5333,14 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 #orchc .otag.warn{background:#3d3418;color:#f0c674}
 #orchc .opsplit{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 #orchc .opsplit .olist{max-height:220px;overflow:auto;align-content:start} #orchc .opview{min-width:0}
-/* two columns: settings beside the rules and the model pool, prompt beside the fixed rules */
+/* two columns: settings beside the image model and the model pool, the prompts below in full width */
 @media (min-width:900px){
   #orchc{grid-template-columns:repeat(2,minmax(0,1fr))}
-  #orchc .o-prompt{order:3} #orchc .o-rules{order:4}
-  #orchc .o-prompt{align-self:stretch}
-  #orchc .o-rules{align-self:stretch;display:flex;flex-direction:column} #orchc .o-rules .orules{flex:1 1 440px;min-height:0;max-height:none;height:0}
+  #orchc .o-prompt{grid-column:1 / -1}
 }
-/* wide monitor: three columns, and the prompt opens beside its list */
+/* wide monitor: the prompt opens beside its list */
 @media (min-width:1600px){
   #revcard,#orchc{max-width:2000px}
-  #orchc{grid-template-columns:repeat(3,minmax(0,1fr))}
-  #orchc .o-rules{order:0}
-  #orchc .o-prompt{grid-column:1 / -1}
   #orchc .opsplit{grid-template-columns:360px minmax(0,1fr)} #orchc .opsplit .olist{max-height:480px}
 }
 @media (max-width:600px){#revcard{flex-wrap:wrap} #revcard>div{flex:1 1 200px} #revcard button{width:100%} #orchc .oset{grid-template-columns:minmax(0,1fr) 112px}}
@@ -5880,7 +5895,7 @@ document.documentElement.classList.toggle("dk", !PH);
 </div>
 <div id="rep"></div>
 <button id="other"><span></span><b>👁 Vis</b></button>
-<nav hidden><button data-p="log" class="on">Log</button><button data-p="live">Live</button><button data-p="todo">📋 To-do</button><button data-p="plan">Plan</button><button data-p="orch">Orchestrator</button><button data-p="reviews">⭐ Reviews</button><button data-p="docs">Dokumentation</button><button data-p="crew">👾 Crew</button><button data-p="set">⚙</button></nav>
+<nav hidden><button data-p="log" class="on">Log</button><button data-p="live">Live</button><button data-p="todo">📋 To-do</button><button data-p="plan">Plan</button><button data-p="orch">Orchestrator</button><button data-p="rules">Worker-regler</button><button data-p="reviews">⭐ Reviews</button><button data-p="docs">Dokumentation</button><button data-p="crew">👾 Crew</button><button data-p="set">⚙</button></nav>
 <main>
   <div class="pane on" id="p-log"><div id="logbar"><span class="seg"><button data-f="all">Alle</button><button data-f="imp">Vigtige</button>
     <button data-f="err">Fejl<b class="c" id="lcw" title="Advarsler"></b><b class="c bad" id="lce" title="Fejl"></b></button></span><input id="lq" placeholder="Søg i loggen …" autocomplete="off" enterkeyhint="search">
@@ -5902,6 +5917,7 @@ document.documentElement.classList.toggle("dk", !PH);
   <div class="pane" id="p-orch">
     <div id="revcard"><i>🔬</i><div><h3>Reverse engineering</h3><p>Vælg et program på pc'en eller telefonen, og skriv, hvad du vil vide om det. Værktøjet vælges automatisk: Ghidra, REA, ILSpy, jadx eller 7-Zip.</p></div><button id="revbtn2">Vælg et program</button></div>
     <div id="orchc"></div></div>
+  <div class="pane" id="p-rules"><div id="rulec"></div></div>
   <div class="pane" id="p-reviews"><div id="rvw"></div></div>
   <div class="pane" id="p-crew"><div id="crewsw"><button type="button" data-sw="scout" role="switch" hidden><span><b>🧩 Spejder før store opgaver</b><small></small></span><u></u></button><button type="button" data-sw="subagents" role="switch" hidden><span><b>🤝 Workerens egne subagenter</b><small></small></span><u></u></button><button type="button" data-sw="auto_cause" role="switch" hidden><span><b>🔎 Find årsagen af sig selv</b><small></small></span><u></u></button></div><div id="crewp"></div></div>
   <div class="pane" id="p-set"><div id="set"><div id="setstat"><span class="si">⏳</span><span>Henter indstillinger …</span></div>
@@ -6992,7 +7008,7 @@ function revDraw(d){
     <div class="gnote" id="rvwknote"></div>
     <label for="rvrules">Ekstra regler til workeren (valgfrit)</label>
     <textarea id="rvrules" maxlength="4000" placeholder="Fx: Brug kun ILSpy-kildekoden. Brug ikke REA. Skriv korte svar."></textarea>
-    <div class="gnote">Sættes ind i hver opgave, sammen med de faste regler herunder. Kan rettes senere på fanen Orchestrator.</div>
+    <div class="gnote">Sættes ind i hver opgave, sammen med de faste regler herunder. Kan rettes senere på siden Worker-regler.</div>
     <label>📜 Workerens faste regler</label><pre class="orules">${esc(d.rules)}</pre>
     <label class="revl"><input type="checkbox" id="rvlocal"> Brug kun den lokale model, så intet af koden sendes til skyen</label>
     <button class="pri rgo" id="rvgo">🔬 Gør klar til analyse</button>
@@ -8431,7 +8447,7 @@ $("#qpill").onclick = () => qMinimize(false);
 })();
 // 🎤 dictate into any text field: the browser's own speech recognition (Chrome, Edge, Safari). It needs
 // https or localhost, and the browser may send the sound to its maker to turn it into text.
-const MIC_FIELDS = "#rvq,#rvname,#rvrules,#apgoal,#apfind,#tipt,#causet,#ptipq,#wisht,#goalt,#notet,#oxtra,#lq,#pfind,#dfilter,#msearch,.fbf input";
+const MIC_FIELDS = "#rvq,#rvname,#rvrules,#apgoal,#apfind,#tipt,#causet,#ptipq,#wisht,#goalt,#notet,#rultxt,#lestxt,#lq,#pfind,#dfilter,#msearch,.fbf input";
 (() => {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) return;
@@ -8711,6 +8727,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".pane").forEach(x => x.classList.toggle("on", x.id === "p-"+pane));
   if (pane === "live") lscroll();
   if (pane === "orch") loadOrch();
+  if (pane === "rules") loadRules();
   if (pane === "docs") docsLoad();
   if (pane === "reviews") loadReviews();
   if (pane === "crew") { crewPage(); crewLoad(); }
@@ -8897,7 +8914,7 @@ $("#dback").onclick = () => $("#docw").classList.remove("read");
 // How the run works: the worker rules as they are written, your own extra rules (saved to the
 // settings, used from the next worker attempt) and the prompt each attempt actually got.
 const ORCH_WORKER_LABEL = {dsh: "dsh", sky: "Sky", hermes: "Hermes", claude: "Claude Code"};
-let orchData = null, orchPromptName = "", orchDirty = false, orchRunDirty = false, orchPool = [], orchPoolDirty = false;
+let orchData = null, orchPromptName = "", orchRunDirty = false, orchPool = [], orchPoolDirty = false;
 async function loadOrch(){
   try { orchData = await (await fetch("/api/orch", {cache: "no-store"})).json(); }
   catch (e) { $("#orchc").innerHTML = `<div class="ogn">Kunne ikke hente: ${esc(e.message)}</div>`; return; }
@@ -8932,7 +8949,6 @@ function renderOrch(){
   const num = (min, max, step, ph, v) => `<input id="@id" type="number" min="${min}" max="${max}" step="${step}" placeholder="${ph}" value="${esc(v)}">`;
   const sel = (v, items) => `<select id="@id">${orchOpts(v, items)}</select>`;
   if (!orchPoolDirty) orchPool = (d.pool || []).map(e => ({provider: e.provider, model: e.model, score: e.score, state: e.state, tps: e.tps, err: e.err}));
-  const typed = orchDirty && $("#oxtra") ? $("#oxtra").value : d.extra;   // keep text the user is typing
   const rows = d.prompts.map(p => `<button class="oprow${p.name === orchPromptName ? " on" : ""}" data-name="${esc(p.name)}">` +
     `<b>${esc(p.task)}</b><span>forsøg ${p.attempt}</span>${p.worker ? `<span class="otag">${esc(ORCH_WORKER_LABEL[p.worker] || p.worker)}${p.model ? " · " + esc(p.model) : ""}</span>` : ""}${p.switched ? `<span class="otag warn">⇄ model skiftet</span>` : ""}<small>${new Date(p.time * 1000).toLocaleString("da-DK", {dateStyle: "short", timeStyle: "short"})} · ${(p.size / 1024).toFixed(1).replace(".", ",")} KB</small></button>`).join("")
     || `<div class="ogn">Ingen worker-prompts endnu. De kommer, når en worker får sin første opgave.</div>`;
@@ -8951,12 +8967,7 @@ function renderOrch(){
       ${orchSet("orevt", "Review af tests", "Tjekker, at testene faktisk tester noget. Modellen vælges under ⚙ → Kontrol. Standard: Til.", sel(d.review_tests, [["", "Standard"], ["1", "Til"], ["0", "Fra"]]))}
       <div class="obar"><span></span><button id="oksave" class="pri" ${orchRunDirty ? "" : "disabled"}>Gem kørsel</button></div></section>
     <div class="o-side">
-    <section class="osec"><h3><i>✍️</i>Ekstra regler til workeren</h3>
-      <div class="ogn">Dine egne regler, sat sidst i prompten til hvert worker-forsøg. De bruges fra næste forsøg, når du har gemt. Et forsøg, der kører nu, bruger de gamle regler. Sæt # eller // forrest på en linje for at slå den regel fra uden at slette den.</div>
-      <textarea id="oxtra" rows="5" maxlength="4000" placeholder="fx: Skriv kommentarer på dansk. Rør ikke ved mappen docs/.">${esc(typed)}</textarea>
-      <div class="obar"><span id="oxn">${rulesNote(typed)}</span><button id="oxsave" class="pri" ${orchDirty ? "" : "disabled"}>Gem</button></div></section>
     <section class="osec" id="ovision">${visionHtml(d.vision)}</section>
-    <section class="osec" id="olessons">${lessonsHtml(d)}</section>
     <section class="osec"><h3><i>☁️</i>Cloud-modelpulje</h3>
       <div class="ogn">Modeller orchestratoren vælger imellem til cloud-opgaver, én ad gangen. Den vælger den bedste ud fra modeltesten, og ved lige score først en model uden pris pr. kald (NVIDIA, Gemini eller OpenCode Go). En model, der fejler, springes over i 30 min. En langsom model bruges sidst. Tom liste = kun den valgte cloud-model.</div>
       <div class="olist" id="opool">${orchPool.map((e, i) => {
@@ -8972,47 +8983,127 @@ function renderOrch(){
         <button id="opadd">Tilføj</button></div></div>
       <div class="obar"><span id="opn">${orchPool.length} modeller</span><button id="opsave" class="pri" ${orchPoolDirty ? "" : "disabled"}>Gem pulje</button></div></section>
     </div>
-    <section class="osec o-rules"><h3><i>📜</i>Workerens faste regler</h3>
-      <div class="ogn">Sådan står reglerne i koden. {CTX} er workerens kontekstvindue, {USABLE} ca. 70 % af det. Orchestratoren indsætter de rigtige tal i prompten.</div>
-      <pre class="orules">${esc(d.rules)}</pre></section>
     <section class="osec o-prompt"><h3><i>💬</i>Prompt for et worker-forsøg</h3>
       <div class="ogn">Hvert forsøg starter med ny, tom kontekst og får præcis den prompt her. Vælg et forsøg for at se den.</div>
       <div class="opsplit"><div class="olist">${rows}</div>
       <div class="opview"><div id="opmeta" class="ogn"></div><pre class="orules" id="oprompt">Vælg et forsøg på listen.</pre></div></div></section>`;
   if (orchPromptName) openOrchPrompt(orchPromptName);
 }
-// 🎓 Rules a model has learned from its own weaknesses. A suggestion is only used once you approve it.
-let lesEdit = null;   // the rule being changed: {id, text}
-function lessonsHtml(d){
+// ---------------------------------------------------------------- 🎓 Worker-regler
+// Three kinds: learned (belong to a model, used once you approve them), your own (this project) and the fixed ones.
+let lesEdit = null, rulEdit = null;   // the rule being changed: {id, text}, and one of your own: {i, text}, i = -1 for a new one
+const rulOpen = {};                   // what is folded out, so it stays that way when the page is drawn again
+async function loadRules(){
+  try { const r = await fetch("/api/orch", {cache: "no-store"}); if (!r.ok) throw new Error(r.status); orchData = await r.json(); }
+  catch (e) { $("#rulec").innerHTML = `<div class="ogn">Kunne ikke hente: ${esc(e.message)}</div>`; return; }
+  if (!(orchData.model_now in rulOpen)) rulOpen[orchData.model_now] = true;
+  renderRules();
+}
+// Your own rules are one text. A line is a rule; an indented line belongs to the rule above it. # or // in front = switched off,
+// the same lines as orchestrator.worker_extra_rules_block(). What you do not touch is saved exactly as it was.
+function ownRules(t){
+  const out = [];
+  for (const raw of String(t || "").split(/\r?\n/)) {
+    const m = raw.match(/^\s*(?:#|\/\/) ?/), off = !!m, body = m ? raw.slice(m[0].length) : raw, last = out[out.length - 1];
+    if (!body.trim()) out.push({raw: [raw], blank: true});
+    else if (/^\s/.test(body) && last && !last.blank && last.off === off) { last.raw.push(raw); last.text += "\n" + body.trim(); }
+    else out.push({raw: [raw], off, text: body.trim()});
+  }
+  return out;
+}
+function ownRaw(text, off){ return text.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map((l, i) => (off ? "// " : "") + (i ? "  " : "") + l); }
+function ownText(list){ return list.flatMap(r => r.raw).join("\n").trim(); }
+function ownChange(t, i, act, text){   // i counts the rules, not the blank lines
+  const list = ownRules(t), r = list.filter(x => !x.blank)[i];
+  if (act === "add") list.push({raw: ownRaw(text, false)});
+  else if (!r) return null;
+  else if (act === "del" || (act === "text" && !text.trim())) list.splice(list.indexOf(r), 1);
+  else r.raw = act === "flip" ? ownRaw(r.text, !r.off) : ownRaw(text, r.off);
+  return ownText(list);
+}
+function renderRules(){
+  const d = orchData; if (!d) return;
   const n1 = x => String(x.avg).replace(".", ","), ms = x => x.n + (x.n === 1 ? " milepæl" : " milepæle");
   const bk = x => `${x.back} af ${cnt(x.n, "opgave", "opgaver")} (${Math.round(100 * x.back / x.n)} %)`;
-  const one = r => {
-    const ed = lesEdit && lesEdit.id === r.id, act = r.status === "active", btn = (a, t, c) => `<button data-les="${a}" data-id="${esc(r.id)}"${c ? ` class="${c}"` : ""}>${t}</button>`;
-    return `<div class="les${r.status === "waiting" ? " new" : ""}">` + (ed ? `<textarea id="lestxt" maxlength="240">${esc(lesEdit.text)}</textarea>` : esc(r.text)) +
-      (r.why ? `<small>Fordi: ${esc(r.why.replace(/[.\s]+$/, ""))}.${r.seen ? ` ${r.from === "reviews" ? `Fik ${r.seen} opgaver sendt tilbage` : `Set i ${r.seen} milepæle`}${r.projects > 1 ? ` i ${r.projects} projekter` : ""}.` : ""}</small>` : "") +
-      (r.only ? `<small>🔬 Kun til opgaver om reverse engineering eller firmware</small>` : "") +
-      (r.sharpens ? `<small>Skærper en fast regel: »${esc(r.sharpens)}«</small>` : "") +
-      (act && (r.back_before || r.back_after) ? `<small>↩ Sendt tilbage før reglen: ${r.back_before ? bk(r.back_before) : "–"} · efter: ${r.back_after ? bk(r.back_after) : "ingen opgaver endnu"}</small>` : "") +
-      (act && (r.before || r.after) ? `<small>⭐ Karakter før reglen: ${r.before ? `${n1(r.before)} (${ms(r.before)})` : "–"} · efter: ${r.after ? `${n1(r.after)} (${ms(r.after)})` : "ingen milepæle endnu"}</small>` : "") +
-      `<div class="lesb">${ed ? btn(act ? "save" : "saveuse", act ? "✔ Gem" : "✔ Gem og brug", "pri") + btn("cancel", "Annuller")
-        : r.status === "rejected" ? btn("use", "↩ Brug alligevel") : (act ? "" : btn("use", "✔ Brug", "pri")) + btn("edit", "✎ Ret") + btn("scope", r.only ? "Til alle opgaver" : "Kun reverse eng.") + btn("reject", act ? "✕ Fjern" : "✕ Afvis")}</div></div>`; };
-  const of = (g, ...st) => g.rules.filter(r => st.includes(r.status)), rej = d.lessons.reduce((n, g) => n + of(g, "rejected").length, 0);
-  return `<h3><i>🎓</i>Lærte regler</h3><div class="ogn">Bliver modellens opgaver ved med at blive sendt tilbage for den samme slags fejl, eller går den samme svaghed igen i flere milepæle, foreslås en kort regel mod det. Du godkender den, før den bruges. Reglerne følger modellen, også til dine andre projekter, og bruges fra næste forsøg.${d.lessons_off ? " <b>Slået fra i dette projekt (⚙ → Kontrol).</b>" : ""}</div>` +
-    d.lessons.map(g => { const l = [...of(g, "waiting"), ...of(g, "active")]; return l.length ? `<h4>${esc(niceModel(g.model))}</h4>` + l.map(one).join("") : ""; }).join("") +
-    (d.lessons.some(g => of(g, "waiting", "active").length) ? "" : `<div class="ogn">Ingen regler endnu. Det første forslag kan komme, når en milepæl er færdig.</div>`) +
-    (rej ? `<details><summary>Afviste og fjernede (${rej})</summary>${d.lessons.map(g => of(g, "rejected").map(r => `<div class="ogn">${esc(niceModel(g.model))}</div>` + one(r)).join("")).join("")}</details>` : "");
+  const btn = (a, id, t, c) => `<button data-les="${a}" data-id="${esc(id)}"${c ? ` class="${c}"` : ""}>${t}</button>`;
+  const fold = (k, cls, head, body) => `<details class="${cls}" data-k="${esc(k)}"${rulOpen[k] ? " open" : ""}><summary>${head}</summary>${body}</details>`;
+  const of = (g, st) => g.rules.filter(r => r.status === st), max = d.lessons_max;
+  const about = r => (r.why ? `<small>Fordi: ${esc(r.why.replace(/[.\s]+$/, ""))}.${r.seen ? ` ${r.from === "reviews" ? `Fik ${r.seen} opgaver sendt tilbage` : `Set i ${r.seen} milepæle`}${r.projects > 1 ? ` i ${r.projects} projekter` : ""}.` : ""}</small>` : "") +
+    (r.only ? `<small>🔬 Kun til opgaver om reverse engineering eller firmware</small>` : "") +
+    (r.sharpens ? `<small>Gør en fast regel mere præcis. Den faste regel bliver stående: »${esc(r.sharpens)}«</small>` : "") +
+    (r.status === "active" && (r.back_before || r.back_after) ? `<small>↩ Sendt tilbage før reglen: ${r.back_before ? bk(r.back_before) : "–"} · efter: ${r.back_after ? bk(r.back_after) : "ingen opgaver endnu"}</small>` : "") +
+    (r.status === "active" && (r.before || r.after) ? `<small>⭐ Karakter før reglen: ${r.before ? `${n1(r.before)} (${ms(r.before)})` : "–"} · efter: ${r.after ? `${n1(r.after)} (${ms(r.after)})` : "ingen milepæle endnu"}</small>` : "");
+  const edit = r => `<textarea id="lestxt" maxlength="240">${esc(lesEdit.text)}</textarea><div class="lesb">` + btn(r.status === "active" ? "save" : "saveuse", r.id, r.status === "active" ? "✔ Gem" : "✔ Gem og tilføj", "pri") +
+    btn("scope", r.id, r.only ? "Brug til alle opgaver" : "🔬 Kun til reverse eng.") + btn("cancel", r.id, "Annuller") + `</div>`;
+  const ed = r => lesEdit && lesEdit.id === r.id;
+  const learned = r => fold("r" + r.id, "rl", `<span>${esc(r.text)}</span>`, `<div class="rb">${ed(r) ? edit(r) : ""}${about(r)}${ed(r) ? "" :
+    `<div class="lesb">${r.status === "rejected" ? btn("use", r.id, "↩ Brug alligevel") : btn("edit", r.id, "✎ Ret") + btn("reject", r.id, "✕ Fjern")}</div>`}</div>`);
+  const waiting = d.lessons.flatMap(g => of(g, "waiting").map(r => ({g, r}))), off = d.lessons_off ? `<b>Slået fra i dette projekt (⚙ → Kontrol).</b> ` : "";
+  const news = waiting.length ? `<section class="new"><h3><i>🔔</i>${cnt(waiting.length, "nyt forslag", "nye forslag")}</h3><p class="rs">${off}En regel mod en fejl, modellen bliver ved med at lave. Den bruges kun, hvis du siger ja.</p>` +
+    waiting.map(({g, r}) => { const n = of(g, "active").length;
+      return `<div class="rb"><span class="rt">${esc(niceModel(g.model))}</span><div style="margin-top:7px">${ed(r) ? edit(r) : esc(r.text)}</div>${about(r)}<small>${n >= max ? `Modellen har allerede ${max} regler. Fjern en af dem først.` :
+        n ? `Den bliver føjet til ${n === 1 ? "den regel" : `de ${n} regler`}, modellen har. Intet bliver erstattet.` : "Det bliver modellens første regel."}</small>` +
+        (ed(r) ? "" : `<div class="lesb">${btn("use", r.id, "✔ Tilføj regel", "pri")}${btn("edit", r.id, "✎ Ret")}${btn("reject", r.id, "✕ Afvis")}</div>`) + `</div>`; }).join("") + `</section>` : "";
+  // the model at work first, then those with most rules
+  const now = d.model_now, groups = d.lessons.map(g => ({m: g.model, l: of(g, "active")})).filter(g => g.l.length || g.m === now);
+  if (now && !groups.some(g => g.m === now)) groups.push({m: now, l: []});
+  groups.sort((a, b) => (b.m === now) - (a.m === now) || b.l.length - a.l.length);
+  const rej = d.lessons.flatMap(g => of(g, "rejected").map(r => ({g, r})));
+  const models = groups.map(g => fold(g.m, "rm", `${esc(niceModel(g.m))}${g.m === now ? ` <span class="rt on">${state && state.running ? "i brug nu" : "brugt sidst"}</span>` : ""} <span class="rt${g.l.length >= max ? " full" : ""}">${g.l.length} af ${max}${g.l.length >= max ? ", fuldt" : ""}</span>`,
+    (g.l.length >= max ? `<div class="rs">Fjern en regel, hvis modellen skal kunne få nye forslag.</div>` : "") + (g.l.length ? g.l.map(learned).join("") : `<div class="rs">Ingen regler endnu. Det første forslag kan komme, når en milepæl er færdig.</div>`))).join("");
+  const own = ownRules(d.extra).filter(r => !r.blank), oed = i => rulEdit && rulEdit.i === i;
+  const obtn = (a, i, t, c) => `<button data-own="${a}" data-i="${i}"${c ? ` class="${c}"` : ""}>${t}</button>`;
+  const oedit = i => `<textarea id="rultxt" maxlength="4000" placeholder="fx: Skriv kommentarer på dansk.">${esc(rulEdit.text)}</textarea><div class="lesb">${obtn("save", i, i < 0 ? "✔ Tilføj" : "✔ Gem", "pri")}${obtn("cancel", i, "Annuller")}</div>`;
+  $("#rulec").innerHTML = news +
+    `<div class="rcol"><section><h3><i>🎓</i>Lærte regler</h3><p class="rs">${off}Kommer af modellens egne fejl og følger den i alle dine projekter.</p>${models}` +
+    (rej.length ? fold("rejected", "rm", `Afviste og fjernede <span class="rt">${rej.length}</span>`, rej.map(({g, r}) => learned({...r, why: `${niceModel(g.model)}. ${r.why || ""}`})).join("")) : "") + `</section></div>` +
+    `<div class="rcol"><section><h3><i>✍️</i>Dine egne regler</h3><p class="rs">Gælder ${esc(state && state.project || "dette projekt")}, uanset model. Bruges fra næste forsøg.</p>` +
+    own.map((r, i) => `<div class="rrow${r.off ? " off" : ""}">${fold("o" + i, "rl", `<span>${esc(r.text)}</span>`, `<div class="rb">${oed(i) ? oedit(i) : `<div class="lesb">${obtn("edit", i, "✎ Ret")}${obtn("del", i, "✕ Slet")}</div>`}</div>`)}` +
+      `<button class="rsw" role="switch" aria-checked="${!r.off}" aria-label="Brug reglen: ${esc(r.text)}" data-own="flip" data-i="${i}"><u></u></button></div>`).join("") +
+    `<div class="radd">${oed(-1) ? oedit(-1) : obtn("new", -1, "＋ Ny regel")}</div></section>` +
+    `<section><h3><i>🔒</i>Faste regler</h3><p class="rs">Får alle workere i alle projekter. De står i koden og kan ikke ændres her.</p>` +
+    fold("fixed", "rm", "Vis reglerne", `<div class="rs">{CTX} er workerens kontekstvindue, {USABLE} ca. 70 % af det. De rigtige tal bliver sat ind i prompten.</div><pre class="orules">${esc(d.rules)}</pre>`) + `</section></div>`;
 }
 async function lesAct(a, id, b){
-  const draw = () => { $("#olessons").innerHTML = lessonsHtml(orchData); };
-  if (a === "edit") { const r = orchData.lessons.flatMap(g => g.rules).find(r => r.id === id); lesEdit = {id, text: r.text}; draw(); $("#lestxt").focus(); return; }
-  if (a === "cancel") { lesEdit = null; draw(); return; }
+  if (a === "edit") { const r = orchData.lessons.flatMap(g => g.rules).find(r => r.id === id); lesEdit = {id, text: r.text}; renderRules(); $("#lestxt").focus(); return; }
+  if (a === "cancel") { lesEdit = null; renderRules(); return; }
   const body = {id, action: a === "save" ? "edit" : a === "saveuse" ? "use" : a};
   if (a === "save" || a === "saveuse") body.text = $("#lestxt").value;
   b.disabled = true;
-  try { orchData.lessons = (await post("/api/lesson", body)).lessons; lesEdit = null; draw(); if (state) state.lessons = orchData.lessons.flatMap(g => g.rules).filter(r => r.status === "waiting").length;
-    toast(a === "reject" ? "Reglen bruges ikke" : "🎓 Gemt, bruges fra næste forsøg"); }
+  try { orchData.lessons = (await post("/api/lesson", body)).lessons; if (a !== "scope") lesEdit = null; renderRules(); if (state) state.lessons = orchData.lessons.flatMap(g => g.rules).filter(r => r.status === "waiting").length;
+    toast(a === "reject" ? "Reglen bruges ikke" : a === "use" || a === "saveuse" ? "🎓 Reglen er tilføjet, bruges fra næste forsøg" : "🎓 Gemt, bruges fra næste forsøg"); }
   catch (e) { toast("Fejl: " + e.message); b.disabled = false; }
 }
+async function ownAct(a, i, b){
+  const r = ownRules(orchData.extra).filter(r => !r.blank)[i];
+  if (a === "edit" || a === "new") { rulEdit = {i, text: r ? r.text : ""}; renderRules(); $("#rultxt").focus(); return; }
+  if (a === "cancel") { rulEdit = null; renderRules(); return; }
+  const text = a === "save" ? $("#rultxt").value : "";
+  if (a === "save" && !text.trim()) { toast("Skriv reglen først"); return; }
+  if (a === "del" && !confirm("Slet reglen? Vil du kun holde pause med den, så brug kontakten.")) return;
+  const v = ownChange(orchData.extra, i, a === "save" ? (i < 0 ? "add" : "text") : a, text);
+  if (v === null) return;
+  if (v.length > 4000) { toast(`Reglerne fylder ${v.length} tegn. Der er plads til 4000.`); return; }
+  b.disabled = true;
+  try {
+    const now = await (await fetch("/api/orch", {cache: "no-store"})).json();   // the phone and the computer may both be open
+    if (now.extra !== orchData.extra) { orchData = now; if (rulEdit && rulEdit.i >= 0) rulEdit = null; renderRules(); toast("Reglerne er ændret et andet sted. Se dem igennem, og prøv igen"); return; }
+    await post("/api/settings", {changes: {worker_extra_rules: v}}); setData = null; setLoaded = false; orchData.extra = v;
+    if (a === "save") rulEdit = null;
+    if (a === "del") { rulEdit = null; for (const k in rulOpen) if (/^o\d+$/.test(k)) delete rulOpen[k]; }   // the numbers have moved
+    renderRules(); toast(a === "flip" ? (r.off ? "✔ Reglen er slået til, bruges fra næste forsøg" : "✔ Reglen er slået fra") : a === "del" ? "✔ Reglen er slettet" : "✔ Gemt, bruges fra næste forsøg"); }
+  catch (e) { toast("Fejl: " + e.message); b.disabled = false; }
+}
+$("#rulec").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.les) lesAct(b.dataset.les, b.dataset.id, b);
+  else if (b.dataset.own) ownAct(b.dataset.own, Number(b.dataset.i), b);
+});
+$("#rulec").addEventListener("toggle", e => { if (e.target.dataset.k != null) rulOpen[e.target.dataset.k] = e.target.open; }, true);
+$("#rulec").addEventListener("input", e => {
+  if (e.target.id === "lestxt" && lesEdit) lesEdit.text = e.target.value;
+  if (e.target.id === "rultxt" && rulEdit) rulEdit.text = e.target.value;
+});
 async function openOrchPrompt(name){
   const box = $("#oprompt"); if (!box) return;
   try { const r = await fetch("/api/orch/prompt?name=" + encodeURIComponent(name), {cache: "no-store"});
@@ -9055,19 +9146,9 @@ async function saveOrchPool(){
     await loadOrch(); }
   catch (e) { toast("Fejl: " + e.message); }
 }
-function rulesNote(t){ const n = t.split("\n").filter(l => /^\s*(#|\/\/)/.test(l)).length; return `${t.length} / 4000 tegn` + (n ? ` · ${n} ${n === 1 ? "regel" : "regler"} slået fra` : ""); }   // the same lines as orchestrator.worker_extra_rules_block()
-async function saveOrch(){
-  const v = $("#oxtra").value.trim();
-  try { await post("/api/settings", {changes: {worker_extra_rules: v}}); setData = null; setLoaded = false; orchDirty = false;
-    toast(v ? "✔ Regler gemt, bruges fra næste worker-forsøg" : "✔ Ekstra regler fjernet");
-    await loadOrch(); }
-  catch (e) { toast("Fejl: " + e.message); }
-}
 $("#orchc").addEventListener("click", e => {
   const row = e.target.closest(".oprow");
   if (row) { orchPromptName = row.dataset.name; document.querySelectorAll("#orchc .oprow").forEach(x => x.classList.toggle("on", x === row)); openOrchPrompt(orchPromptName); return; }
-  if (e.target.id === "oxsave") saveOrch();
-  if (e.target.dataset && e.target.dataset.les) lesAct(e.target.dataset.les, e.target.dataset.id, e.target);
   if (e.target.id === "opsave") saveOrchPool();
   if (e.target.id === "opadd") orchPoolAdd();
   if (e.target.dataset && e.target.dataset.pa) orchPoolAct(e.target.dataset.pa, Number(e.target.dataset.i));
@@ -9077,10 +9158,7 @@ const ORCH_RUN_FIELDS = ["otimeout", "obudget", "orevm", "orevt", "ocloudmax", "
 function orchRunChanged(e){ if (ORCH_RUN_FIELDS.includes(e.target.id)) { orchRunDirty = true; $("#oksave").disabled = false; } }
 $("#orchc").addEventListener("change", orchRunChanged);
 $("#orchc").addEventListener("input", e => {
-  if (ORCH_RUN_FIELDS.includes(e.target.id)) { orchRunChanged(e); return; }
-  if (e.target.id === "lestxt" && lesEdit) lesEdit.text = e.target.value;
-  if (e.target.id !== "oxtra") return;
-  orchDirty = true; $("#oxn").textContent = rulesNote(e.target.value); $("#oxsave").disabled = false;
+  if (ORCH_RUN_FIELDS.includes(e.target.id)) orchRunChanged(e);
 });
 function updJump(){
   const off = pane === "live" ? (!lfollow.think || !lfollow.act) : (pane in follow && !follow[pane]);
@@ -9243,7 +9321,7 @@ const SET = [
   ["guard_judge", "🛡️", "Hvem er dommer for vagten", "rev", "guard", "Bruges, når vagten må afgøre klare sager selv. Kan den valgte model ikke svare, spørges planlæggeren og så Claude. En lokal model giver kun et råd, og du afgør. Gemmes med det samme. Standard: samme som planlæggeren."],
   ["worker_score", "⭐", "Karakter til workeren", "rev", "worker", "Efter hver milepæl får worker-modellen et kort review og 1-10. Claude bruger lidt af dit abonnement. Kan dommeren ikke svare, regnes karakteren ud fra tallene. Gemmes med det samme. Standard: Claude Sonnet."],
   ["finish_judge", "🏁", "Hvem laver færdig-tjekket", "rev", "finish", "Når du trykker Færdig-tjek, holder modellen målet op mod testen, de fundne fakta og HANDOVER. Vælg helst en anden end planlæggeren, så den ikke bedømmer sig selv. Fra: kun testen og fakta. Gemmes med det samme. Standard: Claude Opus, ét kald på dit abonnement pr. tjek."],
-  ["worker_lessons", "🎓", "Lærte regler", "seg", [["1","Til"],["0","Fra"]], "Foreslår en regel til worker-modellen, når test-reviewet bliver ved med at sende dens opgaver tilbage for den samme slags fejl, eller når en svaghed går igen i dens karakterer. Du godkender den på fanen Orchestrator, og den følger modellen til alle projekter. Fra: ingen forslag, og reglerne bruges ikke i dette projekt. Kræver test-review eller karakter til workeren. Standard: Til."],
+  ["worker_lessons", "🎓", "Lærte regler", "seg", [["1","Til"],["0","Fra"]], "Foreslår en regel til worker-modellen, når test-reviewet bliver ved med at sende dens opgaver tilbage for den samme slags fejl, eller når en svaghed går igen i dens karakterer. Du godkender den på siden Worker-regler, og den følger modellen til alle projekter. Fra: ingen forslag, og reglerne bruges ikke i dette projekt. Kræver test-review eller karakter til workeren. Standard: Til."],
   ["worker_timeout_min", "⏱", "Worker-timeout (minutter)", "int", [5, 600, 15], "Standard: 150 (dsh) / 90 (Hermes)."],
   ["notify_hours", "🔔", "Push, hvis en opgave varer over (timer)", "num", [0, 48, 0.5], "Standard: 3. 0 = aldrig."],
 ];
@@ -10760,7 +10838,7 @@ function gantt(m, s){
 // ---------------------------------------------------------------- 📱 the phone's own dashboard
 // Hjem has the status and the buttons; the rest is one tap away at the bottom. The parts are the computer's own elements, moved
 // here, and the tabs are its panes: what draws them does not know the difference. The CSS is under html.ph.
-const PH_SUB = {log: "Log", live: "Live", todo: "To-do"}, PH_MORE = {reviews: "Reviews", orch: "Orchestrator", docs: "Dokumentation", set: "Indstillinger"};
+const PH_SUB = {log: "Log", live: "Live", todo: "To-do"}, PH_MORE = {reviews: "Reviews", rules: "Worker-regler", orch: "Orchestrator", docs: "Dokumentation", set: "Indstillinger"};
 const PH_SET = {run: "Indstillinger", test: "Modeller og test", sys: "System og forbrug"};
 let phWork = "log", phPushed = false, phBackSkip = false, phHtml = {};
 const phMain = p => p in PH_SUB ? "log" : p in PH_MORE ? "more" : p;
@@ -10836,16 +10914,17 @@ function phDraw(){
 }
 const mkEl = (html, where) => { const d = document.createElement("div"); d.innerHTML = html; const e = d.firstElementChild; where.append(e); return e; };
 // What is under Mere: [pane, icon, name, what it is, group of the settings]
-const MORE = [["reviews", "⭐", "Reviews", "Workerens karakterer"], ["orch", "🧠", "Orchestrator", "Regler, læring og reverse engineering"],
+const MORE = [["reviews", "⭐", "Reviews", "Workerens karakterer"], ["rules", "🎓", "Worker-regler", "Det, workeren skal huske i hver opgave"],
+  ["orch", "🧠", "Orchestrator", "Kørsel, budget, modeller og reverse engineering"],
   ["docs", "📄", "Dokumentation", "Projektets dokumenter"], ["set", "🖥", "System og forbrug", "Grafikkort, hukommelse, penge og beskeder", "sys"],
   ["set", "⚙️", "Indstillinger", "Hvordan orchestratoren kører", "run"], ["set", "🧪", "Modeller og test", "Prøv modeller, og mål deres fart", "test"]];
-const moreRow = ([p, i, n, x, g]) => `<button type="button" data-p="${p}"${g ? ` data-g="${g}"` : ""}><i>${i}</i><span>${n}<small>${x}</small></span>${p === "orch" ? `<u id="phlu"></u>` : ""}</button>`;
+const moreRow = ([p, i, n, x, g]) => `<button type="button" data-p="${p}"${g ? ` data-g="${g}"` : ""}><i>${i}</i><span>${n}<small>${x}</small></span>${p === "rules" ? `<u id="phlu"></u>` : ""}</button>`;
 const WAKE_ROW = `<button type="button" role="switch" id="phwake"><i>☀️</i><span>Hold skærmen tændt<small>Mens siden er åben</small></span></button>`;
 function phStart(){
   const el = mkEl, rows = MORE.filter(r => r[0] !== "docs").map(moreRow);   // too much to read on a phone
   const main = $("main"), home = el(`<div class="pane" id="p-home"></div>`, main);
-  el(`<div class="pane" id="p-more"><div id="phmod"><h3>Modeller</h3></div><h3>Se mere</h3><div class="phc phl">` + rows.slice(0, 3).join("") +
-    `</div><h3>Indstil</h3><div class="phc phl">` + rows.slice(3).join("") + WAKE_ROW + `</div></div>`, main);
+  el(`<div class="pane" id="p-more"><div id="phmod"><h3>Modeller</h3></div><h3>Se mere</h3><div class="phc phl">` + rows.slice(0, 4).join("") +
+    `</div><h3>Indstil</h3><div class="phc phl">` + rows.slice(4).join("") + WAKE_ROW + `</div></div>`, main);
   $("#phmod").append($("#hpw"));
   home.append($("#hnow"));
   const ms = el(`<button type="button" class="phc" id="phms"><div class="t" id="phmt"></div><div id="phmr"></div></button>`, home);
@@ -10858,6 +10937,7 @@ function phStart(){
     `<button type="button" data-p="${p}"><i>${i}</i>${n}${p === "crew" ? `<u id="phcu"></u>` : p === "more" ? `<u id="phnu"></u>` : ""}</button>`).join("") + `</div>`, home));
   const fit = () => document.documentElement.style.setProperty("--phn", $("#phnav").offsetHeight + "px"); fit(); addEventListener("resize", fit);
   $("#phnav").onclick = e => { const b = e.target.closest("button"); if (!b) return;
+    if (e.target.id === "phnu" && pane !== "rules") { phGo("rules"); $("#p-rules").scrollTop = 0; return; }   // the number is the suggestions waiting
     if (b.dataset.p === phMain(pane)) { if (pane in PH_MORE) phGo("more"); else if (pane === "plan") $("#plan").classList.remove("read"); $("#p-" + pane).scrollTop = pane === "log" ? 1e9 : 0; }   // a second tap: back to the start of the tab
     else phGo(b.dataset.p); };
   $("#phbar").onclick = e => { const b = e.target.closest("button"); if (b) { if (b.dataset.p in PH_SUB) phWork = b.dataset.p; phGo(b.dataset.p); } };
@@ -10972,10 +11052,10 @@ function dkStart(){
   mkEl(`<div class="phc" id="phlog" hidden><h3>Seneste nyt<button type="button">Hele loggen ›</button></h3><div id="phlogl"></div></div>`, a);
   b.append($("#agB"), $("#infobR"));
   c.append($("#infobL")); mkEl(`<div class="phc" id="dkrev"><h3>🔎 Hvem gennemgår arbejdet</h3></div>`, c).append($("#revs"));
-  const more = mkEl(`<div class="pane" id="p-more"><h3>Se mere</h3><div class="phc phl">${MORE.slice(0, 4).map(moreRow).join("")}</div>` +
-    `<h3>Indstil</h3><div class="phc phl">${MORE.slice(4).map(moreRow).join("")}${WAKE_ROW}` +
+  const more = mkEl(`<div class="pane" id="p-more"><h3>Se mere</h3><div class="phc phl">${MORE.slice(0, 5).map(moreRow).join("")}</div>` +
+    `<h3>Indstil</h3><div class="phc phl">${MORE.slice(5).map(moreRow).join("")}${WAKE_ROW}` +
     `<button type="button" id="dkreset"><i>↔️</i><span>Nulstil vinduernes størrelse<small>Hjem, Live og Log, som du har trukket i</small></span></button></div></div>`, main);
-  $("#dkmenu").onclick = e => { const x = e.target.closest("button"); if (x) dkGo(x.dataset.p, x.dataset.g); };
+  $("#dkmenu").onclick = e => { const x = e.target.closest("button"); if (x) e.target.id === "phnu" ? dkGo("rules") : dkGo(x.dataset.p, x.dataset.g); };
   more.addEventListener("click", e => { const x = e.target.closest(".phl button[data-p]"); if (x) dkGo(x.dataset.p, x.dataset.g); });
   $("#phwake").onclick = () => wakeToggle().then(dkDraw);
   $("#dkreset").onclick = () => { dkSize = {h: {}}; dkFit(); dkKeep(); toast("Vinduerne har standardstørrelse igen"); };

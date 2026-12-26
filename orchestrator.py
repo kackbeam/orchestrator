@@ -2083,7 +2083,7 @@ def suggest_lessons(st, scored, m=None):
             unanswered = []
             for r in worker_lessons.suggest(name, plans, score_judges(st, "regler til workeren"), WORKER_RULES, say, logs, use,
                                             unanswered=unanswered):
-                say(f"🎓 Forslag til en regel for {r['model']}: {r['text']} (godkend den på fanen Orchestrator)")
+                say(f"🎓 Forslag til en regel for {r['model']}: {r['text']} (godkend den på siden Worker-regler)")
             if unanswered:
                 again[name] = use
                 say(f"  ingen kunne foreslå en regel til {name} nu: prøver igen efter næste milepæl")
@@ -4184,7 +4184,7 @@ def live_tip():
 
 
 def worker_extra_rules_block():
-    """The user's own rules from the Orchestrator tab, added to every worker prompt. A line that starts with # or //
+    """The user's own rules from the Worker-regler tab, added to every worker prompt. A line that starts with # or //
     is switched off: it stays in the settings, but the worker does not see it."""
     text = "\n".join(line for line in os.environ.get("ORCH_WORKER_EXTRA_RULES", "").splitlines()
                      if not line.lstrip().startswith(("#", "//"))).strip()
