@@ -4120,8 +4120,10 @@ def live_tip():
 
 
 def worker_extra_rules_block():
-    """The user's own rules from the Orchestrator tab, added to every worker prompt."""
-    text = os.environ.get("ORCH_WORKER_EXTRA_RULES", "").strip()
+    """The user's own rules from the Orchestrator tab, added to every worker prompt. A line that starts with # or //
+    is switched off: it stays in the settings, but the worker does not see it."""
+    text = "\n".join(line for line in os.environ.get("ORCH_WORKER_EXTRA_RULES", "").splitlines()
+                     if not line.lstrip().startswith(("#", "//"))).strip()
     return (f"\nEKSTRA REGLER FRA BRUGEREN (følg dem, så længe de ikke strider mod opgaven):\n{text}\n"
             if text else "")
 

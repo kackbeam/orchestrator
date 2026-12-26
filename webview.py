@@ -8541,9 +8541,9 @@ function renderOrch(){
       <div class="obar"><span></span><button id="oksave" class="pri" ${orchRunDirty ? "" : "disabled"}>Gem kørsel</button></div></section>
     <div class="o-side">
     <section class="osec"><h3><i>✍️</i>Ekstra regler til workeren</h3>
-      <div class="ogn">Dine egne regler, sat sidst i prompten til hvert worker-forsøg. De bruges fra næste forsøg, når du har gemt. Et forsøg, der kører nu, bruger de gamle regler.</div>
+      <div class="ogn">Dine egne regler, sat sidst i prompten til hvert worker-forsøg. De bruges fra næste forsøg, når du har gemt. Et forsøg, der kører nu, bruger de gamle regler. Sæt # eller // forrest på en linje for at slå den regel fra uden at slette den.</div>
       <textarea id="oxtra" rows="5" maxlength="4000" placeholder="fx: Skriv kommentarer på dansk. Rør ikke ved mappen docs/.">${esc(typed)}</textarea>
-      <div class="obar"><span id="oxn">${typed.length} / 4000 tegn</span><button id="oxsave" class="pri" ${orchDirty ? "" : "disabled"}>Gem</button></div></section>
+      <div class="obar"><span id="oxn">${rulesNote(typed)}</span><button id="oxsave" class="pri" ${orchDirty ? "" : "disabled"}>Gem</button></div></section>
     <section class="osec" id="ovision">${visionHtml(d.vision)}</section>
     <section class="osec" id="olessons">${lessonsHtml(d)}</section>
     <section class="osec"><h3><i>☁️</i>Cloud-modelpulje</h3>
@@ -8644,6 +8644,7 @@ async function saveOrchPool(){
     await loadOrch(); }
   catch (e) { toast("Fejl: " + e.message); }
 }
+function rulesNote(t){ const n = t.split("\n").filter(l => /^\s*(#|\/\/)/.test(l)).length; return `${t.length} / 4000 tegn` + (n ? ` · ${n} ${n === 1 ? "regel" : "regler"} slået fra` : ""); }   // the same lines as orchestrator.worker_extra_rules_block()
 async function saveOrch(){
   const v = $("#oxtra").value.trim();
   try { await post("/api/settings", {changes: {worker_extra_rules: v}}); setData = null; setLoaded = false; orchDirty = false;
@@ -8668,7 +8669,7 @@ $("#orchc").addEventListener("input", e => {
   if (ORCH_RUN_FIELDS.includes(e.target.id)) { orchRunChanged(e); return; }
   if (e.target.id === "lestxt" && lesEdit) lesEdit.text = e.target.value;
   if (e.target.id !== "oxtra") return;
-  orchDirty = true; $("#oxn").textContent = `${e.target.value.length} / 4000 tegn`; $("#oxsave").disabled = false;
+  orchDirty = true; $("#oxn").textContent = rulesNote(e.target.value); $("#oxsave").disabled = false;
 });
 function updJump(){
   const off = pane === "live" ? (!lfollow.think || !lfollow.act) : (pane in follow && !follow[pane]);

@@ -230,6 +230,8 @@ spørger den først, om det andet skal holde pause; kun ét projekt kører ad ga
 - Gemmes i `<projekt>/.orch/settings.json` (holdes uden for git). Orchestratoren opdager
   ændringen mellem to opgaver og genstarter sig selv med de nye indstillinger; den opgave,
   der kører, gøres færdig først. Står den stoppet, bruges de ved næste `run`.
+- **Ekstra regler til workeren** (fanen Orchestrator): sæt `#` eller `//` forrest på en linje for at slå den regel fra
+  uden at slette den. Workeren ser den ikke, før du fjerner tegnet igen. Fylder en regel flere linjer, skal tegnet stå på hver af dem.
 - "standard" / "som ved start" betyder: det, `run` blev startet med (flag og miljøvariabler).
   Indstillingerne på siden vinder over flagene, fx `--planner`.
 - Lokal model til dsh: kun modeller, som dsh-profilen kender (`cordis.patch.yml`);

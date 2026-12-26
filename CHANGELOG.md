@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Switch one of your own rules off without deleting it.** Put `#` or `//` first on a line under **Ekstra regler til workeren** on the Orchestrator tab. The
+  line stays there, but the worker does not see it, and the page says how many rules are off. Remove the sign to use the rule again.
 - **A big PLANLÆGGER button at the top while the planner works.** It is on every tab, on the phone too, and says what the planner is doing and for how long.
   Click it to read what the planner writes on the Plan tab. It is gone when the worker or a reviewer is at work.
 - **The log no longer shows a task's start twice.** A click on Start, Pause or Nødstop started one more status update beside the one already running, and two at
