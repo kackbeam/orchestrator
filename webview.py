@@ -4501,13 +4501,13 @@ pre{margin:0;padding:10px 12px 40px;white-space:pre-wrap;word-break:break-word;
 #logbar button{padding:5px 12px;border-radius:999px;font-size:13px;background:#232830;color:var(--dim)}
 #logbar button.on{background:#2b3a4f;color:var(--text);font-weight:600}
 #logbar .n{margin-left:auto;font-size:12px;color:var(--dim)}
-/* DEBUG subtimer: only where there is a mouse and room for it */
+/* DEBUG subtimer: the list opens under the mouse, or with a tap. On a narrow screen the list is as wide as the log. */
 #subtimer{position:relative;white-space:nowrap;font-size:12px;color:var(--dim);padding:4px 11px;border:1px dashed var(--line);border-radius:999px;cursor:default}
 #subtimer>b{font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
 #subtimer>span{display:none;position:absolute;top:calc(100% + 6px);left:0;z-index:9;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:#1a1d23;box-shadow:0 8px 24px #000a;line-height:1.7}
-#subtimer:hover>span{display:block}
+#subtimer.on>span{display:block} @media (hover:hover){#subtimer:hover>span{display:block}}
 #subtimer i{display:inline-block;min-width:74px;font-style:normal;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
-#logbar.srch #subtimer{display:none} @media (max-width:860px){#subtimer{display:none}}
+#logbar.srch #subtimer{display:none} @media (max-width:860px){#logbar:not(.srch){flex-wrap:wrap} #subtimer{order:9;position:static} #subtimer>span{white-space:normal;left:8px;right:8px;top:calc(100% + 4px)}}
 /* DEBUG subtimer end */
 #log{padding:6px 8px 48px;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .lr{display:grid;grid-template-columns:4.9em 1.7em minmax(0,1fr);column-gap:3px;align-items:baseline;padding:2px 0}
@@ -7522,6 +7522,7 @@ setInterval(() => {
   box.lastElementChild.innerHTML = `Tid siden workeren sendte en subagent ud (spejderen tæller ikke med)` + c.map(x =>
     `<br><i>${subtimerTxt(now - x.at)}</i> ${esc(x.name.split("/").pop())} · ${esc(x.title)}`).join("");
 }, 1000);
+document.addEventListener("click", e => $("#subtimer").classList.toggle("on", !!e.target.closest("#subtimer") && !$("#subtimer").classList.contains("on")));
 // DEBUG subtimer end
 $("#lfold").onclick = () => {   // fold all task cards, or unfold them when all are folded
   const all = [...document.querySelectorAll("#log .tsec")], open = !all.some(d => d.open);
