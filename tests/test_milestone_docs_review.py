@@ -285,6 +285,10 @@ class SummarizeDocGateTest(unittest.TestCase):
         self.run_summary("## M1 – Test (2026-12-20)\nen ny tekst\n")
         self.assertEqual(runs(), 2 + 3)                         # the three older texts are tried once each
         self.assertFalse(self.m["doc_gate"]["ok"])
+        self.st.data["milestones"] = [self.m]
+        told = orchestrator.last_review(self.st)               # and the planner of the next milestone gets to know
+        self.assertIn("RED TEST", told)
+        self.assertIn("M1.T1", told)
         self.assertIn("en ny tekst", (self.root / "analyse.md").read_text(encoding="utf-8"))   # not the text's fault
 
     def test_gate_off(self):

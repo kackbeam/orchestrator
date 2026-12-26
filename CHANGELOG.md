@@ -17,6 +17,9 @@
   tell. Press the rule to see the numbers. They count only the fault the rule was written against: after each milestone the model that suggests the rules
   says which of the new faults that was (at most three short questions). This replaces the old numbers, which counted every task sent back, whatever the reason,
   and could make a good rule look bad. The colour is a hint: the page suggests, and you decide. If you change a rule's text, its measuring starts again.
+- **The planner is told when a finished milestone leaves a red test.** A later task can break the test of an earlier one. The orchestrator saw it when it
+  documented the milestone and sent you a push message, but the planner of the next milestone did not get to know. Now it gets the test and its output, and is asked to
+  plan one task first that finds out whether the product or the test is wrong. The test may not be deleted, skipped or weakened.
 
 ## What's new in 1.9
 

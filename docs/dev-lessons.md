@@ -77,3 +77,7 @@ Why the code is as it is. Read this before changing the worker, the cloud calls,
   the last one was orange with one and red with the other. A big question is slow with a model that thinks a lot (hy4-flash: 3-4 minutes for 22 tasks, 1-2 for 8), hence at most
   8 faults per question and 3 questions per milestone. Two limits: a rule is written against the fault that was most common just then, so some of the drop would have
   come anyway, and a project that changes judge compares two judges' views.
+- **A red test after the milestone was stored but never told to the planner.** `summarize_milestone` runs all the milestone's tests again and saves the result in
+  `doc_gate`; only Færdig-tjek read it. Seen on 2026-12-26: a task rewrote a function, and an earlier task's test looked for the old source line. The task's own test
+  passed, the milestone was closed with a red test, and the next planner only got the review's findings. `last_review` now starts with `red_tests`. It covers the
+  last finished milestone only: later milestones run their own tests, not the old ones.
