@@ -115,7 +115,7 @@ class Scout(unittest.TestCase):
 
     def test_it_must_answer_when_the_time_is_up(self):
         """The first call is always a search; with no time left the next one is the answer, and so is every later one."""
-        self.assertEqual(self.requests(3, 0.001), [None, "none", "none"])
+        self.assertEqual(self.requests(3, 0.05, pause=0.1), [None, "none", "none"])
 
     def test_a_local_model_gets_more_time_and_is_told_to_answer_long_before_the_end(self):
         for cloud, limits in ((True, (scout.MAX_S, scout.ANSWER_AFTER_S)), (False, (scout.LOCAL_MAX_S, scout.LOCAL_ANSWER_AFTER_S))):
@@ -127,7 +127,7 @@ class Scout(unittest.TestCase):
         # a call of a minute and a half just before the time is up, and then an answer of several minutes
         self.assertGreater(scout.LOCAL_MAX_S - scout.LOCAL_ANSWER_AFTER_S - 90, 4 * 60)
 
-    def requests(self, n, answer_after=scout.ANSWER_AFTER_S):
+    def requests(self, n, answer_after=scout.ANSWER_AFTER_S, pause=0):
         """What reaches the model from the scout's n requests through the real proxy: the tool_choice of each."""
         seen = []
 
@@ -152,6 +152,7 @@ class Scout(unittest.TestCase):
             for _ in range(n):
                 body = json.dumps({"messages": [{"role": "user", "content": prompt}], "tools": tools}).encode()
                 urllib.request.urlopen(urllib.request.Request(live.url + "/v1/chat/completions", body), timeout=10).read()
+                time.sleep(pause)   # real time must pass: the clock in Windows only ticks every 16 ms
             self.assertEqual([t["function"]["name"] for t in srv.last["tools"]], ["read"])
             self.assertIn("ikke flere værktøjskald", srv.last["messages"][-1]["content"])
         finally:
