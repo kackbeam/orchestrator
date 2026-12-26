@@ -9,6 +9,7 @@ Personal paths and setup are in `CLAUDE.local.md` (not in git).
 - `docs/dev-files.md`: what each file does, and the settings. Read it before changing a file you do not know.
 - `docs/dev-lessons.md`: bugs we hit, and why the code is as it is. Read it before changing the worker, the cloud calls,
   the test bridge or the reviews.
+- `docs/releasing.md`: how to make a release, step by step. Follow it when the user asks for one.
 - `BRUG.md`: how the program is used, and the most used `ORCH_*` variables.
 
 ## The parts

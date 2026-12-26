@@ -38,6 +38,7 @@ What each file does. The rules for working on the project are in `CLAUDE.md`.
 | `docs_sync.py` | Post-commit and post-merge hooks in the main folder (nothing in a worktree): writes README/README.da/wiki updates and pushes "Docs:" commits by itself. |
 | `docs/milestone-check.md` | Agreement with PeekaBug for "🔍 Tjek milepæle" (check finished milestones against today's code): commands, files, locks. Dropped by the user 2026-12-25 and never built; kept for the reason why. |
 | `CHANGELOG.md` | "What's new in x.y" per release. Releases are git tags: `Version_1.8` etc. |
+| `docs/releasing.md` | How to make a release, step by step. |
 | `tests\` | `python -m unittest discover tests` |
 
 `*.bak*` files are old copies (git-ignored). Ignore them.
