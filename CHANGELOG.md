@@ -1,9 +1,7 @@
 # Changelog
 
-## Unreleased
+## What's new in 1.9
 
-- **Temporary, for debugging: a timer on the Log tab** shows the time since the worker last sent out a subagent; the mouse over it, or a tap on
-  the phone, shows the last five. It will be removed again.
 - **The scout before big tasks is now off by default.** In 36 measured tasks the worker read the same files again afterwards, so the scout gave no clear
   help and cost about 48 seconds each time. A project where you have turned it on yourself keeps it. **🧩 Spejder før store opgaver** on the 👾 Crew tab or
   under ⚙ turns it on (`ORCH_SCOUT=1`). The characters on the 👾 Crew tab are therefore at work less often.
@@ -227,6 +225,8 @@
   longer offered for NVIDIA, and the vision model (`qwen2.5vl:7b`) is no longer listed as planner or worker.
 - **The info panel can say why a test failed.** The planner now also reads the output of the task's newest test run; before, it
   only saw in the log that the test had failed.
+- **Temporary, for debugging: a timer on the Log tab** shows the time since the worker last sent out a subagent; the mouse over it, or a tap on
+  the phone, shows the last five. It will be removed again.
 
 ## What's new in 1.8
 
