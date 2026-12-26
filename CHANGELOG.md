@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Temporary, for debugging: a timer on the Log tab** shows the time since the worker last sent out a subagent; the mouse over it shows the last five.
+  Only on the computer. It will be removed again.
 - **The scout before big tasks is now off by default.** In 36 measured tasks the worker read the same files again afterwards, so the scout gave no clear
   help and cost about 48 seconds each time. A project where you have turned it on yourself keeps it. **🧩 Spejder før store opgaver** on the 👾 Crew tab or
   under ⚙ turns it on (`ORCH_SCOUT=1`). The characters on the 👾 Crew tab are therefore at work less often.

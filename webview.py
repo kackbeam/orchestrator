@@ -10,7 +10,7 @@ Access needs the secret key in web-token.txt next to this file: open the printed
 once (…/?k=<key>) and the browser keeps a cookie. Meant for the home network and
 Tailscale; do not forward the port on the router.
 """
-import gzip, hmac, importlib, json, os, re, secrets, socket, subprocess, sys, threading, time
+import datetime, gzip, hmac, importlib, json, os, re, secrets, socket, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -152,6 +152,44 @@ def read_tail(path, size):
     if n > size:
         data = data[data.find(b"\n") + 1:]
     return data.decode("utf-8", "replace")
+
+
+# DEBUG subtimer: the timer on the Log tab since the worker last sent out a subagent. Temporary: to remove it, delete
+# everything marked "DEBUG subtimer" in this file, and tests/test_subtimer.py.
+_SUBTIMER, _SUBTIMER_LOCK = {}, threading.Lock()
+_SUBTIMER_DAY = re.compile(r"===== (\d{4}-\d\d-\d\d) \d\d:\d\d:\d\d ")
+_SUBTIMER_LINE = re.compile(r"\[(\d\d:\d\d:\d\d)\](?:\s+🧩 subagent (\S+) startet:? ?(.*))?")
+
+
+def subtimer_calls(orch, n=5):
+    """The worker's last n subagents, newest first: {at, name, title}. The scout does not count: the orchestrator sends it.
+    A log line has no date, so it is counted from the last start of the run. Only what is new in the log is read."""
+    path = Path(orch) / "logs" / "orchestrator.log"
+    with _SUBTIMER_LOCK:
+        c = _SUBTIMER.get(str(path))
+        try:
+            with open(path, "rb") as f:
+                size = f.seek(0, os.SEEK_END)
+                if not c or size < c["pos"]:
+                    c = _SUBTIMER[str(path)] = {"pos": 0, "day": None, "last": "", "calls": []}
+                f.seek(c["pos"])
+                data = f.read(size - c["pos"])
+        except OSError:
+            return []
+        data = data[:data.rfind(b"\n") + 1]   # half a line waits for the rest
+        c["pos"] += len(data)
+        for l in data.decode("utf-8", "replace").splitlines():
+            if m := _SUBTIMER_DAY.match(l):
+                c["day"], c["last"] = datetime.date.fromisoformat(m[1]), ""
+            elif c["day"] and (m := _SUBTIMER_LINE.match(l)):
+                if m[1] < c["last"]:
+                    c["day"] += datetime.timedelta(days=1)   # past midnight
+                c["last"] = m[1]
+                if m[2] and m[2].split("/")[0] != "spejder":
+                    at = datetime.datetime.combine(c["day"], datetime.time.fromisoformat(m[1])).timestamp()
+                    c["calls"] = [{"at": at, "name": m[2], "title": m[3][:80]}, *c["calls"]][:n]
+        return list(c["calls"])
+# DEBUG subtimer end
 
 
 def read_chunk(path, pos):
@@ -526,6 +564,7 @@ def project_state(orch):
         "scout": helper_on(orch, run if running else {}, "scout", "ORCH_SCOUT", "0"),
         "subagents": helper_on(orch, run if running else {}, "subagents", "ORCH_SUBAGENTS"),
         "auto_cause": switch_on(orch, "auto_cause", "ORCH_AUTO_CAUSE"),
+        "subtimer": subtimer_calls(orch),   # DEBUG subtimer
         "worker_next": worker_next(orch, run) if running else None,
         "reviewers": reviewers(orch, run if running else {}),
         "milestone_test": milestone_test.state(orch),
@@ -4462,6 +4501,14 @@ pre{margin:0;padding:10px 12px 40px;white-space:pre-wrap;word-break:break-word;
 #logbar button{padding:5px 12px;border-radius:999px;font-size:13px;background:#232830;color:var(--dim)}
 #logbar button.on{background:#2b3a4f;color:var(--text);font-weight:600}
 #logbar .n{margin-left:auto;font-size:12px;color:var(--dim)}
+/* DEBUG subtimer: only where there is a mouse and room for it */
+#subtimer{position:relative;white-space:nowrap;font-size:12px;color:var(--dim);padding:4px 11px;border:1px dashed var(--line);border-radius:999px;cursor:default}
+#subtimer>b{font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+#subtimer>span{display:none;position:absolute;top:calc(100% + 6px);left:0;z-index:9;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:#1a1d23;box-shadow:0 8px 24px #000a;line-height:1.7}
+#subtimer:hover>span{display:block}
+#subtimer i{display:inline-block;min-width:74px;font-style:normal;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+#logbar.srch #subtimer{display:none} @media (max-width:860px){#subtimer{display:none}}
+/* DEBUG subtimer end */
 #log{padding:6px 8px 48px;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .lr{display:grid;grid-template-columns:4.9em 1.7em minmax(0,1fr);column-gap:3px;align-items:baseline;padding:2px 0}
 .lr .tm{font:12px ui-monospace,"Cascadia Mono",Consolas,monospace;color:var(--dim)}
@@ -5837,7 +5884,7 @@ document.documentElement.classList.toggle("dk", !PH);
 <main>
   <div class="pane on" id="p-log"><div id="logbar"><span class="seg"><button data-f="all">Alle</button><button data-f="imp">Vigtige</button>
     <button data-f="err">Fejl<b class="c" id="lcw" title="Advarsler"></b><b class="c bad" id="lce" title="Fejl"></b></button></span><input id="lq" placeholder="Søg i loggen …" autocomplete="off" enterkeyhint="search">
-    <span class="n" id="logn"></span><button id="lfold" title="Fold alle opgaver sammen eller ud">⇕</button><button id="lsb" title="Søg">🔍</button></div><div id="log"></div><div id="tdpane"></div></div>
+    <span id="subtimer" hidden><b></b><span></span></span><!-- DEBUG subtimer --><span class="n" id="logn"></span><button id="lfold" title="Fold alle opgaver sammen eller ud">⇕</button><button id="lsb" title="Søg">🔍</button></div><div id="log"></div><div id="tdpane"></div></div>
   <div class="pane" id="p-live">
     <div id="lnow"><span class="ph" id="lph">–</span><span class="c" id="lnt"></span><span class="c" id="lel"></span><span class="ctx" id="lctx"></span></div>
     <div id="lrow"><div id="lcol">
@@ -7462,6 +7509,20 @@ function logCount(){
   $("#log").dataset.bad = logCnt.w + logCnt.e;
   if (!$("#logbar").classList.contains("srch")) $("#logn").textContent = "";
 }
+// DEBUG subtimer: time since the worker last sent out a subagent; the mouse over it shows the last five
+let subtimerFor = null, subtimerOff = 0;   // the server's clock, not the browser's
+const subtimerTxt = s => { s = Math.max(0, Math.floor(s)); const p = x => String(x).padStart(2, "0"), d = Math.floor(s / 86400), t = `${Math.floor(s / 3600) % 24}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`; return d ? `${d} d ${t}` : t; };
+setInterval(() => {
+  if (!state) return;
+  const box = $("#subtimer"), c = state.subtimer || [];
+  if (subtimerFor !== state) { subtimerFor = state; subtimerOff = state.now - Date.now() / 1000; }
+  const now = Date.now() / 1000 + subtimerOff;
+  box.hidden = false;
+  box.firstElementChild.textContent = "🧩 " + (c.length ? subtimerTxt(now - c[0].at) : "ingen endnu");
+  box.lastElementChild.innerHTML = `Tid siden workeren sendte en subagent ud (spejderen tæller ikke med)` + c.map(x =>
+    `<br><i>${subtimerTxt(now - x.at)}</i> ${esc(x.name.split("/").pop())} · ${esc(x.title)}`).join("");
+}, 1000);
+// DEBUG subtimer end
 $("#lfold").onclick = () => {   // fold all task cards, or unfold them when all are folded
   const all = [...document.querySelectorAll("#log .tsec")], open = !all.some(d => d.open);
   all.forEach(d => { d.open = open; d.dataset.user = "1"; });
