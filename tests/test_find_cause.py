@@ -1,0 +1,242 @@
+"""🔎 Find årsagen: Claude reads (and only reads) the project, and the user reads the message before it is sent. And the planner's tip,
+which no longer says "on track" when the same part of the test has failed three times in a row."""
+import json, os, re, subprocess, sys, tempfile, time, unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import check, find_cause, orchestrator as o, webview, worker_check as wc
+
+ANSWER = {"found": True, "cause": "Testspillet  er\nforkert", "evidence": ["rom.py:12 tæller aldrig op"], "confidence": "høj", "worker_message": "Ret rom.py linje 12"}
+RUN = """RECEIVER FAILED: bestaaet {n}/12; mislykkedes: ['x{n}']
+  [OK] frames stiger frames_delta={n}
+  [FAIL] billedet aendrer sig > 10 % efter tryk input_diff=0.0000% frames={n}->767
+"""
+
+
+class Project(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name) / "demo" / ".orch"
+        self.logs = self.dir / "logs"
+        self.logs.mkdir(parents=True)
+        self.task = {"id": "M1.T2", "title": "Spil", "prompt": "Bevis spillet", "done_when": "Det virker", "test": "python t.py", "files": ["t.py"],
+                     "attempts": 1, "status": "pending", "in_progress": True, "started_at": time.time() - 600}
+        self.st = SimpleNamespace(dir=self.dir, logs=self.logs, proj=self.dir.parent, data={"milestones": [{"tasks": [self.task]}]})
+        self.patch(o, "say", mock.Mock())
+
+    def patch(self, target, name, new):
+        p = mock.patch.object(target, name, new)
+        p.start()
+        self.addCleanup(p.stop)
+        return new
+
+    def run_file(self, i, text, kind="bridge", age=None):
+        f = self.logs / f"M1.T2-1.{kind}{i if kind == 'bridge' else ''}.txt"
+        f.write_text(text, encoding="utf-8")
+        t = time.time() - (age if age is not None else 300 - i * 10)
+        os.utime(f, (t, t))
+
+
+class SameFailure(Project):
+    def test_the_same_part_with_other_numbers_counts(self):
+        for i in range(1, 5):
+            self.run_file(i, RUN.format(n=700 + i))
+        line, times = wc.same_failure(self.logs, self.task)
+        self.assertEqual(times, 4)
+        self.assertIn("efter tryk", line)
+
+    def test_a_pass_or_another_failure_begins_again(self):
+        self.run_file(1, RUN.format(n=1))
+        self.run_file(2, "alt bestod\n")
+        self.run_file(3, RUN.format(n=3))
+        self.assertEqual(wc.same_failure(self.logs, self.task)[1], 1)
+        self.run_file(4, "KeyError: 'knap'\n")
+        self.assertEqual(wc.same_failure(self.logs, self.task), ("KeyError: 'knap'", 1))
+
+    def test_words_every_failed_run_has_say_nothing(self):
+        for i, name in enumerate(("test_a", "test_b", "test_c"), 1):
+            self.run_file(i, f"FAIL: {name} (x.{name})\nAssertionError: {i} != 0\nRan 3 tests in 0.{i}s\nFAILED (failures=1)\nBUILD FAILED in {i}s\n")
+        self.assertEqual(wc.same_failure(self.logs, self.task)[1], 1)
+
+    def test_a_heading_or_a_passed_check_is_not_the_same_part(self):
+        for i, name in enumerate(("lyd", "billede", "knap"), 1):
+            self.run_file(i, f"DEMO FAILED: {i} af 12\n[OK] viser en error ved forkert fil\n[FAIL] {name} virker\n")
+        self.assertEqual(wc.same_failure(self.logs, self.task), ("[FAIL] knap virker", 1))
+
+    def test_only_this_task_since_it_was_started(self):
+        for i in range(1, 4):
+            self.run_file(i, RUN.format(n=i), age=5000 - i)
+        (self.logs / "M1.T21-1.bridge1.txt").write_text(RUN.format(n=1), encoding="utf-8")
+        self.assertEqual(wc.same_failure(self.logs, self.task), ("", 0))
+
+
+class Tip(Project):
+    def ask(self, runs, **answer):
+        for i in range(1, runs + 1):
+            self.run_file(i, RUN.format(n=i))
+        with mock.patch.multiple(o, DeepSeekPlanner=mock.Mock(), pcall=mock.Mock(return_value={"tip": "t", "why": "w", "worker_message": "Gæt", **answer})), \
+                mock.patch.object(webview, "running_task", return_value="M1.T2"), \
+                mock.patch.dict(os.environ, {"ORCH_TIP_ID": webview.planner_tip_working(self.dir, "", "M1.T2")}):
+            o.cmd_tip(self.st, "deepseek", "")
+            self.prompt = o.pcall.call_args.args[3]
+        t = webview.planner_tip_state(self.dir)
+        return t["verdict"], t["kept"], [x["text"] for x in webview.read_json(self.dir / "TIPS.json") or []]
+
+    def test_on_track_is_overruled_after_three(self):
+        self.assertEqual(self.ask(2, verdict="on_track"), ("on_track", "on_track", []))
+        self.assertEqual(self.ask(3, verdict="on_track"), ("stuck", "stuck", []))
+        self.assertIn("Den samme del af testen er fejlet 3 gange i træk: [FAIL] billedet", self.prompt)
+
+    def test_a_guess_is_not_sent_but_a_real_tip_is(self):
+        self.assertEqual(self.ask(3, verdict="stuck"), ("stuck", "stuck", []))
+        self.assertEqual(self.ask(3, verdict="off_course"), ("off_course", "", ["Gæt"]))
+
+
+class ReadOnly(unittest.TestCase):
+    def cmd(self, **kw):
+        with mock.patch.object(o.shutil, "which", return_value="claude"), mock.patch.object(o, "planner_live_on", return_value=False), \
+                mock.patch.object(o, "run_capped", return_value=(0, '{"type": "result", "structured_output": {"a": 1}}', "")) as run:
+            o.claude_cli_call("s", "u", {}, **kw)
+        return run.call_args.args[0], run.call_args.kwargs["cwd"]
+
+    def test_it_can_read_and_nothing_else(self):
+        cmd, cwd = self.cmd(read_in=Path("C:/p"))
+        self.assertEqual((cmd[cmd.index("--tools") + 1], cmd[cmd.index("--permission-mode") + 1], Path(cwd)), ("Read,Glob,Grep", "dontAsk", Path("C:/p")))
+        self.assertIn("--restricted", cmd)
+        self.assertIn("--strict-mcp-config", cmd)
+        self.assertNotIn("--allowedTools", cmd)
+        self.assertIn("Read(**/.env*)", cmd[cmd.index("--disallowedTools") + 1])
+
+    def test_the_other_questions_still_have_no_tools(self):
+        cmd, cwd = self.cmd()
+        self.assertEqual(cmd[cmd.index("--tools") + 1], "")
+        self.assertNotIn("--restricted", cmd)
+        self.assertNotEqual(Path(cwd), Path("C:/p"))
+
+
+class FindCause(Project):
+    def setUp(self):
+        super().setUp()
+        self.ask = self.patch(webview, "ask_planner", mock.Mock())
+        self.running = self.patch(webview, "running_task", mock.Mock(return_value="M1.T2"))
+
+    def post(self, **body):
+        return webview.find_cause_post(self.dir, body)
+
+    def state(self):
+        return webview.planner_tip_state(self.dir, "CAUSE.json")
+
+    def answer(self, answer=ANSWER, during=lambda: None, **settings):
+        def call(reader, *a, **k):
+            reader.on_event({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read", "input": {"file_path": str(self.dir.parent / "tools" / "rom.py")}}]}})
+            self.step = self.state()
+            during()
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        with mock.patch.object(o.ClaudeReader, "call", call), mock.patch.object(o, "SETTINGS", settings), \
+                mock.patch.dict(os.environ, {"ORCH_TIP_ID": self.state()["id"]}):
+            o.cmd_find_cause(self.st, "local")
+
+    def test_from_the_button_to_the_worker(self):
+        self.assertIsNone(self.post(question="hvorfor?"))
+        self.assertEqual(self.ask.call_args.args, (self.dir, "--find-cause"))
+        self.assertIn("allerede", self.post())
+        self.answer()
+        self.assertEqual((self.step["status"], self.step["step"], self.step["steps"]), ("working", "Læser tools/rom.py", 1))
+        c = self.state()
+        self.assertEqual((c["status"], c["found"], c["cause"], c["task"]), ("done", True, "Testspillet er forkert", "M1.T2"))
+        self.assertFalse((self.dir / "TIPS.json").exists())                # nothing is sent before the user has read it
+        self.assertIn("skiftet", self.post(send="x", id="en anden"))
+        self.assertEqual(self.post(send=" "), "tom besked")
+        self.assertIsNone(self.post(send="Ret  linje 12 nu", id=c["id"]))
+        tip = webview.read_json(self.dir / "TIPS.json")[0]
+        self.assertEqual((tip["text"], tip["task"], tip.get("by")), ("Ret linje 12 nu", "M1.T2", None))
+        self.assertIn("allerede sendt", self.post(send="igen", id=c["id"]))
+        self.assertEqual((self.state()["sent"], self.state()["worker_message"]), (True, "Ret linje 12 nu"))
+
+    def test_not_to_another_task(self):
+        self.post()
+        self.answer()
+        self.running.return_value = "M1.T3"
+        self.assertIn("ikke længere", self.post(send="x", id=self.state()["id"]))
+        self.assertFalse((self.dir / "TIPS.json").exists())
+
+    def test_only_while_a_task_runs(self):
+        self.running.return_value = None
+        self.assertIn("ingen opgave", self.post())
+        self.ask.assert_not_called()
+
+    def test_a_stopped_search_leaves_nothing(self):
+        self.post()
+        self.answer(during=lambda: self.post(stop=True))
+        self.assertIsNone(self.state())
+
+    def test_the_reason_is_told_when_it_fails(self):
+        self.post()
+        self.answer(RuntimeError("grænsen er nået"))
+        self.assertEqual((self.state()["status"], self.state()["error"]), ("error", "grænsen er nået"))
+        self.assertIsNone(self.post())      # and it can be tried again
+
+    def test_a_project_that_stays_on_the_machine_is_not_sent_away(self):
+        self.post()
+        self.answer(cloud="off")
+        self.assertEqual(self.state()["status"], "error")
+        self.assertIn("på pc'en", self.state()["error"])
+
+    def test_claude_gets_every_run_and_what_repeats(self):
+        for i in range(1, 4):
+            self.run_file(i, RUN.format(n=i))
+        p = find_cause.make_prompt(self.logs, self.task, [{"id": "a", "text": "Brug broen", "task": "M1.T2"}], "DIFF", "REGLER", "hvorfor?")
+        for x in ("bridge1.txt", "bridge2.txt", "bridge3.txt", "FEJLET 3 GANGE", "Brug broen", "DIFF", "REGLER", "hvorfor?", "- t.py".strip("- ")):
+            self.assertIn(x, p)
+
+    def test_a_cause_without_evidence_is_not_found(self):
+        self.assertFalse(find_cause.clean({**ANSWER, "evidence": []})["found"])
+        self.assertEqual(find_cause.clean({**ANSWER, "confidence": "helt vildt"})["confidence"], "lav")
+        for bad in (None, {}, {**ANSWER, "cause": " "}):
+            with self.assertRaises(RuntimeError):
+                find_cause.clean(bad)
+
+
+class Sheet(unittest.TestCase):
+    def show(self, cause, tip=None, running=True):
+        page = check.page_script(Path(webview.__file__).read_text(encoding="utf-8"))
+        code = re.search(r"^const ptipTask = .*?^}\n", page, re.S | re.M)[0] + re.search(r"^let causeWas = .*?^function causeRender.*?^}\n", page, re.S | re.M)[0]
+        esc = re.search(r"^function esc\(.*$", page, re.M)[0]
+        s = {"running": running, "planner_tip": tip, "cause": cause, "milestone": {"tasks": [{"id": "M1.T2", "status": "pending", "started": 1}]}}
+        js = f"""const els = {{}}; const $ = q => els[q] = els[q] || {{dataset: {{}}}}; {esc} const hhmm = () => "10:00"; const toast = () => {{}};
+            const cnt = (n, a, b) => n + " " + a; const curTask = s => s.milestone.tasks[0]; {code}
+            ptipRender({json.dumps(s)}); causeRender({json.dumps(s)}); console.log(JSON.stringify(els));"""
+        r = subprocess.run(["node", "-"], input=js, capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_the_answer_can_be_edited_and_sent(self):
+        evil = "<img src=x onerror=1></textarea>"
+        base = {"id": "a", "task": "M1.T2", "status": "done", "found": True, "cause": evil, "evidence": [evil], "confidence": "høj", "worker_message": evil}
+        h = self.show(base)["#cause"]["innerHTML"]
+        self.assertNotIn("<img", h)
+        for x in ("Sandsynlig årsag", 'id="causet"', 'id="causes"', "ikke kørt noget"):
+            self.assertIn(x, h)
+        self.assertNotIn("causes", self.show({**base, "sent": True})["#cause"]["innerHTML"])
+        self.assertIn("ikke fundet", self.show({**base, "found": False})["#cause"]["innerHTML"])
+        self.assertEqual(self.show({**base, "task": "M1.T1"})["#cause"].get("innerHTML") or "", "")      # an old answer to another task
+
+    def test_the_button(self):
+        self.assertFalse(self.show(None)["#causebox"]["hidden"])
+        self.assertTrue(self.show(None, running=False)["#causebox"]["hidden"])
+        e = self.show(None, {"status": "done", "tip": "t", "verdict": "stuck", "kept": "stuck"})
+        self.assertIn("Sidder fast", e["#ptip"]["innerHTML"])
+        self.assertNotIn("ptipsend", e["#ptip"]["innerHTML"])
+        self.assertIn("pri", e["#causeb"]["className"])
+        e = self.show({"id": "a", "task": "M1.T2", "status": "working", "waited": 75, "step": "Læser a.py", "steps": 3})
+        self.assertIn("1 min 15 s", e["#cause"]["innerHTML"])
+        self.assertTrue(e["#causeb"]["hidden"])
+
+
+if __name__ == "__main__":
+    unittest.main()

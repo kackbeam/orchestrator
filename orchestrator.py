@@ -1312,26 +1312,40 @@ def claude_live_line(live, line):
     live.tick()
 
 
-def claude_cli_call(system, user, schema, timeout=600, model=None, live=True, on_result=None, effort=None):
+# Claude Code that may look but not touch: no commands, no writing, no web, only files in the folder it stands in, and none that
+# usually hold a secret. The user's and the project's own settings are not read, so they cannot open for more.
+SECRET_FILES = ("**/.env*", "**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx", "**/*.jks", "**/*.keystore", "**/keystore.properties",
+                "**/*credentials*", "**/*secret*", "**/*token.txt", "**/id_rsa*", "**/id_ed25519*")
+READ_ONLY = ["--restricted", "--tools", "Read,Glob,Grep", "--permission-mode", "dontAsk",
+             "--disallowedTools", ",".join(f"Read({p})" for p in SECRET_FILES)]
+
+
+def claude_cli_call(system, user, schema, timeout=600, model=None, live=True, on_result=None, effort=None, read_in=None, on_event=None):
     """One question to Claude through the Claude Code CLI (claude -p), which runs on the user's
     Claude subscription. No tools, no MCP, no session saved; the prompt goes in on stdin, and the instruction
     as a file: on Windows claude is a .cmd file, and cmd.exe drops everything after the first line break of an
     argument, so the rest of the instruction and the options after it (model, effort) were lost.
-    Returns the parsed JSON answer, or raises RuntimeError. on_result gets Claude Code's whole result (tokens, model)."""
+    Returns the parsed JSON answer, or raises RuntimeError. on_result gets Claude Code's whole result (tokens, model).
+    read_in: a folder whose files it may read (READ_ONLY); on_event then gets each line of the stream, parsed."""
     exe = shutil.which("claude")
     if not exe:
         raise RuntimeError("Claude Code (claude) er ikke installeret")
     with tempfile.TemporaryDirectory() as tmp:   # a folder of its own: no project files or CLAUDE.md
         rules = Path(tmp) / "system.txt"
         rules.write_text(system, encoding="utf-8")
-        cmd = ([exe, "-p", "--tools", "", "--no-session-persistence",
+        cmd = ([exe, "-p", *(READ_ONLY if read_in else ["--tools", ""]), "--no-session-persistence",
                 "--strict-mcp-config", "--json-schema", json.dumps(schema), "--system-prompt-file", str(rules)]
                + (["--model", model] if model else []) + (["--effort", effort] if effort else []))
-        kw = dict(stdin_text=user, cwd=tmp, env=claude_cli_env())
+        kw = dict(stdin_text=user, cwd=str(read_in or tmp), env=claude_cli_env())
+
+        def heard(live, line):
+            claude_live_line(live, line)
+            if on_event:
+                on_event(json.loads(line))
         if live and planner_live_on():   # the last line is the same result object as with plain json
             with PlannerLive(f"Claude {model or ''}".strip(), hidden=True) as live:
                 rc, out, err = run_capped(cmd + ["--output-format", "stream-json", "--verbose", "--include-partial-messages"],
-                                          timeout, on_line=lambda line: claude_live_line(live, line), **kw)
+                                          timeout, on_line=lambda line: heard(live, line), **kw)
         else:
             rc, out, err = run_capped(cmd + ["--output-format", "json"], timeout, **kw)
         if rc is None:
@@ -2550,7 +2564,7 @@ def exclude_pause_file(st):
     have = read(ex)
     add = [p for p in (".orch/PAUSE*", ".orch/SVAR*", ".orch/QUESTION*", ".orch/RUN.*", ".orch/settings*",
                        ".orch/TIPS*", ".orch/STOP*", ".orch/WISHES*", ".orch/*.tmp",
-                       ".orch/USER_NOTE*", ".orch/DELETE*", ".orch/FINISH*") if p not in have]
+                       ".orch/USER_NOTE*", ".orch/DELETE*", ".orch/FINISH*", ".orch/CAUSE*") if p not in have]
     if add:
         with open(ex, "a", encoding="utf-8") as f:
             f.write("\n" + "\n".join(add) + "\n")
@@ -3768,6 +3782,18 @@ class ClaudeReviewer(NvidiaReviewer):
         u = result.get("usage") or {}
         self.last_usage = {"prompt_tokens": sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")),
                            "completion_tokens": u.get("output_tokens") or 0}
+
+
+class ClaudeReader:
+    """One question to Claude, which may read the project's files to answer it."""
+    name = "claude"
+
+    def __init__(self, proj, on_event):
+        import find_cause
+        self.model, self.timeout, self.proj, self.on_event = find_cause.MODEL, find_cause.TIMEOUT, proj, on_event
+
+    def call(self, system, user, schema, **kw):
+        return claude_cli_call(system, user, schema, timeout=self.timeout, model=self.model, read_in=self.proj, on_event=self.on_event)
 
 
 class LocalReviewer(LocalPlanner):
@@ -5858,12 +5884,12 @@ def cmd_tip(st, planner_name, question):
         if dropped():
             return
         msg, sent, kept = " ".join(str(r.get("worker_message") or "").split())[:1500], None, ""
-        verdict = worker_check.verdict_of(r) if checked else ""
-        if verdict == "on_track":
-            msg = ""   # also when the planner wrote one all the same
+        verdict = worker_check.verdict_of(r, worker_check.same_failure(st.logs, checked)[1]) if checked else ""
+        if verdict in ("on_track", "stuck"):
+            msg = ""   # also when the planner wrote one all the same: a stuck worker needs the cause (find_cause.py), not a guess
         if tip_id:
-            if verdict == "on_track":
-                kept = "on_track"
+            if verdict in ("on_track", "stuck"):
+                kept = verdict
             elif not msg:
                 kept = "no_message"
             elif task and webview.running_task(st.dir) != task:
@@ -5883,6 +5909,48 @@ def cmd_tip(st, planner_name, question):
             return
         tip_write(st, {**base, "status": "error", "at": time.time(), "error": str(e)[:300]})
         say(f"⚠ Tip fra {planner_name} mislykkedes: {str(e)[:160]}")
+
+
+def cmd_find_cause(st, planner_name):
+    """🔎 Find årsagen (find_cause.py): Claude reads the project and says why the running task's test fails. The page has written
+    .orch/CAUSE.json; the answer goes there. Nothing is sent to the worker: the user reads the message first."""
+    import find_cause, webview
+    name, cause_id = find_cause.FILE, os.environ.get("ORCH_TIP_ID", "")
+
+    def current():
+        c = webview.read_json(st.dir / name)
+        return c if isinstance(c, dict) and cause_id and c.get("id") == cause_id else None
+
+    def put(**more):
+        c = current()   # None: the user has stopped it, or asked again
+        if c is not None:
+            webview._write_json(st.dir / name, {**c, **more})
+        return c is not None
+
+    c = current()
+    if c is None:
+        return
+    try:
+        task = webview.find_task(st.data, c.get("task") or "")[2]
+        if not task:
+            raise RuntimeError("opgaven findes ikke længere")
+        if SETTINGS.get("cloud") == "off" and planner_name == "local" and SETTINGS.get("worker") != "claude":
+            raise RuntimeError("projektet holder alt på pc'en, og kun Claude kan lede i filerne")
+        tips = webview.read_json(st.dir / "TIPS.json")
+        user = find_cause.make_prompt(st.logs, task, tips if isinstance(tips, list) else [], work_diff(st, task["base"], 40000) if task.get("base") else "",
+                                      with_ctx(WORKER_RULES) + worker_extra_rules_block(), c.get("question") or "")
+        seen = []
+
+        def on_event(e):
+            if step := find_cause.step_of(e, st.proj):
+                seen.append(step)
+                put(step=step, steps=len(seen))
+        r = find_cause.clean(pcall(ClaudeReader(st.proj, on_event), "find årsagen", find_cause.SYSTEM, user, find_cause.SCHEMA))
+        if put(status="done", at=time.time(), step="", **r):
+            say(f"🔎 Claude har ledt efter årsagen i {task['id']} ({'fundet' if r['found'] else 'ikke fundet'}): {r['cause'][:200]}")
+    except Exception as e:
+        if put(status="error", at=time.time(), error=str(e)[:300]):
+            say(f"⚠ Claude kunne ikke finde årsagen: {str(e)[:160]}")
 
 
 WISH_DRAFT_SCHEMA = {
@@ -6912,6 +6980,7 @@ def main():
     tp.add_argument("--outside-review", action="store_true", help=argparse.SUPPRESS)   # used by "Review og vis"
     tp.add_argument("--info-panel", action="store_true", help=argparse.SUPPRESS)   # used by the info panels
     tp.add_argument("--finish-check", action="store_true", help=argparse.SUPPRESS)   # used by "Færdig-tjek"
+    tp.add_argument("--find-cause", action="store_true", help=argparse.SUPPRESS)   # used by "Find årsagen"
     lv = sub.add_parser("live", help="følg modellens tekst, mens den skriver")
     lv.add_argument("project")
     wb = sub.add_parser("web", help="webside til telefonen (log, live, plan, svar, pause)")
@@ -7004,6 +7073,9 @@ def main():
             return
         if a.finish_check:
             cmd_finish_check(st, planner)
+            return
+        if a.find_cause:
+            cmd_find_cause(st, planner)
             return
         cmd_tip(st, planner, os.environ.get("ORCH_TIP_QUESTION", "").strip()[:1000])
         return

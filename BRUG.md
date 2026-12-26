@@ -379,6 +379,17 @@ Den forklarer, hvad der er sket, og anbefaler et svar, og den anbefalede knap f�
 - Det er projektets valgte planlægger, der svarer (⚙ → Planner). Svaret ligger i
   `<projekt>\.orch\QUESTION_ADVICE.json` (ikke i git).
 
+## Workeren sidder fast (📝 Tip og 🔎 Find årsagen)
+
+Tryk **📝 Tip**, mens en opgave kører. Der er to slags hjælp:
+
+- **💡 Bed planlæggeren tjekke workeren** er hurtigt: den siger, om workeren er på rette kurs, sidder fast, kører i ring eller er på
+  vildspor. Er den samme del af testen fejlet tre gange i træk, siger den aldrig "på rette kurs".
+- **🔎 Find årsagen** er grundigt: Claude læser projektets filer, skærmbilleder og alle testkørsler og forklarer, hvorfor testen fejler,
+  og hvor sikker den er. Den kan ikke ændre eller køre noget. Læs beskeden, ret den, hvis du vil, og tryk **📨 Send til workeren**.
+  Det kan tage nogle minutter (højst 13) og er et større kald på dit Claude-abonnement. Står Sky på "fra", og er både planner og
+  worker lokale, sendes der intet til Claude.
+
 ## Ønsk en ny funktion (💡 Ønske)
 
 Knappen **💡 Ønske** nederst på websiden sender et ønske til *planlæggeren* (📝 Tip går til

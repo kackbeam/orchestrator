@@ -496,6 +496,7 @@ def project_state(orch):
         "tips": tips_state(orch),
         "lessons": lessons_waiting(),
         "planner_tip": planner_tip_state(orch),
+        "cause": planner_tip_state(orch, "CAUSE.json"),     # 🔎 Find årsagen (find_cause.py)
         "wishes": wishes_state(orch),
         "wish_draft": planner_tip_state(orch, "WISHES_DRAFT.json"),
         "milestone": cur and {"title": cur.get("title"), "status": cur.get("status"),
@@ -917,7 +918,7 @@ def planner_tip_state(orch, name="PLANNER_TIP.json"):
     if not isinstance(t, dict):
         return None
     if t.get("status") == "working" and time.time() - float(t.get("started") or 0) > 900:
-        t = {**t, "status": "error", "error": "planlæggeren svarede ikke inden for 15 minutter"}
+        t = {**t, "status": "error", "error": ("Claude" if name == "CAUSE.json" else "planlæggeren") + " svarede ikke inden for 15 minutter"}
     if t.get("status") == "working":   # counted here: the phone's clock may be wrong
         t = {**t, "waited": max(0, round(time.time() - float(t.get("started") or time.time())))}
     if t.get("sent"):   # the id of the message to the worker; False once the user has taken it back
@@ -979,17 +980,55 @@ def planner_tip_working(orch, question, check=None):
     return data["id"]
 
 
-_TIP_PROCS = {}   # .orch folder -> the process that asks for its tip
+_TIP_PROCS = {}     # .orch folder -> the process that asks for its tip
+_CAUSE_PROCS = {}   # the same for 🔎 Find årsagen
 
 
-def planner_tip_stop(orch):
+def planner_tip_stop(orch, name="PLANNER_TIP.json", procs=_TIP_PROCS):
     """Stop the tip that is on its way, so it no longer holds a place in the queue for the local model."""
-    p = _TIP_PROCS.pop(str(orch), None)
+    p = procs.pop(str(orch), None)
     if p and p.poll() is None:   # only our own process, and with what it started (Claude Code)
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    if (read_json(orch / "PLANNER_TIP.json") or {}).get("status") == "working":
-        (orch / "PLANNER_TIP.json").unlink(missing_ok=True)
+    if (read_json(orch / name) or {}).get("status") == "working":
+        (orch / name).unlink(missing_ok=True)
+
+
+def find_cause_post(orch, body):
+    """🔎 Find årsagen: start or stop the search, or send the message the user has read. Returns an error or None."""
+    name = "CAUSE.json"
+    cur, task = planner_tip_state(orch, name) or {}, running_task(orch)
+    if body.get("stop"):
+        planner_tip_stop(orch, name, _CAUSE_PROCS)
+        return None
+    if "send" in body:
+        text = " ".join(str(body.get("send") or "").split())[:1500]
+        if not text:
+            return "tom besked"
+        if cur.get("status") != "done" or body.get("id") != cur.get("id"):
+            return "Svaret er skiftet; se det nye."
+        if cur.get("sent"):
+            return "Beskeden er allerede sendt."
+        if not task or task != cur.get("task"):
+            return f"Workeren arbejder ikke længere på {cur.get('task')}, så beskeden er ikke sendt."
+        sent = tip_add(orch, text)
+        _write_json(orch / name, {**(read_json(orch / name) or {}), "sent": sent, "worker_message": text})
+        return None
+    if cur.get("status") == "working":
+        return "Claude leder allerede efter årsagen. Stop det først."
+    if not task:
+        return "Der kører ingen opgave lige nu."
+    planner_tip_stop(orch, name, _CAUSE_PROCS)   # one that was given up after 15 minutes may still be running
+    _exclude(orch.parent, ".orch/CAUSE*")
+    cause_id = secrets.token_hex(4)
+    _write_json(orch / name, {"id": cause_id, "started": time.time(), "task": task, "status": "working",
+                              "question": " ".join(str(body.get("question") or "").split())[:1000]})
+    try:
+        ask_planner(orch, "--find-cause", ORCH_TIP_ID=cause_id)
+    except OSError as e:
+        planner_tip_stop(orch, name, _CAUSE_PROCS)
+        return f"Claude kunne ikke startes: {e}"
+    return None
 
 
 def ask_planner(orch, *args, **extra_env):
@@ -1004,6 +1043,8 @@ def ask_planner(orch, *args, **extra_env):
                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))   # the page runs without a console: no window pops up
     if not args:   # a tip; the other questions have a file of their own
         _TIP_PROCS[str(orch)] = p
+    elif args[0] == "--find-cause":
+        _CAUSE_PROCS[str(orch)] = p
     return planner
 
 
@@ -3730,6 +3771,10 @@ def _route_post(self):
             # In an environment variable, so the question cannot be read as a command-line option.
             ask_planner(orch, ORCH_TIP_QUESTION=question, ORCH_TIP_ID=tip_id)
             return self._send(200, {"ok": True, "planner_tip": planner_tip_state(orch)})
+        if u.path == "/api/find_cause":
+            err = find_cause_post(orch, body if isinstance(body, dict) else {})
+            return self._send(409, {"error": err}) if err else self._send(
+                200, {"ok": True, "cause": planner_tip_state(orch, "CAUSE.json"), "tips": tips_state(orch)})
         if u.path == "/api/user_note":
             try:
                 text = user_note_save(orch, body.get("text") if isinstance(body, dict) else "")
@@ -5000,7 +5045,7 @@ footer #pause{white-space:nowrap;flex:none}
 .gopt .gt{display:flex;gap:8px;align-items:center;margin-top:8px}
 .gopt input[type=time]{font:inherit;font-size:15px;padding:6px 9px;border-radius:9px;border:1px solid var(--line);background:#14161a;color:var(--text);color-scheme:dark}
 .gnote{font-size:12.5px;color:var(--dim);margin:6px 2px 10px}
-#tipt,#wisht,#ptipq{width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);
+#tipt,#wisht,#ptipq,#causet{width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);
   background:var(--bg);color:var(--text);resize:vertical;min-height:78px}
 .gbtn{width:100%;padding:11px;border-radius:12px;font-size:15px;font-weight:600}
 #tipl h4,.gsec{margin:14px 2px 6px;font-size:13px;color:var(--dim);font-weight:600}
@@ -5009,6 +5054,7 @@ footer #pause{white-space:nowrap;flex:none}
 .ptipbtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .ptipbtns .gbtn{flex:1 1 200px;width:auto;margin-top:0}
 .ptipmsg{margin-top:8px;padding:8px 10px;border-radius:9px;background:#141b24;border:1px solid var(--line);font-size:13.5px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere}
+#cause textarea{margin-top:4px;min-height:150px} #cause ul{margin:6px 0 0;padding-left:20px;font-size:13.5px;line-height:1.45;overflow-wrap:anywhere} #causebox{border-top:1px solid var(--line);padding-top:4px}
 .ptipmsg .ptiplbl{display:block;color:var(--dim);font-size:12px;margin-bottom:3px}
 #ptip{margin-top:8px}
 .tipr{display:flex;gap:9px;align-items:flex-start;padding:9px 10px;margin:0 0 6px;border-radius:11px;background:#16181d;border:1px solid var(--line)}
@@ -7873,6 +7919,7 @@ function render(s){
   const ww = (s.wishes || []).filter(x => x.status === "waiting").length;
   $("#wishb").innerHTML = `💡<span class="wl"> Ønske</span>` + (ww ? `<span class="bd">${ww}</span>` : "");
   if (gKind === "tip") { tipList(s); ptipRender(s); }
+  causeRender(s);     // also when the sheet is closed: it tells when the answer is there
   if (gKind === "wish") { wishList(s); wishDraft(s); }
   const wd = (s.wish_draft || {}).status || "";
   if (wishWas === "working" && wd === "done") toast("✨ Forslaget til dit ønske er klar");
@@ -8313,7 +8360,7 @@ $("#qpill").onclick = () => qMinimize(false);
 })();
 // 🎤 dictate into any text field: the browser's own speech recognition (Chrome, Edge, Safari). It needs
 // https or localhost, and the browser may send the sound to its maker to turn it into text.
-const MIC_FIELDS = "#rvq,#rvname,#rvrules,#apgoal,#apfind,#tipt,#ptipq,#wisht,#goalt,#notet,#oxtra,#lq,#pfind,#dfilter,#msearch,.fbf input";
+const MIC_FIELDS = "#rvq,#rvname,#rvrules,#apgoal,#apfind,#tipt,#causet,#ptipq,#wisht,#goalt,#notet,#oxtra,#lq,#pfind,#dfilter,#msearch,.fbf input";
 (() => {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) return;
@@ -10309,12 +10356,14 @@ $("#plan").addEventListener("click", e => {
 });
 // ---------------------------------------------------------------- 📝 tips to the worker
 $("#tipb").onclick = () => { if (!state) return;
-  openG("tip", "📝 Tip og besked til workeren", `<div class="ptipbox"><input id="ptipq" maxlength="1000"><button class="gbtn" id="ptipask"></button><div class="gnote" id="ptipn"></div><div id="ptip"></div></div><textarea id="tipt" maxlength="1500" placeholder="Fx: Brug den eksisterende Gem-Log i stedet for at skrive en ny"></textarea>` +
+  openG("tip", "📝 Tip og besked til workeren", `<div class="ptipbox"><input id="ptipq" maxlength="1000"><button class="gbtn" id="ptipask"></button><div class="gnote" id="ptipn"></div><div id="ptip"></div></div>` +
+    `<div class="ptipbox" id="causebox" hidden><button class="gbtn" id="causeb">🔎 Find årsagen</button><div class="gnote" id="causen">Claude læser projektets filer, skærmbilleder og alle testkørsler og finder ud af, hvorfor testen fejler. Den kan ikke ændre noget, og du læser svaret, før det sendes. Det tager nogle minutter og er et større kald på dit abonnement.</div><div id="cause"></div></div><textarea id="tipt" maxlength="1500" placeholder="Fx: Brug den eksisterende Gem-Log i stedet for at skrive en ny"></textarea>` +
     `<div class="gnote">Workeren får beskeden i sit næste modelkald (mens den arbejder) og i alle senere forsøg på opgaven. ` +
     `Din besked går forud for opgaven. Følger workeren den ikke, får du det at vide. ` +
     `Kører der ingen opgave, får den næste opgave beskeden.</div><button class="pri gbtn" id="tips">Send til workeren</button><div id="tipl"></div>`);
   tipList(state);
-  ptipRender(state);
+  ptipRender(state); causeRender(state);
+  $("#causeb").onclick = () => causePost({question: $("#ptipq").value.trim()}, "🔎 Claude leder efter årsagen. Du kan lukke vinduet imens");
   $("#ptipask").onclick = async () => {
     $("#ptipask").disabled = true;
     // Hide the previous tip right away, so it can never be sent by mistake while the new one is on its way.
@@ -10345,7 +10394,7 @@ function tipList(s){
 }
 // The planner's tip (PLANNER_TIP.json), shown in the tip sheet while it works and after it answers.
 const ptipTask = s => { const t = s && s.running && curTask(s); return t && t.started ? t.id : null; };   // the task the worker is on now
-const PTIP_VERDICT = {on_track: "✅ På rette kurs", looping: "🔁 Kører i ring", off_course: "↪ På vildspor"};
+const PTIP_VERDICT = {on_track: "✅ På rette kurs", stuck: "🧩 Sidder fast", looping: "🔁 Kører i ring", off_course: "↪ På vildspor"};
 function ptipRender(s){
   const e = $("#ptip"); if (!e) return;
   const t = s.planner_tip, on = ptipTask(s), put = (q, k, v) => { const x = $(q); if (x && x[k] !== v) x[k] = v; };
@@ -10370,6 +10419,7 @@ function ptipRender(s){
   const msg = (t.worker_message || t.tip || "").trim();
   const head = (PTIP_VERDICT[t.verdict] ? `<div class="gnote"><b>${PTIP_VERDICT[t.verdict]}</b>${t.check ? " · " + esc(t.check) : ""}${t.at ? " · kl. " + hhmm(t.at) : ""}</div>` : "") + `<div class="tipr"><span class="tx3"><b>${esc(t.tip || "")}</b><span class="ts">${esc(t.why || "")}</span></span></div>`;
   if (t.sent) { e.innerHTML = head + `<div class="ptipmsg"><span class="ptiplbl">${t.delivered ? "✓ Givet til workeren:" : "⏳ Lagt i kø til workeren (se Sendte beskeder nedenfor):"}</span>${esc(msg)}</div>`; return; }
+  if (t.kept === "stuck") { e.innerHTML = head + `<div class="gnote">Den samme del af testen bliver ved med at fejle. Workeren har ikke fået et tip, for planlæggeren har ikke set i alle filerne. Tryk <b>🔎 Find årsagen</b>, så gør Claude det.</div>`; return; }
   if (t.kept === "on_track") { e.innerHTML = head + `<div class="gnote">Workeren har ikke fået et tip, for der er ikke brug for det.</div>`; return; }
   const kept = {no_message: "Tippet er til dig og ikke til workeren, så det er ikke sendt.", other_task: "Workeren gik i gang med en anden opgave imens, så tippet er ikke sendt."}[t.kept];
   e.innerHTML = head + (kept ? `<div class="gnote">${kept}</div>` : "") +
@@ -10385,6 +10435,43 @@ function ptipRender(s){
     catch (err) { toast("Fejl: " + err.message); const b = $("#ptipsend"); if (b) b.disabled = false; }
   };
   $("#ptipuse").onclick = () => { $("#tipt").value = msg; $("#tipt").focus(); toast("✏️ Lagt i beskedfeltet – tjek og tryk Send til workeren"); };
+}
+// 🔎 Find årsagen (CAUSE.json). The answer is drawn only when it changes, so the message can be edited while the page polls.
+let causeWas = "";
+async function causePost(body, msg){
+  const b = [...document.querySelectorAll("#causebox button")]; b.forEach(x => x.disabled = true);
+  try { const r = await post("/api/find_cause", body); if (state) { state.cause = r.cause; state.tips = r.tips; tipList(state); } toast(msg); }
+  catch (e) { toast("Fejl: " + e.message); }
+  b.forEach(x => x.disabled = false); if (state) causeRender(state);
+}
+function causeRender(s){
+  const c = s.cause, on = ptipTask(s), st = c ? c.id + c.status : "";
+  if (c && causeWas === c.id + "working" && c.status !== "working" && !$("#cause")) toast(c.status === "done" ? "🔎 Claude er færdig med at lede. Tryk Tip for at se svaret" : "🔎 Claude kunne ikke finde årsagen. Tryk Tip for at se hvorfor");
+  causeWas = st;
+  const e = $("#cause"); if (!e) return;
+  const mine = c && (c.task === on || c.status === "working"), busy = mine && c.status === "working";
+  $("#causebox").hidden = !on && !mine;
+  $("#causeb").hidden = busy; $("#causen").hidden = !!mine;
+  $("#causeb").textContent = mine ? "🔎 Find årsagen igen" : "🔎 Find årsagen";
+  $("#causeb").className = "gbtn" + (!mine && s.planner_tip && s.planner_tip.kept === "stuck" ? " pri" : "");
+  const sig = !mine ? "" : busy ? st + c.waited + (c.step || "") : st + c.sent + c.delivered;
+  if (e.dataset.sig === sig) return;
+  e.dataset.sig = sig;
+  if (!mine) { e.innerHTML = ""; return; }
+  if (busy) {
+    const w = c.waited || 0;
+    e.innerHTML = `<div class="gnote">⏳ Claude leder efter årsagen i ${esc(c.task)} · ${w < 60 ? w + " s" : Math.floor(w / 60) + " min " + w % 60 + " s"}${c.step ? `<br>${esc(c.step)} · ${cnt(c.steps, "skridt", "skridt")}` : ""}</div><button class="gbtn" id="causestop">⏹ Stop</button>`;
+    $("#causestop").onclick = () => causePost({stop: true}, "⏹ Stoppet");
+    return;
+  }
+  if (c.status === "error") { e.innerHTML = `<div class="gnote">⚠ Claude kunne ikke finde årsagen: ${esc(c.error || "")}</div>`; return; }
+  const sure = {"høj": "Claude er ret sikker", middel: "Claude er nogenlunde sikker", lav: "Claude er usikker"}[c.confidence] || "";
+  e.innerHTML = `<div class="gnote"><b>${c.found ? "🎯 Sandsynlig årsag" : "❔ Årsagen er ikke fundet"}</b> · ${esc(c.task)} · kl. ${hhmm(c.at)}${c.found && sure ? " · " + sure : ""}</div>` +
+    `<div class="tipr"><span class="tx3">${esc(c.cause)}${(c.evidence || []).length ? `<ul>${c.evidence.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</span></div>` +
+    `<div class="gnote">Claude har læst filerne, men ikke kørt noget.</div>` +
+    (c.sent ? `<div class="ptipmsg"><span class="ptiplbl">${c.delivered ? "✓ Givet til workeren:" : "⏳ Lagt i kø til workeren:"}</span>${esc(c.worker_message)}</div>`
+      : c.worker_message ? `<div class="ptipmsg"><span class="ptiplbl">Besked til workeren. Ret den, hvis du vil:</span><textarea id="causet" maxlength="1500">${esc(c.worker_message)}</textarea></div><button class="pri gbtn" id="causes">📨 Send til workeren</button>` : "");
+  if ($("#causes")) $("#causes").onclick = () => { const t = $("#causet").value.trim(); if (t) causePost({id: c.id, send: t}, "📝 Sendt – workeren får den i næste modelkald"); };
 }
 // ---------------------------------------------------------------- 💡 feature wishes for the planner
 let wishEdit = null;   // id of the wish being changed

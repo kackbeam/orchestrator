@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **🔎 Find årsagen: when the worker is stuck, Claude looks for the cause.** The button is under 📝 Tip while a task runs. Claude reads the project's files,
+  screenshots and every test run of the task, also files from earlier tasks, and says why the test fails and how sure it is. It can only read: no
+  commands, no changes, no web, nothing outside the project folder, and not files that usually hold keys. You read and can edit the message before you send it
+  to the worker; nothing is sent by itself. It is one larger call on your Claude subscription, only when you press. Claude has not run anything, so it can be
+  wrong. A project that keeps everything on the PC is not sent to Claude.
+- **The planner's tip no longer says "på rette kurs" when the worker is stuck.** When the same part of the test has failed three times in a row, the answer is
+  **🧩 Sidder fast** (or "kører i ring" / "på vildspor"), and it points to 🔎 Find årsagen. The numbers in the test's output may differ from run to run.
 - **A finished project says "🏁 færdigt", and why.** When the planner finds that the goal is reached, the page shows that with its reason instead of
   "stoppet". Start then asks what you want: check that it is finished, write a new wish, archive it, or let the planner plan anyway. A new wish or a changed
   goal makes the project start as usual again.
