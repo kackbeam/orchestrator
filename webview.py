@@ -468,10 +468,11 @@ def _was_reviewed(m):
 
 
 def project_state(orch):
-    import infopanel
+    import finish_check, infopanel
     plan = read_plan(orch)
     run = read_json(orch / "RUN.json") or {}
     running = run_alive(run)
+    finished = None if running else finish_check.finished(orch, plan)
     q = read_json(orch / "QUESTION.json") if running else None
     if q and not pid_alive(q.get("pid")):
         q = None
@@ -486,6 +487,7 @@ def project_state(orch):
         "running": running,
         # Why the run stopped (STOPPED.json, written by the orchestrator); empty while it runs.
         "stop_reason": None if running else stop_reason_of(orch),
+        "finished": finished,     # the planner says that the goal is reached: {at, reason, planner}
         "run": {k: run.get(k) for k in ("started", "worker", "planner", "cloud_only", "no_cloud")} if running else None,
         "question": q and {"text": q.get("text", ""), "asked": q.get("asked"), "push": q.get("push") or ""},
         "question_advice": question_advice_state(orch, q),
@@ -731,7 +733,7 @@ def night_report(since):
     errors, and whether a project waits for an answer."""
     out, tot = [], {"passed": 0, "failed": 0, "skipped": 0, "attempts": 0, "usd": 0.0, "milestones": 0,
                     "waiting": 0, "errors": 0}
-    for pid, proj in projects():
+    for pid, proj in projects(archived=True):   # also one that was finished and archived in the night
         orch = proj / ".orch"
         plan = read_plan(orch)
         ms = plan.get("milestones") or []
@@ -1198,6 +1200,7 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "budget_day": ("num", (0, 1000)),
     "worker_extra_rules": ("text", 4000),   # own rules added to every worker prompt (Orchestrator tab)
     "cloud_pool": ("text", 4000),           # cloud models the orchestrator picks from per task (Orchestrator tab)
+    "finish_judge": ("reviewer", ("off",)),   # who holds the goal up against the project in the Færdig-tjek (finish_check.py)
 }
 _DS_CACHE = {"t": 0, "ids": []}
 
@@ -2499,14 +2502,18 @@ def project_id(proj):
 
 
 def register_project(proj):
-    """Remember a project for the project picker (called by init and run). Never raises."""
+    """Remember a project for the project picker (called by init and run); an archived one is taken out again. Never raises."""
     try:
         proj = str(Path(proj).resolve())
         with _PROJ_LOCK:
             d = read_json(PROJECTS_FILE) or {}
             lst = [x for x in d.get("projects") or [] if isinstance(x, dict) and x.get("path")]
-            if not any(Path(x["path"]).resolve() == Path(proj) for x in lst):
-                lst.append({"path": proj, "added": time.time()})
+            old = next((x for x in lst if Path(x["path"]).resolve() == Path(proj)), None)
+            if old is None or old.get("archived"):
+                if old is None:
+                    lst.append({"path": proj, "added": time.time()})
+                else:
+                    del old["archived"]
                 tmp = PROJECTS_FILE.with_suffix(".tmp")
                 tmp.write_text(json.dumps({"projects": lst}, indent=2, ensure_ascii=False), encoding="utf-8")
                 os.replace(tmp, PROJECTS_FILE)
@@ -2514,9 +2521,11 @@ def register_project(proj):
         pass
 
 
-def projects(extra=None):
-    """Registered projects that still have .orch/plan.json: [(id, project dir)]."""
-    paths = [x.get("path") for x in (read_json(PROJECTS_FILE) or {}).get("projects") or [] if isinstance(x, dict)]
+def projects(extra=None, archived=False):
+    """Registered projects that still have .orch/plan.json: [(id, project dir)]. The archived ones are only there with
+    `archived`: they are out of the picker, but what their milestones say about the models still counts."""
+    paths = [x.get("path") for x in (read_json(PROJECTS_FILE) or {}).get("projects") or []
+             if isinstance(x, dict) and (archived or not x.get("archived"))]
     if extra:
         paths.append(str(Path(extra).parent))
     out, seen = [], set()
@@ -2538,7 +2547,7 @@ def worker_scores(extra=None, items=False):
     calculated. Only the best kind a model has counts. With items=True each model also gets its milestone reviews."""
     import worker_score
     judged, blind, calc, revs = {}, {}, {}, {}
-    for _, d in projects(extra):
+    for _, d in projects(extra, archived=True):
         plan = read_plan(d / ".orch")
         off = int(plan.get("offset") or 0)
         for i, m in enumerate(plan.get("milestones") or []):
@@ -2569,7 +2578,7 @@ def lessons_info(extra=None):
     """The learned rules per worker model, for the Orchestrator tab."""
     import worker_lessons
     try:
-        dirs = [d / ".orch" for _, d in projects(extra)]
+        dirs = [d / ".orch" for _, d in projects(extra, archived=True)]
         return worker_lessons.info([read_plan(d) for d in dirs], [d / "logs" for d in dirs])
     except (OSError, ValueError):
         return []
@@ -2693,6 +2702,73 @@ def outside_review(proj, body):
     return None
 
 
+def finish_info(proj):
+    """For the 🏁 sheet: the planner's word, the test a check would run, and the newest check."""
+    import finish_check as fc
+    orch = Path(proj) / ".orch"
+    plan = read_plan(orch)
+    r, head, sig = fc.read(orch), fc.head(proj), fc.plan_sig(orch, plan)
+    test = fc.newest_test(plan)[1]
+    stale = bool(r and r.get("status") == "done" and (r.get("head"), r.get("sig")) != (head, sig))
+    return {"name": Path(proj).name, "running": project_running(proj), "finished": fc.finished(orch, plan), "test": (test or {}).get("test") or "",
+            "check": r and {**r, "stale": stale, "now": time.time()}, "judge_only": fc.can_judge_only(r, head, sig)}
+
+
+def finish_post(proj, body):
+    """Start or stop the Færdig-tjek, or make a wish of something it found missing. Returns an error or None."""
+    import finish_check as fc
+    orch, act = Path(proj) / ".orch", body.get("action")
+    if act == "stop":
+        return None if fc.stop(orch) else "Der kører intet færdig-tjek."
+    if act == "wish":
+        r, i = fc.read(orch) or {}, body.get("point")
+        points = r.get("points") or []
+        if r.get("status") != "done" or type(i) is not int or not 0 <= i < len(points) or not points[i].get("wish"):
+            return "Punktet findes ikke længere."
+        if points[i].get("wished"):
+            return "Det er allerede et ønske."
+        err = wish_edit(orch, {"text": points[i]["wish"]})
+        if not err:
+            fc.set_wished(orch, i)
+        return err
+    if act not in ("start", "judge"):
+        return "ukendt valg"
+    with _PROJ_LOCK:      # nothing may start the project meanwhile
+        if project_running(proj):
+            return "Projektet kører. Stop det først."
+        if fc.working(orch):
+            return fc.BUSY
+        if milestone_test.working(orch):
+            return milestone_test.BUSY
+        if act == "judge" and not fc.can_judge_only(fc.read(orch), fc.head(proj), fc.plan_sig(orch, read_plan(orch))):
+            return "Projektet er ændret siden testen, så hele tjekket skal køres igen."
+        _exclude(proj, ".orch/FINISH*")
+        fc.order(orch, secrets.token_hex(4), act == "judge")
+        try:
+            ask_planner(orch, "--finish-check")
+        except OSError as e:
+            fc.stop(orch)
+            return f"tjekket kunne ikke startes: {e}"
+    return None
+
+
+def finish_row(orch, plan):
+    """For the project list: is it finished, and what did the newest check say (when it still holds)?"""
+    import finish_check as fc
+    r = fc.read(orch) or {}
+    said = r.get("status") == "done" and r.get("sig") == fc.plan_sig(orch, plan)
+    return {"finished": bool(fc.finished(orch, plan)), "check": "working" if r.get("status") == "working" else r.get("verdict") if said else ""}
+
+
+def archived_info():
+    """The archived projects, for the bottom of the list, newest first."""
+    at = {project_id(x["path"]): x["archived"] for x in (read_json(PROJECTS_FILE) or {}).get("projects") or []
+          if isinstance(x, dict) and x.get("path") and x.get("archived")}
+    rows = [(i, d, read_plan(d / ".orch").get("milestones") or []) for i, d in projects(archived=True) if i in at]
+    return sorted(({"id": i, "name": d.name, "at": at[i], "ago": _ago(at[i]), "milestones": sum(m.get("status") == "done" for m in ms)}
+                   for i, d, ms in rows), key=lambda x: -x["at"])
+
+
 def projects_info(current):
     q = read_json(QUEUE_FILE) or {}
     line = line_read()
@@ -2720,6 +2796,7 @@ def projects_info(current):
                            if cur else "ingen milepæle endnu"),
                     "title": (cur or {}).get("title") or "",
                     "all_done": bool(ms) and all(m.get("status") == "done" for m in ms),
+                    "finish": {"finished": False, "check": ""} if run else finish_row(orch, plan),
                     "last": _ago(last), "last_t": last,
                     "current": current is not None and Path(current).resolve() == orch.resolve(),
                     "outside": changed and {"commits": len(changed["commits"]), "files": len(changed["files"]), "status": reviewed},
@@ -2728,7 +2805,7 @@ def projects_info(current):
     out.sort(key=lambda x: (x["status"] == "stop", -(x["last_t"] or 0)))
     names = {x["id"]: x["name"] for x in out}
     return {"projects": out, "queue": q or None,
-            "line": [{"id": i, "name": names.get(i, "?")} for i in line["ids"] if i in names]}
+            "line": [{"id": i, "name": names.get(i, "?")} for i in line["ids"] if i in names], "archived": archived_info()}
 
 
 # ---------------------------------------------------------------- reverse engineering (reverse.py)
@@ -3061,18 +3138,61 @@ def _write_json(f, data):
             time.sleep(0.05)
 
 
+def _busy(target):
+    """Why the project cannot be taken off the list now, or ""."""
+    import finish_check
+    if project_running(target):
+        return f"{target.name} kører. Stop det først"
+    if finish_check.working(target / ".orch"):
+        return finish_check.BUSY
+    return milestone_test.BUSY if milestone_test.working(target / ".orch") else ""
+
+
+def _leave_picker(handler, pid, target):
+    """The project is no longer in the picker: take it out of the queues, and let the page show another. The project queue
+    (line_edit) has a lock of its own and is the caller's."""
+    if (read_json(QUEUE_FILE) or {}).get("id") == pid:
+        cancel_queue()
+    cls = type(handler)      # a page started for this project alone no longer has one of its own
+    for k in ("orch", "orch_default"):
+        if getattr(cls, k, None) and Path(getattr(cls, k)).parent.resolve() == target:
+            setattr(cls, k, None)
+
+
+def archive_project(handler, pid, on):
+    """Put a stopped project away, or take it back. Its files are not touched. Returns (code, answer)."""
+    with _PROJ_LOCK:
+        target = dict(projects(archived=True)).get(pid)
+        if target is None:
+            return 404, {"error": "ukendt projekt"}
+        busy = _busy(target) if on else ""
+        if busy:
+            return 409, {"error": busy}
+        d = read_json(PROJECTS_FILE) or {}
+        for x in d.get("projects") or []:
+            if isinstance(x, dict) and x.get("path") and project_id(x["path"]) == pid:
+                x.pop("archived", None)
+                if on:
+                    x["archived"] = time.time()
+        _write_json(PROJECTS_FILE, d)
+        if on:
+            _leave_picker(handler, pid, target)
+    if on:
+        line_edit(pid, "remove")
+    return 200, {"ok": True, "name": target.name}
+
+
 def remove_project(handler, pid, files):
     """Take a stopped project off the list; with `files` its folder goes to the Recycle Bin first."""
     import project_delete as pd
     with _PROJ_LOCK:      # nothing may start it meanwhile
-        lst = dict(projects(handler.orch))
+        lst = dict(projects(handler.orch, archived=True))
         target = lst.get(pid)
         if target is None:
             return 404, {"error": "ukendt projekt"}
-        if project_running(target):
-            return 409, {"error": f"{target.name} kører. Stop det først"}
-        if milestone_test.working(target / ".orch"):
-            return 409, {"error": milestone_test.BUSY}
+        busy = _busy(target)
+        if busy:
+            return 409, {"error": busy}
         if files:
             no = pd.why_not(target, [d for i, d in lst.items() if i != pid])
             if no:
@@ -3085,12 +3205,7 @@ def remove_project(handler, pid, files):
         d["projects"] = [x for x in d.get("projects") or [] if not isinstance(x, dict) or not x.get("path")
                          or project_id(x["path"]) != pid]
         _write_json(PROJECTS_FILE, d)
-        if (read_json(QUEUE_FILE) or {}).get("id") == pid:
-            cancel_queue()
-        cls = type(handler)      # a page started for this project alone no longer has one of its own
-        for k in ("orch", "orch_default"):
-            if getattr(cls, k, None) and Path(getattr(cls, k)).parent.resolve() == target:
-                setattr(cls, k, None)
+        _leave_picker(handler, pid, target)
     line_edit(pid, "remove")
     return 200, {"ok": True, "name": target.name, "files": bool(files)}
 
@@ -3309,13 +3424,16 @@ def _route_get(self):
             return self._send(*project_add_info(self, u.path))
         if u.path == "/api/project-remove":     # what is in the folder, for the dialog
             import project_delete
-            lst, pid = dict(projects(self.orch)), (q.get("id") or [""])[0]
+            lst, pid = dict(projects(self.orch, archived=True)), (q.get("id") or [""])[0]
             if pid not in lst:
                 return self._send(404, {"error": "ukendt projekt"})
             return self._send(200, project_delete.info(lst[pid], [d for i, d in lst.items() if i != pid]))
         if u.path == "/api/project-review":
             lst, pid = dict(projects(self.orch)), (q.get("id") or [""])[0]
             return self._send(200, outside_info(lst[pid])) if pid in lst else self._send(404, {"error": "ukendt projekt"})
+        if u.path == "/api/project-finish":
+            lst, pid = dict(projects(self.orch)), (q.get("id") or [""])[0]
+            return self._send(200, finish_info(lst[pid])) if pid in lst else self._send(404, {"error": "ukendt projekt"})
         if self.orch is None:
             if u.path == "/" and how != "url":
                 return self._send(200, NO_PROJECT, "text/html; charset=utf-8")
@@ -3551,7 +3669,7 @@ def _route_post(self):
         if u.path == "/api/project-add" or u.path.startswith("/api/project-add/"):
             return self._send(*project_add_post(self, u.path, body))
         if u.path in ("/api/select", "/api/start", "/api/start-cancel", "/api/project-pause", "/api/line", "/api/project-remove",
-                      "/api/project-review"):
+                      "/api/project-review", "/api/project-finish", "/api/project-archive"):
             return _route_projects(self, u.path, body if isinstance(body, dict) else {})
         orch = self.orch
         if orch is None:
@@ -3562,6 +3680,9 @@ def _route_post(self):
                 return self._send(*milestone_test.stop(orch))
             if type(n) is not int:
                 return self._send(400, {"error": "ukendt milepæl"})
+            import finish_check
+            if finish_check.working(orch):
+                return self._send(409, {"error": finish_check.BUSY})
             return self._send(*milestone_test.start(orch, n, body.get("all") is True))
         if u.path in ("/api/answer", "/api/milestone-restart") and milestone_test.working(orch):   # the run would go on in the middle of the test
             return self._send(409, {"error": milestone_test.BUSY})
@@ -3702,6 +3823,12 @@ def _route_post(self):
 
 
 REVIEW_FIRST = "Projektet er ændret uden om orkestratoren siden sidste kørsel. Tryk »Review og vis« først"
+GOAL_REACHED = "Planlæggeren vurderer, at målet er nået"
+
+
+def is_finished(proj):
+    import finish_check
+    return finish_check.finished(Path(proj) / ".orch", read_plan(Path(proj) / ".orch")) is not None
 
 
 def _route_projects(self, path, body):
@@ -3710,18 +3837,25 @@ def _route_projects(self, path, body):
     if path == "/api/start-cancel":
         cancel_queue()
         return self._send(200, {"ok": True})
+    if path == "/api/project-remove":        # these two also know the archived ones
+        code, out = remove_project(self, pid, body.get("files") is True)
+        return self._send(code, out)
+    if path == "/api/project-archive":
+        return self._send(*archive_project(self, pid, body.get("on") is True))
     if pid not in lst:
         return self._send(404, {"error": "ukendt projekt"})
     target = lst[pid]
-    if path == "/api/project-remove":
-        code, out = remove_project(self, pid, body.get("files") is True)
-        return self._send(code, out)
+    if path == "/api/project-finish":
+        err = finish_post(target, body)
+        return self._send(409, {"error": err}) if err else self._send(200, {"ok": True, **finish_info(target)})
     if path == "/api/line":
         act = str(body.get("action") or "")
         if act not in ("add", "remove", "up"):
             return self._send(400, {"error": "ukendt valg"})
         if act == "add" and outside_locked(target, fresh=True):
             return self._send(409, {"error": REVIEW_FIRST, "review": True})
+        if act == "add" and is_finished(target):
+            return self._send(409, {"error": GOAL_REACHED, "finished": True})
         d = line_edit(pid, act)
         return self._send(200, {"ok": True, "line": d["ids"]})
     if path == "/api/select":
@@ -3747,6 +3881,11 @@ def _route_projects(self, path, body):
         return self._send(409, {"error": milestone_test.BUSY})
     if outside_locked(target, fresh=True):
         return self._send(409, {"error": REVIEW_FIRST, "review": True})
+    import finish_check
+    if finish_check.working(target / ".orch"):
+        return self._send(409, {"error": finish_check.BUSY, "finished": True})
+    if body.get("again") is not True and is_finished(target):      # it would only ask the planner, and stop again
+        return self._send(409, {"error": GOAL_REACHED, "finished": True})
     busy = [d for i, d in lst.items() if i != pid and project_running(d)]
     if busy:
         other = busy[0]
@@ -4018,7 +4157,17 @@ button.fv:hover{background:#2a303b;color:#ff8fa3} button.fv.on{color:#ff5c77} .f
 .orv .v{float:right;margin-left:8px;font-size:12.5px;color:var(--amber)} .orv .v.ok{color:var(--green)}
 .orvw{display:flex;gap:10px;align-items:center;margin:4px 2px 12px}
 .orvd{font-size:13px;color:var(--dim);margin:0 2px 12px} .orvd div{margin-top:4px;overflow-wrap:anywhere}
-.pjr .b button.rm{margin-left:auto;color:var(--dim)}
+.pjr .b button.rm{color:var(--dim)} .pjr .b button.ar{margin-left:auto;color:var(--dim)}
+.pill.fin{background:#1f3a29;color:var(--green)}
+.pja{margin:12px 2px 4px} .pja>summary{cursor:pointer;color:var(--dim);font-size:14px;padding:6px 2px} .pja .pjr{opacity:.85}
+.fcv{border:1px solid var(--line);border-left:4px solid var(--amber);border-radius:11px;padding:10px 12px;margin:0 0 10px;font-size:15px;overflow-wrap:anywhere}
+.fcv.yes,.fcv.user{border-left-color:var(--green)} .fcv.no{border-left-color:var(--red)} .fcv p{margin:6px 0 0;font-size:14px}
+.fch{font-size:13px;color:var(--dim);margin:14px 2px 6px;font-weight:600}
+.fcr{display:flex;gap:9px;padding:6px 2px;font-size:14px;border-bottom:1px solid var(--line)} .fcr>i{font-style:normal;flex:none;width:20px;text-align:center}
+.fcr>div{flex:1;min-width:0;overflow-wrap:anywhere} .fcr small{display:block;color:var(--dim);font-size:13px;margin-top:2px}
+.fcr details{font-size:13px;color:var(--dim);margin-top:3px} .fcr summary{cursor:pointer} .fcr details div{margin-top:4px}
+.fcr pre{margin:5px 0 0;padding:8px 10px;border-radius:9px;background:#101318;border:1px solid var(--line);font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto}
+.fcr button{font:inherit;font-size:13px;margin-top:6px;padding:5px 11px;border-radius:9px;border:1px solid var(--line);background:#22262e;color:var(--text);cursor:pointer} .fcr button:disabled{opacity:.5}
 .pjr .b button.pz{background:#3d3418;border-color:#6b5720;color:var(--amber)}
 #pjnew{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px} #pjnew button{flex:1 1 240px;padding:11px;border-radius:12px;font-size:14px}
 .apr{align-items:flex-start} .apr small{display:block;margin-top:2px} .apr em{flex:none;font-style:normal;font-size:12.5px;color:var(--green)} .apr:disabled{opacity:.55;cursor:default}
@@ -4155,7 +4304,7 @@ button.fv:hover{background:#2a303b;color:#ff8fa3} button.fv.on{color:#ff5c77} .f
 #hnow.prompt{--hc:#a9d4ff;--hb:#1e3247} #hnow.think{--hc:#cdb8ff;--hb:#2c2440} #hnow.say{--hc:var(--green);--hb:#1f3a29}
 #kill.armed{background:#b3261e;color:#fff;border-color:#ff6b6b}
 #hnow.tool,#hnow.wait{--hc:var(--amber);--hb:#3d3418} #hnow.test{--hc:#8fe0e8;--hb:#173439}
-#hnow.plan{--hc:#a9d4ff;--hb:#1e3247} #hnow.ask{--hc:var(--amber);--hb:#3d3418} #hnow.stop{--hc:var(--red);--hb:#3a2222}
+#hnow.plan{--hc:#a9d4ff;--hb:#1e3247} #hnow.ask{--hc:var(--amber);--hb:#3d3418} #hnow.stop{--hc:var(--red);--hb:#3a2222} #hnow.fin{--hc:var(--green);--hb:#1f3a29}
 #q{--qa:#f2c14e;--qb1:#33290f;--qb2:#1c1810;--qbd:#6b5720;--qi:#4a3a14;
   position:fixed;left:0;right:0;bottom:0;z-index:41;max-height:84vh;overflow:auto;overscroll-behavior:contain;
   padding:8px 14px calc(14px + env(safe-area-inset-bottom));border-radius:22px 22px 0 0;
@@ -5838,7 +5987,7 @@ function phaseText(ph){
 function lnow(){
   const run = !!(state && state.running), ph = run ? lphase : "stop", e = $("#lph");
   e.className = "ph " + ph + (run && ph !== "idle" ? " run" : "");
-  e.textContent = run ? phaseText(lphase) : "⏹ stoppet";
+  e.textContent = run ? phaseText(lphase) : state && state.finished ? "🏁 færdigt" : "⏹ stoppet";
   const tn = lturn && lturn.isConnected ? lturn.parentElement : null;
   $("#lnt").innerHTML = tn ? `🤖 <b>#${tn.dataset.n}</b>` + (tn.dataset.tools > 0 ? ` · 🔧 ${tn.dataset.tools}` : "") : "";
   $("#lel").innerHTML = run && lt0 && lphase !== "idle" ? `⏱ <b>${lclock()}</b>` : "";
@@ -6122,6 +6271,7 @@ function hnow(){
   const run = !!s.running, t = curTask(s), lg = run ? hlog() : null;
   let ph, label, act = "", actHtml = null, tip = "", fun = true, cs = null;
   if (s.question) { ph = "ask"; label = "❓ venter på dig"; act = $("#qtt") ? $("#qtt").textContent : ""; fun = false; }
+  else if (!run && s.finished) { ph = "fin"; label = "🏁 færdigt"; act = "Planlæggeren vurderer, at målet er nået" + (s.finished.reason ? ": " + s.finished.reason : ""); tip = act; fun = false; }
   else if (!run) { ph = "stop"; label = "⏹ stoppet"; act = "Orchestratoren kører ikke · " + (s.stop_reason || "ingen årsag registreret"); fun = false; }
   else if (lphase === "idle" && !xpTest() && !lg && (s.run && s.run.worker === "claude" || t && t.claude) && (cs = cstep())) {
     ph = "tool"; label = "🟠 Claude arbejder"; tip = cs.txt;
@@ -6200,7 +6350,9 @@ setInterval(hnow, 1000);
 $("#plnow").onclick = () => { pPick({k: "o"}); (PH ? phGo : dkGo)("plan"); };   // its words are shown live on the Plan tab
 // ---------------------------------------------------------------- project picker
 let pjData = null;
-const PJS = {run: ["🟢", "kører", "run"], ask: ["❓", "venter på dig", "ask"], stop: ["⏹", "stoppet", "off"]};
+const PJS = {run: ["🟢", "kører", "run"], ask: ["❓", "venter på dig", "ask"], stop: ["⏹", "stoppet", "off"], fin: ["🏁", "færdigt", "fin"]};
+const FCV = {yes: ["✅", "Projektet er færdigt"], user: ["✅", "Færdigt, på nær det kun du kan gøre"], look: ["⚠", "Ser færdigt ud, men se på de gule punkter"], no: ["❌", "Projektet er ikke færdigt"]};
+let pjArch = false;     // is the list of archived projects open? The list is drawn again every 5 s
 async function pjLoad(){
   try { pjData = await (await fetch("/api/projects")).json(); } catch (e) { return; }
   const q = pjData.queue, ln = pjData.line || [];
@@ -6208,7 +6360,8 @@ async function pjLoad(){
   otherShow();
   if (!$("#pj").classList.contains("show")) return;
   $("#pjl").innerHTML = pjData.projects.map(p => {
-    const [ic, tx, cls] = PJS[p.status] || PJS.stop;
+    const fin = p.finish || {}, idle = p.status === "stop" && !p.queued && !p.line;
+    const [ic, tx, cls] = p.status === "stop" && fin.finished ? PJS.fin : PJS[p.status] || PJS.stop;
     const st = p.pause ? (PH ? "⏹ stop" : "⏸ pause") + " efter opgaven" : tx;
     const btns = [];
     // Changed outside the orchestrator since the last run: only "Review og vis" can be pressed until the plan is reviewed
@@ -6217,21 +6370,30 @@ async function pjLoad(){
     if (!p.current) btns.push(`<button data-a="select"${off}>👁 Vis</button>`);
     const busy = pjData.projects.some(x => x.status !== "stop");
     if (p.status === "stop" && !p.queued && !p.line) btns.push(`<button class="go" data-a="start"${off}>▶ Start</button>`);
-    if (p.status === "stop" && !p.queued && !p.line && busy) btns.push(`<button data-a="lineadd"${off || ` title="Starter af sig selv, når det kørende projekt stopper"`}>➕ Kø</button>`);
+    if (idle && (fin.finished || p.all_done || fin.check)) btns.push(`<button class="rv" data-a="finish">${fin.check === "working" ? "⏳ Færdig-tjek i gang …" : fin.check ? "🏁 Se færdig-tjek" : "🏁 Færdig-tjek"}</button>`);
+    if (idle && busy && !fin.finished) btns.push(`<button data-a="lineadd"${off || ` title="Starter af sig selv, når det kørende projekt stopper"`}>➕ Kø</button>`);
     if (p.line > 1) btns.push(`<button data-a="lineup" title="Tidligere i køen">⬆</button>`);
     if (p.line) btns.push(`<button data-a="linerm">✕ Ud af køen</button>`);
     if (p.queued) btns.push(`<button data-a="uncue">✕ Fortryd kø</button>`);
     if (p.status !== "stop") btns.push(p.pause ? `<button data-a="unpause">▶ Fortryd ${PH ? "stop" : "pause"}</button>`
                                                : `<button class="pz" data-a="pause">${PH ? "⏹ Stop" : "⏸ Pause"}</button>`);
-    if (p.status === "stop" && !p.queued && !p.line) btns.push(`<button class="rm" data-a="remove" title="Fjern projektet fra listen, eller slet det">🗑 Slet</button>`);
+    if (idle) btns.push(`<button class="ar" data-a="archive" title="Læg projektet væk. Filer og karakterer bevares, og det kan hentes frem igen">📦 Arkivér</button>`,
+      `<button class="rm" data-a="remove" title="Fjern projektet helt fra listen, eller slet det">🗑 Slet</button>`);
     return `<div class="pjr${p.current ? " cur" : ""}" data-id="${p.id}" data-name="${esc(p.name)}">
       <div class="t"><span class="n">${esc(p.name)}</span><span class="pill ${cls}">${ic} ${st}</span></div>
-      <div class="m">${esc(p.ms)}${p.all_done && p.status === "stop" ? " · ✅ milepæl færdig" : ""}${p.queued ? " · ⏳ i kø" : ""}${p.line ? ` · ⏳ nr. ${p.line} i køen` : ""}</div>
+      <div class="m">${esc(p.ms)}${p.all_done && p.status === "stop" && !fin.finished ? " · ✅ milepæl færdig" : ""}${p.queued ? " · ⏳ i kø" : ""}${p.line ? ` · ⏳ nr. ${p.line} i køen` : ""}</div>
       <div class="s">${esc(p.title)}</div>
       <div class="s">Sidst aktiv: ${esc(p.last || "ukendt")}</div>
+      ${FCV[fin.check] ? `<div class="s">${FCV[fin.check].join(" ")}</div>` : ""}
       ${o ? `<div class="o${lock ? "" : " ok"}">${lock ? "⚠" : "✅ Reviewet:"} Ændret uden om orkestratoren siden sidste kørsel${outCount(o.commits, o.files)}</div>` : ""}
       <div class="b">${btns.join("")}</div></div>`;
   }).join("") || "Ingen projekter.";
+  const ar = pjData.archived || [];
+  if (ar.length) $("#pjl").insertAdjacentHTML("beforeend", `<details class="pja"${pjArch ? " open" : ""}><summary>📦 Arkiverede (${ar.length})</summary>` + ar.map(p =>
+    `<div class="pjr" data-id="${p.id}" data-name="${esc(p.name)}"><div class="t"><span class="n">${esc(p.name)}</span></div>
+      <div class="s">${cnt(p.milestones, "milepæl", "milepæle")} færdige · arkiveret ${esc(p.ago)}</div>
+      <div class="b"><button data-a="unarchive">↩ Hent frem</button><button class="rm" data-a="remove" style="margin-left:auto">🗑 Slet</button></div></div>`).join("") + `</details>`);
+  const ad = $("#pjl .pja"); if (ad) ad.ontoggle = () => { pjArch = ad.open; };
 }
 // Another project than the one shown here is running or waiting for an answer: say so, one tap shows it.
 // (Which project a browser shows is its own choice, so a run started elsewhere does not switch it.)
@@ -6264,12 +6426,20 @@ $("#pjl").addEventListener("click", async ev => {
     if (a === "linerm") { await post("/api/line", {id, action: "remove"}); toast(`${name} er taget ud af køen`); }
     if (a === "lineup") { await post("/api/line", {id, action: "up"}); }
     if (a === "remove") { await removeProject(id, name); }
+    if (a === "finish") { await finishOpen(id, name); }
+    if (a === "archive") { await archiveProject(id, name); return; }
+    if (a === "unarchive") { await post("/api/project-archive", {id, on: false}); toast(`↩ ${name} er på listen igen`); }
     if (a === "start" && !await startAndShow(id, name)) { b.disabled = false; return; }
   } catch (e) { toast("Fejl: " + e.message); }
   b.disabled = false; pjLoad();
 });
-async function startAndShow(id, name){
-  const r = await startProject(id, name);
+async function archiveProject(id, name){
+  await post("/api/project-archive", {id, on: true});
+  toast(`📦 ${name} er arkiveret. Du finder det nederst i projektlisten`);
+  if (id === PAGE_PID) setTimeout(() => location.reload(), 1200); else pjLoad();
+}
+async function startAndShow(id, name, again){
+  const r = await startProject(id, name, again);
   if (!r) return false;
   if (r.queued) toast(`⏳ ${name} starter, når ${r.after} har holdt pause`);
   else { toast(`▶ ${name} startes i et nyt vindue på pc'en`); await post("/api/select", {id}); setTimeout(() => location.reload(), 2500); }
@@ -6335,6 +6505,79 @@ async function reviewOpen(id, name, d){
   });
   if (d.status === "working") orvT = setTimeout(() => { if (gKind === "outrev") reviewOpen(id, name); }, 2500);
 }
+// ---------------------------------------------------------------- 🏁 is the project finished?
+// The planner's own word, and the check: facts, the newest milestone's test, and one model that holds the goal up against them.
+let fcT = null;
+const FCI = {ok: "✅", warn: "⚠", bad: "❌", info: "ℹ️", met: "✅", missing: "❌", user: "👤", unsure: "❔"};
+const FCS = {met: "", missing: "mangler", user: "kun du kan gøre det", unsure: "kan ikke afgøres"};
+const FCW = {claude: "Claude", deepseek: "DeepSeek", local: "Den lokale planlægger", nvidia: "NVIDIA", gemini: "Gemini", opencode: "OpenCode Go"};
+const fcRow = (ic, text, more = "") => `<div class="fcr"><i>${ic}</i><div>${text}${more}</div></div>`;
+const fcMin = s => s == null ? "" : s < 90 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`;
+function finishTest(t){
+  if (!t) return "";
+  if (t.status === "none") return fcRow("⚠", "Projektet har ingen bestået test at køre");
+  const out = `<details><summary>Se kommando og output</summary><pre>${esc(t.command || "")}\n\n${esc(t.out || "(intet output)")}</pre></details>` +
+    (t.changed && t.changed.length ? `<small>Testen skrev i ${cnt(t.changed.length, "fil", "filer")}: ${t.changed.map(esc).join(", ")}</small>` : "");
+  return fcRow({ok: "✅", failed: "❌"}[t.status] || "⏹", `Den afsluttende test (M${+t.number}) ${{ok: "bestod", failed: "fejlede"}[t.status] || "blev stoppet"}${t.seconds != null ? ` · ${fcMin(t.seconds)}` : ""}`, out);
+}
+function finishHtml(d){
+  const c = d.check, f = d.finished, busy = c && c.status === "working";
+  let h = f ? `<div class="gnote">🏁 ${esc(FCW[f.planner] || "Planlæggeren")} vurderede d. ${new Date(f.at * 1000).toLocaleDateString("da-DK", {day: "numeric", month: "long"})}, at målet er nået${f.reason ? ":" : ". Begrundelsen blev ikke gemt dengang."}</div>` +
+    (f.reason ? `<div class="orv">${esc(f.reason)}</div>` : "") : "";
+  if (busy) h += `<div class="orvw"><span class="spin"></span><span>${{facts: "Samler fakta …", test: "Kører den afsluttende test", judge: "En AI holder målet op mod projektet"}[c.step] || "Arbejder"}` +
+    `${c.step === "facts" ? "" : ` · ${fcMin(Math.max(0, c.now - ((c.step === "test" ? c.test_at : c.judge_at) || c.started)))}`}</span></div>` +
+    `<div class="gnote">${c.step === "test" ? `<code>${esc(c.testing || "")}</code><br>` : ""}Du kan lukke vinduet imens. Resultatet ligger under projektet i listen.</div>`;
+  else if (c && c.status === "error") h += `<div class="gnote">⚠ ${esc(c.error || "Tjekket gik galt")}</div>`;
+  else if (c && c.status === "stopped") h += `<div class="gnote">⏹ Det sidste tjek blev stoppet, før det var færdigt.</div>`;
+  if (c && c.status === "done") {
+    const [ic, tx] = FCV[c.verdict] || FCV.look;
+    h += `<div class="fcv ${esc(c.verdict || "")}"><b>${ic} ${tx}</b>${c.summary ? `<p>${esc(c.summary)}</p>` : ""}</div>` +
+      (c.stale ? `<div class="gnote">⚠ Projektet er ændret siden tjekket, så det kan være forældet.</div>` : "");
+  }
+  if (c && c.facts) h += `<div class="fch">Fakta</div>` + finishTest(c.test) + c.facts.map(r => fcRow(FCI[r.level] || "", esc(r.text),
+    r.items.length ? `<details><summary>Se ${r.items.length > 1 ? "listen" : "mere"}</summary>${r.items.map(x => `<div>${esc(x)}</div>`).join("")}</details>` : "")).join("");
+  if (c && c.points) h += `<div class="fch">Målet, vurderet af ${esc(c.by || "en AI")}. Det er et skøn, for den har ikke læst koden</div>` + c.points.map((p, i) =>
+    fcRow(FCI[p.status] || "", `<b>${esc(p.point)}</b>${FCS[p.status] ? ` · ${FCS[p.status]}` : ""}`, (p.note ? `<small>${esc(p.note)}</small>` : "") +
+      (p.wish ? `<button data-fw="${i}"${p.wished ? " disabled" : ""} title="${esc(p.wish).replace(/"/g, "&quot;")}">${p.wished ? "✔ Er et ønske" : "💡 Lav til ønske"}</button>` : ""))).join("");
+  else if (c && c.judge_error) h += `<div class="fch">Målet</div>` + fcRow("⚠", "Ingen AI har holdt målet op mod projektet", `<small>${esc(c.judge_error)}</small>`);
+  h += `<div style="height:12px"></div>`;
+  if (busy) return h + gOpt("stop", "⏹", "Stop tjekket", "Der bliver ikke ændret noget");
+  if (d.running) return h + `<div class="gnote">Projektet kører. Tjekket kan laves, når det er stoppet.</div>`;
+  return h + (c && c.judge_error && d.judge_only ? gOpt("judge", "🔁", "Prøv AI-vurderingen igen", "Testen køres ikke igen") : "") +
+    gOpt("start", "🏁", c ? "Kør færdig-tjekket igen" : "Kør færdig-tjek", (d.test ? `Kører <code>${esc(d.test)}</code>, samler fakta` : "Samler fakta") + ", og en AI holder målet op mod projektet") +
+    gOpt("wish", "💡", "Skriv et nyt ønske", "Så er der noget at lave igen, og projektet kan startes") +
+    gOpt("archive", "📦", "Arkivér projektet", "Det forsvinder fra listen. Filer og karakterer bevares, og det kan hentes frem igen") +
+    (f ? gOpt("again", "▶", "Planlæg alligevel", "Planlæggeren bliver spurgt igen. Er der ikke kommet noget nyt, siger den nok det samme") : "");
+}
+async function finishOpen(id, name, d){
+  clearTimeout(fcT); pjOpen(false);
+  const again = ms => { fcT = setTimeout(() => { if (gKind === "finish") finishOpen(id, name); }, ms); };
+  if (!d) {
+    try { const r = await fetch("/api/project-finish?id=" + encodeURIComponent(id), {cache: "no-store"}); d = await r.json(); if (!r.ok) throw new Error(d.error || r.status); }
+    catch (e) { if (gKind === "finish") again(5000); else toast("Fejl: " + e.message); return; }
+  }
+  const body = $("#gbody"), top = body.scrollTop, same = gKind === "finish", open = same ? [...body.querySelectorAll("details")].map(x => x.open) : [];
+  openG("finish", `🏁 Er ${name} færdigt?`, finishHtml(d));
+  if (same) { body.querySelectorAll("details").forEach((x, i) => { if (open[i]) x.open = true; }); body.scrollTop = top; }
+  const act = async f => {
+    body.querySelectorAll("button").forEach(x => x.disabled = true);
+    try { const n = await f(); if (n && gKind === "finish") finishOpen(id, name, n); }
+    catch (e) { toast("Fejl: " + e.message); if (gKind === "finish") finishOpen(id, name); }
+  };
+  body.querySelectorAll("[data-fw]").forEach(b => b.onclick = () => act(async () => {
+    const n = await post("/api/project-finish", {id, action: "wish", point: +b.dataset.fw}); toast("💡 Ønsket er gemt og kommer med, når projektet startes"); return n; }));
+  body.querySelectorAll(".gopt").forEach(b => b.onclick = () => act(async () => {
+    const k = b.dataset.r;
+    if (k === "archive") { await archiveProject(id, name); closeG(); return null; }
+    if (k === "again") { if (await startAndShow(id, name, true)) closeG(); else if (gKind === null) finishOpen(id, name); return null; }
+    if (k === "wish") {
+      if (id === PAGE_PID && state) { $("#wishb").click(); return null; }
+      sessionStorage.setItem("orchWish", "1"); await post("/api/select", {id}); location.reload(); return null;
+    }
+    return post("/api/project-finish", {id, action: k});
+  }));
+  if (d.check && d.check.status === "working") again(2500);
+}
 setInterval(() => { if (!document.hidden) pjLoad(); }, 5000);
 pjLoad();
 // Choices where the first press only arms a button and the second one does it
@@ -6359,7 +6602,7 @@ async function removeProject(id, name){
     d.remote ? "" : "ingen kopi på GitHub eller et andet sted, som git kender"].filter(Boolean);
   pjOpen(false);
   openG("rmproj", `🗑 Slet ${name}`, `<div class="gnote">${esc(d.path)}<br>${d.more ? "Mindst " : ""}${cnt(d.files, "fil", "filer")}, ${size}</div>` +
-    gOpt("0", "📋", "Fjern kun fra listen", "Alle filer bliver liggende. Projektet kommer på listen igen, næste gang det køres") +
+    gOpt("0", "📋", "Fjern kun fra listen", "Alle filer bliver liggende, men projektets karakterer til modellerne tæller ikke længere med. Arkivér det i stedet, hvis de skal") +
     gOpt("1", "🗑", "Slet også mappen", d.why_not ? esc(d.why_not) + ", så den kan ikke slettes herfra" : "Hele mappen lægges i Papirkurven på pc'en, og derfra kan den gendannes", !!d.why_not) +
     (warn.length && !d.why_not ? `<div class="gnote">⚠ Mappen har ${warn.join(" og ")}.</div>` : ""));
   armGopts(b => b.dataset.r === "1" ? "⚠ Tryk igen for at slette mappen" : "Tryk igen for at fjerne fra listen", async (b, label) => {
@@ -6464,10 +6707,10 @@ const revErr = j => j && j.state === "error" && j.at !== revKeep.seenErr ? `<div
 function revNewFiles(){ if (revJob && revJob.state === "error") revKeep.seenErr = revJob.at; const e = $("#gbody .rerr"); if (e) e.remove(); }
 // Start a project. Only one runs at a time: does another one run, it can be paused first. null = regretted.
 let startPick = null;
-async function startProject(id, name){
+async function startProject(id, name, again){
   let d;
-  try { return await post("/api/start", {id}); }
-  catch (e) { d = e.data || {}; if (d.review) { reviewOpen(id, name); return null; } if (!d.busy) throw e; }
+  try { return await post("/api/start", {id, again: !!again}); }
+  catch (e) { d = e.data || {}; if (d.review) { reviewOpen(id, name); return null; } if (d.finished) { finishOpen(id, name); return null; } if (!d.busy) throw e; }
   const how = await new Promise(done => {
     const o = (k, ic, b, sub) => `<button class="gopt" data-h="${k}"><span class="gi">${ic}</span><span style="flex:1;min-width:0"><b>${b}</b><small>${sub}</small></span></button>`;
     openG("start", `▶ Start ${name}`, `<div class="gnote">${esc(d.busy)} kører, og kun ét projekt kan køre ad gangen.</div>` +
@@ -6475,7 +6718,7 @@ async function startProject(id, name){
     startPick = done;
     $("#gbody").querySelectorAll(".gopt").forEach(b => b.onclick = () => { startPick = null; closeG(); done(b.dataset.h); });
   });
-  return how ? post("/api/start", {id, [how]: true}) : null;
+  return how ? post("/api/start", {id, again: !!again, [how]: true}) : null;
 }
 // 📂 The page's own file browser, for when the page is not open on the PC itself (phone, Tailscale).
 // A second press on Browse closes it. done(path) gets the chosen folder, or a list of files, or {folder} for a whole folder: a press takes one,
@@ -7455,7 +7698,7 @@ function agentsDraw(box, busy){
 // Who reviews what, left of the header on a wide screen. The one at work right now is blue.
 const REVS = {test: ["Test reviewer", "Gennemgår nye og ændrede tests"], milestone: ["Milepæl reviewer", "Gennemgår hele milepælens ændringer, når den er færdig"],
   fail: ["Fejl reviewer", "Hjælper workeren, når en test fejler, eller den går i ring"], worker: ["Worker reviewer", "Giver workeren karakter efter hver milepæl"],
-  guard: ["Snydvagt", "Afgør, om en mistænkelig ændring må gemmes"]};
+  guard: ["Snydvagt", "Afgør, om en mistænkelig ændring må gemmes"], finish: ["Færdig-tjek", "Holder målet op mod det færdige projekt, når du beder om det"]};
 const REV_WHO = {off: "fra", calc: "beregnet", you: "dig"};
 function revBusy(planner){   // which line the review that runs now belongs to ("" = none)
   const t = planner && planner.kind === "review" ? planner.text : "";
@@ -7475,27 +7718,27 @@ function revsDraw(list){   // a click opens the picker; a choice the run has not
   const el = $("#revs"); if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
 }
 // The choices for one reviewer: {g: heading} or {label, ch: settings to save, cur, note, m: model, off: why it cannot be chosen}.
-const REV_KEY = {test: "test_reviewer", milestone: "milestone_reviewer", fail: "fail_reviewer", worker: "worker_score", guard: "guard_judge"};
+const REV_KEY = {test: "test_reviewer", milestone: "milestone_reviewer", fail: "fail_reviewer", worker: "worker_score", guard: "guard_judge", finish: "finish_judge"};
 const REV_ON = {test: "review_tests", milestone: "review_milestone", guard: "guard_auto"};   // jobs with an on/off setting of their own
 function revItems(role, st, o, run){
   const items = [], cm = o.cloud_models || {}, key = REV_KEY[role], val = String(st[key] || ""), base = m => String(m || "").replace(/:latest$/, "");
   const noSky = st.cloud ? st.cloud === "off" : !!(run && run.no_cloud), sw = REV_ON[role], on = sw ? {[sw]: "1"} : {};
   const isOff = sw ? st[sw] === "0" : val === (role === "worker" ? "0" : "off");
   const asks = !noSky || (st.planner || (run && run.planner)) !== "local" || (st.worker || (run && run.worker)) === "claude";
-  const why = who => !noSky || who === "local" || (who === "claude" && (role === "guard" || (role === "worker" && asks))) ? "" : "Skyen er slået fra";
+  const why = who => !noSky || who === "local" || (who === "claude" && (role === "guard" || ((role === "worker" || role === "finish") && asks))) ? "" : "Skyen er slået fra";
   const row = (who, label, ch, cur, note, m) => items.push({label, ch: {...on, ...ch}, cur: !isOff && cur, note, m: m || "", off: who ? why(who) : ""});
   const tWho = st.test_reviewer || "deepseek", tDef = {claude: "sonnet", nvidia: (cm.nvidia || [])[0], gemini: "gemini-3.8-flash", opencode: "deepseek-v4.1-flash", local: "qwen4-35b-64k"};
   const pick = (...a) => { pickRow(...a); items[items.length - 1].who = a[0]; };   // a model that can be a favourite
   const pickRow = (who, icon, name, m, note) => role === "test"
     ? row(who, `${icon} ${name}`, {test_reviewer: who, [`test_review_${who}_model`]: m}, tWho === who && base(st[`test_review_${who}_model`] || tDef[who]) === base(m), note, m)
     : row(who, `${icon} ${name}`, {[key]: role === "worker" && who === "claude" && m === "sonnet" ? "claude" : `${who}:${m}`},
-        base(val) === base(`${who}:${m}`) || (who === "claude" && m === "sonnet" && (val === "claude" || (role === "worker" && !val))), note, m);
-  items.push({g: role === "worker" ? "DeepSeek" : "Standard"});
+        base(val) === base(`${who}:${m}`) || (role === "finish" ? who === "claude" && m === "opus" && (val === "claude" || !val) : who === "claude" && m === "sonnet" && (val === "claude" || (role === "worker" && !val))), note, m);
+  items.push({g: role === "worker" || role === "finish" ? "DeepSeek" : "Standard"});
   if (role === "guard") row("", "🧠 Samme som planlæggeren", {guard_judge: ""}, !val, "Claude i reserve");
-  else row("deepseek", "☁ DeepSeek", role === "test" ? {test_reviewer: "deepseek", test_review_deepseek_model: ""} : {[key]: role === "worker" ? "deepseek" : ""},
-    role === "test" ? tWho === "deepseek" && !st.test_review_deepseek_model : val === "deepseek" || (!val && role !== "worker"), "følger modellen i ⚙", st.deepseek_model || "deepseek-flash");
+  else row("deepseek", "☁ DeepSeek", role === "test" ? {test_reviewer: "deepseek", test_review_deepseek_model: ""} : {[key]: role === "worker" || role === "finish" ? "deepseek" : ""},
+    role === "test" ? tWho === "deepseek" && !st.test_review_deepseek_model : val === "deepseek" || (!val && role !== "worker" && role !== "finish"), "følger modellen i ⚙", st.deepseek_model || "deepseek-flash");
   items.push({g: "Claude (dit abonnement)"});
-  for (const [k, n, t] of [["opus", "Opus", "stærkest"], ["sonnet", "Sonnet", role === "worker" ? "standard" : ""], ["haiku", "Haiku", "hurtigst"]]) pick("claude", "🟠", "Claude · " + n, k, t);
+  for (const [k, n, t] of [["opus", "Opus", role === "finish" ? "standard" : "stærkest"], ["sonnet", "Sonnet", role === "worker" ? "standard" : ""], ["haiku", "Haiku", "hurtigst"]]) pick("claude", "🟠", "Claude · " + n, k, t);
   for (const [k, n] of [["deepseek", "DeepSeek (altid denne model)"], ["nvidia", "NVIDIA (gratis)"], ["gemini", "Google Gemini (gratis kvote)"], ["opencode", "OpenCode Go (abonnement)"]]) {
     if ((cm[k] || []).length) items.push({g: n});
     for (const m of cm[k] || []) pick(k, "☁", niceModel(m), m);
@@ -7578,7 +7821,7 @@ function render(s){
   revsDraw(s.reviewers);
   gateTold(s.milestone_test);
   const pill = $("#pill");
-  if (!s.running) { pill.className="pill off"; pill.textContent="stoppet"; }
+  if (!s.running) { pill.className = "pill " + (s.finished ? "fin" : "off"); pill.textContent = s.finished ? "🏁 færdigt" : "stoppet"; }
   else if (s.question) { pill.className="pill ask"; pill.textContent="venter på dig"; }
   else if (s.pause_pending) { pill.className="pill ask"; pill.textContent="pauser efter opgaven"; }
   else { pill.className="pill run"; pill.textContent="kører"; }
@@ -8880,6 +9123,7 @@ const SET = [
   ["guard_auto", "🛡️", "Vagten afgør klare sager selv", "seg", [["1","Til"],["0","Fra"]], "Når snyd-vagten finder noget mistænkeligt, ser en dommer på det, og er den sikker, bliver ændringen godkendt eller sendt tilbage uden at vente på dig. Du bliver spurgt ved tvivl, noget alvorligt, eller når en test er slettet eller slået fra. Planlæggeren er dommer; er den lokal, er det Claude, og så sendes ændringen til skyen. Standard: Til."],
   ["guard_judge", "🛡️", "Hvem er dommer for vagten", "rev", "guard", "Bruges, når vagten må afgøre klare sager selv. Kan den valgte model ikke svare, spørges planlæggeren og så Claude. En lokal model giver kun et råd, og du afgør. Gemmes med det samme. Standard: samme som planlæggeren."],
   ["worker_score", "⭐", "Karakter til workeren", "rev", "worker", "Efter hver milepæl får worker-modellen et kort review og 1-10. Claude bruger lidt af dit abonnement. Kan dommeren ikke svare, regnes karakteren ud fra tallene. Gemmes med det samme. Standard: Claude Sonnet."],
+  ["finish_judge", "🏁", "Hvem laver færdig-tjekket", "rev", "finish", "Når du trykker Færdig-tjek, holder modellen målet op mod testen, de fundne fakta og HANDOVER. Vælg helst en anden end planlæggeren, så den ikke bedømmer sig selv. Fra: kun testen og fakta. Gemmes med det samme. Standard: Claude Opus, ét kald på dit abonnement pr. tjek."],
   ["worker_lessons", "🎓", "Lærte regler", "seg", [["1","Til"],["0","Fra"]], "Foreslår en regel til worker-modellen, når test-reviewet bliver ved med at sende dens opgaver tilbage for den samme slags fejl, eller når en svaghed går igen i dens karakterer. Du godkender den på fanen Orchestrator, og den følger modellen til alle projekter. Fra: ingen forslag, og reglerne bruges ikke i dette projekt. Kræver test-review eller karakter til workeren. Standard: Til."],
   ["worker_timeout_min", "⏱", "Worker-timeout (minutter)", "int", [5, 600, 15], "Standard: 150 (dsh) / 90 (Hermes)."],
   ["notify_hours", "🔔", "Push, hvis en opgave varer over (timer)", "num", [0, 48, 0.5], "Standard: 3. 0 = aldrig."],
@@ -9948,6 +10192,7 @@ function closeG(){ $("#gsheet").classList.remove("show"); if (!$("#msheet").clas
   if (startPick) { const f = startPick; startPick = null; f(null); } }   // closed without a choice
 $("#gclose").onclick = closeG;
 { const r = sessionStorage.getItem("orchReview"); sessionStorage.removeItem("orchReview"); if (r) reviewOpen(...JSON.parse(r)); }   // "Review og vis" switched to this project
+{ const w = sessionStorage.getItem("orchWish"); sessionStorage.removeItem("orchWish"); if (w) { const t = setInterval(() => { if (state) { clearInterval(t); $("#wishb").click(); } }, 200); } }   // a new wish from the 🏁 sheet
 // ---------------------------------------------------------------- 👁 a picture the vision model described
 function lookHtml(d, id, path){
   const q = id && d.kept ? "id=" + id : "path=" + encodeURIComponent(path);

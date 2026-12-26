@@ -42,6 +42,7 @@ SETTINGS_ENV = {
     "test_review_deepseek_model": "ORCH_TEST_REVIEW_DEEPSEEK_MODEL",
     "milestone_reviewer": "ORCH_MILESTONE_REVIEWER", "fail_reviewer": "ORCH_FAIL_REVIEWER", "guard_judge": "ORCH_GUARD_JUDGE",
     "worker_score": "ORCH_WORKER_SCORE", "worker_extra_rules": "ORCH_WORKER_EXTRA_RULES", "worker_lessons": "ORCH_WORKER_LESSONS", "guard_auto": "ORCH_GUARD_AUTO", "cloud_pool": "ORCH_CLOUD_POOL",
+    "finish_judge": "ORCH_FINISH_JUDGE",
 }
 
 
@@ -2549,7 +2550,7 @@ def exclude_pause_file(st):
     have = read(ex)
     add = [p for p in (".orch/PAUSE*", ".orch/SVAR*", ".orch/QUESTION*", ".orch/RUN.*", ".orch/settings*",
                        ".orch/TIPS*", ".orch/STOP*", ".orch/WISHES*", ".orch/*.tmp",
-                       ".orch/USER_NOTE*", ".orch/DELETE*") if p not in have]
+                       ".orch/USER_NOTE*", ".orch/DELETE*", ".orch/FINISH*") if p not in have]
     if add:
         with open(ex, "a", encoding="utf-8") as f:
             f.write("\n" + "\n".join(add) + "\n")
@@ -3325,7 +3326,8 @@ project (made with os.makedirs), never tempfile.mkdtemp/TemporaryDirectory or %T
 mkdtemp creates an owner-only ACL that the sandboxed worker cannot enter.
 Order tasks so each builds on committed results of the earlier ones.
 Ids look like "M3.T1". Write titles, rationale and prompts in Danish.
-Set goal_complete=true (and tasks=[]) only when the overall goal is achieved.
+Set goal_complete=true (and tasks=[]) only when the overall goal is achieved. Then `rationale` is shown to the
+user, who is not a programmer: why the goal is reached, and what only the user can still do (at most four sentences).
 "wishes": one entry per wish listed under "FEATURE WISHES FROM THE USER" (empty list if there is
 none): planned=true if this milestone has tasks for it, else false with the reason in Danish.
 later=true only with planned=false, for a wish that can be done but does not fit in this milestone."""
@@ -5718,6 +5720,7 @@ twice are moved to the cloud automatically, so do not mark tasks "cloud" just in
     plan = pcall(planner, "planlægning af næste milepæl", system, user, PLAN_SCHEMA, effort="high",
                  **({"think": PLANNER_EFFORT} if PLANNER_EFFORT in THINK_NAMES else {}))
     if plan["goal_complete"] and not any(x.get("status") == "waiting" for x in wishes_load()):
+        st.goal_reason = plan.get("rationale")     # for goal_reached()
         return None
     clouds = 0
     for t in plan["tasks"]:
@@ -5731,6 +5734,18 @@ twice are moved to the cloud automatically, so do not mark tasks "cloud" just in
     m = {"title": plan["title"], "rationale": plan["rationale"], "tasks": plan["tasks"], "status": "proposed"}
     wishes_proposed(m, plan.get("wishes"))
     return m
+
+
+def goal_reached(st, planner):
+    """The planner has nothing more to plan: keep its reason, so the page can show "færdigt" and not just "stoppet"."""
+    import finish_check
+    reason = " ".join(str(getattr(st, "goal_reason", "") or "").split())[:1500]
+    say("🏁 Planlæggeren vurderer, at målet er nået. Færdig." + (f" {reason}" if reason else ""))
+    notify("🏁 Planlæggeren vurderer, at målet er nået." + (f" {_short(reason, 300)}" if reason else ""), 3, "done")
+    try:
+        finish_check.mark(st.dir, st.data, reason, planner.name)
+    except OSError as e:
+        say(f"  kunne ikke gemme, at projektet er færdigt: {e}")
 
 
 def repair_warning(st, m):
@@ -6099,6 +6114,38 @@ def cmd_outside_review(st, planner_name):
     except Exception as e:
         if write(status="error", error=str(e)[:300]):
             say(f"⚠ {planner_name} kunne ikke lave reviewet før start: {str(e)[:160]}")
+
+
+def finish_judge(st, planner_name, system, user, schema):
+    """Hold the goal up against the project for the page's Færdig-tjek. Returns (the model's name, its answer), or raises
+    RuntimeError with the reason. Claude unless another is chosen, so the planner does not judge its own work. A project
+    that keeps everything on the machine is only judged by a local model."""
+    choice = os.environ.get("ORCH_FINISH_JUDGE", "").strip() or "claude:opus"
+    if choice == "off":
+        raise RuntimeError("AI-vurderingen er slået fra under ⚙")
+    who, _, model = choice.partition(":")
+    no_cloud = SETTINGS.get("cloud") == "off"
+    private = no_cloud and planner_name == "local" and SETTINGS.get("worker") != "claude"
+    if who != "local" and (private or (no_cloud and who != "claude")):
+        raise RuntimeError("Skyen er slået fra i projektet. Vælg en lokal model under ⚙ → Hvem laver færdig-tjekket")
+    r = make_reviewer(f"claude:{model or 'opus'}" if who == "claude" else choice)
+    if r is None:
+        raise RuntimeError(f"{PLANNER_NAMES.get(who, who)} kan ikke bruges, for API-nøglen mangler")
+    if isinstance(r, NvidiaReviewer):     # also Claude; asked directly, so the page gets the reason when it fails
+        answer = pcall(r, "færdig-tjek", system, user, schema)
+    else:
+        answer = r.review(st, "færdig-tjek", system, user, schema)
+        if answer is None:
+            raise RuntimeError(f"{r.model} svarede ikke" + (", for dagsbudgettet er brugt" if who == "deepseek" and over_budget() else ""))
+    return f"{PLANNER_NAMES.get(who, who) if who != 'local' else 'Lokal model'} ({r.model})", answer
+
+
+def cmd_finish_check(st, planner_name):
+    """The page's Færdig-tjek (finish_check.py). The page has written the order to FINISH_CHECK.json."""
+    import finish_check
+    global WISHES_FILE
+    WISHES_FILE = st.dir / "WISHES.json"      # project_context() reads it
+    finish_check.run(sys.modules[__name__], st, functools.partial(finish_judge, st, planner_name))
 
 
 def planner_advice(st, planner, task, reason, test_out):
@@ -6707,8 +6754,7 @@ def cmd_run(st, planner):
             check_reload(st)
             m = plan_milestone(st, planner)
             if m is None:
-                say("Planneren vurderer, at målet er nået. Færdig.")
-                notify("Planlæggeren vurderer, at målet er nået. Færdig.", 3, "done")
+                goal_reached(st, planner)
                 return
             st.data["milestones"].append(m)
             st.save()
@@ -6726,6 +6772,7 @@ def cmd_run(st, planner):
                 st.save()
                 m = plan_milestone(st, planner, feedback=a)
                 if m is None:
+                    goal_reached(st, planner)
                     return
                 st.data["milestones"].append(m)
                 st.save()
@@ -6864,6 +6911,7 @@ def main():
     tp.add_argument("--question-advice", action="store_true", help=argparse.SUPPRESS)   # used by the question sheet
     tp.add_argument("--outside-review", action="store_true", help=argparse.SUPPRESS)   # used by "Review og vis"
     tp.add_argument("--info-panel", action="store_true", help=argparse.SUPPRESS)   # used by the info panels
+    tp.add_argument("--finish-check", action="store_true", help=argparse.SUPPRESS)   # used by "Færdig-tjek"
     lv = sub.add_parser("live", help="følg modellens tekst, mens den skriver")
     lv.add_argument("project")
     wb = sub.add_parser("web", help="webside til telefonen (log, live, plan, svar, pause)")
@@ -6953,6 +7001,9 @@ def main():
             return
         if a.info_panel:
             cmd_info_panel(st, planner)
+            return
+        if a.finish_check:
+            cmd_finish_check(st, planner)
             return
         cmd_tip(st, planner, os.environ.get("ORCH_TIP_QUESTION", "").strip()[:1000])
         return

@@ -98,8 +98,8 @@ def detail(orch, number, m):
             "run": _seen(r) if r and r.get("title") == m.get("title") else None}
 
 
-def start(orch, number, everything=False):
-    """Start the test in the background. Returns (HTTP code, answer)."""
+def order(orch, number, everything=False):
+    """Write down which tests to run, for run(). Returns (200, the run) or (HTTP code, {"error"})."""
     import webview
     m = milestone(webview.read_plan(orch), number)
     ts = tasks_of(m) if m else []
@@ -116,14 +116,23 @@ def start(orch, number, everything=False):
                "started": time.time(), "changed": [],
                "items": [{"id": t.get("id"), "title": t.get("title", ""), "status": "waiting"} for t in (ts if everything else ts[-1:])]}
         write(orch, run)
-        try:
-            subprocess.Popen([webview._python_console(), str(Path(__file__).resolve().with_name("orchestrator.py")), "gate", str(orch.parent),
-                              str(number), "--id", run["id"]], cwd=str(orch.parent), env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-                             close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
-        except OSError as e:
-            write(orch, {**run, "status": "error", "error": str(e)[:300], "ended": time.time()})
-            return 500, {"error": f"Testen kunne ikke startes: {e}"}
+    return 200, run
+
+
+def start(orch, number, everything=False):
+    """Start the test in the background. Returns (HTTP code, answer)."""
+    import webview
+    code, run = order(orch, number, everything)
+    if code != 200:
+        return code, run
+    try:
+        subprocess.Popen([webview._python_console(), str(Path(__file__).resolve().with_name("orchestrator.py")), "gate", str(orch.parent),
+                          str(number), "--id", run["id"]], cwd=str(orch.parent), env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+                         close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+    except OSError as e:
+        write(orch, {**run, "status": "error", "error": str(e)[:300], "ended": time.time()})
+        return 500, {"error": f"Testen kunne ikke startes: {e}"}
     return 200, {"ok": True, "milestone_test": state(orch)}
 
 

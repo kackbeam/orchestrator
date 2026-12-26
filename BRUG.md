@@ -586,6 +586,11 @@ Milepæl, fejl, karakter til workeren og snydvagten kan hver få sin egen model:
 DeepSeek milepæl og fejl; snydvagten spørger så planlæggeren og derefter Claude. En lokal model har ingen reserve, for
 koden skal blive på pc'en, og som snydvagt giver den kun et råd. Fejl-review kan ikke være lokalt, fordi
 workerens model ligger på grafikkortet imens; `ORCH_FAIL_REVIEWER=off` slår det fra.
+Færdig-tjekket har `ORCH_FINISH_JUDGE` (⚙ → Hvem laver færdig-tjekket). Standard er `claude:opus`, og `off` giver kun testen og fakta.
+
+**Når projektet er færdigt:** Siden viser »🏁 færdigt« med planlæggerens begrundelse. Tryk Start eller **🏁 Færdig-tjek** i projektlisten for at få
+den afsluttende test kørt, se fakta og få en model til at holde målet op mod projektet. **📦 Arkivér** lægger projektet nederst i listen; filer og
+karakterer bevares, og **↩ Hent frem** tager det tilbage.
 
 ## Review af fejlede tests
 

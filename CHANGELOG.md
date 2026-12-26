@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **A finished project says "🏁 færdigt", and why.** When the planner finds that the goal is reached, the page shows that with its reason instead of
+  "stoppet". Start then asks what you want: check that it is finished, write a new wish, archive it, or let the planner plan anyway. A new wish or a changed
+  goal makes the project start as usual again.
+- **🏁 Færdig-tjek: is the project really finished?** It is in the project list and behind Start on a finished project, and runs only when you press it. It runs the
+  newest milestone's test now, and lists tasks that were given up, open wishes, important review findings and work that is not pushed. Then one model holds
+  the goal up against that and `HANDOVER.md`: met, missing, or something only you can do. **💡 Lav til ønske** makes a wish of what is missing. A failed test
+  or an open task always means "not finished", whatever the model says. It has not read the code, so its part is an estimate. Claude Opus does it unless you
+  choose another under ⚙ → **Hvem laver færdig-tjekket** (`ORCH_FINISH_JUDGE`).
+- **📦 Arkivér puts a project away without losing anything.** It leaves the project list and stands under **Arkiverede** at the bottom, where **↩ Hent frem**
+  brings it back. Its files are not touched, and its scores for the worker models still count. **🗑 Slet** now says that removing a project drops them.
 - **Favourite models.** Click the heart ♡ next to a model, and it stands at the top under **❤️ Favoritter** when you choose a planner, a worker, a cloud model
   or a reviewer. The model lists under ⚙ and the lists for a new reverse engineering project show the favourites first too. They are saved on the PC, so the
   phone and all projects have the same ones.
