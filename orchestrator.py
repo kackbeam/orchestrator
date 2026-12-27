@@ -152,9 +152,10 @@ MAX_ATTEMPTS = 2
 WORKER = "dsh"  # or "hermes" or "claude"; set from --worker
 # After this many failed attempts at one task, the next attempt runs on Claude Code (claude -p,
 # the user's subscription) instead of dsh. 0 = never.
-# Context window of the worker model in k tokens, when no model is chosen: dsh headless runs qwen4-35b-256k,
-# Hermes HERMES_MODEL. A chosen model has its own (worker_ctx_k). Override with ORCH_WORKER_CONTEXT_K.
-WORKER_CONTEXT_K = {"dsh": 256, "hermes": 64, "claude": 200}
+# Context window of the worker model in k tokens, when no model is chosen: dsh headless runs qwen4-35b-64k,
+# Hermes HERMES_MODEL. A chosen model has its own, and a cloud-only run the cloud's (worker_ctx_k). Override with
+# ORCH_WORKER_CONTEXT_K.
+WORKER_CONTEXT_K = {"dsh": 64, "hermes": 64, "claude": 200}
 # Always named to Hermes: its own default is whatever the user last chose there, and that can be a cloud model.
 HERMES_MODEL = "qwen4-35b-64k:latest"
 # Task size the planner aims for, per worker: (tool calls, files, timeout in minutes).
@@ -316,6 +317,8 @@ def worker_ctx_k():
         return dsh_model_context_k(worker_model_name())
     if WORKER == "dsh" and SETTINGS.get("dsh_model"):
         return dsh_model_context_k(SETTINGS["dsh_model"])
+    if WORKER == "dsh" and CLOUD_ONLY:
+        return CLOUD_CONTEXT // 1024
     return WORKER_CONTEXT_K.get(WORKER, 64)
 
 

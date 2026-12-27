@@ -79,10 +79,15 @@ class Hermes(unittest.TestCase):
         self.assertEqual(o.worker_ctx_k(), 32)
 
     def test_the_context_of_the_other_workers(self):
-        for worker, settings, k in (("dsh", {"dsh_model": "qwen4-35b-128k:latest"}, 128), ("dsh", {}, 256),
+        for worker, settings, k in (("dsh", {"dsh_model": "qwen4-35b-128k:latest"}, 128), ("dsh", {}, 64),
                                     ("claude", {"dsh_model": "qwen4-35b-128k:latest"}, 200)):
-            with mock.patch.object(o, "WORKER", worker), mock.patch.object(o, "SETTINGS", settings):
+            with mock.patch.object(o, "WORKER", worker), mock.patch.object(o, "SETTINGS", settings), \
+                    mock.patch.object(o, "CLOUD_ONLY", False):
                 self.assertEqual(o.worker_ctx_k(), k)
+
+    def test_a_cloud_only_run_without_a_chosen_model_has_the_clouds_context(self):
+        with mock.patch.object(o, "WORKER", "dsh"), mock.patch.object(o, "SETTINGS", {}), mock.patch.object(o, "CLOUD_ONLY", True):
+            self.assertEqual(o.worker_ctx_k(), o.CLOUD_CONTEXT // 1024)
 
     def test_the_page_names_the_same_default(self):
         src = Path(webview.__file__).read_text(encoding="utf-8")

@@ -1,9 +1,9 @@
 """Modeltest: giv en planlægger- eller worker-model faste testopgaver og giv den point.
 
-  python bench.py planner --kind local --model qwen4-35b-256k:latest [--cases quick|full]
+  python bench.py planner --kind local --model qwen4-35b-64k:latest [--cases quick|full]
   python bench.py planner --kind deepseek [--model deepseek-v4-flash]
   python bench.py planner --kind claude
-  python bench.py worker  --kind local --model qwen4-35b-256k:latest [--cases quick|full]
+  python bench.py worker  --kind local --model qwen4-35b-64k:latest [--cases quick|full]
   python bench.py worker  --kind cloud
   python bench.py worker  --kind nvidia --model nvidia/nemotron-3.5-super-vl-120b-a12b
 

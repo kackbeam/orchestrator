@@ -11,7 +11,7 @@ uddelegerer hver opgave til en dsh-worker med en frisk context.
    og et "færdig når".
 2. **Du godkender** milepælen eller skriver rettelser. Så planlægger den igen med
    din feedback.
-3. **Udførelse.** Hver opgave køres på `qwen4-35b-256k` (256k kontekst), enten med
+3. **Udførelse.** Hver opgave køres på den valgte model (uden valg `qwen4-35b-64k`, 64k kontekst), enten med
    `dsh --profile headless` (standard) eller med Hermes (`hermes -z`, vælg med
    `--worker hermes`). Hver opgave får en ny, tom context, så workeren ikke løber tør.
 4. **Test.** Scriptet kører selv opgavens test, ikke modellen. Består testen,
@@ -100,7 +100,7 @@ brugervariablen `OPENCODE_GO_API_KEY`, og vælg OpenCode Go under ⚙.
 | `ORCH_WORKER_TIMEOUT_MIN` | 150 (dsh, claude) / 90 (hermes) | Maks. minutter pr. worker-forsøg. En dsh-worker, der er ved at skrive, får en tredjedel mere (mindst 10 min) én gang |
 | `ORCH_SLOW_WAIT_S` | 60 | Venter en cloud-model så mange sekunder med sit første output fire kald i træk, flyttes opgaven til en anden model (gratis cloud, lokal Strata, til sidst DeepSeek), og forsøget tæller ikke med. `0` = aldrig |
 | `ORCH_CLAUDE_WORKER_MODEL` | `opus` | Model til `--worker claude`: `opus` eller `haiku` |
-| `ORCH_WORKER_CONTEXT_K` | den valgte models egen, ellers 256 (dsh) / 64 (hermes) / 200 (claude) | Workerens kontekst i k tokens, som prompterne oplyser |
+| `ORCH_WORKER_CONTEXT_K` | den valgte models egen, ellers 64 (dsh og hermes; 256 når kun skyen bruges) / 200 (claude) | Workerens kontekst i k tokens, som prompterne oplyser |
 | `ORCH_DSH_MODEL_TIMEOUT_MIN` | 60 | Maks. minutter pr. modelkald fra dsh til Ollama (via live-proxyen) |
 | `ORCH_BRIDGE_MAX_RUNS` | 20 | Maks. testkørsler uden sandkasse pr. worker-forsøg |
 | `ORCH_BRIDGE_WAIT_S` | 540 | Sekunder hjælperen venter på en testkørsel |
@@ -115,9 +115,9 @@ brugervariablen `OPENCODE_GO_API_KEY`, og vælg OpenCode Go under ⚙.
 ## Bemærk
 
 - Workerne bruger headless-profilen (`~\.dsh\profiles\headless\cordis.patch.yml`),
-  som nu har dine Ollama-modeller med `qwen4-35b-256k` som standard (skiftet fra 64k
-  12-12-2026, fordi lange opgaver løb tør for kontekst). Backup:
-  `cordis.patch.yml.before-orchestrator.bak`.
+  som nu har dine Ollama-modeller med `qwen4-35b-64k` som standard (skiftet fra 256k
+  27-12-2026: hver lokal model findes nu kun i én størrelse). Til lange opgaver vælges Qwen4 i Strata med 128k.
+  Backup: `cordis.patch.yml.bak-before-sizes`.
 - Kompaktering for Qwen4 har `maxTokens: 16384`: med 4096 brugte modellens tænkning
   hele budgettet, og kompakteringen fejlede med "no text summary content".
 - Har du rettet i `orchestrator.py`, skal en kørende orchestrator genstartes: Python

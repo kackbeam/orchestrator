@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Local tasks are planned for 64k when no worker model is chosen.** `qwen4-35b-64k` is now the default local model, and the planner is told its real size
+  instead of 256k, so tasks do not become too big for it. A project that only uses the cloud still plans for 256k. The local speed test uses the same model.
 - **🎓 Worker-regler has its own page.** It is under **Mere**, on the phone and on the computer, and the rules are gone from the Orchestrator tab. New
   suggestions stand at the top and say that the rule is added and that nothing is replaced. Below are the learned rules per model (the model in use is folded
   out, and each shows how many of its 8 places are taken), your own rules and the fixed rules. Press a rule to see why it is there, whether it helps, and
