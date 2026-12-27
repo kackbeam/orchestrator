@@ -332,9 +332,10 @@ På telefonen har siden sit eget dashboard: fanerne ligger i bunden (Hjem, Plan,
   står, når musen er over. Når testen er
   slut, står ✔ Test bestod eller ✘ Test fejlede samme sted i 15 sekunder. Øverst ved siden af
   projektnavnet viser to små mærker planlæggeren og den worker, der kører den aktuelle opgave,
-  fx 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B. På telefonen står mærkerne under **Mere**. Tryk
+  fx 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B; er projektet stoppet, viser de de gemte valg
+  til næste start. På telefonen står mærkerne under **Mere**. Tryk
   på et mærke for at skifte planlægger eller worker; valget gemmes med det samme og bruges fra
-  næste opgave. Et ♥ ud for en model gør den til favorit: favoritter står først i alle lister,
+  næste opgave, eller ved næste start når projektet er stoppet. Et ♥ ud for en model gør den til favorit: favoritter står først i alle lister,
   hvor der vælges en model (planlægger, worker, sky, reviewere, listerne under ⚙ og et nyt
   analyseprojekt); de gemmes på pc'en og er fælles for alle projekter. Listen viser hver models
   kontekstvindue og fart fra den seneste hastighedstest, for hver model et 💭-mærke med de
