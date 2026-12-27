@@ -6,6 +6,9 @@
   worker model could only be found at the top of ⚙. They show what the next start uses. On the phone they are under **Mere**, as before.
 - **Who reviews the work stands in the top bar on every tab** of the computer page, next to **Kun sky**: the five reviewers with their models. Click one to
   choose another model. The card on Hjem is gone. In a narrow window they get a line of their own.
+- **The model test can run both sets of worker tasks in one go.** **Fuld test, begge sæt** runs the easy tasks W1–W3 and then the hard W4–W6; it can be chosen
+  in the queue too, and so can the easy ones alone. The easy tasks could not be started from the page any more, only their old results could be seen. The sets
+  keep a results table each. A model that already waits in the queue gets both sets in the place it has.
 
 ## What's new in 1.10
 

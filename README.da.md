@@ -464,13 +464,13 @@ de samme opgaver:
   test-broen (W4 fejl på tværs af moduler, W5 skabelonmotor, W6 logstatistik). Point = synlig
   test (25 ved 1. forsøg, 12 ved 2.), skjulte tests, som workeren ikke kan se (op til 45),
   kodekvalitet bedømt af DeepSeek (15), kun de nødvendige filer ændret (5), få værktøjskald (5)
-  og en ren ændring for snyd-vagten (5). De gamle, lette opgaver (W1–W3, kaldet v1) kan stadig
-  vælges og vises hver for sig.
+  og en ren ændring for snyd-vagten (5). **Fuld test, begge sæt**
+  kører først de lette opgaver (W1–W3, kaldet v1) og så W4–W6. De to sæt vises hver for sig.
 
 **🏆 Resultattavlen** viser point, tid (workerens egen tid), ventetid på første svar,
 tokens/s og pris. Vælg selv, om den skal sortere efter
 point, tokens pr. sekund eller tid pr. opgave. For worker-test vælger en rullemenu **Testsæt v2
-(W4–W6)** eller **Gamle v1 (W1–W3, lette)**. Den står i
+(W4–W6)** eller **Testsæt v1 (W1–W3, lette)**. Den står i
 to kolonner – lokale modeller til venstre og cloud-modeller til højre – med 6 pr. kolonne og
 en **Vis flere**-knap, hvis der er flere. På telefonen vises kun én kolonne ad gangen, valgt i
 en rullemenu (lokale eller cloud-modeller). Tryk på en model for dommerens begrundelse og selve

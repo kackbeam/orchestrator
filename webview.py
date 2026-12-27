@@ -1834,10 +1834,15 @@ def bench_detail(eid):
     return None
 
 
+def bench_cases_of(typ, cases):
+    """Which tasks a test runs (bench_cases.pick). Only the worker has two sets."""
+    return cases if cases == "full" or typ == "worker" and cases in ("easy", "both") else "full" if cases in ("easy", "both") else "quick"
+
+
 def bench_start(body):
     """Start bench.py in the background. Returns (http code, message)."""
     typ, kind = str(body.get("type") or ""), str(body.get("kind") or "")
-    model, cases = str(body.get("model") or "")[:120], "full" if body.get("cases") == "full" else "quick"
+    model, cases = str(body.get("model") or "")[:120], bench_cases_of(typ, body.get("cases"))
     if typ not in ("planner", "worker") or kind not in (("local", "deepseek", "claude", *FREE_PROVIDERS) if typ == "planner" else ("local", "cloud", *FREE_PROVIDERS)):
         return 400, "ukendt testtype"
     if kind == "local" and strata_server.is_strata(model):
@@ -1951,7 +1956,7 @@ def queue_write(q):
 def queue_add(body):
     """Put models in the test queue. Each item is one model; they are tested one after another."""
     typ = str(body.get("type") or "")
-    cases = "full" if body.get("cases") == "full" else "quick"
+    cases = bench_cases_of(typ, body.get("cases"))
     try:
         cap = min(max(int(body.get("cap") or 300), 60), 1800)
     except (TypeError, ValueError):
@@ -1966,7 +1971,13 @@ def queue_add(body):
                 continue
             item = {"type": typ, "kind": str(it.get("kind") or "")[:20],
                     "model": str(it.get("model") or "")[:120], "cases": cases}
-            if item not in q["items"]:   # the same model is not queued twice
+            same = [x for x in q["items"] if {**x, "cases": cases} == item]
+            if any(x["cases"] in (cases, "both") for x in same):
+                continue                 # the same tasks are not queued twice
+            if cases == "both" and same:   # it covers what the model already waits for, and keeps its place
+                same[0]["cases"] = "both"
+                q["items"] = [x for x in q["items"] if not any(x is y for y in same[1:])]
+            else:
                 q["items"].append(item)
         q["cap"] = cap
         queue_write(q)
@@ -9611,6 +9622,8 @@ let benchData = null, benchType = localStorage.orchBenchType || "planner", bench
 let bsuite = localStorage.orchBenchSuite || "v2";
 const BCASES = {planner: ["P1", "P2", "P3"], get worker(){ return bsuite === "v1" ? ["W1", "W2", "W3"] : ["W4", "W5", "W6"]; }};
 const suiteOf = e => e.suite || "v1";
+const BKINDS = {quick: "hurtig", full: "fuld", easy: "fuld, lette opgaver", both: "fuld, begge sæt"};   // a test's cases -> its name
+let bqCases = "quick";   // chosen for the queue; kept here, for the page is redrawn all the time while a test runs
 let speedData = null, speedSel = null, speedOpen = false;
 async function loadSpeed(){
   try { const r = await fetch("/api/speed", {cache: "no-store"}); if (r.ok) { speedData = await r.json(); renderSpeed(); } } catch (e) {}
@@ -9840,12 +9853,12 @@ function benchQueueHtml(opts, run){
   const q = (benchData && benchData.queue) || {items: [], cap: 300};
   const items = q.items || [], mins = Math.round((q.cap || 300) / 60);
   const name = it => { const o = opts.find(x => x[0] === it.kind + ":" + (it.model || "")); return o ? o[1] : (it.kind + " " + it.model); };
-  const list = items.length ? items.map(it => `<li>${esc(name(it))} <small>(${it.cases === "full" ? "fuld" : "hurtig"})</small></li>`).join("") : "<li><small>ingen i køen</small></li>";
+  const list = items.length ? items.map(it => `<li>${esc(name(it))} <small>(${BKINDS[it.cases] || "hurtig"})</small></li>`).join("") : "<li><small>ingen i køen</small></li>";
   const state = items.length ? (run ? "kører nu · " + items.length + " venter" : items.length + " venter") : "tom";
   return `<details class="bq"><summary>☑ Sæt flere i kø (${esc(state)})</summary>` +
     `<div class="bhint">Sæt flueben ved modellerne og tryk på knappen. De testes efter hinanden. En model, der går over grænsen, stoppes, og næste starter.</div>` +
     `<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:13px;margin:6px 0">${opts.map(o => `<label><input type="checkbox" class="bqc" value="${esc(o[0])}"> ${esc(o[1])}</label>`).join("")}</div>` +
-    `<div class="brow"><select id="bqcases"><option value="quick">Hurtig test</option><option value="full">Fuld test</option></select>` +
+    `<div class="brow"><select id="bqcases">${(benchType === "worker" ? [["quick", "Hurtig test"], ["full", "Fuld test (W4–W6)"], ["easy", "Fuld test, lette (W1–W3)"], ["both", "Fuld test, begge sæt (W1–W6)"]] : [["quick", "Hurtig test"], ["full", "Fuld test"]]).map(([k, t]) => `<option value="${k}"${k === bqCases ? " selected" : ""}>${t}</option>`).join("")}</select>` +
     `<input id="bqcap" type="number" min="1" max="30" value="${mins}" style="width:4.5em"> min pr. opgave` +
     `<button type="button" data-bqadd>➕ Sæt valgte i kø</button></div>` +
     `<ul style="font-size:13px">${list}</ul>` +
@@ -9927,8 +9940,8 @@ function renderBench(){
     `<div class="bseg"><button type="button" data-bt="planner" class="${benchType === "planner" ? "on" : ""}">🧠 Planlægger</button>` +
     `<button type="button" data-bt="worker" class="${benchType === "worker" ? "on" : ""}">🛠 Worker</button></div>` +
     `<div class="brow"><select id="bsel">${opts.map(o => `<option value="${esc(o[0])}"${o[0] === cur ? " selected" : ""}>${esc(o[1])}</option>`).join("")}</select>` +
-    `<button type="button" data-bc="quick"${run ? " disabled" : ""}>🧪 Hurtig test</button><button type="button" class="full" data-bc="full"${run ? " disabled" : ""}>🧪 Fuld test</button></div>` +
-    `<div class="bhint">${esc(hint)} ${benchType === "planner" ? "Hurtig = den lette opgave" : "Hurtig = den første opgave (W4)"}, fuld = alle tre.</div>`;
+    `<button type="button" data-bc="quick"${run ? " disabled" : ""}>🧪 Hurtig test</button><button type="button" class="full" data-bc="full"${run ? " disabled" : ""}>🧪 Fuld test</button>${benchType === "worker" ? `<button type="button" class="full" data-bc="both"${run ? " disabled" : ""}>🧪 Fuld test, begge sæt</button>` : ""}</div>` +
+    `<div class="bhint">${esc(hint)} ${benchType === "planner" ? "Hurtig = den lette opgave, fuld = alle tre." : "Hurtig = den første opgave (W4), fuld = W4–W6, begge sæt = først de lette W1–W3 (romertal, kassebog og rammeparser) og så W4–W6. De to sæt har hver sin resultattavle, for deres point kan ikke sammenlignes."}</div>`;
   h += benchQueueHtml(opts, run);
   if (run || (st.phase && st.ended && Date.now() / 1000 - st.ended < 600)) {
     const n = st.n || 0, i = st.i || 0, bars = [];
@@ -9966,7 +9979,7 @@ function renderBench(){
       const key = benchType + ":" + m.id, top = m === ag[0];
       return `<details class="bent${top ? " r1" : ""}" data-bk="${esc(key)}"${benchOpen[key] ? " open" : ""}><summary><span class="rk">${top ? "🏆" : ix + 1}</span>` +
         `<span class="nm"><b>${esc(m.name)}</b>${m.prov ? ` <small class="bpv" title="Udbyderen, som modellen blev testet hos">${esc(m.prov)}</small>` : ""}<span class="ch">${ch.join("")}</span></span>` +
-        `<button type="button" class="bre${rs ? " busy" : ""}" data-rs="${esc(rs)}" data-bre="${encodeURIComponent(JSON.stringify({kind: m.all[0].kind || "", model: m.all[0].model || "", cases: "full"}))}" title="${rs ? esc(rs) : "Test igen (fuld test, sættes i køen)"}">` +
+        `<button type="button" class="bre${rs ? " busy" : ""}" data-rs="${esc(rs)}" data-bre="${encodeURIComponent(JSON.stringify({kind: m.all[0].kind || "", model: m.all[0].model || "", cases: benchType === "worker" && bsuite === "v1" ? "easy" : "full"}))}" title="${rs ? esc(rs) : "Test igen (fuld test af det viste testsæt, sættes i køen)"}">` +
         `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-14.3 4.9"/><path d="M4 12a8 8 0 0 1 14.3-4.9"/><path d="M18.5 3v4.2h-4.2"/><path d="M5.5 21v-4.2h4.2"/></svg></button>` +
         `<span class="sc ${scCls(m.avg)}">${Math.round(m.avg)}<small>${m.n}/3 opgaver</small></span></summary>` +
         `<div class="bd">${BCASES[benchType].flatMap(c => [m.last[c], m.stop[c]]).filter(Boolean).map(benchCase).join("")}</div></details>`;
@@ -9978,9 +9991,9 @@ function renderBench(){
       (list.length > BTOP ? `<button type="button" class="bmore" data-bmore="${key}">${bvisMore[key] ? "Vis færre" : "Vis flere (" + (list.length - BTOP) + ")"}</button>` : "") + `</div>`;
   };
   h += `<div class="bboard"><h4>🏆 Resultattavle · ${benchType === "planner" ? "planlæggere" : "workere"}</h4>` +
-    (ag.length ? `<div class="bsort">Sortér efter <select id="bsortsel"><option value="score"${bsort === "score" ? " selected" : ""}>Score</option><option value="tps"${bsort === "tps" ? " selected" : ""}>Tokens pr. sekund</option><option value="secs"${bsort === "secs" ? " selected" : ""}>Tid pr. opgave</option></select> ${benchType === "worker" ? `<select id="bsuitesel" title="Testsæt: v2 er de nye, sværere opgaver. v1 er de gamle, lette opgaver, hvor de fleste fik 100."><option value="v2"${bsuite === "v2" ? " selected" : ""}>Testsæt v2 (W4–W6)</option><option value="v1"${bsuite === "v1" ? " selected" : ""}>Gamle v1 (W1–W3, lette)</option></select> ` : ""}<select id="bviewsel" class="bviewsel"><option value="loc"${bview === "loc" ? " selected" : ""}>Lokale modeller</option><option value="cloud"${bview === "cloud" ? " selected" : ""}>Cloud-modeller</option></select></div><div class="bcols" data-view="${bview}">${col("🖥 Lokale modeller", ag.filter(isLoc), "loc")}${col("☁ Cloud-modeller", ag.filter(m => !isLoc(m)), "cloud")}</div>`
-               : (benchType === "worker" ? `<div class="bsort"><select id="bsuitesel"><option value="v2"${bsuite === "v2" ? " selected" : ""}>Testsæt v2 (W4–W6)</option><option value="v1"${bsuite === "v1" ? " selected" : ""}>Gamle v1 (W1–W3, lette)</option></select></div>` : "") +
-                 `<div class="sub">Ingen resultater endnu${benchType === "worker" && bsuite === "v2" ? " med de nye, sværere opgaver (v2). De gamle resultater kan ses under \"Gamle v1\"" : ""}. Vælg en model og tryk på en testknap.</div>`) + `</div>`;
+    (ag.length ? `<div class="bsort">Sortér efter <select id="bsortsel"><option value="score"${bsort === "score" ? " selected" : ""}>Score</option><option value="tps"${bsort === "tps" ? " selected" : ""}>Tokens pr. sekund</option><option value="secs"${bsort === "secs" ? " selected" : ""}>Tid pr. opgave</option></select> ${benchType === "worker" ? `<select id="bsuitesel" title="Testsæt: v2 er de svære opgaver. v1 er de lette, hvor de fleste får 100."><option value="v2"${bsuite === "v2" ? " selected" : ""}>Testsæt v2 (W4–W6)</option><option value="v1"${bsuite === "v1" ? " selected" : ""}>Testsæt v1 (W1–W3, lette)</option></select> ` : ""}<select id="bviewsel" class="bviewsel"><option value="loc"${bview === "loc" ? " selected" : ""}>Lokale modeller</option><option value="cloud"${bview === "cloud" ? " selected" : ""}>Cloud-modeller</option></select></div><div class="bcols" data-view="${bview}">${col("🖥 Lokale modeller", ag.filter(isLoc), "loc")}${col("☁ Cloud-modeller", ag.filter(m => !isLoc(m)), "cloud")}</div>`
+               : (benchType === "worker" ? `<div class="bsort"><select id="bsuitesel"><option value="v2"${bsuite === "v2" ? " selected" : ""}>Testsæt v2 (W4–W6)</option><option value="v1"${bsuite === "v1" ? " selected" : ""}>Testsæt v1 (W1–W3, lette)</option></select></div>` : "") +
+                 `<div class="sub">Ingen resultater endnu${benchType === "worker" && bsuite === "v2" ? " med de nye, sværere opgaver (v2). De lette opgaver står under \"Testsæt v1\"" : ""}. Vælg en model og tryk på en testknap.</div>`) + `</div>`;
   h += benchCompareHtml();
   if (benchHold) { benchHeld = true; return; }   // the user is scrolling the log: redraw when they let go
   if (h === benchLastH) return;                  // nothing changed: keep the page as it is
@@ -10013,13 +10026,14 @@ function renderBench(){
     const it = JSON.parse(decodeURIComponent(b.dataset.bre)), cap = Number(($("#bqcap") || {}).value || 15) * 60;
     b.classList.add("spin");
     try { const r = await post("/api/bench-queue-add", {type: benchType, cases: it.cases, cap, items: [{kind: it.kind, model: it.model}]});
-      toast(`↻ Sat i køen (${it.cases === "full" ? "fuld" : "hurtig"} test)` + (benchType === "worker" && bsuite === "v1" ? ". Resultatet kommer under Testsæt v2 (W4–W6)" : "")); }
+      toast(`↻ Sat i køen (${BKINDS[it.cases]})`); }
     catch (err) { toast("Fejl: " + err.message); }
     b.classList.remove("spin");
     setTimeout(loadBench, 600);
   });
   e.querySelectorAll(".bqc").forEach(c => { c.checked = bqSel.has(c.value); c.onchange = () => { c.checked ? bqSel.add(c.value) : bqSel.delete(c.value); }; });
   e.querySelectorAll("details.bq").forEach(d => { d.open = !!benchOpen.bq; d.ontoggle = () => { benchOpen.bq = d.open; }; });
+  $("#bqcases").onchange = ev => { bqCases = ev.target.value; };
   e.querySelectorAll("[data-bqadd]").forEach(b => b.onclick = async () => {
     const items = [...bqSel].map(v => ({kind: v.split(":")[0], model: v.split(":").slice(1).join(":")}));
     if (!items.length) { toast("Sæt flueben ved mindst én model"); return; }

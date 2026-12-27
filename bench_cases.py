@@ -377,3 +377,11 @@ Krav:
 
 # Worker-opgaverne, der testes med nu: version 2 (W4-W6, sværere), se bench_cases_v2.py.
 from bench_cases_v2 import CASES as WORKER_CASES, SUITE as WORKER_SUITE   # noqa: E402
+
+
+def pick(typ, cases):
+    """The tasks of a test. quick: the first one, full: the planner's or the worker's hard set (v2), easy: the worker's easy
+    set (v1), both: both sets, the easy one first, so its results are saved if a hard task goes over the time limit."""
+    if typ == "planner":
+        return PLANNER_CASES[:1] if cases == "quick" else PLANNER_CASES
+    return {"quick": WORKER_CASES[:1], "easy": WORKER_CASES_V1, "both": WORKER_CASES_V1 + WORKER_CASES}.get(cases, WORKER_CASES)

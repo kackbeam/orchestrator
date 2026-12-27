@@ -4,9 +4,13 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import bench
+import bench_cases
+import orchestrator
 import webview
 
 
@@ -48,6 +52,60 @@ class QueueClockTest(unittest.TestCase):
     def test_bench_writes_the_phase_the_page_looks_for(self):
         src = Path(webview.__file__).with_name("bench.py").read_text(encoding="utf-8")
         self.assertIn('phase=f"venter på at {name} holder pause', src)
+
+
+class BothSetsTest(unittest.TestCase):
+    """A worker can be tested on the easy and the hard set in one go."""
+
+    def ids(self, typ, cases):
+        return [c["id"] for c in bench_cases.pick(typ, cases)]
+
+    def test_which_tasks_run(self):
+        self.assertEqual([self.ids("worker", c) for c in ("quick", "full", "easy", "both")],
+                         [["W4"], ["W4", "W5", "W6"], ["W1", "W2", "W3"], ["W1", "W2", "W3", "W4", "W5", "W6"]])
+        self.assertEqual([self.ids("planner", c) for c in ("quick", "full")], [["P1"], ["P1", "P2", "P3"]])
+
+    def test_the_planner_has_one_set(self):
+        self.assertEqual([webview.bench_cases_of("planner", c) for c in ("quick", "full", "easy", "both", None)], ["quick", "full", "full", "full", "quick"])
+        self.assertEqual([webview.bench_cases_of("worker", c) for c in ("quick", "full", "easy", "both", "x")], ["quick", "full", "easy", "both", "quick"])
+
+    def queue(self, *adds):
+        with tempfile.TemporaryDirectory() as d, mock.patch.multiple(webview, BENCH_DIR=Path(d), BENCH_QUEUE=Path(d) / "queue.json"):
+            for model, cases in adds:
+                self.assertEqual(webview.queue_add({"type": "worker", "cases": cases, "items": [{"kind": "local", "model": model}]})[0], 200)
+            return [(x["model"], x["cases"]) for x in webview.queue_read()["items"]]
+
+    def test_both_takes_over_the_place_of_the_same_model(self):
+        self.assertEqual(self.queue(("a", "full"), ("b", "full"), ("a", "easy"), ("a", "both")), [("a", "both"), ("b", "full")])
+
+    def test_nothing_is_tested_twice(self):
+        self.assertEqual(self.queue(("a", "both"), ("a", "full"), ("a", "easy"), ("a", "both")), [("a", "both")])
+        self.assertEqual(self.queue(("a", "full"), ("a", "easy"), ("a", "full")), [("a", "full"), ("a", "easy")])
+
+    def test_an_easy_task_is_run_and_gets_its_own_points(self):
+        """The whole way through bench.py with a worker that writes the right answer: no model is asked."""
+        answer = ("import sys\nT = [(1000, 'M'), (900, 'CM'), (500, 'D'), (400, 'CD'), (100, 'C'), (90, 'XC'), (50, 'L'), (40, 'XL'), (10, 'X'),"
+                  " (9, 'IX'), (5, 'V'), (4, 'IV'), (1, 'I')]\n"
+                  "def to_roman(n):\n    if type(n) is not int or not 0 < n < 4000:\n        raise ValueError(n)\n    s = ''\n"
+                  "    for v, r in T:\n        s += r * (n // v)\n        n %= v\n    return s\n"
+                  "ALL = {to_roman(i): i for i in range(1, 4000)}\n"
+                  "def from_roman(s):\n    if not isinstance(s, str) or s.upper() not in ALL:\n        raise ValueError(s)\n    return ALL[s.upper()]\n"
+                  "if __name__ == '__main__':\n    try:\n        a = sys.argv[1]\n        print(to_roman(int(a)) if a.isdigit() else from_roman(a))\n"
+                  "    except (ValueError, IndexError):\n        print('ugyldigt', file=sys.stderr)\n        sys.exit(1)\n")
+
+        def worker(st, task, note):
+            for folder in (st.logs, Path(st.proj) / "tools"):
+                folder.mkdir(parents=True, exist_ok=True)
+            (Path(st.proj) / "tools" / "roman.py").write_text(answer, encoding="utf-8")
+            return "RESULT: ok"
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d, mock.patch.multiple(
+                bench, BENCH=Path(d), RESULTS=Path(d) / "results.jsonl", STATUS=Path(d) / "status.json", o=orchestrator, create=True,
+                wait_for_gpu=lambda: None, say=lambda *a: None), \
+                mock.patch.multiple(orchestrator, run_worker=worker, start_live=lambda st: None, LIVE=None, CURRENT_TASK=None, say=lambda *a, **k: None):
+            bench.run_worker_bench(SimpleNamespace(kind="local", model="m"), bench_cases.pick("worker", "both")[:1], "r")
+            got = json.loads((Path(d) / "results.jsonl").read_text(encoding="utf-8"))
+        self.assertEqual((got["case"], got["score"], got["passed"]), ("W1", 100, 1), got)
+        self.assertNotIn("suite", got)          # so the page puts it in the easy table
 
 
 if __name__ == "__main__":

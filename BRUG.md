@@ -434,7 +434,9 @@ modeller får præcis de samme opgaver, så pointene kan sammenlignes.
 
 1. Vælg **🧠 Planlægger** eller **🛠 Worker**.
 2. Vælg modellen i listen: DeepSeek, Claude (kun planlægger) eller en af dine lokale modeller.
-3. Tryk **🧪 Hurtig test** (den lette opgave) eller **🧪 Fuld test** (let, mellem og svær).
+3. Tryk **🧪 Hurtig test** (den lette opgave) eller **🧪 Fuld test** (alle tre).
+   For en worker kan du også trykke **🧪 Fuld test, begge sæt**: først de lette opgaver W1-W3 og så de svære W4-W6.
+   I køen kan du vælge det samme, eller kun de lette.
 4. Følg med i fremdriften. **⛔ Stop testen** (tryk to gange) afbryder den.
 5. Se **🏆 Resultattavlen**. Tryk på en model for at se point pr. opgave, dommerens begrundelse
    og selve planen eller workerens resultat. **🗑** ved et resultat sletter det (tryk to gange).
@@ -463,8 +465,9 @@ Point (0-100):
 - **Kodekvalitet:** DeepSeek giver 1-10 for læsbarhed, robusthed og enkelhed: op til 15.
 - **Kun de nødvendige filer ændret:** 5. **Få værktøjskald:** 5. **Ren for snyd-vagten:** 5.
 
-De gamle, lette opgaver (v1: romertal, kassebog og rammeparser) gav de fleste modeller 100.
-Deres resultater kan stadig ses under "Gamle v1" på resultattavlen.
+De lette opgaver (testsæt v1, W1-W3: romertal, kassebog og rammeparser) giver de fleste modeller 100. De har deres egen
+pointskala og resultattavle: vælg **Testsæt v1** på resultattavlen. Går en model over tidsgrænsen i køen, stoppes resten af dens test.
+Derfor kører de lette først, når du vælger begge sæt.
 
 **Godt at vide:**
 - **Tid:** DeepSeek tager 1-3 min pr. planlægger-opgave og 2-10 min pr. worker-opgave.

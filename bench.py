@@ -3,7 +3,7 @@
   python bench.py planner --kind local --model qwen4-35b-64k:latest [--cases quick|full]
   python bench.py planner --kind deepseek [--model deepseek-v4-flash]
   python bench.py planner --kind claude
-  python bench.py worker  --kind local --model qwen4-35b-64k:latest [--cases quick|full]
+  python bench.py worker  --kind local --model qwen4-35b-64k:latest [--cases quick|full|easy|both]
   python bench.py worker  --kind cloud
   python bench.py worker  --kind nvidia --model nvidia/nemotron-3.5-super-vl-120b-a12b
 
@@ -15,7 +15,7 @@ Worker: dsh-workeren løser en kodeopgave (bench_cases.WORKER_CASES = version 2,
 midlertidigt git-projekt, i sandkassen og med test-broen, som i et rigtigt projekt. Point (v2):
 synlig test bestået (25 ved 1. forsøg, 12 ved 2.), skjult test (op til 45), kodekvalitet bedømt af
 DeepSeek (op til 15), kun de nødvendige filer ændret (5), få værktøjskald (5) og ren for vagten (5).
-Version 1 (W1-W3, lette; 50/30 + 40 + 10) findes stadig som bench_cases.WORKER_CASES_V1.
+Version 1 (W1-W3, lette; 50/30 + 40 + 10) køres med --cases easy, og begge sæt efter hinanden med --cases both.
 
 Resultater: bench/results.jsonl. Status mens den kører: bench/status.json. Logs: bench/runs/.
 """
@@ -537,7 +537,7 @@ def main():
     ap.add_argument("type", choices=["planner", "worker"])
     ap.add_argument("--kind", required=True, choices=["local", "deepseek", "claude", "cloud", *FREE_PROVIDERS])
     ap.add_argument("--model", default="")
-    ap.add_argument("--cases", default="quick", choices=["quick", "full"])
+    ap.add_argument("--cases", default="quick", choices=["quick", "full", "easy", "both"])
     args = ap.parse_args()
     if args.type == "worker" and args.kind not in ("local", "cloud", *FREE_PROVIDERS):
         raise SystemExit("worker-test: --kind local, cloud, nvidia, gemini eller opencode")
@@ -619,8 +619,7 @@ def main():
             args.model += ":latest"
         if args.model not in names:
             raise SystemExit(f"Ollama kender ikke modellen {args.model}")
-    pool = bc.PLANNER_CASES if args.type == "planner" else bc.WORKER_CASES
-    cases = pool[:1] if args.cases == "quick" else pool
+    cases = bc.pick(args.type, args.cases)
     label = {"local": args.model, "deepseek": args.model or "DeepSeek", "claude": "Claude" + (f" {args.model}" if args.model else ""),
              "cloud": "DeepSeek (sky)", **dict.fromkeys(FREE_PROVIDERS, args.model)}[args.kind]
     write_status(running=True, pending=None, type=args.type, kind=args.kind, model=label, cases=args.cases, run=run_id,

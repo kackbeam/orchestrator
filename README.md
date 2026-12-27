@@ -470,13 +470,13 @@ gets exactly the same tasks:
   the test bridge (W4 bugs across modules, W5 template engine, W6 log statistics). Score =
   visible test (25 on the 1st attempt, 12 on the 2nd), hidden tests the worker can't see (up
   to 45), code quality judged by DeepSeek (15), only the necessary files changed (5), few
-  tool calls (5) and a clean change for the cheat guard (5). The old, easy tasks (W1–W3,
-  called v1) can still be chosen and show separately.
+  tool calls (5) and a clean change for the cheat guard (5). **Fuld test, begge
+  sæt** (both sets) runs the easy tasks (W1–W3, called v1) first and then W4–W6. The two sets show separately.
 
 The **🏆 leaderboard** shows score, time (the worker's own time), wait for the first answer,
 tokens/s and cost, and you can sort it by score,
 tokens per second or time per task. For the worker test a dropdown picks the task set,
-**Testsæt v2 (W4–W6)** or **Gamle v1 (W1–W3, lette)**. It has two
+**Testsæt v2 (W4–W6)** or **Testsæt v1 (W1–W3, lette)**. It has two
 columns – local models on the left and cloud models on the right – with 6 per column and a
 **Vis flere** (show more) button if there are more. On the phone only one column shows at a
 time, picked in a dropdown (local or cloud models). Tap a model for the judge's reasoning and
