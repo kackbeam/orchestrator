@@ -237,6 +237,8 @@ and 96 points in Ollama), but did not finish the hard W5 within the test's 30 mi
 strata install --family inkling-2-mini --model SQ-15 --context 131072 --vision none --port 8090 --yes --no-start
 ```
 
+It is then in the list of local models on ⚙ (as worker and planner) and in the model test as planner and worker.
+
 **Strata Agents A1 35B · 128k** is no faster than in Ollama. It solved W4 in 8 minutes with 91 points (6 minutes and 86 points in Ollama), and
 did not finish W5 either. Fetch the file (21.2 GB). The first start also fetches an engine (548 MB), and no other Strata model may be running then:
 
@@ -246,6 +248,8 @@ mkdir $m
 curl.exe -L -o "$m\Agents-A1-Q4_K_M.gguf" https://huggingface.co/InternScience/Agents-A1-Q4_K_M-GGUF/resolve/main/Agents-A1-Q4_K_M.gguf
 strata install --family qwen36 --model UD-Q4_K_XL --gguf-dir "$m\Agents-A1-Q4_K_M.gguf" --custom-label "Agents A1" --context 131072 --vision none --port 8090 --yes --no-start
 ```
+
+It is then in the list of local models on ⚙ (as worker and planner) and in the model test as planner and worker.
 
 For a worker, Qwen4 35B is still the best choice of the four: it is the fastest that solves all three tasks.
 
