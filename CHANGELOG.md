@@ -1,11 +1,7 @@
 # Changelog
 
-## Unreleased
+## What's new in 1.10
 
-- **Hermes is gone as a worker.** The worker is now `dsh` (a local or cloud model) or Claude Code. `--worker hermes`, the Hermes choices under ⚙ and
-  `ORCH_HERMES_MODEL` and `ORCH_HERMES_PROVIDER` no longer exist. A project that had Hermes chosen goes on with dsh by itself.
-- **Local tasks are planned for 64k when no worker model is chosen.** `qwen4-35b-64k` is now the default local model, and the planner is told its real size
-  instead of 256k, so tasks do not become too big for it. A project that only uses the cloud still plans for 256k. The local speed test uses the same model.
 - **🎓 Worker-regler has its own page.** It is under **Mere**, on the phone and on the computer, and the rules are gone from the Orchestrator tab. New
   suggestions stand at the top and say that the rule is added and that nothing is replaced. Below are the learned rules per model (the model in use is folded
   out, and each shows how many of its 8 places are taken), your own rules and the fixed rules. Press a rule to see why it is there, whether it helps, and
@@ -24,7 +20,6 @@
 - **The planner is told when a finished milestone leaves a red test.** A later task can break the test of an earlier one. The orchestrator saw it when it
   documented the milestone and sent you a push message, but the planner of the next milestone did not get to know. Now it gets the test and its output, and is asked to
   plan one task first that finds out whether the product or the test is wrong. The test may not be deleted, skipped or weakened.
-
 - **The log no longer goes silent while a milestone's tests run again.** They run after the documentation is written, and some take many minutes. The log now
   says once a minute which test is running and for how long, so it does not look as if the orchestrator has crashed.
 - **Two more local models for Strata: Inkling 2 Mini and Agents A1 35B.** They are in the list of local models when they are fetched (see the README).
@@ -34,6 +29,10 @@
   and tokens it writes. J-Rod is the tests and the reviews and counts tests, faults and how often the worker was sent back. Boo is the planner and
   counts milestones and deleted lines. The one at work moves at the bottom of the page. They keep the levels and numbers they had, each has a new badge,
   and a subagent still gets one of them. It is only for fun and uses no tokens.
+- **Local tasks are planned for 64k when no worker model is chosen.** `qwen4-35b-64k` is now the default local model, and the planner is told its real size
+  instead of 256k, so tasks do not become too big for it. A project that only uses the cloud still plans for 256k. The local speed test uses the same model.
+- **Hermes is gone as a worker.** The worker is now `dsh` (a local or cloud model) or Claude Code. `--worker hermes`, the Hermes choices under ⚙ and
+  `ORCH_HERMES_MODEL` and `ORCH_HERMES_PROVIDER` no longer exist. A project that had Hermes chosen goes on with dsh by itself.
 
 ## What's new in 1.9
 
