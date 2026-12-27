@@ -230,7 +230,26 @@ curl.exe -L -o "$m\dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf" https://huggingface.co
 strata install --family glimmer --model GSQ-RCO-IQ3_XXS --gguf-dir "$m\Muse-Glimmer-1.5-30B-GSQ-RCO-CHiPS-Abliterated-IQ3_XXS.gguf" --context 131072 --vision none --port 8090 --yes --no-start
 ```
 
-Strata has one model at a time. When the worker needs the other one, the orchestrator starts Strata again with it (about a minute). If Strata is answering another worker right now, it is not thrown out: the switch says Strata is in use with that model. A model is only listed when it is fetched and Strata's setup points at it, so the plain Glimmer is not shown as the abliterated one.
+**Strata Inkling 2 Mini · 128k** writes about 27 tokens a second, against 11 in Ollama. It solved W4 in 5 minutes with 97 points (18 minutes
+and 96 points in Ollama), but did not finish the hard W5 within the test's 30 minutes, so W6 was not tested. Let Strata fetch it (about 15 GB):
+
+```powershell
+strata install --family inkling-2-mini --model SQ-15 --context 131072 --vision none --port 8090 --yes --no-start
+```
+
+**Strata Agents A1 35B · 128k** is no faster than in Ollama. It solved W4 in 8 minutes with 91 points (6 minutes and 86 points in Ollama), and
+did not finish W5 either. Fetch the file (21.2 GB). The first start also fetches an engine (548 MB), and no other Strata model may be running then:
+
+```powershell
+$m = "$env:LOCALAPPDATA\Strata\Strata-data\models\agents-a1"
+mkdir $m
+curl.exe -L -o "$m\Agents-A1-Q4_K_M.gguf" https://huggingface.co/InternScience/Agents-A1-Q4_K_M-GGUF/resolve/main/Agents-A1-Q4_K_M.gguf
+strata install --family qwen36 --model UD-Q4_K_XL --gguf-dir "$m\Agents-A1-Q4_K_M.gguf" --custom-label "Agents A1" --context 131072 --vision none --port 8090 --yes --no-start
+```
+
+For a worker, Qwen4 35B is still the best choice of the four: it is the fastest that solves all three tasks.
+
+Strata has one model at a time. When the worker needs another one, the orchestrator starts Strata again with it (about a minute). If Strata is answering another worker right now, it is not thrown out: the switch says Strata is in use with that model. A model is only listed when it is fetched and Strata's setup points at it, so the plain Glimmer is not shown as the abliterated one.
 
 ## Getting started
 

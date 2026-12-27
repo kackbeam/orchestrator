@@ -23,6 +23,9 @@
 
 - **The log no longer goes silent while a milestone's tests run again.** They run after the documentation is written, and some take many minutes. The log now
   says once a minute which test is running and for how long, so it does not look as if the orchestrator has crashed.
+- **Two more local models for Strata: Inkling 2 Mini and Agents A1 35B.** They are in the list of local models when they are fetched (see the README).
+  Inkling writes about 2.5 times as fast as in Ollama and got 97 points in W4; Agents A1 got 91 and is no faster. Neither finished the hard W5 within
+  30 minutes, so Qwen4 35B is still the best local worker.
 - **👾 The three characters have jobs of their own.** They only woke up for subagents, and those are rare now. BitCruncher is the worker and counts the lines
   and tokens it writes. J-Rod is the tests and the reviews and counts tests, faults and how often the worker was sent back. Boo is the planner and
   counts milestones and deleted lines. The one at work moves at the bottom of the page. They keep the levels and numbers they had, each has a new badge,

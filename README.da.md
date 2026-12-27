@@ -228,7 +228,26 @@ curl.exe -L -o "$m\dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf" https://huggingface.co
 strata install --family glimmer --model GSQ-RCO-IQ3_XXS --gguf-dir "$m\Muse-Glimmer-1.5-30B-GSQ-RCO-CHiPS-Abliterated-IQ3_XXS.gguf" --context 131072 --vision none --port 8090 --yes --no-start
 ```
 
-Strata har én model ad gangen. Skal workeren bruge den anden, starter orchestratoren Strata igen med den (cirka et minut). Svarer Strata lige nu på en anden worker, bliver den ikke smidt ud: skiftet siger, at Strata er i brug med den model. En model står først på listen, når den er hentet, og Strata's opsætning peger på den, så den almindelige Glimmer vises ikke som den abliterated.
+**Strata Inkling 2 Mini · 128k** skriver cirka 27 tokens i sekundet, mod 11 i Ollama. Den løste W4 på 5 minutter med 97 point (18 minutter
+og 96 point i Ollama), men blev ikke færdig med den svære W5 inden for testens 30 minutter, så W6 blev ikke testet. Lad Strata hente den (cirka 15 GB):
+
+```powershell
+strata install --family inkling-2-mini --model SQ-15 --context 131072 --vision none --port 8090 --yes --no-start
+```
+
+**Strata Agents A1 35B · 128k** er ikke hurtigere end i Ollama. Den løste W4 på 8 minutter med 91 point (6 minutter og 86 point i Ollama) og
+blev heller ikke færdig med W5. Hent filen (21,2 GB). Første start henter også en motor (548 MB), og imens må ingen anden Strata-model køre:
+
+```powershell
+$m = "$env:LOCALAPPDATA\Strata\Strata-data\models\agents-a1"
+mkdir $m
+curl.exe -L -o "$m\Agents-A1-Q4_K_M.gguf" https://huggingface.co/InternScience/Agents-A1-Q4_K_M-GGUF/resolve/main/Agents-A1-Q4_K_M.gguf
+strata install --family qwen36 --model UD-Q4_K_XL --gguf-dir "$m\Agents-A1-Q4_K_M.gguf" --custom-label "Agents A1" --context 131072 --vision none --port 8090 --yes --no-start
+```
+
+Som worker er Qwen4 35B stadig det bedste valg af de fire: den er den hurtigste, der løser alle tre opgaver.
+
+Strata har én model ad gangen. Skal workeren bruge en anden, starter orchestratoren Strata igen med den (cirka et minut). Svarer Strata lige nu på en anden worker, bliver den ikke smidt ud: skiftet siger, at Strata er i brug med den model. En model står først på listen, når den er hentet, og Strata's opsætning peger på den, så den almindelige Glimmer vises ikke som den abliterated.
 
 ## Kom i gang
 

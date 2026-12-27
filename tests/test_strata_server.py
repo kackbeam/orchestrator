@@ -12,6 +12,8 @@ import webview
 
 M = "strata-qwen4-35b-128k"
 GLIMMER = "strata-glimmer-1.5-abliterated-128k"
+INKLING = "strata-inkling-2-mini-128k"
+AGENTS = "strata-agents-a1-35b-128k"
 PROFILE = """- id: llm-pi-ai
   name: "@deepseek-ai/dsh-llm-pi-ai"
   config:
@@ -191,6 +193,28 @@ class Installed(unittest.TestCase):
             self.assertEqual(s.installed(), [])
             cfg.write_text(json.dumps({"args": ["--model", str(f)]}))
             self.assertEqual(s.installed(), [GLIMMER])
+
+    def test_inkling_is_listed_when_its_file_is_checked(self):
+        c = s.MODELS[INKLING]
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(s, "_home", return_value=Path(d)), \
+                mock.patch.object(s, "program", return_value="strata.cmd"):
+            f = Path(d) / "Strata-data" / c["done"]
+            f.parent.mkdir(parents=True)
+            f.with_suffix("").write_text("x")          # the model itself, still being fetched or checked
+            self.assertEqual(s.installed(), [])
+            f.write_text("x")
+            self.assertEqual(s.installed(), [INKLING])
+        self.assertEqual(s.name_of({"model": c["serves"]}), INKLING)
+
+    def test_a_model_file_of_our_own_is_started_from_stratas_folder(self):
+        run = mock.Mock(return_value=mock.Mock(wait=lambda timeout: 0))
+        with mock.patch.object(s, "_home", return_value=Path("X:/Strata")), mock.patch.object(s, "program", return_value="strata.cmd"), \
+                mock.patch.object(s.subprocess, "Popen", run):
+            self.assertIsNone(s._launch(AGENTS))
+        cmd = run.call_args[0][0]
+        path = Path(cmd[cmd.index("--model-path") + 1])
+        self.assertEqual(path, Path("X:/Strata/Strata-data") / s.MODELS[AGENTS]["done"])
+        self.assertNotIn("{data}", " ".join(cmd))
 
 
 class Questions(Base):

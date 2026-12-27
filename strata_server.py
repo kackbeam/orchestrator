@@ -36,6 +36,18 @@ MODELS = {
         # Strata kalder den det samme som den almindelige Glimmer. Opsætningen viser, hvilken fil den bruger.
         "config": ("strata-glimmer-gsq-rco-iq3_xxs.json", GLIMMER_ABL),
         "serves": "glimmer-gsq-rco-iq3_xxs", "context": 131072, "max_tokens": 32768, "params": "30B", "gb": 14.3},
+    "strata-inkling-2-mini-128k": {
+        # Uden et valgt niveau tænker den "low" i Strata, men "high" i Ollama og hos NVIDIA
+        "launch": ["--family", "inkling-2-mini", "--model", "SQ-15", "--context", "128k", "--vision", "off", "--tune", "skip",
+                   "--set", "reasoning_effort=high"],
+        "done": "models/inkling-2-mini/Inkling-2-Mini-SQ-15.strata.done",
+        "serves": "inkling-2-mini-sq-15", "context": 131072, "max_tokens": 32768, "params": "26B-A5B", "gb": 14.9},
+    "strata-agents-a1-35b-128k": {   # samme opbygning som Qwen3.6 35B, så Strata kører den som en egen udgave af den
+        "launch": ["--model-path", "{data}/models/agents-a1/Agents-A1-Q4_K_M.gguf", "--custom-label", "Agents A1",
+                   "--context", "128k", "--vision", "off", "--tune", "skip"],
+        "done": "models/agents-a1/Agents-A1-Q4_K_M.gguf",
+        "config": ("strata-qwen36-custom-agents-a1.json", "Agents-A1-Q4_K_M.gguf"),
+        "serves": "qwen3.6-35b-a3b-custom-agents-a1", "context": 131072, "max_tokens": 32768, "params": "35B-A3B", "gb": 21.2},
 }
 _START = threading.Lock()
 
@@ -176,7 +188,8 @@ def start(say, model="strata-qwen4-35b-128k"):
 
 
 def _launch(model, restart=False):
-    cmd = [program(), "launch", *MODELS[model]["launch"], "--set", f"idle-unload={IDLE_S}", "--access", "local",
+    data = str(_home() / "Strata-data")
+    cmd = [program(), "launch", *(x.replace("{data}", data) for x in MODELS[model]["launch"]), "--set", f"idle-unload={IDLE_S}", "--access", "local",
            "--port", str(PORT), "--yes", "--no-tui", *(["--restart"] if restart else [])]
     # Til en fil og ikke et rør: serveren lever videre og ville holde røret åbent.
     with tempfile.TemporaryFile() as out:
