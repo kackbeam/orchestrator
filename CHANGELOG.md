@@ -9,6 +9,7 @@
 - **The model test can run both sets of worker tasks in one go.** **Fuld test, begge sæt** runs the easy tasks W1–W3 and then the hard W4–W6; it can be chosen
   in the queue too, and so can the easy ones alone. The easy tasks could not be started from the page any more, only their old results could be seen. The sets
   keep a results table each. A model that already waits in the queue gets both sets in the place it has.
+- **The temporary subagent timer on the Log tab is gone.** It was only there to find out whether the worker uses subagents by itself.
 
 ## What's new in 1.10
 
