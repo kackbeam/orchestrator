@@ -335,9 +335,10 @@ On a phone the page has a dashboard of its own: the tabs sit at the bottom (Hjem
   hover. When the test is done,
   ✔ Test bestod or ✘ Test fejlede (test passed / failed) is shown there for 15 seconds. At the
   top, next to the project name, two small pills show the planner and the worker on the current
-  task, e.g. 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B. On the phone the pills sit under
+  task, e.g. 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B; when the project is stopped, they show the saved
+  choices for the next start. On the phone the pills sit under
   **Mere**. Tap a pill to switch planner or worker; the choice is saved at once and used
-  from the next task. A ♥ on a model makes it a favourite: favourites stand first in every
+  from the next task, or at the next start when the project is stopped. A ♥ on a model makes it a favourite: favourites stand first in every
   list where a model is chosen (planner, worker, cloud, reviewers, the lists under ⚙ and a
   new analysis project); they are saved on the PC and shared by all projects. The list shows each
   model's context window and speed from the latest speed test, for each model a 💭 badge
