@@ -427,7 +427,8 @@ Siden følger med, mens modellen arbejder, og opdaterer sig selv, når `webview.
 Telefonen har sit eget dashboard, og alle andre skærme har computerens. På Hjem viser det hele
 på én skærm: status og målere, milepælen, seneste nyt, en hjerne og et tandhjul, der viser, om
 planlæggeren og workeren arbejder lige nu, **📍 Lige nu** og **🗺️ Det store billede**, forklaret
-i almindeligt dansk af planlæggeren, om du skal gøre noget, og hvem der gennemgår arbejdet. Træk
+i almindeligt dansk af planlæggeren, og om du skal gøre noget. Hvem der gennemgår arbejdet, og med
+hvilken model, står i topbjælken på alle faner. Træk
 i de små bjælker mellem vinduerne på Hjem, Live og Log for at ændre deres bredde, og i bjælkerne
 under vinduerne på Hjem for at ændre højden; et dobbeltklik giver standardstørrelsen igen, og
 **Mere → Nulstil vinduernes størrelse** nulstiller dem alle. Hver browser husker sine egne

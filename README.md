@@ -433,8 +433,8 @@ The page follows along while the model works, and reloads itself when `webview.p
 The phone has a dashboard of its own, and every other screen has the computer's. On Hjem it
 shows it all on one screen: the status and gauges, the milestone, the latest news, a brain and
 a gear that show whether the planner and the worker are working right now, **📍 Lige nu** and
-**🗺️ Det store billede**, explained in plain Danish by the planner, whether you need to do
-anything, and who reviews the work. Drag the small bars between the windows on Hjem, Live and
+**🗺️ Det store billede**, explained in plain Danish by the planner, and whether you need to do
+anything. Who reviews the work, and with which model, stands in the top bar on every tab. Drag the small bars between the windows on Hjem, Live and
 Log to change their size, and the bars under the windows on Hjem to change their height; a
 double click gives the standard size back, and **Mere → Nulstil vinduernes størrelse** resets
 them all. Each browser remembers its own sizes. In a narrow window the menu becomes a strip

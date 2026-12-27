@@ -4,6 +4,8 @@
 
 - **Planner and worker can be chosen at the top when the project is stopped too.** The two buttons used to disappear when the run stopped, so the local
   worker model could only be found at the top of ⚙. They show what the next start uses. On the phone they are under **Mere**, as before.
+- **Who reviews the work stands in the top bar on every tab** of the computer page, next to **Kun sky**: the five reviewers with their models. Click one to
+  choose another model. The card on Hjem is gone. In a narrow window they get a line of their own.
 
 ## What's new in 1.10
 

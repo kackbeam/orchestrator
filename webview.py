@@ -5058,7 +5058,7 @@ footer #pause{white-space:nowrap;flex:none}
   #log .lr.k-tool .tt{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
   #lrow{width:100%;max-width:1240px;margin:0 auto;box-sizing:border-box;border-left:1px solid var(--line);border-right:1px solid var(--line)}
 }
-/* who reviews what, one line for each; the computer has them on Hjem */
+/* who reviews what, one button for each; the computer has them in the top bar */
 #revs{display:none}
 #revs button{display:flex;align-items:baseline;gap:6px;width:100%;margin:0;padding:3px 4px;border:0;border-bottom:1px solid #ffffff0d;border-radius:0;
   background:none;font:inherit;text-align:left;white-space:nowrap;color:var(--dim);cursor:pointer}
@@ -5804,8 +5804,13 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .dk #phms .r{display:flex;gap:9px;margin-top:9px;font-size:14.5px;line-height:1.4} .dk #phms .r em{flex:0 0 62px;font-style:normal;color:var(--dim)} .dk #phms .r span{min-width:0}
 .dk #xp{margin:12px 0 2px} .dk #xpn small+small{display:none}
 .dk .agents{gap:14px} .dk .ag{border-radius:16px}
-.dk #revs{display:block} .dk #revs button{padding:7px 4px;font-size:14px} .dk #revs .rm{display:inline} .dk #revs .rp{display:none}
-#dkrev h3{margin:0 0 5px;font-size:15px}
+/* in the top bar on every tab: the job above, the model below; a line of their own when the window is narrow */
+.dk header .row{flex-wrap:wrap}
+.dk #revs{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.dk #revs button{flex-direction:column;align-items:flex-start;gap:1px;width:auto;max-width:190px;padding:3px 11px 4px;border:1px solid #343b47;border-radius:10px;background:#1c2028;font-size:12.5px;line-height:1.25}
+.dk #revs button:hover,.dk #revs button:focus-visible{border-color:#5b6b80;border-radius:10px;background:#2a313c}
+.dk #revs span:first-child{font-size:10.5px} .dk #revs b{margin:0;max-width:100%}
+.dk #revs .rm{display:inline} .dk #revs .rp{display:none} .dk #revs .on{border-color:var(--blue)}
 @media (max-width:1499px){
   #dkgrid{grid-template-columns:var(--w0,minmax(0,1fr)) 14px var(--w1,minmax(0,1fr))}
   #dkgrid>.dkz~.dkz{display:none}
@@ -11122,7 +11127,7 @@ function dkStart(){
   $("#phmt").after($("#xp"));
   mkEl(`<div class="phc" id="phlog" hidden><h3>Seneste nyt<button type="button">Hele loggen ›</button></h3><div id="phlogl"></div></div>`, a);
   b.append($("#agB"), $("#infobR"));
-  c.append($("#infobL")); mkEl(`<div class="phc" id="dkrev"><h3>🔎 Hvem gennemgår arbejdet</h3></div>`, c).append($("#revs"));
+  c.append($("#infobL")); $("#hpw").after($("#revs"));
   const more = mkEl(`<div class="pane" id="p-more"><h3>Se mere</h3><div class="phc phl">${MORE.slice(0, 5).map(moreRow).join("")}</div>` +
     `<h3>Indstil</h3><div class="phc phl">${MORE.slice(5).map(moreRow).join("")}${WAKE_ROW}` +
     `<button type="button" id="dkreset"><i>↔️</i><span>Nulstil vinduernes størrelse<small>Hjem, Live og Log, som du har trukket i</small></span></button></div></div>`, main);
