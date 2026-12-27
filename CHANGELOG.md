@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A plan is no longer thrown away because the planner forgot an empty list of wishes.** When no 💡 wish waits, the plan is used as it is. When one does,
+  the planner is still asked again, so the wish is not forgotten.
 - **The task box next to the log says what has passed and what has failed.** At the top stands the result in plain words, and below it a line each for the test,
   the review, the guard and what was saved. Then the goal, the worker's answer, each attempt with the reason it was not the last one, the lines where
   the test says what passed or failed, and the review's important findings. An attempt where the test passed but the review or the guard sent the work back

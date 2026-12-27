@@ -3895,6 +3895,14 @@ def wishes_load():
         return []
 
 
+def plan_schema():
+    """PLAN_SCHEMA, but an answer without "wishes" is only refused when a wish waits: a whole plan was thrown away for
+    want of an empty list."""
+    if any(x.get("status") == "waiting" for x in wishes_load()):
+        return PLAN_SCHEMA
+    return {**PLAN_SCHEMA, "required": [k for k in PLAN_SCHEMA["required"] if k != "wishes"]}
+
+
 def wishes_save(lst):
     if not WISHES_FILE:
         return
@@ -5824,7 +5832,7 @@ debugging across many files or layers, subtle binary/format/protocol reasoning, 
 design that the later tasks build on. Everything else gets "worker": "local". The cloud
 worker has the same tools, sandbox and task-size limits. Tasks the local model fails
 twice are moved to the cloud automatically, so do not mark tasks "cloud" just in case."""
-    plan = pcall(planner, "planlægning af næste milepæl", system, user, PLAN_SCHEMA, effort="high",
+    plan = pcall(planner, "planlægning af næste milepæl", system, user, plan_schema(), effort="high",
                  **({"think": PLANNER_EFFORT} if PLANNER_EFFORT in THINK_NAMES else {}))
     if plan["goal_complete"] and not any(x.get("status") == "waiting" for x in wishes_load()):
         st.goal_reason = plan.get("rationale")     # for goal_reached()
