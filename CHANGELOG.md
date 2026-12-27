@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **👾 The three characters work only when the worker sends out a subagent, as before 1.10.** Their fixed jobs (worker, tests and reviews, planner) are gone
+  again: it is more fun when they seldom show up. Levels and numbers count subagents only.
 - **A plan is no longer thrown away because the planner forgot an empty list of wishes.** When no 💡 wish waits, the plan is used as it is. When one does,
   the planner is still asked again, so the wish is not forgotten.
 - **The task box next to the log says what has passed and what has failed.** At the top stands the result in plain words, and below it a line each for the test,

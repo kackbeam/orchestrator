@@ -257,7 +257,7 @@ PLANNER_LABEL = "planlægger"
 WEB_ON = os.environ.get("ORCH_WEB", "1") != "0"
 LOG_TEE = None       # _Tee on stdout/stderr in the child
 LIVE = None          # liveproxy.LiveProxy while running
-CREW = crew.Crew()   # the three characters: their jobs, and which of them plays which subagent; its numbers are saved only in `run` (set in main)
+CREW = crew.Crew()   # which character plays which subagent; its numbers are saved only in `run` (set in main)
 LIVE_PATCH = None    # dsh --patch overlay that points dsh at the proxy
 
 
@@ -1755,7 +1755,6 @@ def give_back(task, found):
         now = [] if all(f.get("report") for f in found) else found
     if now:
         rv.update(given=given + 1, asked=now, asked_sig=rv.get("sig"))
-        CREW.count("J-Rod", back=1)
     return now
 
 
@@ -4546,7 +4545,6 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
             say(f"    worker fik testen kørt uden sandkasse {runs} gang(e)")
         LIVE, CLOUD_ACTIVE, STRATA_BUSY = saved_live, False, False
         LOOP_FINAL = LOOP_STATE = None
-        CREW.count("BitCruncher", tokens=final.get("tok_out"))
         if loop_note(final):
             task["_loop_note"] = loop_note(final)
         if cloud:
@@ -5137,7 +5135,6 @@ def follow_events(stream, path, final):
                 name = ev.get("tool") or ev.get("name") or "værktøj"
                 args = ev.get("input", ev.get("arguments", ""))
                 worker_acts(name, args)
-                CREW.step(name)
                 final["_call"] = (name, json.dumps(args, ensure_ascii=False, default=str))
                 say(f"    ▸ {name}: {_args_summary(args)}{ctx}")
                 helper_watch(final, name, args)
@@ -5345,8 +5342,6 @@ def exec_test(st, task, tag, cancel=None):
     elif rc is None:   # what it printed before it hung shows where it got stuck
         out += f"\ntest timeout efter {TEST_TIMEOUT_MIN} min"
     (st.logs / f"{base}.txt").write_text(out, encoding="utf-8")
-    if not stopped:
-        CREW.count("J-Rod", tests=1, finds=not ok)
     return ok, tail(out, 40, 3000)
 
 
@@ -5768,12 +5763,9 @@ def pcall(planner, label, *args, **kw):
     global PLANNER_LABEL
     PLANNER_LABEL = label
     planner.context = None   # set by the call: {"used": tokens in and out, "of": the context window, "model"}
-    answer = None
     try:
-        answer = planner.call(*args, **kw)
-        return answer
+        return planner.call(*args, **kw)
     finally:
-        CREW.asked(label, answer)
         save_planner_context(planner, label)
 
 
@@ -6617,18 +6609,14 @@ def execute_task(st, planner, m, task):
             if important:
                 say("  ⚠ reviewet har stadig vigtige fund; committes alligevel og "
                     + ("tages op i milepæls-reviewet" if REVIEW_MILESTONE else "står i opgavens detaljer"))
-            numstat = ""
             if git(st.proj, "status", "--porcelain", check=False):
                 git(st.proj, "commit", "-m", f"{task['id']}: {task['title']}\n\nAutomatisk commit fra orchestrator (test bestået).")
-                numstat = git(st.proj, "show", "--numstat", "--format=", "HEAD", "--", ":(exclude).orch", check=False)
             task["status"] = "done"
             task["finished_at"] = time.time()
             st.save()
             say(f"✔ {task['id']} bestået og committet")
-            CREW.passed(f"{task['id']} {task['title']}", numstat)
             return
         say(f"✘ test fejlede:\n{tail(test_out, 12, 1200)}")
-        CREW.count("BitCruncher", f"{task['id']} {task['title']}", ok=False)
         check_long_task()
         auto_find_cause(st, task)
         if tries(task) < MAX_ATTEMPTS and not note:
