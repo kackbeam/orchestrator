@@ -301,7 +301,7 @@ python orchestrator.py web    [<project>] [--port N] [--wait] [--stop] [--restar
 python orchestrator.py notify
 
 python bench.py planner --kind deepseek|claude|nvidia|gemini|opencode|local [--model M] [--cases quick|full]
-python bench.py worker  --kind cloud|nvidia|gemini|opencode|local [--model M] [--cases quick|full]
+python bench.py worker  --kind cloud|nvidia|gemini|opencode|local [--model M] [--cases quick|full|easy|both]
 ```
 
 | Command | Does |
@@ -460,8 +460,8 @@ computer they are three panes side by side. On the phone, under Arbejde, Live sh
 
 Under ⚙ there is a **🧪 Modeltest** card. Pick 🧠 Planner or 🛠 Worker and a model (each
 model in the list is tagged *planlægger* – planner – or *worker*), and press
-**Hurtig test** (quick: one task) or **Fuld test** (full: easy, medium and hard). Every model
-gets exactly the same tasks:
+**Hurtig test** (quick: one task) or **Fuld test** (full). A worker also has **Fuld test,
+begge sæt** (full, both sets). Every model gets exactly the same tasks:
 
 - **Planner:** plans the first milestone for three made-up projects with the orchestrator's own
   prompt. Score = 40 % automatic checks (fields, test, files, size, coverage) + 60 % a DeepSeek
@@ -483,11 +483,14 @@ time, picked in a dropdown (local or cloud models). Tap a model for the judge's 
 the plan itself. Tap 🗑 twice on a single test result to delete
 it. Hover the badges on a test result for a short explanation (visible and hidden test,
 guard, time, tok/s, cost and score). A local test waits while a project is using the GPU. Under **☑ Sæt flere i kø** (put
-several in the queue) you can queue several models; they are tested one after another, and a
-model that goes over the time limit (1–30 min per task) is stopped so the next one starts;
-waiting for the graphics card does not count in the time limit. It is saved as stopped and
-does not count in the average. Tap ↻ on a model to queue a full test again; its card shows
-if the test is running, waiting for the graphics card or which place it has in the queue.
+several in the queue) you can queue several models and choose the test: quick, full
+(W4–W6), the easy set alone (W1–W3) or both sets (W1–W6). They are tested one after another,
+and a model that goes over the time limit (1–30 min per task) is stopped so the next one
+starts; waiting for the graphics card does not count in the time limit. It is saved as
+stopped and does not count in the average. The same model and the same tasks are not queued
+twice; a both-sets run takes over the place of the same model's other queued set. Tap ↻ on a
+model to queue a full test of the set shown again; its card shows if the test is running,
+waiting for the graphics card or which place it has in the queue.
 The same runs from the command line with `bench.py` (see Commands).
 
 **Access** requires a secret key. The first time, you open the link with `?k=…`; after that

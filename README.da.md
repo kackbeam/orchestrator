@@ -298,7 +298,7 @@ python orchestrator.py web    [<projekt>] [--port N] [--wait] [--stop] [--restar
 python orchestrator.py notify
 
 python bench.py planner --kind deepseek|claude|nvidia|gemini|opencode|local [--model M] [--cases quick|full]
-python bench.py worker  --kind cloud|nvidia|gemini|opencode|local [--model M] [--cases quick|full]
+python bench.py worker  --kind cloud|nvidia|gemini|opencode|local [--model M] [--cases quick|full|easy|both]
 ```
 
 | Kommando | Gør |
@@ -454,8 +454,8 @@ Live kun 🛠 Handlinger, 📋 To-do vælges i bjælken, og 💭 Overvejelser vi
 
 Under ⚙ ligger kortet **🧪 Modeltest**. Vælg 🧠 Planlægger eller 🛠 Worker og en model (hver
 model på listen står med *planlægger* eller *worker*), og tryk
-**Hurtig test** (én opgave) eller **Fuld test** (let, mellem og svær). Alle modeller får præcis
-de samme opgaver:
+**Hurtig test** (én opgave) eller **Fuld test**. En worker har også **Fuld test, begge sæt**.
+Alle modeller får præcis de samme opgaver:
 
 - **Planlægger:** planlægger første milepæl for tre opdigtede projekter med orchestratorens egen
   prompt. Point = 40 % automatiske tjek (felter, test, filer, størrelse, dækning) + 60 % en
@@ -478,11 +478,14 @@ planen. Tryk 🗑 to gange på et enkelt testresultat for
 at slette det. Hold musen over mærkerne på et testresultat for en kort forklaring (synlig og
 skjult test, vagt, tid, tok/s, pris og point). En lokal test venter, hvis et projekt bruger
 grafikkortet. Under **☑ Sæt flere i
-kø** kan du sætte flere modeller i kø; de testes efter hinanden, og en model, der går over
+kø** kan du sætte flere modeller i kø og vælge testen: hurtig, fuld (W4–W6), de lette alene
+(W1–W3) eller begge sæt (W1–W6). De testes efter hinanden, og en model, der går over
 tidsgrænsen (1–30 min pr. opgave), stoppes, så den næste starter; ventetid på grafikkortet
 tæller ikke med i tidsgrænsen. Den gemmes som stoppet og tæller ikke med i gennemsnittet.
-Tryk ↻ på en model for at sætte samme test i køen igen; kortet viser, om testen kører, venter
-på grafikkortet, eller hvilket nummer den har i køen. Det samme kan køres fra kommandolinjen
+Den samme model og de samme opgaver sættes ikke i køen to gange; en kørsel med begge sæt
+overtager pladsen for den samme models andet sæt i køen. Tryk ↻ på en model for at sætte en
+fuld test af det viste sæt i køen igen; kortet viser, om testen kører, venter på
+grafikkortet, eller hvilket nummer den har i køen. Det samme kan køres fra kommandolinjen
 med `bench.py` (se Kommandoer).
 
 **Adgang** kræver en hemmelig nøgle. Første gang åbner du linket med `?k=…`, og derefter
