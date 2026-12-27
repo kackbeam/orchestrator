@@ -142,7 +142,7 @@ class InTheBridge(Project):
     def test_documentation_findings_never_send_back(self):
         doc = dict(IMPORTANT, about="documentation")
         self.assertEqual(self.answer(Reviewer([doc]))[0], 0)
-        self.assertEqual(self.task["review_notes"], [doc])      # but they are noted
+        self.assertEqual(self.task["review_notes"], [{**doc, "attempt": 1}])      # but they are noted
         self.assertEqual(o.sends_back([{"severity": "important"}]), [{"severity": "important"}])
 
     def test_waiting_for_the_review_is_not_the_workers_time(self):

@@ -668,6 +668,80 @@ def orch_prompt(orch, name):
     return {"name": name, "text": f.read_text(encoding="utf-8", errors="replace"), "context": _context_of(f)}
 
 
+_POINT_BAD = re.compile(r"\b(?:FEJL|FEJLEDE|FAIL|FAILED|ERROR|USTABIL TEST|Traceback)\b|\b\w*(?:Error|Exception)\b:|[✗✘❌]|\b[1-9]\d* (?:failed|errors?)\b"
+                        r"|\b(?:failures|errors)=[1-9]")
+_POINT_OK = re.compile(r"\b(?:OK|PASS|PASSED)\b|\b[Bb]est(?:od|ået)\b|[✓✔✅]|\b[1-9]\d* passed\b|\.\.\. ok$")
+_POINT_NOISE = re.compile(r"^(?:\+|At |i |CategoryInfo|FullyQualifiedErrorId)\s*")   # where PowerShell says an error happened
+
+
+def test_points(text, passed):
+    """The lines of a test's output that say what passed and what failed: {"ok": [...], "bad": [...]}. A passed test has no
+    failures (it may have tried something twice). A failed one that names none gets its last lines instead."""
+    ok, bad, last, shell = [], [], [], []   # shell: PowerShell's own errors, which it breaks over several lines
+    part = []
+    for line in str(text or "").splitlines():
+        line = line.strip()
+        if not line or _POINT_NOISE.match(line):
+            if line and part:
+                shell.append(" ".join(part)[:300])
+            part = []
+            continue
+        part.append(line)
+        last.append(line[:300])
+        hit = ok if passed and _POINT_OK.search(line) else None if passed else \
+            bad if _POINT_BAD.search(line) else ok if _POINT_OK.search(line) else None
+        if hit is not None and line[:300] not in hit:
+            hit.append(line[:300])
+    if not passed and not bad:
+        bad = [x for x in dict.fromkeys(shell[:3] or last[-3:]) if x not in ok]
+    return {"ok": ok[-12:], "bad": bad[-8:]}
+
+
+def _log_tail(f, since=0, size=64000):
+    """The end of a log file, or None when it is missing or older than `since` (left by an earlier task with the same id)."""
+    try:
+        if f.stat().st_mtime < since - 5:
+            return None
+        with open(f, "rb") as fh:
+            fh.seek(max(0, f.stat().st_size - size))
+            return fh.read().decode("utf-8", "replace")
+    except OSError:
+        return None
+
+
+def task_tries(orch, tid, t):
+    """The task's attempts, oldest first. state: ok, bad (the test failed), back (the test passed, but the work was sent back;
+    back says by whom: review, guard, empty or ""), now (not over) and cut (interrupted, does not count and has no number)."""
+    runs = [r for r in t.get("runs") or [] if isinstance(r, dict) and r.get("t0")]
+    n = int(t.get("attempts") or 0) - (1 if t.get("in_progress") else 0) - sum("ok" in r for r in runs)
+    out = []
+    for i, r in enumerate(runs):
+        nxt = runs[i + 1] if i + 1 < len(runs) else None
+        e = {"n": None, "t0": r["t0"], "t1": r.get("t1"), "cloud": bool(r.get("cloud")), "claude": r.get("claude") or "",
+             "back": "", "points": None}
+        if "ok" not in r:
+            e["state"] = "cut" if nxt or r.get("t1") else "now"
+            out.append(e)
+            continue
+        n += 1
+        e.update(n=n, state="ok" if r["ok"] else "bad")
+        if r["ok"] and (nxt or r.get("back")):
+            guard = any(isinstance(g, dict) and g.get("act") == "retry" and nxt and (r.get("t1") or 0) - 5 <= (g.get("t") or 0) <= nxt["t0"] + 5
+                        for g in t.get("guard") or [])
+            # plans from before "back" was written only have the traces
+            e.update(state="back", back=r.get("back") or ("guard" if guard else "review" if t.get("test_review_retry") else ""))
+        base = orch / "logs" / f"{tid}-{n}"
+        text = _log_tail(base.with_name(base.name + ".test.txt"), r["t0"])
+        if not r["ok"]:   # passed once and failed when it was run again
+            again = _log_tail(base.with_name(base.name + ".recheck.txt"), r["t0"])
+            if again is not None:
+                text = "USTABIL TEST: bestod én gang og fejlede, da den blev kørt igen\n" + again
+        if text is not None:
+            e["points"] = test_points(text, bool(r["ok"]))
+        out.append(e)
+    return out
+
+
 def task_detail(orch, tid):
     """Everything about one task for the detail view: plan data, its commit's diff, the last test output."""
     plan = read_plan(orch)
@@ -696,14 +770,16 @@ def task_detail(orch, tid):
                 continue
             test = {"attempt": best, "text": txt[-8000:], "cut": len(txt) > 8000, "time": f.stat().st_mtime}
     notes = [{"sev": n.get("severity", ""), "file": n.get("file", ""),
-              "problem": with_scenario(n)[:900], "fix": str(n.get("fix") or "")[:400]}
-             for n in (t.get("review_notes") or []) if isinstance(n, dict)][:12]
+              "problem": with_scenario(n)[:900], "fix": str(n.get("fix") or "")[:400], "attempt": n.get("attempt")}
+             for n in (t.get("review_notes") or []) if isinstance(n, dict)]
+    notes = sorted(notes, key=lambda n: n["sev"] not in ("important", "major", "critical"))[:20]
     mt = m.get("tasks") or []
     return {"id": tid, "title": t.get("title", ""), "status": task_status(mt, mt.index(t)) if t in mt else t.get("status", ""), "milestone": num,
             "milestone_title": m.get("title", ""), "attempts": t.get("attempts") or 0, "fails": t.get("fails") or 0,
             **ran_where(t, claude_worker_of(orch)), "escalated": bool(t.get("escalated")),
             "began": t.get("started_at"), "finished": t.get("finished_at") or t.get("ended_at"),
-            "usd": t.get("usd"), "runs": t.get("runs") or [], "done_when": t.get("done_when", ""),
+            "usd": t.get("usd"), "runs": t.get("runs") or [], "tries": task_tries(orch, tid, t), "split_into": [str(x) for x in t.get("split_into") or []],
+            "done_when": t.get("done_when", ""),
             "prompt": str(t.get("prompt") or "")[:8000], "test_cmd": t.get("test", ""), "files_planned": [str(f) for f in (t.get("files") or [])][:20],
             "result": str(t.get("result") or "")[-2500:], "notes": notes,
             "guard": [g for g in t.get("guard") or [] if isinstance(g, dict)], "commit": commit, "test": test}
@@ -5159,8 +5235,17 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .tdd>.in{padding:0 10px 10px}
 .tdd pre.tout{margin:0;max-height:46vh;overflow:auto;font:11.5px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:#cfd6df}
 .tdd .note{margin:6px 0}
-.tdruns{display:flex;gap:3px;height:12px;margin:8px 0 2px}
-.tdruns i,.tdruns i.now{flex:1;height:auto;margin:0;padding:0;border:0} .tdruns i{border-radius:3px;background:#2f6b45} .tdruns i.cl{background:#3a5f8f} .tdruns i.ca{background:#a8683a} .tdruns i.bad{background:#7a3434} .tdruns i.now{background:repeating-linear-gradient(45deg,#3a5f8f,#3a5f8f 4px,#2a4466 4px,#2a4466 8px)}
+.tdv{margin:10px 0 8px;padding:10px 13px;border-radius:12px;border:1px solid var(--line);border-left:4px solid #59616d;background:#1b1f26}
+.tdv>b{font-size:16px} .tdv p{margin:3px 0 0;font-size:14px;line-height:1.5;color:#ccd4de} .tdv .tdc{margin:8px 0 0}
+.tdv.ok{border-left-color:var(--green);background:#17231c} .tdv.ok>b{color:var(--green)} .tdv.bad{border-left-color:var(--red);background:#251718} .tdv.bad>b{color:#ffb3b3} .tdv.run{border-left-color:var(--blue);background:#182330} .tdv.run>b{color:#a9d4ff}
+.tsts{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.tst{display:grid;grid-template-columns:20px 62px minmax(0,1fr);gap:8px;align-items:baseline;padding:7px 11px;font-size:13.5px} .tst+.tst{border-top:1px solid var(--line)}
+.tst span{color:#c9d1db;overflow-wrap:anywhere} .tst em{font-style:normal;color:#ffb3b3} .tst>i,.tpt>i{font-style:normal;font-weight:700;text-align:center;color:var(--dim)}
+.tst.ok>i,.tpt.ok>i{color:var(--green)} .tst.bad>i,.tpt.bad>i{color:var(--red)} .tst.warn>i,.tpt.warn>i{color:var(--amber)} .tst.now>i{color:var(--blue)}
+.tds{margin-top:16px} .tds h4{margin:0 0 6px;font-size:14px;color:#e6ebf2} .tds h4 small{margin-left:8px;font-weight:400;color:var(--dim)}
+.tpt{display:grid;grid-template-columns:18px minmax(0,1fr);gap:6px;font-size:13px;line-height:1.45;padding:2px 0} .tpt span{color:#c9d1db;overflow-wrap:anywhere}
+.ttr{border-left:3px solid #59616d;padding:4px 0 4px 10px;margin:6px 0;font-size:13.5px} .ttr small{display:block;color:var(--dim);font-size:12px}
+.ttr.ok{border-left-color:var(--green)} .ttr.bad{border-left-color:var(--red)} .ttr.warn{border-left-color:var(--amber)} .ttr.now{border-left-color:var(--blue)}
 .tdempty{color:var(--dim);font-size:13.5px;padding:18px 6px;text-align:center}
 /* plan: timeline */
 .gax{position:relative;height:16px;margin:8px 0 2px 46px;font-size:11px;color:var(--dim)}
@@ -8363,23 +8448,31 @@ function pScore(sc){   // the worker model's score for the milestone
     `<div class="ptx">${esc(w.review)}</div><ul>${li(w.good, "g", "＋")}${li(w.bad, "b", "－")}</ul></div></div>`).join("") +
     `<div class="pscf">${cnt(+f.tasks || 0, "opgave", "opgaver")} · ${+f.attempts || 0} forsøg · ${cnt(+f.failed_tests || 0, "fejlet test", "fejlede tests")} · ${+f.repeated || 0} gentagne af ${+f.calls || 0} værktøjskald · ${+f.tool_errors || 0} værktøjsfejl${many ? " (alle modeller)" : ""}</div>`;
 }
+function taskLead(d, now, w){   // what has happened with a task, in a sentence or three
+  const tr = +d.attempts || 0, lost = +d.fails ? ` Testen fejlede ${+d.fails === 1 ? "én gang" : d.fails + " gange"} undervejs.` : "";
+  const back = (d.tries || []).filter(x => x.state === "back").length, sent = back ? ` Arbejdet blev sendt tilbage ${back === 1 ? "én gang" : back + " gange"}, selv om testen bestod.` : "";
+  return now ? `Workeren arbejder på opgaven nu${w ? ` og har brugt ${dur(w)}` : ""}.${tr > 1 ? ` Det er forsøg nr. ${tr}.` : ""}${lost}${sent}`
+    : d.status === "done" ? `Opgaven er løst, og testen bestod${tr === 1 ? " i første forsøg" : tr > 1 ? ` i forsøg nr. ${tr}` : ""}.${w ? ` Det tog ${dur(w)}.` : ""}${lost}${sent}`
+    : d.status === "failed" ? `Opgaven lykkedes ikke${tr ? ` efter ${tr} forsøg` : ""}.${lost}${sent}` : d.status === "skipped" ? `Opgaven blev sprunget over${tr ? ` efter ${tr} forsøg` : ""}.${lost}`
+    : d.status === "split" ? `Opgaven lykkedes ikke i ét stykke og blev delt op i mindre opgaver${(d.split_into || []).length ? `: ${d.split_into.join(", ")}` : ""}.${lost}`
+    : tr ? `Opgaven er prøvet ${tr} ${tr === 1 ? "gang" : "gange"} og fortsætter, når kørslen gør.${lost}${sent}` : "Opgaven er ikke begyndt endnu.";
+}
 function planTask(d, s, sel){
   const cur = s.running ? curTask(s) : null, now = cur && cur.id === d.id, w = tWork(d, now ? s.now : 0), res = tResult(d.result), tr = +d.attempts || 0;
   const ST = {done: ["bestået", "s-approved"], failed: ["fejlet", "s-failed"], skipped: ["sprunget over", "s-failed"], split: ["delt op", ""], pending: ["venter", ""]};
-  const st = now ? ["i gang", "s-done"] : ST[d.status] || [d.status, ""], lost = +d.fails ? ` ${cnt(+d.fails, "test", "tests")} fejlede undervejs.` : "";
+  const st = now ? ["i gang", "s-done"] : ST[d.status] || [d.status, ""];
   const del = (s.deleting || []).includes(d.id);
-  const lead = del ? "Opgaven slettes, før workeren går i gang med næste opgave." : now ? `Workeren arbejder på opgaven nu${w ? ` og har brugt ${dur(w)}` : ""}.${tr > 1 ? ` Det er forsøg nr. ${tr}.` : ""}${lost}`
-    : d.status === "done" ? `Opgaven er løst, og testen bestod${tr === 1 ? " i første forsøg" : tr > 1 ? ` i forsøg nr. ${tr}` : ""}.${w ? ` Det tog ${dur(w)}.` : ""}`
-    : d.status === "failed" ? `Opgaven lykkedes ikke${tr ? ` efter ${tr} forsøg` : ""}.${lost}` : d.status === "skipped" ? "Opgaven blev sprunget over."
-    : d.status === "split" ? "Opgaven var for stor og blev delt op i mindre opgaver." : tr ? `Opgaven er prøvet ${tr} ${tr === 1 ? "gang" : "gange"} og fortsætter, når kørslen gør.${lost}` : "Opgaven er ikke begyndt endnu.";
+  const lead = del ? "Opgaven slettes, før workeren går i gang med næste opgave." : taskLead(d, now, w);
   return `<div class="mtop"><button class="pcrumb" data-m="${sel.n}">M${esc(String(d.milestone))} · ${esc(shortTitle(d.milestone_title, d.milestone))}</button><span class="mstat ${st[1]}">${esc(del ? "slettes" : st[0])}</span>` +
     (d.status === "pending" && !now && !del && sel.n === pCurrent(s) ? `<button class="mredo" data-del="${esc(d.id)}" data-title="${esc(d.title)}">🗑 Slet opgave</button>` : "") + `</div>` +
     `<h2>${esc(d.title)}</h2><p class="plead">${esc(lead)}</p>` + (now ? `<div class="now" id="pnow"></div>` : "") +
     (tr ? `<div class="tiles">` + pTile(w ? dur(w) : "–", "⏱ arbejdstid") + pTile(tr, "🔁 forsøg", tr > 1 ? "warn" : "") + pTile(d.claude ? "🟠 " + esc(niceModel(d.claude)) : d.cloud ? "☁ Sky" : "🖥 Lokal", "model kørte her") + (+d.usd ? pTile(usdTxt(+d.usd), "💰 pris", "usd") : "") + `</div>` : "") +
     pCard("🎯", "Hvad skal opgaven opnå?", d.done_when ? `<div class="ptx">${esc(d.done_when)}</div>` : "") +
     pCard("🏁", "Hvad kom der ud af det?", res ? `<div class="ptx">${esc(res)}</div>` : "") +
+    pCard("🔁", "Forsøgene", (d.tries || []).length > 1 || +d.fails ? tdTries(d, now) : "") +
+    pCard("🧪", "Hvad sagde testen?", tdPoints(d)) +
     pCard("🔎", "Fund fra gennemgangen", pNotes(d.notes)) +
-    pCard("🛠", "Tekniske detaljer", tdSecs(d, now, false, true) + tdFold("prompt", "📨 Beskeden til workeren", "", `<div class="ptx sm">${esc(d.prompt || "")}</div>`, false));
+    pCard("🛠", "Tekniske detaljer", tdSecs(d, now) + tdFold("prompt", "📨 Beskeden til workeren", "", `<div class="ptx sm">${esc(d.prompt || "")}</div>`, false));
 }
 $("#plan").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
@@ -10770,40 +10863,75 @@ function diffFiles(d){
     (f.binary ? `<pre><span>(binær fil)</span></pre>` : `<pre>${f.text.split("\n").filter(l => !/^(new|deleted) file mode|^similarity|^rename /.test(l)).map(line).join("")}</pre>`) +
     `</details>`).join("") + (d.truncated ? `<div class="gnote">… resten er skåret fra</div>` : "");
 }
-function tdHtml(d, wide){
-  const ST = {done: ["✓ bestået", "ok"], failed: ["✕ fejlet", "bad"], skipped: ["⏭ sprunget over", "bad"], split: ["↳ delt op i mindre opgaver", ""], pending: ["venter", ""]};
+function tdHtml(d){
+  const ST = {done: ["✓ Bestået", "ok"], failed: ["✕ Fejlet", "bad"], skipped: ["⏭ Sprunget over", "bad"], split: ["↳ Delt op i mindre opgaver", ""], pending: ["Venter", ""]};
   const run = !ST[d.status] || (state && state.running && curTask(state) && curTask(state).id === d.id);
-  const st = run ? ["▶ i gang", "run"] : ST[d.status] || [d.status, ""];
-  const c = [`<span class="${st[1]}">${st[0]}</span>`];
-  if (d.attempts) c.push(`<span>🔁 ${d.attempts} forsøg${d.fails ? ` · ${d.fails} fejlede tests` : ""}</span>`);
-  if (+d.began && +d.finished) c.push(`<span>⏱ ${dur(d.finished - d.began)}</span>`);
-  else if (+d.began && run && state) c.push(`<span>⏱ ${dur(state.now - d.began)}</span>`);
+  const st = run ? ["▶ I gang", "run"] : ST[d.status] || [d.status, ""];
+  const w = tWork(d, run && state ? state.now : 0), c = [];
+  if (d.attempts) c.push(`<span>🔁 ${d.attempts} forsøg</span>`);
+  if (w) c.push(`<span title="Den tid, workeren har arbejdet">⏱ ${dur(w)}</span>`);
   c.push(d.claude ? `<span>🟠 ${esc(niceModel(d.claude))}</span>` : d.cloud ? `<span>☁ sky${d.escalated ? " (eskaleret)" : ""}</span>` : `<span>🖥 lokal</span>`);
   if (+d.usd) c.push(`<span>💰 $${(+d.usd).toFixed(3)}</span>`);
-  if (d.commit) c.push(`<span title="${esc(d.commit.subject)}">🔖 ${esc(d.commit.hash.slice(0, 7))}</span>`);
-  const runs = (d.runs || []).length ? `<div class="tdruns" title="forsøg: grøn = lokal, blå = sky, orange = Claude, rød = testen fejlede">` +
-    d.runs.map(r => `<i class="${r.t1 == null ? "now" : r.ok === false ? "bad" : r.claude ? "ca" : r.cloud ? "cl" : ""}"></i>`).join("") + `</div>` : "";
+  const sec = (t, body, sub) => body ? `<section class="tds"><h4>${t}${sub ? `<small>${sub}</small>` : ""}</h4>${body}</section>` : "";
+  const res = tResult(d.result), imp = d.notes.filter(sevBad), rest = d.notes.filter(x => !sevBad(x));
   return `<div class="tdh"><span class="tid2">${esc(d.id)}</span><b>${esc(d.title)}</b></div>` +
-    `<div class="gnote" style="margin:3px 0 0">M${esc(String(d.milestone))} · ${esc(d.milestone_title || "")}</div><div class="tdc">${c.join("")}</div>` + runs + tdSecs(d, run, wide);
+    `<div class="gnote" style="margin:3px 0 0">M${esc(String(d.milestone))} · ${esc(shortTitle(d.milestone_title, d.milestone))}</div>` +
+    `<div class="tdv ${st[1]}"><b>${st[0]}</b><p>${esc(taskLead(d, run, w))}</p><div class="tdc">${c.join("")}</div></div>` + tdSteps(d, run) +
+    sec("🎯 Hvad skal opgaven opnå?", d.done_when ? `<div class="ptx sm">${esc(d.done_when)}</div>` : "") +
+    sec("🏁 Workerens svar", res ? `<div class="ptx sm">${esc(res)}</div>` : "") +
+    sec("🔁 Forsøgene", (d.tries || []).length > 1 || +d.fails ? tdTries(d, run) : "") +
+    sec("🧪 Hvad sagde testen?", tdPoints(d)) +
+    sec("🔎 Fund fra reviewet", (imp.length ? pNotes(imp) : "") + (rest.length ? tdFold("notes", cnt(rest.length, "mindre fund", "mindre fund"), "", pNotes(rest), false) : "")) +
+    sec("🛠 Tekniske detaljer", tdSecs(d, run));
+}
+const sevBad = x => ["critical", "major", "important"].includes(x.sev);
+function tdLast(d){   // the last attempt whose test has been run
+  return [...(d.tries || [])].reverse().find(x => x.n != null) || null;
+}
+function tdSteps(d, run){   // what has passed and what has not, a line for each step
+  const row = (cls, name, txt) => `<div class="tst ${cls}"><i>${{ok: "✓", bad: "✕", warn: "!", now: "▶"}[cls] || "–"}</i><b>${name}</b><span>${txt}</span></div>`;
+  const l = tdLast(d), f = d.commit ? d.commit.files : [], imp = d.notes.filter(sevBad).length, mi = d.notes.length - imp, g = (d.guard || []).slice(-1)[0], over = d.status === "done" && !run;
+  if (!l && !d.commit && !run) return "";
+  const live = run && !(l && l === d.tries[d.tries.length - 1]), when = l && l.t1 ? ` kl. ${hhmm(l.t1)}` : "", no = l && l.n && (live || d.tries.length > 1) ? ` i forsøg ${l.n}` : "";
+  const why = l && l.points && l.points.bad.length ? `: <em>${esc(l.points.bad[0].slice(0, 160))}</em>` : "";
+  let h = live ? row("now", "Lige nu", `workeren er i gang${+d.attempts ? ` med forsøg ${d.attempts}` : ""}`) : "";
+  h += l ? row(l.state === "bad" ? "bad" : "ok", "Test", (l.state === "bad" ? "fejlede" : "bestod") + no + when + (l.state === "bad" ? why : "")) : over ? row("ok", "Test", "bestod") : row("", "Test", "ikke kørt endnu");
+  h += d.notes.length ? row(imp ? "warn" : "ok", "Review", [imp ? cnt(imp, "vigtigt fund", "vigtige fund") : "", mi ? cnt(mi, "mindre fund", "mindre fund") : ""].filter(Boolean).join(" og ") + (d.tries.length > 1 ? " i alt" : "")) : row("", "Review", "ingen fund noteret");
+  if (g) h += row(g.act === "commit" ? "ok" : "warn", "Vagten", `${{commit: "godkendt", retry: "sendt tilbage", quit: "stoppet"}[g.act] || esc(g.act)} ${g.auto ? "af vagten selv" : "af dig"}`);
+  h += d.commit ? row("ok", "Gemt", `${cnt(f.length, "fil", "filer")} ændret · <span class="da">+${f.reduce((x, y) => x + y.add, 0)}</span> <span class="dd">−${f.reduce((x, y) => x + y.del, 0)}</span> · <code title="${esc(d.commit.subject)}">${esc(d.commit.hash.slice(0, 7))}</code>`)
+    : row(over || run || d.status === "pending" ? "" : "bad", "Gemt", over ? "ingen commit fundet" : run || d.status === "pending" ? "først når testen er bestået" : "intet blev gemt i projektet");
+  return `<div class="tsts">${h}</div>`;
+}
+const tdPt = (l, bad) => l.map(x => `<div class="tpt ${bad ? "bad" : "ok"}"><i>${bad ? "✕" : "✓"}</i><span>${esc(x)}</span></div>`).join("");
+function tdTries(d, run){   // a line for each attempt: how it ended, and why it was not the last one
+  const B = {review: "testen bestod, men reviewet sendte arbejdet tilbage", guard: "testen bestod, men vagten sendte arbejdet tilbage", empty: "testen bestod, men ingen filer var ændret"};
+  return d.tries.map(x => {
+    const now = x.state === "now", [cls, txt] = x.state === "ok" ? ["ok", "testen bestod"] : x.state === "bad" ? ["bad", "testen fejlede"] : x.state === "back" ? ["warn", B[x.back] || "testen bestod, men arbejdet blev sendt tilbage"]
+      : now && run ? ["now", "i gang"] : ["", "afbrudt, tæller ikke med"];
+    const end = x.t1 != null ? x.t1 : now && run && state ? state.now : null, got = d.notes.filter(n => sevBad(n) && n.attempt != null && n.attempt === x.n);
+    return `<div class="ttr ${cls}"><div><b>${x.n != null ? "Forsøg " + x.n : now && run ? "Forsøg " + d.attempts : "Forsøg"}</b> ${txt}<small>${x.claude ? "🟠" : x.cloud ? "☁" : "🖥"} kl. ${hhmm(x.t0)}${end != null ? " · " + dur(end - x.t0) : ""}</small></div>` +
+      (x.state === "bad" && x.points ? tdPt(x.points.bad.slice(0, 3), true) : "") + (x.back === "review" ? got.map(n => `<div class="tpt warn"><i>!</i><span>${esc(firstSentence(n.problem, 200))}</span></div>`).join("") : "") + `</div>`;
+  }).join("");
+}
+function tdPoints(d){   // the lines of the last test run that say what passed and what failed
+  const l = tdLast(d), p = l && l.points; if (!p || !(p.ok.length + p.bad.length)) return "";
+  return tdPt(p.bad, true) + tdPt(p.ok, false);
 }
 const tdFold = (key, title, sub, body, open) => `<details class="tdd" data-k="${key}"${open ? " open" : ""}><summary>${title}${sub ? ` <span class="st">${sub}</span>` : ""}</summary><div class="in">${body}</div></details>`;
-function tdSecs(d, run, wide, plan){   // plan: the Plan tab shows findings, answer and goal itself
+function tdSecs(d, run){   // folded: the diff, the whole test output, the guard and the test command
   let h = "";
   if (d.commit && d.commit.files.length) {
     const a = d.commit.files.reduce((x, f) => x + f.add, 0), r = d.commit.files.reduce((x, f) => x + f.del, 0);
-    h += tdFold("diff", "🧾 Ændringer", `${d.commit.files.length} fil${d.commit.files.length === 1 ? "" : "er"} · <span class="da">+${a}</span> <span class="dd">−${r}</span>`, diffFiles(d.commit), wide);
+    h += tdFold("diff", "🧾 Ændringer", `${d.commit.files.length} fil${d.commit.files.length === 1 ? "" : "er"} · <span class="da">+${a}</span> <span class="dd">−${r}</span>`, diffFiles(d.commit), false);
   } else h += `<div class="gnote">🧾 ${run ? "Ingen commit endnu: opgaven er i gang." : "Ingen commit for denne opgave."}</div>`;
-  if (d.test) h += tdFold("test", "🧪 Sidste testkørsel", `forsøg ${d.test.attempt} · kl. ${hhmm(d.test.time)}`,
-    `<pre class="tout">${d.test.cut ? "…\n" : ""}${esc(d.test.text.trim() || "(intet output)")}</pre>`, wide && !(d.commit && d.commit.files.length));
-  if (d.notes.length && !plan) h += tdFold("notes", "🔎 Review-fund", String(d.notes.length), d.notes.map(x => `<div class="note ${esc(x.sev)}"><b>${esc(SEV[x.sev] || x.sev || "fund")}${x.file ? " · " + esc(x.file) : ""}</b>` +
-    `${esc(x.problem)}${x.fix ? `<i>→ ${esc(x.fix)}</i>` : ""}</div>`).join(""), false);
+  if (d.test) h += tdFold("test", "🧪 Hele testens output", `forsøg ${d.test.attempt} · kl. ${hhmm(d.test.time)}`,
+    `<pre class="tout">${d.test.cut ? "…\n" : ""}${esc(d.test.text.trim() || "(intet output)")}</pre>`, false);
   if ((d.guard || []).length) h += tdFold("guard", "🛡 Vagten", d.guard.every(g => g.auto) ? "afgjort uden dig" : "", d.guard.map(g => {
     const act = {commit: "Godkendt", retry: "Sendt tilbage", quit: "Stoppet"}[g.act] || g.act;
     return `<div class="note"><b>${esc(act)} ${g.auto ? "af vagten selv" : "af dig"} · kl. ${hhmm(g.t)}${g.by ? ` · dommer: ${esc(g.by)} (sikkerhed: ${esc(g.confidence)})` : ""}</b>` +
       `${esc(g.summary || "")}${(g.reasons || []).map(x => `<br>· ${esc(x)}`).join("")}${g.message ? `<i>→ ${esc(g.message)}</i>` : ""}` +
       `<div class="gnote">Vagten reagerede på: ${(g.found || []).map(esc).join(" · ")}</div></div>`; }).join(""), false);
-  if (d.result && !plan) h += tdFold("res", "🏁 Workerens svar", "", `<pre class="tout">${esc(d.result.trim())}</pre>`, false);
-  h += tdFold("goal", plan ? "🧪 Test og filer" : "🎯 Færdig når", "", (plan ? "" : `<div style="font-size:13.5px">${esc(d.done_when || "")}</div>`) +
+  h += tdFold("goal", "📁 Testkommando og filer", "",
     (d.test_cmd ? `<div class="gnote">Test: <code>${esc(d.test_cmd)}</code></div>` : "") +
     (d.files_planned.length ? `<div class="gnote">📁 ${d.files_planned.map(esc).join(" · ")}</div>` : ""), false);
   return h;
@@ -10817,10 +10945,10 @@ async function openTask(id, user){
   if (wide) {
     const open = new Set([...box.querySelectorAll("details[open]")].map(x => x.dataset.k || ""));
     const keep = box.dataset.id === id, top = box.scrollTop;
-    box.innerHTML = tdHtml(d, true); box.dataset.id = id;
+    box.innerHTML = tdHtml(d); box.dataset.id = id;
     if (keep) { box.querySelectorAll("details").forEach(x => { if (x.dataset.k) x.open = open.has(x.dataset.k); }); box.scrollTop = top; }
     tdFit();
-  } else openG("task", `🧾 ${d.id}`, tdHtml(d, false));
+  } else openG("task", `🧾 ${d.id}`, tdHtml(d));
 }
 function tdFit(){   // desktop: the task box is as tall as the visible log area and scrolls inside itself
   const b = $("#tdpane"), p = $("#p-log"); if (!b || !p || !TD_WIDE.matches) return;

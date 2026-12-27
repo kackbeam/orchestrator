@@ -1765,7 +1765,7 @@ def keep_review(task, what, r):
     if found:
         print(f"  {what} af {task['id']}: {r.get('summary', '')}")
         show_findings(found)
-        task.setdefault("review_notes", []).extend(found)
+        task.setdefault("review_notes", []).extend({**f, "attempt": task.get("attempts", 0)} for f in found)
     else:
         say(f"  {what.lower()}: ingen fund ({r.get('summary', '')[:120]})")
     return r
@@ -6573,6 +6573,7 @@ def execute_task(st, planner, m, task):
                         "skriv i RESULTAT, hvilke filer du har ændret.")
                 if typed:
                     note += f"\n\nBesked fra brugeren: {typed}"
+                runs[-1]["back"] = "empty"   # why a passed attempt was not the last one: shown on the page
                 continue
         if ok:
             git(st.proj, "add", "-A")
@@ -6585,6 +6586,7 @@ def execute_task(st, planner, m, task):
                 act, gnote = guard_prompt(st, task, found, gbase)
                 if act == "retry":
                     git(st.proj, "reset", "-q", check=False)
+                    runs[-1]["back"] = "guard"
                     note = gnote
                     continue
                 if act == "quit":
@@ -6597,6 +6599,7 @@ def execute_task(st, planner, m, task):
             back = give_back(task, important)
             if back:
                 task["test_review_retry"] = True
+                runs[-1]["back"] = "review"
                 git(st.proj, "reset", "-q", check=False)
                 st.save()
                 say("  reviewet fandt vigtige problemer: sendes tilbage til workeren" if not given else

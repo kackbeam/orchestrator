@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The task box next to the log says what has passed and what has failed.** At the top stands the result in plain words, and below it a line each for the test,
+  the review, the guard and what was saved. Then the goal, the worker's answer, each attempt with the reason it was not the last one, the lines where
+  the test says what passed or failed, and the review's important findings. An attempt where the test passed but the review or the guard sent the work back
+  no longer looks like a plain pass. The diff and the whole test output are folded at the bottom. The Plan tab shows the attempts and the test's lines too.
 - **Planner and worker can be chosen at the top when the project is stopped too.** The two buttons used to disappear when the run stopped, so the local
   worker model could only be found at the top of ⚙. They show what the next start uses. On the phone they are under **Mere**, as before.
 - **Who reviews the work stands in the top bar on every tab** of the computer page, next to **Kun sky**: the five reviewers with their models. Click one to
