@@ -6825,18 +6825,32 @@ def doc_gate_tasks(m):
     return out
 
 
+def gate_clock(task_id, every=60):
+    """A line in the log once a minute while a test of the gate runs: they are silent, and some take many minutes. Given to
+    exec_test as `cancel`, which is asked once a second; it never stops the test."""
+    t0 = last = time.time()
+
+    def tick():
+        nonlocal last
+        if time.time() - last >= every:
+            last = time.time()
+            say(f"  kører testen fra {task_id} · {(last - t0) / 60:.0f} min af op til {TEST_TIMEOUT_MIN} min")
+        return False
+    return tick
+
+
 def run_doc_gate(st, m, tag, again=False):
     """Run the milestone's gate again; stops at the first red test and returns its id (in a
     list), or [] when everything passed.
     again: a red test gets one more try. One that only fails now and then (a timeout while the PC is busy)
     must not get the new documentation thrown away."""
     for t in doc_gate_tasks(m):
-        ok, out = exec_test(st, t, tag)
+        ok, out = exec_test(st, t, tag, gate_clock(t["id"]))
         note = ""
         if not ok and again:
             say(f"  gate {t['id']} fejlede: kører den én gang til, før dokumentationen får skylden")
             say(tail(out, 8, 800))
-            ok, out = exec_test(st, t, f"{tag}-igen")
+            ok, out = exec_test(st, t, f"{tag}-igen", gate_clock(t["id"]))
             note = " i andet forsøg: testen er ustabil, dokumentationen er ikke årsagen" if ok else " igen"
         say(f"  gate {t['id']}: {'bestået' if ok else 'FEJLEDE'}{note}")
         if not ok:

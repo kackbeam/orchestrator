@@ -291,6 +291,25 @@ class SummarizeDocGateTest(unittest.TestCase):
         self.assertIn("M1.T1", told)
         self.assertIn("en ny tekst", (self.root / "analyse.md").read_text(encoding="utf-8"))   # not the text's fault
 
+    def test_the_clock_writes_once_a_minute_and_never_stops_the_test(self):
+        t, said = [1000.0], []
+        with mock.patch.object(orchestrator.time, "time", lambda: t[0]), mock.patch.object(orchestrator, "say", said.append):
+            tick = orchestrator.gate_clock("M1.T1")
+            for _ in range(185):                                # asked once a second
+                t[0] += 1
+                self.assertFalse(tick())
+        self.assertEqual(said, [f"  kører testen fra M1.T1 · {n} min af op til {orchestrator.TEST_TIMEOUT_MIN} min" for n in (1, 2, 3)])
+
+    def test_a_long_test_is_seen_in_the_log_both_times(self):
+        (self.root / "check_doc.py").write_text("import sys, time\nprint('slut')\ntime.sleep(2.5)\nsys.exit(1)\n", encoding="utf-8")
+        said, clock = [], orchestrator.gate_clock
+        with mock.patch.object(orchestrator, "gate_clock", lambda i: clock(i, every=0.5)), mock.patch.object(orchestrator, "say", said.append):
+            self.assertEqual(orchestrator.run_doc_gate(self.st, self.m, "doktjek", again=True), ["M1.T1"])
+        again = next(i for i, x in enumerate(said) if "kører den én gang til" in x)
+        for part in (said[:again], said[again:]):
+            self.assertTrue(any("kører testen fra M1.T1" in x for x in part), said)
+        self.assertIn("slut", (self.root / ".orch" / "logs" / "M1.T1-0.doktjek-igen.txt").read_text(encoding="utf-8"))   # its output is kept
+
     def test_gate_off(self):
         with mock.patch.object(orchestrator, "DOC_GATE", False):
             self.run_summary("## M1 – Test (2026-12-20)\nuden nøgleordet\n")
