@@ -565,6 +565,7 @@ def project_state(orch):
         "auto_cause": switch_on(orch, "auto_cause", "ORCH_AUTO_CAUSE"),
         "subtimer": subtimer_calls(orch),   # DEBUG subtimer
         "worker_next": worker_next(orch, run) if running else None,
+        "picks": None if running else picks(orch),
         "reviewers": reviewers(orch, run if running else {}),
         "milestone_test": milestone_test.state(orch),
         "now": time.time(),
@@ -1393,6 +1394,16 @@ def worker_next(orch, run):
     now = read_json(orch / "settings.json") or {}
     changed = [k for k in WORKER_KEYS if str(now.get(k) or "") != str(then.get(k) or "")]
     return {"changed": changed, **{k: str(now.get(k) or "") for k in WORKER_KEYS}} if changed else None
+
+
+PICK_KEYS = WORKER_KEYS + ("planner", "local_model", "claude_model", "deepseek_model", "nvidia_planner_model",
+                           "gemini_planner_model", "opencode_planner_model")
+
+
+def picks(orch):
+    """Planner and worker as saved, for the two buttons in the header of a stopped project."""
+    s = migrate_settings(read_json(orch / "settings.json") or {})
+    return {"settings": {k: s[k] for k in PICK_KEYS if s.get(k)}, "dsh_default": _dsh_models()[1]}
 
 
 def settings_sig(orch):
@@ -7993,6 +8004,11 @@ function render(s){
           `<span class="pwc"><button class="pw" data-qp="worker" title="Skift worker (gælder fra næste opgave)">🛠 <span class="lb">Worker</span> <b>${esc(wk)}</b>${(() => { spdLoad(); const x = workerSpeed(lstat && lstat.tps, liveTps, curModel, spdRes);
           return x ? `<span class="tps" title="${esc(x.tip)}">⚡ ${x.about ? "≈" : ""}${Math.round(x.v)} tok/s</span>` : ""; })()} <i>▾</i></button>` +
           (nx && nx !== wk ? `<button class="pw pnext" data-qp="worker" title="Valgt: ${esc(nx)}. Den tages i brug fra næste opgave.">⏳ ${esc(nx)}</button>` : "") + `</span>` + sky;
+      } else if (s.picks) {   // stopped: what the next start uses
+        const p = savedPicks(s.picks.settings, s.picks, s.run || {});
+        const btn = (k, ic, lb, x, tip) => `<button class="pw" data-qp="${k}" title="${tip} (bruges, næste gang projektet startes)">${ic} <span class="lb">${lb}</span> <b>${esc(x)}</b> <i>▾</i></button>`;
+        h.innerHTML = btn("planner", "🧠", "Planner", (p.pl === "local" ? "🖥 " : "") + (p.plm ? mDisp((p.pl === "claude" ? "claude-" : "") + p.plm) : PLN[p.pl] || p.pl), "Skift planlægger") +
+          `<span class="ar">→</span>` + btn("worker", "🛠", "Worker", (p.wk === "claude" ? "🟠 " : p.cl === "only" ? "☁ " : "🖥 ") + mDisp(p.wm || p.wk), "Skift worker") + sky;
       } else h.innerHTML = sky;
       fitNext(h); } }
   state = s;
@@ -9334,9 +9350,9 @@ $("#jump").onclick = () => { if (pane === "live") { lfollow.think = lfollow.act 
 // kind: seg (buttons), rev (picker for a reviewer, as in the header), dsh/ollama/deepseek (model list), int/num (stepper). "" = standard.
 const SET = [
   ["👥", "Hvem gør arbejdet"],
-  ["planner", "🧠", "Planlægger", "seg", [["deepseek","DeepSeek"],["claude","Claude"],["nvidia","NVIDIA"],["gemini","Gemini"],["opencode","OpenCode Go"],["local","Lokal"]], "Laver milepæle og opgaver. Claude bruger dit abonnement (Claude Code), DeepSeek koster API-kredit, NVIDIA og Lokal er gratis, Gemini har en gratis kvote, og OpenCode Go bruger dit Go-abonnement. Mens et projekt kører, kan du også vælge planlægger i toppen."],
+  ["planner", "🧠", "Planlægger", "seg", [["deepseek","DeepSeek"],["claude","Claude"],["nvidia","NVIDIA"],["gemini","Gemini"],["opencode","OpenCode Go"],["local","Lokal"]], "Laver milepæle og opgaver. Claude bruger dit abonnement (Claude Code), DeepSeek koster API-kredit, NVIDIA og Lokal er gratis, Gemini har en gratis kvote, og OpenCode Go bruger dit Go-abonnement. Kan også vælges i toppen."],
   ["claude_model", "🟠", "Claude-model som planlægger", "seg", [["opus","Opus"],["sonnet","Sonnet"],["haiku","Haiku"]], "Bruges med planlægger = Claude, og når Claude tager over efter fejl. Standard: den model, Claude Code selv står til."],
-  ["worker", "🛠", "Worker", "seg", [["dsh","dsh"],["claude","Claude"]], "dsh: lokal model eller sky. Claude: Claude Code løser alle opgaver på dit abonnement (ingen API-pris). Mens et projekt kører, kan du også vælge worker i toppen."],
+  ["worker", "🛠", "Worker", "seg", [["dsh","dsh"],["claude","Claude"]], "dsh: lokal model eller sky. Claude: Claude Code løser alle opgaver på dit abonnement (ingen API-pris). Den lokale model vælges med 🛠-knappen i toppen."],
   ["claude_worker_model", "🟠", "Claude-model som worker", "seg", [["opus","Opus"],["haiku","Haiku"]], "Kun med worker = Claude. Opus er stærkest, Haiku er hurtigst og bruger mindst af abonnementet. Standard: Opus."],
   ["cloud", "☁️", "Cloud-worker", "seg", [["auto","Til"],["off","Fra"],["only","Kun sky"]], "Til: svære opgaver og efter 2 fejl. Koster API-kredit. Med Claude som worker bruges skyen kun til reviews."],
   ["scout", "🧩", "Spejder før store opgaver", "seg", [["1","Til"],["0","Fra"]], "En hjælper finder stederne i koden, før workeren går i gang med en opgave, hvis filer fylder over 50 KB. Workeren venter imens, som regel under et minut. Kun når workeren kører i skyen: med en lokal model ville det tage flere minutter, så dér sendes den ikke ud. Kun med worker = dsh. Kan også slås til og fra på fanen Crew. Standard: Fra, for målinger viste ingen tydelig hjælp."],
@@ -10386,13 +10402,16 @@ function cloudModelOf(v){   // the model the cloud worker really gets: as cloud_
 function isGo(m){   // is it one of OpenCode Go's names? (CLOUD_MODELS in orch_common.py)
   return /^(deepseek-v4\.1-|glm-|kimi-|hy4-|mimo-)/i.test(m || "");
 }
-function statChips(v, o, run){   // planner, worker and cloud as saved: [picker, text] for the buttons at the top of ⚙
+function savedPicks(v, o, run){   // the planner (pl) and its model (plm), the worker (wk) and its model (wm), and the cloud (cl), as saved
   const pl = v.planner || run.planner || "deepseek", wk = v.worker || run.worker || "dsh";
-  const PLN = {deepseek: "DeepSeek", nvidia: "NVIDIA", gemini: "Gemini", opencode: "OpenCode Go", claude: "Claude", local: "Lokal"};
   const plm = pl === "deepseek" ? (v.deepseek_model || "deepseek-flash") : pl === "nvidia" ? (v.nvidia_planner_model || "nvidia/nemotron-3.5-super-vl-120b-a12b") : pl === "gemini" ? (v.gemini_planner_model || "gemini-3.8-flash") : pl === "opencode" ? (v.opencode_planner_model || "deepseek-v4.1-flash") : pl === "local" ? (v.local_model || "qwen4-35b-64k") : pl === "claude" ? (v.claude_model || "") : "";
   const cl = v.cloud || (run.cloud_only ? "only" : run.no_cloud ? "off" : "auto");
   // with "kun sky" the local model is not used, so the worker is the cloud model
   const wm = wk === "claude" ? "claude-" + (v.claude_worker_model || "opus") : cl === "only" ? cloudModelOf(v) : (v.dsh_model || o.dsh_default || "");
+  return {pl, plm, wk, wm, cl};
+}
+function statChips(v, o, run){   // planner, worker and cloud as saved: [picker, text] for the buttons at the top of ⚙
+  const {pl, plm, wk, wm, cl} = savedPicks(v, o, run);
   const mb = x => ` · <b class="mdl">${esc(mDisp(x))}</b>`;
   return [["planner", `🧠 ${esc(PLN[pl] || pl)}${plm ? mb(plm) : ""}`], ["worker", `🛠 ${esc(wk)}${wm ? mb(wm) : ""}`],
     ["cloud", wk === "claude" ? (cl === "off" ? "☁ fra" : "☁ kun til reviews") :

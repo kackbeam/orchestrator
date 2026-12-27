@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Planner and worker can be chosen at the top when the project is stopped too.** The two buttons used to disappear when the run stopped, so the local
+  worker model could only be found at the top of ⚙. They show what the next start uses. On the phone they are under **Mere**, as before.
+
 ## What's new in 1.10
 
 - **🎓 Worker-regler has its own page.** It is under **Mere**, on the phone and on the computer, and the rules are gone from the Orchestrator tab. New

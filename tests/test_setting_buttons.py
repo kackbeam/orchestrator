@@ -1,6 +1,7 @@
 """The three buttons at the top of ⚙: planner, worker and cloud, run in node with the functions from the page."""
-import json, re, shutil, subprocess, sys, unittest
+import json, re, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import webview
@@ -10,7 +11,8 @@ import webview
 class SettingButtons(unittest.TestCase):
     def chips(self, *settings):
         src = Path(webview.__file__).read_text(encoding="utf-8")
-        fns = "\n".join(re.search(rf"^function {n}\(.*?^}}", src, re.S | re.M).group(0) for n in ("isGo", "cloudModelOf", "statChips"))
+        fns = "\n".join(re.search(rf"^function {n}\(.*?^}}", src, re.S | re.M).group(0) for n in ("isGo", "cloudModelOf", "savedPicks", "statChips"))
+        fns += "\n" + re.search(r"^const PLN = .*$", src, re.M).group(0)
         esc = re.search(r"^(?:const esc\b|function esc\().*$", src, re.M).group(0)   # the page's own: it takes only text
         js = f"{esc}\nconst mDisp = x => x;\n{fns}\n" \
              f"console.log(JSON.stringify({json.dumps(settings)}.map(v => statChips(v, {{dsh_default: 'std'}}, {{}}))));"
@@ -32,6 +34,18 @@ class SettingButtons(unittest.TestCase):
         a, b = self.chips({"cloud": "only", "cloud_provider": "nvidia", "cloud_model": "gemini-helium"},
                           {"cloud": "only", "cloud_provider": "deepseek", "cloud_model": "gemini-helium", "deepseek_model": "deepseek-v4-pro"})
         self.assertEqual((a[1], b[1]), ("🛠 dsh · nvidia/nemotron-3.5-super-vl-120b-a12b", "🛠 dsh · deepseek-v4-pro"))
+
+
+class StoppedProject(unittest.TestCase):
+    def picks(self, settings):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(webview, "_dsh_models", lambda: ([], "std")):
+            (Path(d) / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
+            return webview.picks(Path(d))
+
+    def test_the_header_gets_the_saved_planner_and_worker(self):
+        self.assertEqual(self.picks({"planner": "local", "local_model": "a", "dsh_model": "b", "cloud": "off", "budget_day": "2"}),
+                         {"settings": {"planner": "local", "local_model": "a", "dsh_model": "b", "cloud": "off"}, "dsh_default": "std"})
+        self.assertEqual(self.picks({}), {"settings": {}, "dsh_default": "std"})
 
 
 if __name__ == "__main__":
