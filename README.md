@@ -69,7 +69,7 @@ flowchart TD
     G[Goal file: mål.md] --> P[Planner<br/>DeepSeek / NVIDIA / Gemini / OpenCode Go / Claude / local]
     P -->|one milestone with 2-8 tasks| A{You approve<br/>or correct}
     A -->|corrections| P
-    A -->|yes| W[Worker<br/>dsh, Hermes or Claude, fresh context]
+    A -->|yes| W[Worker<br/>dsh or Claude, fresh context]
     W --> T[The orchestrator runs the task's test]
     T -->|fails| R[New attempt with the failure<br/>or escalation to the cloud]
     R --> W
@@ -165,8 +165,7 @@ left off.
 - **Python 3.12+.** Standard library only; no `pip install`.
 - **Git** on PATH. The project must be a git repo, or becomes one on `init`.
 - **A worker:**
-  - DeepSeek Harness (`dsh`) with a `headless` profile (default),
-  - Hermes Agent (`hermes -z`), chosen with `--worker hermes`, or
+  - DeepSeek Harness (`dsh`) with a `headless` profile (default), or
   - Claude Code (`claude`), chosen with `--worker claude` (Opus or Haiku).
 - **A planner** (at least one):
   - DeepSeek API, with `DEEPSEEK_API_KEY` (default; cheap)
@@ -291,7 +290,7 @@ There is a short example (in Danish) in [examples/mål-eksempel.md](examples/må
 
 ```powershell
 python orchestrator.py init   <project> --goal-file mål.md [--offset N]
-python orchestrator.py run    <project> [--planner deepseek|nvidia|gemini|opencode|claude|local] [--worker dsh|hermes|claude] [--no-cloud | --cloud-only]
+python orchestrator.py run    <project> [--planner deepseek|nvidia|gemini|opencode|claude|local] [--worker dsh|claude] [--no-cloud | --cloud-only]
 python orchestrator.py status <project>
 python orchestrator.py pause  <project>
 python orchestrator.py svar   <project> <text>
@@ -394,7 +393,7 @@ On a phone the page has a dashboard of its own: the tabs sit at the bottom (Hjem
 - **Orchestrator:** the image and video model for all projects (**👁 Billeder og video**), the worker timeout, daily DeepSeek budget, milestone, test and report review on/off, max ☁ tasks per milestone, the cloud worker (on / off / cloud only), the worker thinking level, when Claude takes over as worker after failed attempts, a cloud model pool the orchestrator picks from per cloud task, and the prompt each worker attempt got.
 - **Dokumentation:** a file tree of the project's and the orchestrator's Markdown documentation and wiki copies, with a reader for each file (see [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#dokumentation)).
 - **👾 Crew:** profiles for the three characters – BitCruncher (the worker), J-Rod (the tests and reviews) and Boo (the planner) – with level, title, their own numbers and badges shared across all projects. They also play the worker's subagents when it sends some out, and while the run goes each works at its own job in the bottom bar. Only for fun and uses no tokens: nothing changes what the run does or what a subagent is told (see [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#crew)). With the dsh worker the tab also has switches for the scout before big tasks and for the worker's own subagents (off, the worker gets no subagent tools).
-- **⚙ Settings:** cloud worker, planner (DeepSeek, Claude, NVIDIA, Gemini, OpenCode Go or local), Claude model for the planner, worker (dsh, Hermes or Claude with Opus or Haiku), models, the planner and worker thinking levels, reviews, the worker score, timeouts and daily budget. The planner and
+- **⚙ Settings:** cloud worker, planner (DeepSeek, Claude, NVIDIA, Gemini, OpenCode Go or local), Claude model for the planner, worker (dsh or Claude with Opus or Haiku), models, the planner and worker thinking levels, reviews, the worker score, timeouts and daily budget. The planner and
   the worker can also be chosen with the two pills at the top while a project runs, and with the
   three buttons at the top of ⚙ (planner, worker and cloud), which open the same picker; unsaved
   changes in the form stay. The presets (Kun lokalt, Standard, Maks kvalitet) set the planner too; Maks kvalitet also sets the planner and worker thinking to max. Under **Mere** in the left menu, **System og forbrug**, **Indstillinger** and **Modeller og test** open each part. Changes take
@@ -573,7 +572,7 @@ a short reason, never code.
   when it is skipped. Important findings go to the worker once, in the same session. Off by
   default; on in new reverse engineering projects that may use the cloud (`ORCH_REVIEW_REPORTS`).
 - **Craft Anything for the worker.** When [Craft Anything](https://github.com/storytold/craft-anything) is
-  installed, the worker (dsh or Claude, not Hermes) can get 13 of its tools for reading finished programs.
+  installed, the worker (dsh or Claude) can get 13 of its tools for reading finished programs.
   `craft_proxy.py` only passes those tools through, and only for files in the project folder. They add about
   4,300 tokens to every model call. Off by default; on in new reverse engineering projects, except Amiga programs, which it cannot read. Switch it under
   ⚙ → Kontrol → Craft Anything til workeren (`ORCH_CRAFT_ANYTHING`).
@@ -658,9 +657,9 @@ important:
 | `ORCH_CLOUD_MODEL` | `deepseek-flash` | The cloud worker's model (on NVIDIA: `nvidia/nemotron-3.5-super-vl-120b-a12b`, on Gemini: `gemini-3.8-flash`, on OpenCode Go: `deepseek-v4.1-flash`) |
 | `ORCH_CLOUD_ONLY` | | `1`: all tasks in the cloud |
 | `ORCH_CLOUD_MAX` | 4 | ☁ tasks per milestone |
-| `ORCH_WORKER_EFFORT` | | How much the worker thinks: `off`, `low`, `medium`, `high`, `max` (⚙ → Worker-tænkning). Works with local models (Ollama, Strata, Hermes), Claude and the cloud models. A model without the level uses its nearest one. A lower level does not apply to hard tasks handed on to the cloud or Claude. Empty = the model's own default. The old name `ORCH_CLOUD_EFFORT` still works |
+| `ORCH_WORKER_EFFORT` | | How much the worker thinks: `off`, `low`, `medium`, `high`, `max` (⚙ → Worker-tænkning). Works with local models (Ollama, Strata), Claude and the cloud models. A model without the level uses its nearest one. A lower level does not apply to hard tasks handed on to the cloud or Claude. Empty = the model's own default. The old name `ORCH_CLOUD_EFFORT` still works |
 | `ORCH_PLANNER_EFFORT` | | How much the planner thinks when it plans a milestone: `off`, `low`, `medium`, `high`, `max` (⚙ → Planlægger-tænkning). Works with DeepSeek, Claude, NVIDIA, Gemini, OpenCode Go and local models. A model without the level uses its nearest one, and if the provider refuses it, planning uses the model's own default; the 💭 badge in the model list shows what each model can be set to. Empty = the model's own default |
-| `ORCH_WORKER_TIMEOUT_MIN` | 150 / 90 | Max minutes per worker attempt (dsh/hermes). A dsh worker that is writing when the time is up gets a third more, at least 10 minutes, once per attempt |
+| `ORCH_WORKER_TIMEOUT_MIN` | 150 | Max minutes per worker attempt. A dsh worker that is writing when the time is up gets a third more, at least 10 minutes, once per attempt |
 | `ORCH_LOOP_ABORT` | 8 | Stops the worker when it calls the same tool with the same arguments that many times in a row, or goes back and forth between the same two calls for that many rounds. A tip from the guard first gets a few calls to work; twice the limit always stops, and repeated waiting on a background job (`job_output`, `wait_agent`) stops only at five times the limit, and only when the same wait has also lasted at least 30 minutes. `0` = never |
 | `ORCH_LOOP_REVIEWS` | 2 | Reviews when the worker goes in circles, per attempt (the failure reviewer, DeepSeek by default) |
 | `ORCH_REVIEW_TESTS` | 1 | `0` turns test review off |
@@ -713,7 +712,7 @@ page in Google AI Studio.
 ## Limitations
 
 - Built for and tested on Windows.
-- The worker must be DeepSeek Harness, Hermes Agent or Claude Code. Other agents need an adaptation in
+- The worker must be DeepSeek Harness or Claude Code. Other agents need an adaptation in
   `orchestrator.py`.
 - The planner is only as good as the goal file. Vague goals give vague milestones.
 - The cheat guard can raise false alarms, e.g. when the word `fake` is used for deliberately

@@ -68,7 +68,7 @@ flowchart TD
     G[Målfil: mål.md] --> P[Planlægger<br/>DeepSeek / NVIDIA / Gemini / OpenCode Go / Claude / lokal]
     P -->|én milepæl med 2-8 opgaver| A{Du godkender<br/>eller retter}
     A -->|rettelser| P
-    A -->|ja| W[Worker<br/>dsh, Hermes eller Claude, frisk kontekst]
+    A -->|ja| W[Worker<br/>dsh eller Claude, frisk kontekst]
     W --> T[Orchestratoren kører opgavens test]
     T -->|fejler| R[Nyt forsøg med fejlen<br/>eller eskalering til skyen]
     R --> W
@@ -163,8 +163,7 @@ hvor du slap.
 - **Python 3.12+.** Kun standardbiblioteket; der er ingen `pip install`.
 - **Git** i PATH. Projektet skal være et git-repo, eller blive det ved `init`.
 - **En worker:**
-  - DeepSeek Harness (`dsh`) med en `headless`-profil (standard),
-  - Hermes Agent (`hermes -z`), valgt med `--worker hermes`, eller
+  - DeepSeek Harness (`dsh`) med en `headless`-profil (standard), eller
   - Claude Code (`claude`), valgt med `--worker claude` (Opus eller Haiku).
 - **En planlægger** (mindst én):
   - DeepSeek API, med `DEEPSEEK_API_KEY` (standard; billig)
@@ -288,7 +287,7 @@ Der er et kort eksempel i [examples/mål-eksempel.md](examples/mål-eksempel.md)
 
 ```powershell
 python orchestrator.py init   <projekt> --goal-file mål.md [--offset N]
-python orchestrator.py run    <projekt> [--planner deepseek|nvidia|gemini|opencode|claude|local] [--worker dsh|hermes|claude] [--no-cloud | --cloud-only]
+python orchestrator.py run    <projekt> [--planner deepseek|nvidia|gemini|opencode|claude|local] [--worker dsh|claude] [--no-cloud | --cloud-only]
 python orchestrator.py status <projekt>
 python orchestrator.py pause  <projekt>
 python orchestrator.py svar   <projekt> <tekst>
@@ -389,7 +388,7 @@ På telefonen har siden sit eget dashboard: fanerne ligger i bunden (Hjem, Plan,
 - **Orchestrator:** billed- og videomodellen til alle projekter (**👁 Billeder og video**), worker-timeout, dagsbudget for DeepSeek, milepæls-, test- og rapport-review til/fra, højst antal ☁-opgaver pr. milepæl, cloud-worker (Til / Fra / Kun sky), worker-tænkning, hvornår Claude tager over som worker efter fejlede forsøg, en cloud-modelpulje, som orchestratoren vælger model fra pr. cloud-opgave, og prompten, som hvert worker-forsøg fik.
 - **Dokumentation:** et filtræ over projektets og orchestratorens Markdown-dokumentation og wiki-kopier med en læsevisning til hver fil (se [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#dokumentation)).
 - **👾 Crew:** profiler for de tre figurer – BitCruncher (workeren), J-Rod (tests og reviews) og Boo (planlæggeren) – med level, titel, egne tal og badges på tværs af alle projekter. De spiller også workerens subagenter, når den sender nogen ud, og mens kørslen går, arbejder hver på sit i bunden. Kun for sjov og bruger ingen tokens: intet ændrer, hvad kørslen gør, eller hvad en subagent får at vide (se [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#crew)). Med dsh-workeren har fanen også kontakter til spejderen før store opgaver og til workerens egne subagenter (slået fra får workeren slet ikke værktøjerne).
-- **⚙ Indstillinger:** cloud-worker, planlægger (DeepSeek, Claude, NVIDIA, Gemini, OpenCode Go eller lokal), Claude-model til planlæggeren, worker (dsh, Hermes eller Claude med Opus eller Haiku), modeller, planlæggerens og workerens tænkeniveau, reviews, karakteren til workeren, timeouts og dagsbudget. Planlæggeren og
+- **⚙ Indstillinger:** cloud-worker, planlægger (DeepSeek, Claude, NVIDIA, Gemini, OpenCode Go eller lokal), Claude-model til planlæggeren, worker (dsh eller Claude med Opus eller Haiku), modeller, planlæggerens og workerens tænkeniveau, reviews, karakteren til workeren, timeouts og dagsbudget. Planlæggeren og
   workeren kan også vælges med de to knapper øverst, mens et projekt kører, og med de tre knapper
   øverst på ⚙ (planlægger, worker og sky), som åbner samme vælger; ugemte ændringer i formularen
   bliver stående. Forvalgene (Kun lokalt, Standard, Maks kvalitet) sætter også planlæggeren; Maks kvalitet sætter også Planlægger-tænkning og Worker-tænkning til Maks. Under **Mere** i venstre menu åbner **System og forbrug**, **Indstillinger** og **Modeller og test** hver sin del. Ændringer
@@ -567,7 +566,7 @@ kort grund, aldrig kode.
   ved start, når det springes over. Vigtige fund går til workeren én gang, i samme session. Fra
   som standard; til i nye reverse engineering-projekter, der må bruge skyen (`ORCH_REVIEW_REPORTS`).
 - **Craft Anything til workeren.** Når [Craft Anything](https://github.com/storytold/craft-anything) er
-  installeret, kan workeren (dsh eller Claude, ikke Hermes) få 13 af dets værktøjer til at læse færdige programmer.
+  installeret, kan workeren (dsh eller Claude) få 13 af dets værktøjer til at læse færdige programmer.
   `craft_proxy.py` lader kun de værktøjer slippe igennem, og kun for filer i projektmappen. De lægger ca.
   4.300 tokens til hvert modelkald. Fra som standard; til i nye reverse engineering-projekter, men ikke for Amiga-programmer, som det ikke kan læse. Skift det under
   ⚙ → Kontrol → Craft Anything til workeren (`ORCH_CRAFT_ANYTHING`).
@@ -652,9 +651,9 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_CLOUD_MODEL` | `deepseek-flash` | Cloud-workerens model (ved NVIDIA: `nvidia/nemotron-3.5-super-vl-120b-a12b`, ved Gemini: `gemini-3.8-flash`, ved OpenCode Go: `deepseek-v4.1-flash`) |
 | `ORCH_CLOUD_ONLY` | | `1`: alle opgaver i skyen |
 | `ORCH_CLOUD_MAX` | 4 | ☁-opgaver pr. milepæl |
-| `ORCH_WORKER_EFFORT` | | Hvor meget workeren tænker: `off`, `low`, `medium`, `high`, `max` (⚙ → Worker-tænkning). Virker med lokale modeller (Ollama, Strata, Hermes), Claude og sky-modellerne. En model uden niveauet bruger sit nærmeste. Et lavere niveau gælder ikke svære opgaver, der sendes videre til skyen eller Claude. Tom = modellens egen standard. Det gamle navn `ORCH_CLOUD_EFFORT` virker stadig |
+| `ORCH_WORKER_EFFORT` | | Hvor meget workeren tænker: `off`, `low`, `medium`, `high`, `max` (⚙ → Worker-tænkning). Virker med lokale modeller (Ollama, Strata), Claude og sky-modellerne. En model uden niveauet bruger sit nærmeste. Et lavere niveau gælder ikke svære opgaver, der sendes videre til skyen eller Claude. Tom = modellens egen standard. Det gamle navn `ORCH_CLOUD_EFFORT` virker stadig |
 | `ORCH_PLANNER_EFFORT` | | Hvor meget planlæggeren tænker, når den planlægger en milepæl: `off`, `low`, `medium`, `high`, `max` (⚙ → Planlægger-tænkning). Virker med DeepSeek, Claude, NVIDIA, Gemini, OpenCode Go og lokale modeller. En model uden niveauet bruger sit nærmeste, og afviser udbyderen det, planlægges der med modellens egen standard; 💭-mærket på modellisten viser, hvad hver model kan sættes til. Tom = modellens egen standard |
-| `ORCH_WORKER_TIMEOUT_MIN` | 150 / 90 | Maks. minutter pr. worker-forsøg (dsh/hermes). En dsh-worker, der er ved at skrive, når tiden er gået, får en tredjedel mere, mindst 10 minutter, én gang pr. forsøg |
+| `ORCH_WORKER_TIMEOUT_MIN` | 150 | Maks. minutter pr. worker-forsøg. En dsh-worker, der er ved at skrive, når tiden er gået, får en tredjedel mere, mindst 10 minutter, én gang pr. forsøg |
 | `ORCH_LOOP_ABORT` | 8 | Stopper workeren, når den kalder det samme værktøj med de samme argumenter så mange gange i træk, eller skifter frem og tilbage mellem de samme to kald i så mange runder. Et tip fra vagten får først nogle kald til at virke; det dobbelte af grænsen stopper altid, og gentagen venten på et baggrundsjob (`job_output`, `wait_agent`) stopper først ved fem gange grænsen, og kun når den samme venten også har varet mindst 30 minutter. `0` = aldrig |
 | `ORCH_LOOP_REVIEWS` | 2 | Reviews, når workeren går i ring, pr. forsøg (fejl-revieweren, DeepSeek som standard) |
 | `ORCH_REVIEW_TESTS` | 1 | `0` slår test-review fra |
@@ -706,7 +705,7 @@ tager Google penge for kaldene; se forbruget i Google AI Studio.
 ## Begrænsninger
 
 - Bygget til og testet på Windows.
-- Workeren skal være DeepSeek Harness, Hermes Agent eller Claude Code. Andre agenter kræver en tilpasning
+- Workeren skal være DeepSeek Harness eller Claude Code. Andre agenter kræver en tilpasning
   i `orchestrator.py`.
 - Planlæggeren er kun så god som målfilen. Uklare mål giver uklare milepæle.
 - Snyd-vagten kan give falsk alarm, fx når ordet `fake` bruges om bevidst forkerte testdata.

@@ -84,7 +84,7 @@ class Reminder(unittest.TestCase):
         self.run_events(call)
         self.assertIsNone(o.live_tip())
 
-    def test_not_without_the_rule_in_the_prompt(self):   # a model test, Hermes or Claude as worker
+    def test_not_without_the_rule_in_the_prompt(self):   # a model test, or Claude as worker
         self.final["helper_may"] = False
         self.run_events(*[read(f"a{i}.py") for i in range(20)])
         self.assertIsNone(o.live_tip())

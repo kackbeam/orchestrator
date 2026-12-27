@@ -1,4 +1,4 @@
-# Orchestrator til dsh og Hermes
+# Orchestrator til dsh og Claude Code
 
 En orchestrator, der kender hele målet, deler det op i milepæle og små opgaver og
 uddelegerer hver opgave til en dsh-worker med en frisk context.
@@ -12,8 +12,8 @@ uddelegerer hver opgave til en dsh-worker med en frisk context.
 2. **Du godkender** milepælen eller skriver rettelser. Så planlægger den igen med
    din feedback.
 3. **Udførelse.** Hver opgave køres på den valgte model (uden valg `qwen4-35b-64k`, 64k kontekst), enten med
-   `dsh --profile headless` (standard) eller med Hermes (`hermes -z`, vælg med
-   `--worker hermes`). Hver opgave får en ny, tom context, så workeren ikke løber tør.
+   `dsh --profile headless` (standard) eller med Claude Code (vælg med
+   `--worker claude`). Hver opgave får en ny, tom context, så workeren ikke løber tør.
 4. **Test.** Scriptet kører selv opgavens test, ikke modellen. Består testen,
    laver scriptet `git commit`.
 5. **Fejl.** Workeren får ét nyt forsøg med testfejlen. Fejler det igen, vurderer
@@ -62,7 +62,6 @@ python .orch\logs\bridge\koer_test.py
 ```powershell
 python orchestrator.py init <projekt> --goal-file mål.md [--offset 2]
 python orchestrator.py run <projekt>
-python orchestrator.py run <projekt> --worker hermes
 python orchestrator.py run <projekt> --worker claude
 python orchestrator.py run <projekt> --planner local
 python orchestrator.py status <projekt>
@@ -97,10 +96,10 @@ brugervariablen `OPENCODE_GO_API_KEY`, og vælg OpenCode Go under ⚙.
 
 | Variabel | Standard | Betydning |
 |---|---|---|
-| `ORCH_WORKER_TIMEOUT_MIN` | 150 (dsh, claude) / 90 (hermes) | Maks. minutter pr. worker-forsøg. En dsh-worker, der er ved at skrive, får en tredjedel mere (mindst 10 min) én gang |
+| `ORCH_WORKER_TIMEOUT_MIN` | 150 | Maks. minutter pr. worker-forsøg. En dsh-worker, der er ved at skrive, får en tredjedel mere (mindst 10 min) én gang |
 | `ORCH_SLOW_WAIT_S` | 60 | Venter en cloud-model så mange sekunder med sit første output fire kald i træk, flyttes opgaven til en anden model (gratis cloud, lokal Strata, til sidst DeepSeek), og forsøget tæller ikke med. `0` = aldrig |
 | `ORCH_CLAUDE_WORKER_MODEL` | `opus` | Model til `--worker claude`: `opus` eller `haiku` |
-| `ORCH_WORKER_CONTEXT_K` | den valgte models egen, ellers 64 (dsh og hermes; 256 når kun skyen bruges) / 200 (claude) | Workerens kontekst i k tokens, som prompterne oplyser |
+| `ORCH_WORKER_CONTEXT_K` | den valgte models egen, ellers 64 (dsh; 256 når kun skyen bruges) / 200 (claude) | Workerens kontekst i k tokens, som prompterne oplyser |
 | `ORCH_DSH_MODEL_TIMEOUT_MIN` | 60 | Maks. minutter pr. modelkald fra dsh til Ollama (via live-proxyen) |
 | `ORCH_BRIDGE_MAX_RUNS` | 20 | Maks. testkørsler uden sandkasse pr. worker-forsøg |
 | `ORCH_BRIDGE_WAIT_S` | 540 | Sekunder hjælperen venter på en testkørsel |
@@ -108,8 +107,6 @@ brugervariablen `OPENCODE_GO_API_KEY`, og vælg OpenCode Go under ⚙.
 | `ORCH_DEEPSEEK_MODEL` | `deepseek-flash` | Model til `--planner deepseek` |
 | `ORCH_LOCAL_MODEL` | `qwen4-35b-64k:latest` | Model til `--planner local` |
 | `ORCH_CONTEXT_MAX` | fra Ollama | Kontekstvinduets størrelse i live-visningen |
-| `ORCH_HERMES_MODEL` | `qwen4-35b-64k:latest` | Model til `--worker hermes` |
-| `ORCH_HERMES_PROVIDER` | Ollama i Hermes' `config.yaml` | Udbyderen, Hermes skal bruge til modellen, med navnet fra `config.yaml` |
 | `DSH_CMD` | dsh.cmd i DeepSeek Harness | Sti til dsh |
 
 ## Bemærk
@@ -122,9 +119,6 @@ brugervariablen `OPENCODE_GO_API_KEY`, og vælg OpenCode Go under ⚙.
   hele budgettet, og kompakteringen fejlede med "no text summary content".
 - Har du rettet i `orchestrator.py`, skal en kørende orchestrator genstartes: Python
   læser scriptet ved start. Alt ligger i `.orch\plan.json`, så den fortsætter, hvor den slap.
-- Hermes-workeren bruger Hermes' egen konfiguration (`~\AppData\Local\hermes\config.yaml`), men
-  modellen vælges her: `qwen4-35b-64k` via Ollama, uanset hvilken model Hermes selv står til. I `-z`-tilstand godkender Hermes selv alle
-  kommandoer. Tokenforbrug pr. opgave skrives til `.orch\logs\*.usage.json`.
 - DeepSeek-kontoen (login) virker ikke i headless. Det er en begrænsning i dsh.
 - Kør ikke en dsh-chat på den samme lokale model samtidig. Ollama sætter
   kaldene i kø, og så venter de på hinanden.
@@ -227,7 +221,7 @@ spørger den først, om det andet skal holde pause; kun ét projekt kører ad ga
 ### ⚙ Indstillinger (fanen på websiden)
 - Her kan du vælge planlægger (DeepSeek, Claude, NVIDIA eller lokal) og dens model, worker,
   cloud-worker (til / fra / kun cloud), lokal model til
-  dsh og Hermes, DeepSeek-modeller, cloud-tænkning, højst ☁-opgaver pr. milepæl, reviews,
+  dsh, DeepSeek-modeller, cloud-tænkning, højst ☁-opgaver pr. milepæl, reviews,
   worker-timeout og hvornår en lang opgave giver push. Tryk **Gem**.
 - Gemmes i `<projekt>/.orch/settings.json` (holdes uden for git). Orchestratoren opdager
   ændringen mellem to opgaver og genstarter sig selv med de nye indstillinger; den opgave,
@@ -589,7 +583,7 @@ samme sted (`ORCH_TEST_REVIEW_CLAUDE_MODEL`). Svarer Claude, NVIDIA, Gemini elle
   detaljer. Koster ca. 1-3 cent pr. rapport hos DeepSeek. Slås til under ⚙ → Kontrol → Review af rapporter
   (`ORCH_REVIEW_REPORTS=1`). Det er til i nye projekter, der må bruge skyen, og fra i helt lokale og i ældre projekter.
   Programmer i maskinkode (Ghidra) gennemgås ikke.
-- **Craft Anything til workeren:** Er Craft Anything installeret, kan workeren (dsh eller Claude, ikke Hermes) få 13
+- **Craft Anything til workeren:** Er Craft Anything installeret, kan workeren (dsh eller Claude) få 13
   værktøjer til at læse færdige programmer (exe, dll, apk, arkiver). De kan kun læse, og kun filer i projektmappen.
   De koster ca. 4.300 tokens ekstra i hvert modelkald. Slås til under ⚙ → Kontrol → Craft Anything til workeren
   (`ORCH_CRAFT_ANYTHING=1`). Det er til i nye reverse engineering-projekter, dog ikke
@@ -660,8 +654,6 @@ Med dsh-workeren (standard) viser terminalen løbende, hvad workeren gør:
   størrelse hentes fra Ollama (den indlæste model). Sæt `ORCH_CONTEXT_MAX` for at
   overstyre den.
 - Alle hændelser gemmes i `.orch\logs\<opgave>-<forsøg>.events.jsonl`.
-- Med `--worker hermes` er der ingen live-visning. Når opgaven er færdig, vises
-  antal modelkald og tokens.
 
 ### Se modellen skrive (`live`)
 

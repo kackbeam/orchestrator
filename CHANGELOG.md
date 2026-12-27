@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Hermes is gone as a worker.** The worker is now `dsh` (a local or cloud model) or Claude Code. `--worker hermes`, the Hermes choices under ⚙ and
+  `ORCH_HERMES_MODEL` and `ORCH_HERMES_PROVIDER` no longer exist. A project that had Hermes chosen goes on with dsh by itself.
 - **Local tasks are planned for 64k when no worker model is chosen.** `qwen4-35b-64k` is now the default local model, and the planner is told its real size
   instead of 256k, so tasks do not become too big for it. A project that only uses the cloud still plans for 256k. The local speed test uses the same model.
 - **🎓 Worker-regler has its own page.** It is under **Mere**, on the phone and on the computer, and the rules are gone from the Orchestrator tab. New

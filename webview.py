@@ -400,8 +400,7 @@ def live_todo(path):
 def _timeout_min(orch, run):
     s = read_json(orch / "settings.json") or {}
     try:
-        return int(float(s.get("worker_timeout_min") or os.environ.get("ORCH_WORKER_TIMEOUT_MIN") or 0)) or \
-            (90 if (s.get("worker") or run.get("worker")) == "hermes" else 150)
+        return int(float(s.get("worker_timeout_min") or os.environ.get("ORCH_WORKER_TIMEOUT_MIN") or 0)) or 150
     except ValueError:
         return 150
 
@@ -1262,11 +1261,11 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "claude_model": ("choice", ["", "opus", "sonnet", "haiku"]),
     "planner_effort": ("choice", ["", "off", "low", "medium", "high", "max"]),   # a model without the level gets the nearest
     "claude_escalate": ("choice", ["", "0", "2", "3", "4", "5"]),
-    "worker": ("choice", ["", "dsh", "hermes", "claude"]),
+    "worker": ("choice", ["", "dsh", "claude"]),
     "claude_worker_model": ("choice", ["", "opus", "haiku"]),   # with worker = claude; "" = opus
     "cloud": ("choice", ["", "auto", "off", "only"]),
     "cloud_provider": ("choice", ["", "deepseek", "nvidia", "gemini", "opencode"]),
-    "dsh_model": ("model", None), "hermes_model": ("model", None), "local_model": ("model", None),
+    "dsh_model": ("model", None), "local_model": ("model", None),
     "deepseek_model": ("model", None), "cloud_model": ("model", None),
     "worker_effort": ("choice", ["", "off", "low", "medium", "high", "max"]),
     "cloud_max": ("int", (0, 50)),
@@ -7484,15 +7483,14 @@ function logPlace(el, line){
       if (!p.matches(".ok,.fail")) { const again = curSec.id === id; p.classList.add(again ? "retry" : "stop");
         p.querySelector(".tsm .st").textContent = again ? "↻ sendt tilbage" : "⏹ afbrudt";
         if (again) p.querySelector("summary .ic").textContent = "↩️"; } }
-    const wm = body.match(/\s(☁|🛠|🟠)\s*(\S.*)$/), wk = wm ? wm[2].match(/^(dsh|hermes)\s*·\s*/i) : null;
+    const wm = body.match(/\s(☁|🛠|🟠)\s*(\S.*)$/), wk = wm ? wm[2].match(/^(dsh)\s*·\s*/i) : null;
     const wnm = niceModel(wk ? wm[2].slice(wk[0].length) : wm ? wm[2] : "");
     const wnh = `<b>${esc(wnm)}</b>`;
     const was = curWorker;
     curWorker = wm ? `${wm[1]} ${wnm}` : "";
     curModel = wm ? wm[2].slice(wk ? wk[0].length : 0).trim() : "";
     if (curWorker !== was) liveTps = 0;   // a new attempt with the same model keeps the last measurement
-    const wl = wm ? `<span class="wm" title="${esc(wm[2])}">${wm[1]} Worker ${wnh}` +
-      `${wk && wk[1].toLowerCase() !== "dsh" ? ` · ${esc(wk[1])}` : ""}</span>` : "";
+    const wl = wm ? `<span class="wm" title="${esc(wm[2])}">${wm[1]} Worker ${wnh}</span>` : "";
     logMin = "";
     el.insertAdjacentHTML("beforeend", `<details class="tsec run" open><summary>${logRow(line)}` +
       `<div class="tsm"><span class="st">▶ i gang</span>${tr > 1 ? `<span class="tr">🔁 forsøg ${tr}</span>` : ""}<span class="tn">🔧 0</span><span class="tdl" data-t="${esc(id)}" title="Ændringer, testoutput og review">🧾 detaljer</span>${wl}</div></summary><div class="sb"></div></details>`);
@@ -8960,7 +8958,7 @@ $("#dback").onclick = () => $("#docw").classList.remove("read");
 // ---------------------------------------------------------------- Orchestrator tab
 // How the run works: the worker rules as they are written, your own extra rules (saved to the
 // settings, used from the next worker attempt) and the prompt each attempt actually got.
-const ORCH_WORKER_LABEL = {dsh: "dsh", sky: "Sky", hermes: "Hermes", claude: "Claude Code"};
+const ORCH_WORKER_LABEL = {dsh: "dsh", sky: "Sky", claude: "Claude Code"};
 let orchData = null, orchPromptName = "", orchRunDirty = false, orchPool = [], orchPoolDirty = false;
 async function loadOrch(){
   try { orchData = await (await fetch("/api/orch", {cache: "no-store"})).json(); }
@@ -9003,7 +9001,7 @@ function renderOrch(){
   $("#orchc").innerHTML = `
     <section class="osec o-run"><h3><i>⚙️</i>Kørsel og budget</h3>
       <h4>Grænser</h4>
-      ${orchSet("otimeout", "Worker-timeout (minutter)", "Så længe må ét forsøg køre. Standard: 150 min (dsh) / 90 min (Hermes).", num(5, 600, 1, "Standard", d.timeout_min))}
+      ${orchSet("otimeout", "Worker-timeout (minutter)", "Så længe må ét forsøg køre. Standard: 150 min.", num(5, 600, 1, "Standard", d.timeout_min))}
       ${orchSet("obudget", "Dagsbudget for DeepSeek ($)", "Når det er brugt, kører resten af døgnet lokalt. Tæller alle projekter. Tom = intet loft.", num(0, 1000, 0.5, "Intet loft", d.budget_day))}
       ${orchSet("oescal", "Claude som worker efter fejl", "Efter så mange fejlede forsøg tager Claude Code over (dit abonnement, ingen API-pris). Standard: 3.", sel(d.claude_escalate, [["", "Standard"], ["0", "Aldrig"], ["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"]]))}
       ${orchSet("oworkeff", "Worker-tænkning", "Hvor meget workeren tænker. Mindre er hurtigere, mere er grundigere. Standard: modellens eget niveau.", sel(d.worker_effort, [["", "Standard"], ["off", "Fra"], ["low", "Lav"], ["medium", "Mellem"], ["high", "Høj"], ["max", "Maks"]]))}
@@ -9338,14 +9336,13 @@ const SET = [
   ["👥", "Hvem gør arbejdet"],
   ["planner", "🧠", "Planlægger", "seg", [["deepseek","DeepSeek"],["claude","Claude"],["nvidia","NVIDIA"],["gemini","Gemini"],["opencode","OpenCode Go"],["local","Lokal"]], "Laver milepæle og opgaver. Claude bruger dit abonnement (Claude Code), DeepSeek koster API-kredit, NVIDIA og Lokal er gratis, Gemini har en gratis kvote, og OpenCode Go bruger dit Go-abonnement. Mens et projekt kører, kan du også vælge planlægger i toppen."],
   ["claude_model", "🟠", "Claude-model som planlægger", "seg", [["opus","Opus"],["sonnet","Sonnet"],["haiku","Haiku"]], "Bruges med planlægger = Claude, og når Claude tager over efter fejl. Standard: den model, Claude Code selv står til."],
-  ["worker", "🛠", "Worker", "seg", [["dsh","dsh"],["hermes","Hermes"],["claude","Claude"]], "dsh: lokal model eller sky. Claude: Claude Code løser alle opgaver på dit abonnement (ingen API-pris). Mens et projekt kører, kan du også vælge worker i toppen."],
+  ["worker", "🛠", "Worker", "seg", [["dsh","dsh"],["claude","Claude"]], "dsh: lokal model eller sky. Claude: Claude Code løser alle opgaver på dit abonnement (ingen API-pris). Mens et projekt kører, kan du også vælge worker i toppen."],
   ["claude_worker_model", "🟠", "Claude-model som worker", "seg", [["opus","Opus"],["haiku","Haiku"]], "Kun med worker = Claude. Opus er stærkest, Haiku er hurtigst og bruger mindst af abonnementet. Standard: Opus."],
   ["cloud", "☁️", "Cloud-worker", "seg", [["auto","Til"],["off","Fra"],["only","Kun sky"]], "Til: svære opgaver og efter 2 fejl. Koster API-kredit. Med Claude som worker bruges skyen kun til reviews."],
   ["scout", "🧩", "Spejder før store opgaver", "seg", [["1","Til"],["0","Fra"]], "En hjælper finder stederne i koden, før workeren går i gang med en opgave, hvis filer fylder over 50 KB. Workeren venter imens, som regel under et minut. Kun når workeren kører i skyen: med en lokal model ville det tage flere minutter, så dér sendes den ikke ud. Kun med worker = dsh. Kan også slås til og fra på fanen Crew. Standard: Fra, for målinger viste ingen tydelig hjælp."],
   ["subagents", "🤝", "Workerens egne subagenter", "seg", [["1","Til"],["0","Fra"]], "Workeren må selv sende hjælpere ud, som læser og søger for den, mens den arbejder. De kan ikke rette noget. Slået fra får workeren slet ikke værktøjet. Spejderen har sin egen kontakt. Kun med worker = dsh. Kan også slås til og fra på fanen Crew. Standard: Til."],
   ["auto_cause", "🔎", "Find årsagen af sig selv", "seg", [["1","Til"],["0","Fra"]], "Er den samme del af testen fejlet 3 gange i træk, læser Claude projektet og leder efter årsagen, mens workeren arbejder videre. Er Claude ret sikker, får workeren svaret som et råd. Ellers får du besked og kan læse det under Tip. Højst ét kald på dit Claude-abonnement pr. forsøg. Kan også slås til og fra på fanen Crew. Standard: Til."],
   ["🤖", "Modeller"],
-  ["hermes_model", "🪶", "Lokal model til Hermes", "ollama", null, "Kun med worker = Hermes. Standard: Qwen4 35B · 64k."],
   ["deepseek_model", "🧠", "Planlægger-model (DeepSeek)", "deepseek", null, "Standard: DeepSeek Flash."],
   ["nvidia_planner_model", "🧠", "Planlægger-model (NVIDIA)", "nvm", null, "Kun med planlægger = NVIDIA. Standard: Nemotron 3.5 Super."],
   ["gemini_planner_model", "🧠", "Planlægger-model (Gemini)", "gmm", null, "Kun med planlægger = Gemini. Standard: Gemini 3.8 Flash. Kræver GEMINI_API_KEY."],
@@ -9362,7 +9359,7 @@ const SET = [
   ["review_milestone", "🔎", "Review af milepæl", "seg", [["1","Til"],["0","Fra"]], "Cloud-review af hele milepælens ændringer. Standard: Til."],
   ["review_tests", "🧪", "Review af tests", "seg", [["1","Til"],["0","Fra"]], "Tjekker, at testene faktisk tester noget. Vigtige fund om selve programmet sendes til workeren én gang; fund om test af dokumentation noteres kun. Standard: Til."],
   ["review_reports", "🔬", "Review af rapporter", "seg", [["1","Til"],["0","Fra"]], "Kun reverse engineering: tjekker, at rapporternes konklusioner passer til koden. Rapporten og de metoder, den nævner, sendes til modellen nedenfor, og vigtige fund sendes til workeren én gang. Virker kun, når programmet har kildekode (fx C# og Java), ikke for maskinkode. Ca. 1-3 cent pr. rapport hos DeepSeek. Standard: Fra, men til i nye reverse engineering-projekter, der må bruge skyen."],
-  ["craft_anything", "🧰", "Craft Anything til workeren", "seg", [["1","Til"],["0","Fra"]], "Giver workeren læseværktøjer til færdige programmer (exe, dll, apk, arkiver), kun til filer i projektmappen. Koster ca. 4.300 tokens ekstra i hvert modelkald. Virker med dsh og Claude, ikke Hermes, og kræver, at Craft Anything er installeret. Standard: Fra, men til i nye reverse engineering-projekter."],
+  ["craft_anything", "🧰", "Craft Anything til workeren", "seg", [["1","Til"],["0","Fra"]], "Giver workeren læseværktøjer til færdige programmer (exe, dll, apk, arkiver), kun til filer i projektmappen. Koster ca. 4.300 tokens ekstra i hvert modelkald. Virker med dsh og Claude og kræver, at Craft Anything er installeret. Standard: Fra, men til i nye reverse engineering-projekter."],
   ["milestone_reviewer", "🔎", "Hvem gennemgår milepælen", "rev", "milestone", "Svarer en valgt model ikke, tager DeepSeek reviewet, undtagen når den valgte er lokal. Uden sky virker kun en lokal model. Gemmes med det samme. Standard: DeepSeek."],
   ["fail_reviewer", "🧯", "Hvem hjælper, når en test fejler", "rev", "fail", "Ser på en fejlet test, eller når workeren går i ring, og giver den et tip. Den kører, mens workeren arbejder, så en lokal model kan ikke vælges. Gemmes med det samme. Standard: DeepSeek."],
   ["test_reviewer", "🧑‍⚖️", "Hvem laver test- og rapport-review", "seg", [["deepseek","DeepSeek"],["claude","Claude"],["nvidia","NVIDIA"],["gemini","Gemini"],["opencode","OpenCode Go"],["local","Lokal"]], "DeepSeek koster ca. en cent pr. review. Claude bruger af dit abonnement; er det brugt op, tager DeepSeek reviewet. NVIDIA og Geminis kvote er gratis, men kan være langsomme, nede eller brugt op; så tager DeepSeek reviewet. Det gør den også, når loftet på OpenCode Go er nået. Lokal er gratis, og koden bliver på pc'en; det virker også uden sky. Standard: DeepSeek."],
@@ -9377,7 +9374,7 @@ const SET = [
   ["worker_score", "⭐", "Karakter til workeren", "rev", "worker", "Efter hver milepæl får worker-modellen et kort review og 1-10. Claude bruger lidt af dit abonnement. Kan dommeren ikke svare, regnes karakteren ud fra tallene. Gemmes med det samme. Standard: Claude Sonnet."],
   ["finish_judge", "🏁", "Hvem laver færdig-tjekket", "rev", "finish", "Når du trykker Færdig-tjek, holder modellen målet op mod testen, de fundne fakta og HANDOVER. Vælg helst en anden end planlæggeren, så den ikke bedømmer sig selv. Fra: kun testen og fakta. Gemmes med det samme. Standard: Claude Opus, ét kald på dit abonnement pr. tjek."],
   ["worker_lessons", "🎓", "Lærte regler", "seg", [["1","Til"],["0","Fra"]], "Foreslår en regel til worker-modellen, når test-reviewet bliver ved med at sende dens opgaver tilbage for den samme slags fejl, eller når en svaghed går igen i dens karakterer. Du godkender den på siden Worker-regler, og den følger modellen til alle projekter. Fra: ingen forslag, og reglerne bruges ikke i dette projekt. Kræver test-review eller karakter til workeren. Standard: Til."],
-  ["worker_timeout_min", "⏱", "Worker-timeout (minutter)", "int", [5, 600, 15], "Standard: 150 (dsh) / 90 (Hermes)."],
+  ["worker_timeout_min", "⏱", "Worker-timeout (minutter)", "int", [5, 600, 15], "Standard: 150."],
   ["notify_hours", "🔔", "Push, hvis en opgave varer over (timer)", "num", [0, 48, 0.5], "Standard: 3. 0 = aldrig."],
 ];
 let setData = null, setLoaded = false;
@@ -10200,7 +10197,7 @@ function thinkTip(m){
   const t = thinkInfo(m); return !t ? "" : !t.levels.length ? "Modellens tænkning kan ikke indstilles" :
     `Tænkning kan sættes til: ${t.levels.map(l => THINK[l]).join(", ")}.` + (t.std ? ` Modellens egen standard: ${THINK[t.std]}.` : "");
 }
-const THINK_KEYS = ["deepseek_model", "nvidia_planner_model", "gemini_planner_model", "opencode_planner_model", "local_model", "dsh_model", "hermes_model", "cloud_model"];   // planner and worker have a setting, the reviewers do not
+const THINK_KEYS = ["deepseek_model", "nvidia_planner_model", "gemini_planner_model", "opencode_planner_model", "local_model", "dsh_model", "cloud_model"];   // planner and worker have a setting, the reviewers do not
 function mThink(k, v){ const t = THINK_KEYS.includes(k) && thinkTxt(v); return t ? `<span class="think" title="${esc(thinkTip(v))}">${esc(t)}</span>` : ""; }
 function mMeta(kind, v){
   const o = setData.options || {}, inf = (o.info || {})[v] || (o.info || {})[v + ":latest"] || {}, t = [];
@@ -10235,7 +10232,7 @@ function mDefault(k){
   return {dsh_model: o.dsh_default, deepseek_model: "deepseek-flash", nvidia_planner_model: "nvidia/nemotron-3.5-super-vl-120b-a12b", gemini_planner_model: "gemini-3.8-flash", test_review_gemini_model: "gemini-3.8-flash",
           opencode_planner_model: "deepseek-v4.1-flash", test_review_opencode_model: "deepseek-v4.1-flash",
           test_review_nvidia_model: "nvidia/nemotron-3.5-super-vl-120b-a12b", test_review_local_model: "qwen4-35b-64k",
-          local_model: "qwen4-35b-64k", hermes_model: "qwen4-35b-64k"}[k] || "";
+          local_model: "qwen4-35b-64k"}[k] || "";
 }
 function pickHTML(k, kind, v){
   const d = mDefault(k);
@@ -10395,7 +10392,7 @@ function statChips(v, o, run){   // planner, worker and cloud as saved: [picker,
   const plm = pl === "deepseek" ? (v.deepseek_model || "deepseek-flash") : pl === "nvidia" ? (v.nvidia_planner_model || "nvidia/nemotron-3.5-super-vl-120b-a12b") : pl === "gemini" ? (v.gemini_planner_model || "gemini-3.8-flash") : pl === "opencode" ? (v.opencode_planner_model || "deepseek-v4.1-flash") : pl === "local" ? (v.local_model || "qwen4-35b-64k") : pl === "claude" ? (v.claude_model || "") : "";
   const cl = v.cloud || (run.cloud_only ? "only" : run.no_cloud ? "off" : "auto");
   // with "kun sky" the local model is not used, so the worker is the cloud model
-  const wm = wk === "claude" ? "claude-" + (v.claude_worker_model || "opus") : cl === "only" ? cloudModelOf(v) : wk === "hermes" ? (v.hermes_model || "qwen4-35b-64k") : (v.dsh_model || o.dsh_default || "");
+  const wm = wk === "claude" ? "claude-" + (v.claude_worker_model || "opus") : cl === "only" ? cloudModelOf(v) : (v.dsh_model || o.dsh_default || "");
   const mb = x => ` · <b class="mdl">${esc(mDisp(x))}</b>`;
   return [["planner", `🧠 ${esc(PLN[pl] || pl)}${plm ? mb(plm) : ""}`], ["worker", `🛠 ${esc(wk)}${wm ? mb(wm) : ""}`],
     ["cloud", wk === "claude" ? (cl === "off" ? "☁ fra" : "☁ kun til reviews") :

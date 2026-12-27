@@ -202,7 +202,7 @@ class Switch(unittest.TestCase):
             os.environ.pop("ORCH_SCOUT", None)
             self.assertEqual([self.ask(s) for s in ({}, {"scout": "1"}, {"scout": "0"})], [False, True, False])
             self.assertIsNone(self.ask({"worker": "claude"}))
-            self.assertIsNone(self.ask({}, {"worker": "hermes"}))
+            self.assertIsNone(self.ask({}, {"worker": "claude"}))
 
     def test_the_setting_reaches_the_run(self):
         """scout.py is loaded before the project's settings are read, so the choice must not be fixed at import."""

@@ -111,6 +111,11 @@ class Level(unittest.TestCase):
         self.assertEqual(common.migrate_settings({"cloud_effort": "max", "cloud": "only"}), {"worker_effort": "max", "cloud": "only"})
         self.assertEqual(common.migrate_settings({"cloud_effort": "max", "worker_effort": "low"}), {"worker_effort": "low"})
         self.assertEqual(common.migrate_settings(None), {})
+
+    def test_a_project_that_used_hermes_goes_on_with_dsh(self):
+        old = {"worker": "hermes", "hermes_model": "qwen4-35b-256k:latest", "cloud": "off"}
+        self.assertEqual(common.migrate_settings(old), {"worker": "dsh", "cloud": "off"})
+        self.assertEqual(old["worker"], "hermes")   # the caller's own settings are not changed
         self.assertEqual(o.SETTINGS_ENV["worker_effort"], "ORCH_WORKER_EFFORT")
         self.assertEqual(webview.clean_settings({"worker_effort": "medium", "cloud_effort": "max"}), ({"worker_effort": "medium"}, None))
 
@@ -189,7 +194,7 @@ class Page(unittest.TestCase):
             self.assertTrue(common.think_levels("strata", m), m)
         src = Path(webview.__file__).read_text(encoding="utf-8")
         keys = src[src.index("const THINK_KEYS"):].split("\n")[0]
-        for k in ("dsh_model", "hermes_model", "cloud_model", "local_model"):
+        for k in ("dsh_model", "cloud_model", "local_model"):
             self.assertIn(f'"{k}"', keys)
         self.assertNotIn("test_review", keys)
 

@@ -64,13 +64,13 @@ class SettingTest(unittest.TestCase):
         s = json.loads((ROOT / "reverse_template" / "settings.json").read_text(encoding="utf-8"))
         self.assertEqual(s["craft_anything"], "1")
 
-    def test_off_by_default_without_the_program_and_with_hermes(self):
+    def test_off_by_default_and_without_the_program(self):
         def on(value, worker="dsh", cli="x"):
             with mock.patch.dict(os.environ, {"ORCH_CRAFT_ANYTHING": value}), \
                  mock.patch.object(o, "WORKER", worker), mock.patch.object(c, "find_cli", lambda: cli):
                 return o.craft_on()
         self.assertEqual([on(""), on("0"), on("1"), on("1", "claude")], [False, False, True, True])
-        self.assertEqual([on("1", "hermes"), on("1", cli=None)], [False, False])
+        self.assertFalse(on("1", cli=None))
 
 
 @unittest.skipUnless(c.find_cli() and os.name == "nt", "craft-anything-cli is not installed")

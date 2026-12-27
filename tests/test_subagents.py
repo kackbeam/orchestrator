@@ -260,7 +260,7 @@ class Setup(unittest.TestCase):
             os.environ.pop("ORCH_SUBAGENTS", None)
             self.assertEqual([ask(s) for s in ({}, {"subagents": "1"}, {"subagents": "0"}, {"scout": "0"})], [True, True, False, True])
             self.assertIsNone(ask({"worker": "claude"}))
-            self.assertIsNone(ask({}, {"worker": "hermes"}))
+            self.assertIsNone(ask({}, {"worker": "claude"}))
 
     def test_the_setting_reaches_the_run(self):
         self.assertEqual(webview.clean_settings({"subagents": "0"}), ({"subagents": "0"}, None))

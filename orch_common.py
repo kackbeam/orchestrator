@@ -229,8 +229,12 @@ def openai_think(value):
 
 
 def migrate_settings(s):
-    """Saved settings from before Worker-tænkning, when only a DeepSeek worker had a level ("cloud_effort")."""
+    """Saved settings from before Worker-tænkning, when only a DeepSeek worker had a level ("cloud_effort"), and
+    from when Hermes could be the worker: dsh takes over."""
     s = dict(s or {})
+    s.pop("hermes_model", None)
+    if s.get("worker") == "hermes":
+        s["worker"] = "dsh"
     old = s.pop("cloud_effort", None)
     if old and not s.get("worker_effort"):
         s["worker_effort"] = old
