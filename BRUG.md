@@ -143,6 +143,11 @@ Når testen er bestået, kigger orchestratoren på ændringerne, før den commit
 JVM-test. Det gælder ikke testkommandoens egne scripts, og `TEMP DIAG` o.l. bliver stadig fanget
 overalt.
 
+**Vagten advarer workeren undervejs.** Består testen, mens workeren stadig arbejder, ser vagten på ændringerne med det samme.
+Finder den noget, får workeren det at vide én gang pr. opgave og kan rulle det tilbage eller skrive i sit resultat, hvorfor det er
+nødvendigt. Det bruger ingen model, og vagten før commit er lige så streng som før. Med Claude Code som worker sker det ikke,
+for den kører selv testen.
+
 **Vagten afgør selv de klare sager.** En dommer læser opgaven, vagtens fund og hele ændringen. Er den
 sikker, bliver ændringen godkendt eller sendt tilbage til workeren uden at vente på dig. Det står i loggen
 med 🛡, og begrundelsen ligger i opgavens detaljer (🧾). Planlæggeren er dommer med Claude i reserve. Er

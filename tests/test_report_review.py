@@ -88,11 +88,14 @@ class InTheBridge(Reports):
             rv = Keeper()
             self.assertEqual(self.answer(rv)[0], 0)
             return rv.calls
+        def setup(mode):      # the project's own setup, not a change by the worker: the guard would warn about that
+            self.target(mode)
+            self.git("commit", "-q", "-m", mode, "--", "tests/target.json")
         with mock.patch.object(o, "REVIEW_REPORTS", False):
             self.assertEqual(calls(), 0)
-        self.target("native")
+        setup("native")
         self.assertEqual(calls(), 0)
-        self.target("source")
+        setup("source")
         (self.root / "findings/wing.json").write_text("{", encoding="utf-8")      # a broken report never stops the task
         self.assertEqual(calls(), 0)
         self.report()

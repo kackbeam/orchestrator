@@ -61,6 +61,9 @@ Why the code is as it is. Read this before changing the worker, the cloud calls,
 - A cloud call can go silent for ever in the middle of an answer, and neither dsh nor the proxy gave up. After `ORCH_STALL_S`
   (300 s, 0 = never) the proxy asks again; the second time in a row the task moves to another model. Never for local models:
   they are silent for minutes while they write a whole file.
+- The guard's early look (`guard_early`, 2026-12-28) runs in the test bridge before the test review, and both answers go in the same reply: a second
+  test run only for the guard could cost 20 minutes. It stages the change in a copy of the index (`GIT_INDEX`, per thread, as the main thread uses git
+  meanwhile), so the worker's own `git status` is untouched. Why: from 2026-12-22 the guard caused 3 of 28 extra attempts (10, 20 and 47 minutes).
 - The test review gives the worker findings at most twice (`REVIEW_ROUNDS`): the second time only those that are still there
   ("again"). New ones wait for the milestone review.
 - The worker may stop waiting for a test it ordered (`job_kill`), and the bridge used to run it to the end with the next order

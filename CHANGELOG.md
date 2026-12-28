@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **🛡 The cheat guard warns the worker while it is still at work.** The guard used to look at the change only when the worker was finished, so a changed test
+  file that is not part of the task, or a leftover mock, could cost a whole new attempt that starts with an empty memory. Now the worker hears it as soon as its own test
+  passes, once per task, and can roll it back or say why it is needed. No model is asked. The guard before the commit is as strict as before.
+  Claude Code as worker runs the test itself and gets no early warning.
 - **A test that is almost done is no longer stopped by mistake.** A long test takes more time than the worker's command may wait, so the worker fetches the
   result afterwards by its number. When the number was missing or wrong, a new test was ordered, and that stopped the first one. Now it waits for the test it
   ordered last.

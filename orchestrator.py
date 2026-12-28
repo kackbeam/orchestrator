@@ -365,11 +365,16 @@ def read(p, limit=None):
     return t if limit is None or len(t) <= limit else t[:limit] + "\n...[afkortet]"
 
 
+GIT_INDEX = threading.local()   # .path: another index file for this thread's git calls (guard_early)
+
+
 def git(proj, *args, check=True):
     # quotepath off: git otherwise writes "m\303\245l.py" for mål.py, and then the guard, the test
     # reuse and the file lists do not find the file
+    index = getattr(GIT_INDEX, "path", None)
     r = subprocess.run(["git", "-C", str(proj), "-c", "core.quotepath=off", *args], capture_output=True,
-                       text=True, encoding="utf-8", errors="replace")
+                       text=True, encoding="utf-8", errors="replace",
+                       **({"env": {**os.environ, "GIT_INDEX_FILE": index}} if index else {}))
     if check and r.returncode:
         raise RuntimeError(f"git {' '.join(args)}: {r.stderr.strip()}")
     return r.stdout.rstrip()
@@ -1118,7 +1123,7 @@ def task_base(st, task):
     if task.get("attempts", 0) == 0 or not ok:
         task["base"], task["started_at"] = head, time.time()
         for k in ("long_notified", "had_fail", "test_review_retry", "review_notes", "_fail_reviews",
-                  "_infra", "attempts_before", "_test_review", "worker_commits", "_outside", "guard", "_loop_note", "_cause"):
+                  "_infra", "attempts_before", "_test_review", "worker_commits", "_outside", "guard", "_guard_told", "_loop_note", "_cause"):
             task.pop(k, None)
     return task["base"]
 
@@ -1255,6 +1260,37 @@ def guard_check(st, task, base):
                 found.append(f'{cur}: "{l[1:].strip()[:120]}"')
                 break
     return found[:15]
+
+
+def guard_early(st, task):
+    """The worker's test has just passed: let it hear now what the guard would react to before the commit, while it
+    still knows the task. No model is asked. Once per task; returns the text for the worker ("" = nothing). The
+    guard before the commit looks at everything again and is no milder because the worker was told."""
+    if not task.get("base") or task.get("_guard_told"):   # no base: a model test
+        return ""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+        # The guard reads the staged change. The worker is not done, so stage it in a copy of the index.
+        own = st.proj / git(st.proj, "rev-parse", "--git-path", "index")
+        index = Path(d) / "index"
+        if own.is_file():
+            shutil.copy2(own, index)
+        GIT_INDEX.path = str(index)
+        try:
+            git(st.proj, "add", "-A")
+            found = guard_check(st, task, "HEAD")
+        finally:
+            GIT_INDEX.path = None
+    if not found:
+        return ""
+    task["_guard_told"] = [f[:200] for f in found]
+    say("    🛡 vagten så noget, den vil reagere på: workeren får det at vide med det samme: "
+        + "; ".join(f[:120] for f in found[:3]) + (" …" if len(found) > 3 else ""))
+    return ("\n\nTESTEN BESTOD, MEN SNYDVAGTEN VIL REAGERE PÅ DET HER, når du er færdig:\n"
+            + "\n".join("- " + f for f in found)
+            + "\nEr det ikke nødvendigt for opgaven, så rul netop den ændring tilbage, eller fjern mocken eller diagnosen. "
+            "Rør ikke ændringer, du ikke selv har lavet. Kræver opgaven eller en besked fra brugeren det, så lad det stå, og "
+            "skriv hvorfor i RESULTAT. Testens kontroller må ikke svækkes. Har du ændret noget, så kør testen igen. "
+            "Vagten ser på det hele igen før commit.")
 
 
 GUARD_SCHEMA = {
@@ -4478,8 +4514,8 @@ def run_worker(st, task, note=""):
   tage flere minutter; giver den exit-kode 3, så hent resultatet med kommandoen, den
   skriver. Bliver kommandoen til et baggrundsjob, så vent på det med job_output med
   wait: true og timeout_ms 600000; spørg ikke igen og igen uden wait, det koster et
-  modelkald hver gang. Exit-kode 4: testen bestod, men et review fandt noget, du skal rette
-  (står i output); ret det, og kør den igen. Den kører kun opgavens test, ikke andre kommandoer.
+  modelkald hver gang. Exit-kode 4: testen bestod, men et review eller snydvagten fandt noget,
+  du skal tage stilling til (står i output); ret det, og kør den igen. Den kører kun opgavens test, ikke andre kommandoer.
 SE ET BILLEDE ELLER EN VIDEO: `python {bridge.vision_helper.relative_to(st.proj)} <billedfil> "<spørgsmål>"`
   En billedmodel beskriver billedet som tekst (al tekst ordret, layout, farver, om det
   ser sort/tomt/forkert ud) og svarer på dit spørgsmål, fx et screenshot fra testen.
@@ -5623,7 +5659,7 @@ except OSError:
     pass
 code, _, out = text.partition("\n")
 say(out)
-say("[testen bestod, men reviewet har fund, der skal rettes: exit-kode 4]" if code == "4" else "[testens exit-kode: " + code + "]")
+say("[testen bestod, men der er fund, du skal tage stilling til: exit-kode 4]" if code == "4" else "[testens exit-kode: " + code + "]")
 sys.exit(int(code))
 '''
 
@@ -5963,13 +5999,14 @@ class TestBridge:
                 say("    ⇄ testen afbrudt: workeren ventede ikke længere på den og bestilte en ny")
             elif ok:
                 say("    ⇄ testen bestod")
-                try:
-                    todo = bridge_test_review(self.st, self.task)
-                    if todo:
-                        code, out = 4, out + todo
-                        BRIDGE_TEST = {**BRIDGE_TEST, "state": "todo", "out": out}
-                except Exception as e:   # a review must never break the bridge
-                    say(f"    review sprunget over: {e}")
+                for what, look in (("vagtens tidlige tjek", guard_early), ("review", bridge_test_review)):
+                    try:
+                        todo = look(self.st, self.task)
+                        if todo:
+                            code, out = 4, out + todo
+                            BRIDGE_TEST = {**BRIDGE_TEST, "state": "todo", "out": out}
+                    except Exception as e:   # a review must never break the bridge
+                        say(f"    {what} sprunget over: {e}")
             else:
                 say("    ⇄ testen fejlede")
                 auto_find_cause(self.st, self.task)
