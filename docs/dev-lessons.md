@@ -3,6 +3,7 @@
 Why the code is as it is. Read this before changing the worker, the cloud calls, the test bridge or the reviews.
 
 - Test commands in a plan must be real PowerShell commands, not prose ("-> OK, eller ..."). Chain with `; if ($LASTEXITCODE -ne 0) { exit 1 }`.
+- A task failed three times on `python a.py && python b.py`: the review saw the cause after the first attempt, but "retry" could only send the worker a note, and only "split" could give a new test. Now `ps_chain()` rewrites `&&`, `ready_test()` lets PowerShell's own parser read the command before the worker starts and asks the planner for a new one (at most twice, and the task goes on whatever it answers), and "retry" has `fixed_test`. The bad commands came from "split": `REVIEW_SYSTEM` did not have the planner's rules for a test. After a cmdlet like `cd`, `$LASTEXITCODE` is empty, so the chain uses `$?` there.
 - `settings.json` must be written without a BOM, or it is silently ignored.
 - When patching `orchestrator.py` by script, check that no class or function ends up defined twice (the last copy wins in Python).
 - `subprocess.run(timeout=…)` with captured output waits for child processes on Windows. Use `run_capped()` for commands that may start other programs.

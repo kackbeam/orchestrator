@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A test command that cannot run no longer costs three failed attempts.** Planners sometimes chain commands with `&&`, which Windows PowerShell does not
+  know, or write a sentence instead of a command, and then the task fails however good the work is. `&&` is now rewritten to something PowerShell
+  understands. Any other command it cannot run goes back to the planner before the worker starts. And when the planner looks at a failed task
+  and says "try again", it can now correct the test command too, not only write a message to the worker. The log shows the old and the new command.
 - **Two Strata models write faster on a 16 GB graphics card.** Inkling 2 Mini now always uses its drafter, a small model that guesses the next words: about 31
   tokens a second instead of 25 in short answers. In a long conversation (28,000 tokens) it makes no difference. Agents A1 keeps
   the memory of the conversation compressed, which leaves room for twice as much of the model on the card: about 17 tokens a second instead of 11 after

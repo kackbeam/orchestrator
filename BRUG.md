@@ -48,6 +48,9 @@ python .orch\logs\bridge\koer_test.py
 - Orchestratoren kører kun den testkommando, planneren har skrevet. De scripts, den starter, kan
   workeren selv have skrevet, og de kører uden sandkasse. Tests får ikke API-nøglerne med i deres
   miljø (`ORCH_TEST_KEYS=NAVN,NAVN` giver udvalgte videre).
+- Kan testkommandoen slet ikke køre, rettes den, før workeren går i gang: `&&` laves om til noget, Windows
+  PowerShell forstår, og er det en sætning i stedet for en kommando, bliver planlæggeren bedt om en ny. Ved
+  "prøv igen" kan planlæggeren også rette testkommandoen. Loggen viser den gamle og den nye.
 - Består testen, gennemgås den med det samme (se test-review). Exit-kode 4 betyder: testen bestod,
   men workeren skal først rette det, reviewet fandt.
 - I hovedvinduet ses det som `⇄ worker bad om testkørsel uden sandkasse (#1)`.
