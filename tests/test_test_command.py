@@ -109,6 +109,29 @@ class RealPowerShell(Project):
         o.test_problem(self.st, "Set-Content made.txt x")
         self.assertFalse((self.proj / "made.txt").exists())
 
+    def test_problem_finds_a_change_git_never_shows(self):
+        (self.proj / ".gitignore").write_text("findings/\n", encoding="utf-8")
+        for t in ["$s = @(git status --porcelain -- findings/report.txt); if ($s.Count -eq 0) { exit 1 }",
+                  "$b = 'HEAD'; if (-not (git diff --name-only $b -- 'findings/report.txt')) { exit 1 }"]:
+            why = o.test_problem(self.st, t)
+            self.assertIn('"findings/report.txt"', why, t)
+            self.assertIn(".gitignore", why)
+
+    def test_problem_leaves_other_git_commands_alone(self):
+        (self.proj / ".gitignore").write_text("findings/\n", encoding="utf-8")
+        (self.proj / "findings").mkdir()
+        (self.proj / "findings" / "kept.txt").write_text("x", encoding="utf-8")
+        subprocess.run(["git", "add", "-f", "findings/kept.txt"], cwd=self.proj, check=True, capture_output=True)
+        for t in ["git status --porcelain -- ok.py", "git diff --name-only HEAD -- findings/kept.txt", "git diff --check",
+                  "git diff --no-index findings/a.txt findings/b.txt", "git status --ignored -- findings/report.txt",
+                  "if (git ls-files -- findings/report.txt) { exit 1 }", "$f = 'ok.py'; git diff HEAD -- $f",
+                  "Test-Path findings/report.txt"]:
+            self.assertEqual(o.test_problem(self.st, t), "", t)
+
+    def test_a_git_that_does_not_answer_does_not_stop_the_task(self):
+        with mock.patch.object(o, "git_ignores", side_effect=subprocess.TimeoutExpired("git", 20)):
+            self.assertEqual(o.test_problem(self.st, "git status -- ok.py"), "")
+
     def test_a_check_that_fails_does_not_stop_the_task(self):
         with mock.patch.object(o, "run_capped", return_value=(None, "", "")):
             self.assertEqual(o.test_problem(self.st, PROSE), "")
@@ -135,6 +158,20 @@ class BeforeTheWorker(Project):
         o.ready_test(self.st, pl, self.task)
         self.assertEqual(self.saved_test(), "python ok.py" + NEXT + "python ok.py")
         self.assertIn(PROSE, pl.call.call_args.args[1])
+
+    def test_a_new_command_that_can_never_pass_is_sent_back_too(self):
+        (self.proj / ".gitignore").write_text("findings/\n", encoding="utf-8")
+        self.task["test"] = PROSE
+        pl = self.planner("if (-not (git status --porcelain -- findings/r.txt)) { exit 1 }", "python ok.py")
+        o.ready_test(self.st, pl, self.task)
+        self.assertEqual(self.saved_test(), "python ok.py")
+        self.assertIn(".gitignore", pl.call.call_args.args[1])
+
+    def test_every_prompt_that_asks_for_a_test_has_the_rules(self):
+        for system in (o.PLANNER_SYSTEM, o.REVIEW_SYSTEM, o.TEST_FIX_SYSTEM):
+            self.assertIn(o.TEST_COMMAND_RULES, system)
+            self.assertNotIn("{TEST_RULES}", system)
+        self.assertIn("{ exit 1 }", o.TEST_FIX_SYSTEM)
 
     def test_a_bad_answer_is_asked_about_once_more_only(self):
         self.task["test"] = PROSE

@@ -9,6 +9,8 @@
   know, or write a sentence instead of a command, and then the task fails however good the work is. `&&` is now rewritten to something PowerShell
   understands. Any other command it cannot run goes back to the planner before the worker starts. And when the planner looks at a failed task
   and says "try again", it can now correct the test command too, not only write a message to the worker. The log shows the old and the new command.
+  A test that wants git to show a change in a file that `.gitignore` leaves out can never pass, so it goes back too. The planner is also told to keep
+  test commands short and to let them say what failed, so the worker does not have to guess.
 - **Two Strata models write faster on a 16 GB graphics card.** Inkling 2 Mini now always uses its drafter, a small model that guesses the next words: about 31
   tokens a second instead of 25 in short answers. In a long conversation (28,000 tokens) it makes no difference. Agents A1 keeps
   the memory of the conversation compressed, which leaves room for twice as much of the model on the card: about 17 tokens a second instead of 11 after
