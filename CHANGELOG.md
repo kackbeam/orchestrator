@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A test that is almost done is no longer stopped by mistake.** A long test takes more time than the worker's command may wait, so the worker fetches the
+  result afterwards by its number. When the number was missing or wrong, a new test was ordered, and that stopped the first one. Now it waits for the test it
+  ordered last.
 - **❔ The page explains the signs in the log.** **Mere → Hvad betyder ikonerne?** lists every icon with a short line about what it means, on the phone and
   on the computer.
 - **🔎 Find årsagen helps again when another part of the test gets stuck.** It used to start by itself only once per attempt. If the worker got past that

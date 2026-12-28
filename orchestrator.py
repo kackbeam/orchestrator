@@ -5118,7 +5118,7 @@ def loop_abort_after():
 # meanwhile. A tool that is not known here counts. Not seen: a job of its own, started before the test, that writes files.
 WORKER_ACTS = 0
 _ONLY_LOOKS = {"read", "grep", "glob", "ls", "list", "job_output", "wait_agent", "list_agents", "todo"}
-_ONLY_TESTS = re.compile(r"\s*python[\w.]*\s+\"?[^\s\";|&]*koer_test\.py\"?(\s+--vent\s+\w+)?\s*")
+_ONLY_TESTS = re.compile(r"\s*python[\w.]*\s+\"?[^\s\";|&]*koer_test\.py\"?(\s+--vent(\s+\w+)?)?\s*")
 
 
 def worker_acts(name, args=None):
@@ -5563,8 +5563,8 @@ def exec_test(st, task, tag, cancel=None):
 BRIDGE_HELPER = r'''r"""Bed orchestratoren køre opgavens test UDEN sandkasse og vis resultatet.
 
 Brug:  python .orch\logs\bridge\koer_test.py            (bestil en kørsel og vent)
-       python .orch\logs\bridge\koer_test.py --vent ID  (hent et resultat, der tog for lang tid)
-Exit-kode = testens exit-kode (0 = bestået). 3 = testen kører stadig. 4 = testen bestod, men et
+       python .orch\logs\bridge\koer_test.py --vent ID  (hent et resultat, der tog for lang tid; uden ID: den sidst bestilte)
+Exit-kode = testens exit-kode (0 = bestået). 2 = der er intet resultat. 3 = testen kører stadig. 4 = testen bestod, men et
 review af den fandt noget, der skal rettes (står i output).
 """
 import os, sys, time, uuid
@@ -5580,8 +5580,23 @@ def alive():   # a sign of life: the orchestrator sees that someone still waits 
             f.write("1")
     except OSError:
         pass
-if sys.argv[1:2] == ["--vent"] and len(sys.argv) > 2:
-    rid = sys.argv[2]
+def ordered():   # the tests whose result nobody has fetched yet, the newest last
+    found = []
+    for name in os.listdir(D):
+        if name.startswith("alive-") and name.endswith(".txt"):
+            try:
+                found.append((os.path.getmtime(os.path.join(D, name)), name[6:-4]))
+            except OSError:
+                pass
+    return [r for _, r in sorted(found)]
+if sys.argv[1:2] == ["--vent"]:   # never orders a test: a new order stops the one that runs
+    rid, known = (sys.argv[2].strip() if len(sys.argv) > 2 else ""), ordered()
+    if rid not in known:
+        if not known:
+            say("Der er ingen testkoersel at vente paa. Bestil en med: python " + sys.argv[0])
+            sys.exit(2)
+        rid = known[-1]
+        say("Venter paa den testkoersel, du bestilte sidst: " + rid)
     alive()
 else:
     rid = uuid.uuid4().hex[:8]
@@ -5602,6 +5617,10 @@ while not os.path.exists(res):
 with open(res, encoding="utf-8") as f:
     text = f.read()
 os.remove(res)
+try:
+    os.remove(os.path.join(D, "alive-" + rid + ".txt"))   # fetched: --vent must not wait for it again
+except OSError:
+    pass
 code, _, out = text.partition("\n")
 say(out)
 say("[testen bestod, men reviewet har fund, der skal rettes: exit-kode 4]" if code == "4" else "[testens exit-kode: " + code + "]")

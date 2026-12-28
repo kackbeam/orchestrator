@@ -72,6 +72,31 @@ class Dropped(Project):
         self.assertEqual(p.returncode, 2)
         self.assertIn("afbrudt", out)
 
+    def test_waiting_without_a_number_never_orders_a_new_test(self):
+        for i, args in enumerate([["--vent"], ["--vent", ""], ["--vent", "forkert"]]):
+            with self.subTest(args=args):
+                for f in ("slip", "pid"):
+                    (self.root / ".orch" / f).unlink(missing_ok=True)
+                rid = self.given_up()
+                self.write_test(SLOW + f"  # {i}")   # changed files: a new order would stop the running test
+                p = self.order(*args)
+                self.assertIn(rid, p.stdout.readline())
+                if not i:
+                    time.sleep(4)   # longer than BRIDGE_GONE_S
+                self.assertTrue(self.running())
+                self.let_go()
+                out, _ = p.communicate(timeout=30)
+                self.assertEqual(p.returncode, 0, out)
+                self.assertIn("den langsomme", out)
+                self.assertEqual(self.bridge.runs, i + 1)
+        self.assertFalse([l for l in self.log if "afbrudt" in l])
+
+    def test_nothing_to_wait_for_is_said_at_once(self):
+        out, _ = (p := self.order("--vent")).communicate(timeout=15)
+        self.assertEqual(p.returncode, 2, out)
+        self.assertIn("ingen testkoersel", out)
+        self.assertEqual(self.bridge.runs, 0)
+
     def test_with_the_same_files_the_running_test_answers_the_new_order(self):
         self.given_up()
         p = self.order()

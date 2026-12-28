@@ -66,7 +66,8 @@ Why the code is as it is. Read this before changing the worker, the cloud calls,
 - The worker may stop waiting for a test it ordered (`job_kill`), and the bridge used to run it to the end with the next order
   behind it (7 min once). `koer_test.py` now gives a sign of life (`alive-<id>.txt`); a test nobody waits for is stopped when a new
   one is ordered, or answers the new order if the files are the same (`TestBridge._dropped`). Without a new order it runs on:
-  the worker may still fetch it with `--vent`.
+  the worker may still fetch it with `--vent`. `--vent` without a number, or with a wrong one, used to order a new test, which stopped
+  one that had run for 9 of its 11 minutes. Now it waits for the test ordered last, and never orders one.
 - A test run by the worker that passed is reused by the final check when nothing changed, and the worker did not
   change files while it ran (`worker_acts`; files the test itself writes do not count). `ORCH_TEST_REUSE=0` turns it off.
 - `orchestrator.py tip` has no `PLANNER_LIVE_DIR`, so a Claude call there is not streamed unless `on_event` is given. Seen with 🔎 Find årsagen
