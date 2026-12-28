@@ -3370,8 +3370,10 @@ class LocalPlanner:
 # How a test command must be written; in all three prompts where the planner writes one.
 TEST_COMMAND_RULES = """Keep it short: run the scripts that prove the work, cheap checks first, slow runs last. Before every
 `exit 1` of your own, print what failed (`Write-Output 'what is missing'; exit 1`): the worker sees only the output and
-cannot mend a silent failure. Do not search a report for a list of words, and do not demand that two runs print the same
-text: times and counts vary. Never ask git for changes in a file that .gitignore leaves out: git never shows any."""
+cannot mend a silent failure. The test must fail when anything done_when asks for is missing. Let a script measure each demand,
+and exit 1 with the name of the one that is not met. That a report exists proves nothing: an empty file would pass. Checking result
+lines that the script measured and wrote in this run (`gba=ok`) is fine; searching a report's prose for a list of words is not.
+Do not demand that two runs print the same text: times and counts vary. Never ask git for changes in a file that .gitignore leaves out: git never shows any."""
 
 PLANNER_SYSTEM = """You are the orchestrator of a software/reverse-engineering project.
 You never do the work yourself: you plan ONE milestone at a time and split it into
