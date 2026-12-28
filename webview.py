@@ -5157,6 +5157,9 @@ footer #pause{white-space:nowrap;flex:none}
 .gopt .gt{display:flex;gap:8px;align-items:center;margin-top:8px}
 .gopt input[type=time]{font:inherit;font-size:15px;padding:6px 9px;border-radius:9px;border:1px solid var(--line);background:#14161a;color:var(--text);color-scheme:dark}
 .gnote{font-size:12.5px;color:var(--dim);margin:6px 2px 10px}
+.ich{margin:16px 2px 4px;font-size:13px;font-weight:600;color:var(--dim)} .icl{margin:0}
+.icl>div{display:flex;gap:12px;padding:8px 2px;border-top:1px solid #ffffff0f} .icl>div:first-child{border-top:0}
+.icl dt{flex:none;width:26px;font-size:18px;line-height:1.25;text-align:center} .icl dd{margin:0;min-width:0;font-size:14.5px;line-height:1.45}
 #tipt,#wisht,#ptipq,#causet{width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);
   background:var(--bg);color:var(--text);resize:vertical;min-height:78px}
 .gbtn{width:100%;padding:11px;border-radius:12px;font-size:15px;font-weight:600}
@@ -11050,12 +11053,33 @@ const MORE = [["reviews", "⭐", "Reviews", "Workerens karakterer"], ["rules", "
   ["docs", "📄", "Dokumentation", "Projektets dokumenter"], ["set", "🖥", "System og forbrug", "Grafikkort, hukommelse, penge og beskeder", "sys"],
   ["set", "⚙️", "Indstillinger", "Hvordan orchestratoren kører", "run"], ["set", "🧪", "Modeller og test", "Prøv modeller, og mål deres fart", "test"]];
 const moreRow = ([p, i, n, x, g]) => `<button type="button" data-p="${p}"${g ? ` data-g="${g}"` : ""}><i>${i}</i><span>${n}<small>${x}</small></span>${p === "rules" ? `<u id="phlu"></u>` : ""}</button>`;
+// What the signs in the log mean. A new sign in kind(), reTool() or TOOLICON needs a line here; tests/test_log_icons.py checks it.
+const LOG_ICONS = [
+  ["Workeren arbejder", [["💬", "Workeren skriver, hvad den tænker eller vil gøre nu"], ["💻", "Kører en kommando på pc'en (pwsh er PowerShell)"], ["📖", "Læser en fil"],
+    ["✏️", "Retter i en fil"], ["📝", "Skriver en fil. Uden et værktøjsnavn ved siden af: en besked fra dig til workeren"], ["🔍", "Søger efter tekst i filer"],
+    ["🗂️", "Finder eller viser filer i mapper"], ["🌐", "Henter noget fra nettet"], ["📋", "Workerens egen huskeliste"], ["🧩", "En hjælper (subagent)"],
+    ["👁️", "Et billede eller en video er beskrevet for workeren"], ["🐉", "Ghidra: læser et programs kode (reverse engineering)"], ["🧬", "REA: overblik over et program (reverse engineering)"],
+    ["🔧", "Et andet værktøj, som ikke har sit eget ikon"], ["🏁", "Workerens afsluttende svar"]]],
+  ["Test og resultat", [["🔁", "Workeren har bedt om en testkørsel, eller resultatet er kommet"], ["🧪", "Orchestratoren kører selv testen"], ["⏳", "Venter eller arbejder stadig"],
+    ["✅", "Lykkedes"], ["❌", "Fejlede"], ["⚠️", "Advarsel"], ["❗", "Vigtigt fund"]]],
+  ["Kontrol og planlægning", [["☁️", "En cloud-model laver et review"], ["🔎", "Oplysning om reviews"], ["🔬", "En model vurderer for snydvagten, om ændringen er i orden"],
+    ["🛡️", "Snydvagten eller en anden sikring griber ind"], ["🧠", "Planlæggeren arbejder"], ["💡", "Et tip eller et af dine ønsker"],
+    ["🎓", "En regel, som workeren skal lære"], ["🟠", "Claude Code arbejder på opgaven"]]],
+  ["Selve kørslen", [["🚀", "En ny del af kørslen begynder"], ["▶️", "En opgave starter"], ["❓", "Orchestratoren spørger dig om noget"], ["⏸️", "Pause"],
+    ["🔄", "Genstarter sig selv med ny kode eller nye indstillinger"], ["🔀", "Skifter til en anden model"], ["⚙️", "Indstillinger"], ["ℹ️", "Oplysning"],
+    ["📊", "Forbrug og tal"], ["💰", "Dagsbudgettet"], ["•", "Et punkt, for eksempel et fund fra et review"], ["↳", "Hvad der bør gøres ved punktet over"]]]];
+const ICON_ROW = `<button type="button" id="iconhelp"><i>❔</i><span>Hvad betyder ikonerne?<small>Tegnene i loggen</small></span></button>`;
+function iconHelp(){
+  openG("icons", "Hvad betyder ikonerne?", `<div class="gnote">Ikonet viser, hvad der sker, og ikke hvem der gør det.</div>` + LOG_ICONS.map(([h, l]) =>
+    `<h3 class="ich">${h}</h3><dl class="icl">${l.map(([i, t]) => `<div><dt>${i}</dt><dd>${esc(t)}</dd></div>`).join("")}</dl>`).join(""));
+  $("#gbody").scrollTop = 0;
+}
 const WAKE_ROW = `<button type="button" role="switch" id="phwake"><i>☀️</i><span>Hold skærmen tændt<small>Mens siden er åben</small></span></button>`;
 function phStart(){
   const el = mkEl, rows = MORE.filter(r => r[0] !== "docs").map(moreRow);   // too much to read on a phone
   const main = $("main"), home = el(`<div class="pane" id="p-home"></div>`, main);
   el(`<div class="pane" id="p-more"><div id="phmod"><h3>Modeller</h3></div><h3>Se mere</h3><div class="phc phl">` + rows.slice(0, 4).join("") +
-    `</div><h3>Indstil</h3><div class="phc phl">` + rows.slice(4).join("") + WAKE_ROW + `</div></div>`, main);
+    `</div><h3>Indstil</h3><div class="phc phl">` + rows.slice(4).join("") + ICON_ROW + WAKE_ROW + `</div></div>`, main);
   $("#phmod").append($("#hpw"));
   home.append($("#hnow"));
   const ms = el(`<button type="button" class="phc" id="phms"><div class="t" id="phmt"></div><div id="phmr"></div></button>`, home);
@@ -11073,7 +11097,7 @@ function phStart(){
     else phGo(b.dataset.p); };
   $("#phbar").onclick = e => { const b = e.target.closest("button"); if (b) { if (b.dataset.p in PH_SUB) phWork = b.dataset.p; phGo(b.dataset.p); } };
   $("#p-more").addEventListener("click", e => { const b = e.target.closest(".phl button[data-p]"); if (!b) return; if (b.dataset.g) setGroup(b.dataset.g); phGo(b.dataset.p); $("#p-" + pane).scrollTop = 0; });
-  $("#phwake").onclick = () => wakeToggle().then(phDraw);
+  $("#phwake").onclick = () => wakeToggle().then(phDraw); $("#iconhelp").onclick = iconHelp;
   ms.onclick = () => { pPick({k: "m", n: state && state.milestone ? state.milestone.number : 0}); phGo("plan"); };
   $("#phlog h3 button").onclick = () => { phWork = "log"; phGo("log"); };
   $("#rings").onclick = e => { const g = e.target.closest(".hring"); if (g && g.title) toast(g.title); };   // a phone has no tooltips
@@ -11184,10 +11208,11 @@ function dkStart(){
   b.append($("#agB"), $("#infobR"));
   c.append($("#infobL")); $("#hpw").after($("#revs"));
   const more = mkEl(`<div class="pane" id="p-more"><h3>Se mere</h3><div class="phc phl">${MORE.slice(0, 5).map(moreRow).join("")}</div>` +
-    `<h3>Indstil</h3><div class="phc phl">${MORE.slice(5).map(moreRow).join("")}${WAKE_ROW}` +
+    `<h3>Indstil</h3><div class="phc phl">${MORE.slice(5).map(moreRow).join("")}${ICON_ROW}${WAKE_ROW}` +
     `<button type="button" id="dkreset"><i>↔️</i><span>Nulstil vinduernes størrelse<small>Hjem, Live og Log, som du har trukket i</small></span></button></div></div>`, main);
   $("#dkmenu").onclick = e => { const x = e.target.closest("button"); if (x) e.target.id === "phnu" ? dkGo("rules") : dkGo(x.dataset.p, x.dataset.g); };
   more.addEventListener("click", e => { const x = e.target.closest(".phl button[data-p]"); if (x) dkGo(x.dataset.p, x.dataset.g); });
+  $("#iconhelp").onclick = iconHelp;
   $("#phwake").onclick = () => wakeToggle().then(dkDraw);
   $("#dkreset").onclick = () => { dkSize = {h: {}}; dkFit(); dkKeep(); toast("Vinduerne har standardstørrelse igen"); };
   dkBars();

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **❔ The page explains the signs in the log.** **Mere → Hvad betyder ikonerne?** lists every icon with a short line about what it means, on the phone and
+  on the computer.
 - **🔎 Find årsagen helps again when another part of the test gets stuck.** It used to start by itself only once per attempt. If the worker got past that
   failure and then failed three times in a row on something else, no help came. Now it starts again when it is another part of the test, at most
   three times per attempt.

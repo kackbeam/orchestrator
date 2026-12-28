@@ -360,6 +360,7 @@ On a phone the page has a dashboard of its own: the tabs sit at the bottom (Hjem
   temperature and watts, or RAM used – including how many GB of the model that could not fit
   in VRAM.
 - **☀️ Hold skærmen tændt (keep the screen on):** a switch under Mere that keeps the screen on while the page is open (needs https via Tailscale).
+- **❔ Hvad betyder ikonerne? (what do the icons mean)** under Mere explains every sign in the log.
 - **Log:** everything the console shows, one card per task, with the filters All, Important and
   Errors (with the number of warnings and errors). Tool calls have coloured chips (read, edit,
   run), and the context % only shows when it changes. ⇕ folds all tasks, and a click on a long

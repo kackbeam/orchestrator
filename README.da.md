@@ -356,6 +356,7 @@ På telefonen har siden sit eget dashboard: fanerne ligger i bunden (Hjem, Plan,
   kontekstens tokens og tok/s, grafikkortets navn, VRAM, temperatur og watt, eller
   RAM-forbruget – også hvor mange GB af modellen der ikke kunne være i VRAM.
 - **☀️ Hold skærmen tændt:** en kontakt under Mere, der holder skærmen tændt, mens siden er åben (kræver https via Tailscale).
+- **❔ Hvad betyder ikonerne?** under Mere forklarer alle tegnene i loggen.
 - **Log:** alt det, konsollen viser, med ét kort pr. opgave og filtrene Alle, Vigtige og Fejl (med
   antallet af advarsler og fejl). Værktøjskald har farvede mærker (læs, ret, kør), med egne mærker for Ghidra og REA, og kontekst-%
   vises kun, når den ændrer sig. ⇕ folder alle opgaver, og et klik på en lang kommando viser
