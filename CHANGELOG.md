@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **🔎 The cloud can be used for reviews only.** **Cloud-worker** has a new choice, **Kun til reviews**: your local model does every task, and the cloud
+  models you have chosen still review the tests, the failures and the milestone. Before, turning the cloud worker off turned those reviews off too,
+  so nobody read the tests. Picking another local model keeps the choice. A task that keeps failing is not moved to the cloud.
+  The page also no longer marks a task ☁ when the local model does it.
 - **🎓 DeepSeek Flash has one set of learned rules.** DeepSeek and OpenCode Go call the same model `deepseek-flash` and `deepseek-v4.1-flash`, so it had two
   sets, and what it learned in one place was not used in the other. Now they share the rules. Older tasks done without a rule do not count when
   the page shows if the rule works. If the two sets hold more than eight rules together, only the eight oldest are used until you remove some

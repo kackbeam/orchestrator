@@ -561,6 +561,7 @@ Projektets kode sendes til DeepSeek i de opgaver, der kører i skyen. Nøglen er
 orchestratoren skriver sin egen `.orch\logs\dsh-cloud.patch.yml`.
 
 - `--no-cloud` kører alt lokalt.
+- **Kun til reviews** (⚙ → Cloud-worker): den lokale model laver alle opgaver, også dem planlæggeren har mærket ☁, og sky-modellerne laver stadig reviews. Koden sendes altså til dem, der gennemgår. En opgave, der bliver ved med at fejle, flyttes ikke til skyen.
 - `ORCH_CLOUD_MAX` (standard 4) er antal ☁-opgaver pr. milepæl.
 - **Claude som fast worker:** Vælg Claude · Opus eller Claude · Haiku under Worker i toppen (eller ⚙ → Worker). Claude Code løser så alle opgaver på dit abonnement, uden sandkasse. DeepSeek laver stadig reviews, medmindre Cloud-worker er slået fra. Når abonnementets grænse er nået, venter kørslen, til den åbner igen; vælg en anden worker for at fortsætte med det samme. Er Claude Code ikke logget ind, spørger siden (log ind med `claude auth login`).
 - **Claude Code ved eskalering:** Når en opgave er eskaleret til Claude (🟠), bliver Claudes session gemt. Loggen skriver `🟠 Claude-session: <id>`, og du kan åbne hele samtalen bagefter med `claude --resume <id>` i en terminal i projektmappen.
@@ -573,7 +574,7 @@ orchestratoren skriver sin egen `.orch\logs\dsh-cloud.patch.yml`.
 
 ## Cloud-review af tests og milepæle
 
-Når cloud-workeren er slået til, laver DeepSeek også to slags review. Test-reviewet kan i stedet
+Når Cloud-worker står på Til, Kun sky eller Kun til reviews, laver DeepSeek også to slags review. Test-reviewet kan i stedet
 laves af Claude (på dit abonnement, aldrig på en API-nøgle), NVIDIA eller Gemini (gratis), OpenCode Go (dit abonnement) eller en lokal model
 (gratis, også uden sky): vælg under ⚙ → Kontrol → Hvem laver test- og rapport-review, eller med
 `ORCH_TEST_REVIEWER` = `deepseek`, `claude`, `nvidia`, `gemini`, `opencode` eller `local`. Claude-modellen er Sonnet, eller den, du vælger

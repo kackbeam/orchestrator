@@ -411,19 +411,31 @@ def claude_worker_of(orch):
     return "claude-" + str(s.get("claude_worker_model") or "opus")
 
 
-def ran_where(t, claude=""):
+def local_worker_of(orch):
+    """True when every task is done by the local model, also those the planner marked for the cloud."""
+    s = read_json(orch / "settings.json") or {}
+    return s.get("worker") != "claude" and s.get("cloud") in ("off", "reviews")
+
+
+def ran_where(t, claude="", local=False):
     """Where a task ran, or will run: {"cloud": bool, "claude": model name or ""}. The planner's "cloud"
-    mark does not count when Claude Code took the task. `claude` = claude_worker_of(), for tasks to come."""
+    mark does not count when Claude Code or the local model took the task. `claude` = claude_worker_of() and
+    `local` = local_worker_of(), for tasks to come."""
     runs = t.get("runs") or []
     c = str(runs[-1].get("claude") or "") if runs else claude if t.get("status") == "pending" else ""
-    return {"cloud": t.get("worker") == "cloud" and not c, "claude": c}
+    cloud = t.get("worker") == "cloud"
+    if cloud and runs and t.get("status") == "done":
+        cloud = bool(runs[-1].get("cloud", True))
+    elif cloud and local and t.get("status") == "pending":
+        cloud = False
+    return {"cloud": cloud and not c, "claude": c}
 
 
-def task_rows(m, claude=""):
+def task_rows(m, claude="", local=False):
     """The tasks of one milestone as the page shows them."""
     ts = m.get("tasks") or []
     return [{"id": t.get("id"), "title": t.get("title"), "status": task_status(ts, i),
-             **ran_where(t, claude), "done_when": t.get("done_when", ""),
+             **ran_where(t, claude, local), "done_when": t.get("done_when", ""),
              "attempts": t.get("attempts") or 0, "test": t.get("test") or "",
              "files": [str(f) for f in (t.get("files") or [])][:20],
              "result": str(t.get("result") or "")[:1500],
@@ -452,7 +464,7 @@ def milestone_detail(orch, number):
     texts = {x.get("id"): x.get("text") for x in wishes_state(orch)}
     rv = m.get("review") if isinstance(m.get("review"), dict) else None
     return {"number": number, "title": m.get("title", ""), "status": m.get("status", ""),
-            "rationale": m.get("rationale", ""), "finished": m.get("finished_at"), "tasks": task_rows(m, claude_worker_of(orch)),
+            "rationale": m.get("rationale", ""), "finished": m.get("finished_at"), "tasks": task_rows(m, claude_worker_of(orch), local_worker_of(orch)),
             "wishes": [{"text": str(texts[w["id"]])[:600], "planned": bool(w.get("planned")), "later": bool(w.get("later")),
                         "reason": w.get("reason") or ""}
                        for w in (m.get("wishes") or []) if isinstance(w, dict) and texts.get(w.get("id"))],
@@ -477,8 +489,8 @@ def project_state(orch):
         q = None
     ms = plan.get("milestones") or []
     cur = next((m for m in ms if m.get("status") != "done"), None) or (ms[-1] if ms else None)
-    claude = claude_worker_of(orch)
-    tasks = task_rows(cur, claude) if cur else []
+    claude, local = claude_worker_of(orch), local_worker_of(orch)
+    tasks = task_rows(cur, claude, local) if cur else []
     spent = read_json(orch / "logs" / "cloud-spent.json") or {}
     return {
         "project": orch.parent.name,
@@ -510,7 +522,7 @@ def project_state(orch):
                         "status": m.get("status"), "tasks": len(m.get("tasks") or []),
                         **_ms_stats(m),
                         "list": [{"id": t.get("id"), "title": t.get("title"), "status": task_status(m.get("tasks") or [], ti),
-                                  **ran_where(t, claude)} for ti, t in enumerate(m.get("tasks") or [])]}
+                                  **ran_where(t, claude, local)} for ti, t in enumerate(m.get("tasks") or [])]}
                        for i, m in enumerate(ms)],
         "goal": str(plan.get("goal") or "")[:20000],
         "user_note": user_note(orch).strip(),
@@ -776,7 +788,7 @@ def task_detail(orch, tid):
     mt = m.get("tasks") or []
     return {"id": tid, "title": t.get("title", ""), "status": task_status(mt, mt.index(t)) if t in mt else t.get("status", ""), "milestone": num,
             "milestone_title": m.get("title", ""), "attempts": t.get("attempts") or 0, "fails": t.get("fails") or 0,
-            **ran_where(t, claude_worker_of(orch)), "escalated": bool(t.get("escalated")),
+            **ran_where(t, claude_worker_of(orch), local_worker_of(orch)), "escalated": bool(t.get("escalated")),
             "began": t.get("started_at"), "finished": t.get("finished_at") or t.get("ended_at"),
             "usd": t.get("usd"), "runs": t.get("runs") or [], "tries": task_tries(orch, tid, t), "split_into": [str(x) for x in t.get("split_into") or []],
             "done_when": t.get("done_when", ""),
@@ -1301,7 +1313,7 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "claude_escalate": ("choice", ["", "0", "2", "3", "4", "5"]),
     "worker": ("choice", ["", "dsh", "claude"]),
     "claude_worker_model": ("choice", ["", "opus", "haiku"]),   # with worker = claude; "" = opus
-    "cloud": ("choice", ["", "auto", "off", "only"]),
+    "cloud": ("choice", ["", "auto", "reviews", "off", "only"]),   # "reviews": the worker is local, cloud models review
     "cloud_provider": ("choice", ["", "deepseek", "nvidia", "gemini", "opencode"]),
     "dsh_model": ("model", None), "local_model": ("model", None),
     "deepseek_model": ("model", None), "cloud_model": ("model", None),
@@ -7774,8 +7786,9 @@ async function qpOpen(kind){
     } else {
       add("☁ Til alle opgaver", {cloud: "only"}, cl === "only", "kun sky");
       add("🖥 Når den lokale model fejler", {cloud: "auto"}, cl === "auto", "lokal først");
+      add("🔎 Kun til reviews", {cloud: "reviews"}, cl === "reviews", "lokal worker");
       add("🚫 Slet ikke", {cloud: "off"}, cl === "off", "kun lokal");
-      const on = cl === "off" ? {cloud: "auto"} : {};   // choosing a cloud model turns the cloud on
+      const on = cl === "off" || cl === "reviews" ? {cloud: "auto"} : {};   // choosing a cloud model turns the cloud worker on
       for (const [k, n] of [["deepseek", "DeepSeek"], ["nvidia", "NVIDIA"], ["gemini", "Google Gemini (gratis kvote)"], ["opencode", "OpenCode Go (abonnement)"]]) {
         const ms = (o.cloud_models || {})[k] || []; if (ms.length) g("Sky-model · " + n);
         for (const m of ms) add("☁ " + niceModel(m), {...on, cloud_provider: k, cloud_model: m}, pr === k && cm === m);
@@ -7794,7 +7807,8 @@ async function qpOpen(kind){
       for (const m of ms) add("☁ " + niceModel(m), {worker: "dsh", cloud: "only", cloud_provider: k, cloud_model: m}, cl === "only" && pr === k && cloudModelOf(st) === m);
     }
     g("Lokal (dit grafikkort)");
-    for (const m of (o.dsh || [])) add("🖥 " + niceModel(m), {cloud: "off", worker: "dsh", dsh_model: m}, cl === "off" && st.dsh_model === m);
+    const only = cl === "reviews" ? "reviews" : "off";   // another local model must not turn the reviews off
+    for (const m of (o.dsh || [])) add("🖥 " + niceModel(m), {cloud: only, worker: "dsh", dsh_model: m}, cl === only && st.dsh_model === m);
     for (const m of (o.dsh || []).slice(0, 3)) add("🖥 " + niceModel(m) + " + sky ved fejl", {cloud: "auto", worker: "dsh", dsh_model: m}, cl === "auto" && st.dsh_model === m, "skyen tager over");
   }
   const plan = strataInUse(st, lastRun).planner;
@@ -7872,7 +7886,7 @@ async function skyToggle(btn){
   if (await saveSwitch({cloud: on ? "only" : "off"})) {
     btn.classList.toggle("on", on); btn.setAttribute("aria-checked", on);
     if (state) state.sky_only = on;
-    toast((on ? "☁ Kun sky er slået til" : "🖥 Kun sky er slået fra: den lokale model laver opgaverne") +
+    toast((on ? "☁ Kun sky er slået til" : "🖥 Kun sky er slået fra: den lokale model laver opgaverne, uden reviews i skyen") +
       (state && state.running ? " fra næste opgave" : ""));
   }
   btn.disabled = false;
@@ -9047,7 +9061,7 @@ function renderOrch(){
       ${orchSet("oescal", "Claude som worker efter fejl", "Efter så mange fejlede forsøg tager Claude Code over (dit abonnement, ingen API-pris). Standard: 3.", sel(d.claude_escalate, [["", "Standard"], ["0", "Aldrig"], ["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"]]))}
       ${orchSet("oworkeff", "Worker-tænkning", "Hvor meget workeren tænker. Mindre er hurtigere, mere er grundigere. Standard: modellens eget niveau.", sel(d.worker_effort, [["", "Standard"], ["off", "Fra"], ["low", "Lav"], ["medium", "Mellem"], ["high", "Høj"], ["max", "Maks"]]))}
       <h4>Sky</h4>
-      ${orchSet("ocloud", "Cloud-worker", "Til: svære opgaver og efter 2 fejl. Koster API-kredit. Med Claude som worker bruges skyen kun til reviews.", sel(d.cloud, [["", "Standard"], ["auto", "Til"], ["off", "Fra"], ["only", "Kun sky"]]))}
+      ${orchSet("ocloud", "Cloud-worker", "Til: svære opgaver og efter 2 fejl. Koster API-kredit. Med Claude som worker bruges skyen kun til reviews.", sel(d.cloud, [["", "Standard"], ["auto", "Til"], ["reviews", "Kun til reviews"], ["off", "Fra"], ["only", "Kun sky"]]))}
       ${orchSet("ocloudmax", "Højst ☁-opgaver pr. milepæl", "Standard: 4.", num(0, 50, 1, "Standard", d.cloud_max))}
       <h4>Review</h4>
       ${orchSet("orevm", "Review af milepæl", "Cloud-review af hele milepælens ændringer. Standard: Til.", sel(d.review_milestone, [["", "Standard"], ["1", "Til"], ["0", "Fra"]]))}
@@ -9379,7 +9393,7 @@ const SET = [
   ["claude_model", "🟠", "Claude-model som planlægger", "seg", [["opus","Opus"],["sonnet","Sonnet"],["haiku","Haiku"]], "Bruges med planlægger = Claude, og når Claude tager over efter fejl. Standard: den model, Claude Code selv står til."],
   ["worker", "🛠", "Worker", "seg", [["dsh","dsh"],["claude","Claude"]], "dsh: lokal model eller sky. Claude: Claude Code løser alle opgaver på dit abonnement (ingen API-pris). Den lokale model vælges med 🛠-knappen i toppen."],
   ["claude_worker_model", "🟠", "Claude-model som worker", "seg", [["opus","Opus"],["haiku","Haiku"]], "Kun med worker = Claude. Opus er stærkest, Haiku er hurtigst og bruger mindst af abonnementet. Standard: Opus."],
-  ["cloud", "☁️", "Cloud-worker", "seg", [["auto","Til"],["off","Fra"],["only","Kun sky"]], "Til: svære opgaver og efter 2 fejl. Koster API-kredit. Med Claude som worker bruges skyen kun til reviews."],
+  ["cloud", "☁️", "Cloud-worker", "seg", [["auto","Til"],["reviews","Kun til reviews"],["off","Fra"],["only","Kun sky"]], "Til: svære opgaver og efter 2 fejl. Koster API-kredit. Kun til reviews: den lokale model laver alle opgaver, og sky-modeller gennemgår dem. Fra: heller ingen reviews i skyen. Med Claude som worker bruges skyen kun til reviews."],
   ["scout", "🧩", "Spejder før store opgaver", "seg", [["1","Til"],["0","Fra"]], "En hjælper finder stederne i koden, før workeren går i gang med en opgave, hvis filer fylder over 50 KB. Workeren venter imens, som regel under et minut. Kun når workeren kører i skyen: med en lokal model ville det tage flere minutter, så dér sendes den ikke ud. Kun med worker = dsh. Kan også slås til og fra på fanen Crew. Standard: Fra, for målinger viste ingen tydelig hjælp."],
   ["subagents", "🤝", "Workerens egne subagenter", "seg", [["1","Til"],["0","Fra"]], "Workeren må selv sende hjælpere ud, som læser og søger for den, mens den arbejder. De kan ikke rette noget. Slået fra får workeren slet ikke værktøjet. Spejderen har sin egen kontakt. Kun med worker = dsh. Kan også slås til og fra på fanen Crew. Standard: Til."],
   ["auto_cause", "🔎", "Find årsagen af sig selv", "seg", [["1","Til"],["0","Fra"]], "Er den samme del af testen fejlet 3 gange i træk, læser Claude projektet og leder efter årsagen, mens workeren arbejder videre. Er Claude ret sikker, får workeren svaret som et råd. Ellers får du besked og kan læse det under Tip. Højst ét kald på dit Claude-abonnement pr. forsøg for den samme fejl, og højst tre i alt. Kan også slås til og fra på fanen Crew. Standard: Til."],
@@ -10443,7 +10457,7 @@ function statChips(v, o, run){   // planner, worker and cloud as saved: [picker,
   const mb = x => ` · <b class="mdl">${esc(mDisp(x))}</b>`;
   return [["planner", `🧠 ${esc(PLN[pl] || pl)}${plm ? mb(plm) : ""}`], ["worker", `🛠 ${esc(wk)}${wm ? mb(wm) : ""}`],
     ["cloud", wk === "claude" ? (cl === "off" ? "☁ fra" : "☁ kun til reviews") :
-      `☁ ${esc({auto: "ved fejl", off: "fra", only: "kun sky"}[cl] || cl)}${cl === "auto" ? mb(cloudModelOf(v)) : ""}${cl !== "off" ? " · maks " + esc(String(v.cloud_max || 4)) : ""}`]];
+      `☁ ${esc({auto: "ved fejl", reviews: "kun til reviews", off: "fra", only: "kun sky"}[cl] || cl)}${cl === "auto" ? mb(cloudModelOf(v)) : ""}${cl === "auto" || cl === "only" ? " · maks " + esc(String(v.cloud_max || 4)) : ""}`]];
 }
 function setStat(){
   const e = $("#setstat"); if (!e || !setLoaded) return;

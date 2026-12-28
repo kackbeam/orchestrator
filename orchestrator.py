@@ -114,7 +114,7 @@ def _apply_settings():
             os.environ[env] = str(v)
     if s.get("cloud") == "only":
         os.environ["ORCH_CLOUD_ONLY"] = "1"
-    elif s.get("cloud") in ("auto", "off"):
+    elif s.get("cloud") in ("auto", "off", "reviews"):
         os.environ.pop("ORCH_CLOUD_ONLY", None)
     return s
 
@@ -224,6 +224,7 @@ TEST_REVIEWER = None # set in start_test_reviewer
 ROLE_ENV = {"milestone": ("ORCH_MILESTONE_REVIEWER", "Milepæl-review"), "fail": ("ORCH_FAIL_REVIEWER", "Fejl-review"),
             "worker": ("ORCH_WORKER_SCORE", "Karakter til workeren"), "guard": ("ORCH_GUARD_JUDGE", "Snydvagt")}
 NO_CLOUD = False     # the cloud is turned off for this run; set in main
+REVIEWS_ONLY = SETTINGS.get("cloud") == "reviews"   # "Kun til reviews": the worker stays local, but cloud models review
 ROLE_REVIEWERS = {}  # {job: reviewer, or None = turned off}, only the chosen ones; set in start_role_reviewers
 CLOUD_SPENT = {"in": 0, "cache": 0, "out": 0, "usd": 0.0}
 # USD per 1M tokens (peak), from DeepSeek's price page 2026-12: cache hit, cache miss, output.
@@ -754,7 +755,9 @@ def worker_effort(handed_on=False):
 def start_cloud(st, enabled):
     """Check the key, pick the model, start a live proxy to the cloud API, write the overlay."""
     global CLOUD, CLOUD_MODEL, CLOUD_PATCH, LIVE_CLOUD, CLOUD_LABEL, CLOUD_PROVIDER
-    if WORKER == "claude":   # Claude does every task; DeepSeek only reviews
+    if WORKER == "claude" or REVIEWS_ONLY:   # Claude or the local model does every task; the cloud only reviews
+        if enabled and WORKER != "claude":
+            say("Cloud-worker: slået fra. Skyen bruges kun til reviews")
         load_user_env("DEEPSEEK_API_KEY")
         if enabled and os.environ.get("DEEPSEEK_API_KEY"):
             start_reviews()
@@ -7493,7 +7496,7 @@ def main():
         a.planner = SETTINGS["planner"]
     if SETTINGS.get("worker") in ("dsh", "claude"):
         a.worker = SETTINGS["worker"]
-    if SETTINGS.get("cloud") in ("auto", "off", "only"):
+    if SETTINGS.get("cloud") in ("auto", "off", "only", "reviews"):
         a.no_cloud, a.cloud_only = SETTINGS["cloud"] == "off", SETTINGS["cloud"] == "only"
     if a.worker == "claude":   # every task runs on Claude, also with "Kun sky" left in the settings
         a.cloud_only = CLOUD_ONLY = False
