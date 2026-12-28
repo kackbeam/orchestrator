@@ -2386,23 +2386,39 @@ def review_test_failure(st, task, test_out, where):
             + r.get("summary", "") + "\n" + "\n".join(lines))
 
 
+CAUSE_MAX = 3   # searches Claude may start by itself in one attempt: each one costs a call on the user's subscription
+
+
+def cause_asked(task, parts):
+    """Has Claude already looked for the cause of this failure in this attempt, or looked as often as it may? task["_cause"]
+    has [attempt, the parts that failed] for each search; a plan from before that has only the attempt's number."""
+    n, mine = task.get("attempts", 0), []
+    for x in task.get("_cause", []):
+        if x == n:
+            return True
+        if isinstance(x, list) and x[0] == n:
+            mine.append(x[1])
+    return len(mine) >= CAUSE_MAX or any(p in seen for seen in mine for p in parts)
+
+
 def auto_find_cause(st, task):
     """A test has just failed. Is it the same part as in the two runs before it, Claude looks for the cause by itself (🔎, find_cause.py),
-    in a process of its own while the worker goes on. Only counting until then, so it costs nothing. At most once per attempt, and
-    not again before three new runs. Never raises: the run must not stop for it."""
+    in a process of its own while the worker goes on. Only counting until then, so it costs nothing. At most once per attempt for
+    the same part (cause_asked), and not again before three new runs. Never raises: the run must not stop for it."""
     try:
         n = task.get("attempts", 0)
-        if os.environ.get("ORCH_AUTO_CAUSE", "1") == "0" or not task.get("base") or n in task.get("_cause", []) or not shutil.which("claude"):
+        if os.environ.get("ORCH_AUTO_CAUSE", "1") == "0" or not task.get("base") or not shutil.which("claude"):
             return
         if getattr(ACTIVE_PLANNER, "name", "") == "local" and WORKER != "claude" and not CLOUD:
             return   # nothing of this project leaves the machine, so this must not either
         import webview, worker_check
         last = webview.read_json(st.dir / "CAUSE.json")
         since = last.get("started") or 0 if isinstance(last, dict) and last.get("task") == task["id"] else 0
-        times = worker_check.same_failure(st.logs, {**task, "started_at": max(task.get("started_at") or 0, since)})[1]
-        if times < worker_check.STUCK_AFTER or webview.find_cause_post(st.dir, {"auto": times}):
+        found, times = worker_check.same_parts(st.logs, {**task, "started_at": max(task.get("started_at") or 0, since)})
+        parts = [p[:200] for p in list(found)[:20]]
+        if times < worker_check.STUCK_AFTER or cause_asked(task, parts) or webview.find_cause_post(st.dir, {"auto": times}):
             return
-        task["_cause"] = task.get("_cause", []) + [n]
+        task["_cause"] = task.get("_cause", []) + [[n, parts]]
         say(f"    🔎 den samme del af testen gik galt {times} gange i træk: Claude leder efter årsagen, mens workeren arbejder videre")
     except Exception as e:
         say(f"    (Claude kunne ikke sættes til at finde årsagen: {str(e)[:160]})")

@@ -253,6 +253,37 @@ class ByItself(Asked):
             self.run_file(i, RUN.format(n=i), age=-i)
         self.assertEqual(self.fail(), 2)
 
+    def other(self, part, *numbers):
+        for i in numbers:
+            self.run_file(i, f"E2E OK\n{part} FAILED - se findings/{part}.txt\n", age=-i)
+        o.auto_find_cause(self.st, self.task)
+        return self.ask.call_count
+
+    def test_another_part_that_gets_stuck_starts_it_again(self):
+        self.assertEqual(self.fail(1, 2, 3), 1)
+        self.answer()
+        self.assertEqual([self.other("LIBRARY", 11), self.other("LIBRARY", 12), self.other("LIBRARY", 13)], [1, 1, 2])
+        self.answer()
+        self.assertEqual(self.other("LIBRARY", 21, 22, 23), 2)     # the same part again: once per attempt
+        self.task["attempts"] = 2
+        self.assertEqual(self.other("LIBRARY", 31, 32, 33), 3)
+
+    def test_at_most_three_searches_in_an_attempt(self):
+        counts = []
+        for k, part in enumerate(("LYD", "BILLEDE", "KNAP", "MENU"), 1):
+            counts.append(self.other(part, *range(10 * k, 10 * k + 3)))
+            self.answer()
+        self.assertEqual(counts, [1, 2, 3, 3])
+
+    def test_the_searched_parts_survive_the_plan_file(self):
+        self.fail(1, 2, 3)
+        self.task["_cause"] = json.loads(json.dumps(self.task["_cause"]))
+        self.answer()
+        self.assertEqual(self.fail(4, 5, 6), 1)
+        self.task["_cause"] = [1]                                  # from before the parts were kept
+        self.task["attempts"] = 1
+        self.assertEqual(self.other("LIBRARY", 11, 12, 13), 1)
+
     def test_when_it_does_not_start(self):
         for name, change in {"off": lambda: os.environ.update(ORCH_AUTO_CAUSE="0"), "model test": lambda: self.task.pop("base"),
                              "no claude": lambda: setattr(o.shutil.which, "return_value", None)}.items():

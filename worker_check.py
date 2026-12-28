@@ -136,9 +136,9 @@ def failed_parts(text):
     return out
 
 
-def same_failure(logs, task):
-    """(a line of the test that has failed in every one of the newest runs, how many runs in a row), or ("", 0)."""
-    line, times, common = "", 0, None
+def same_parts(logs, task):
+    """({part: its line} for what has failed in every one of the newest runs, how many runs in a row), or ({}, 0)."""
+    found, times, common = {}, 0, None
     for p in reversed(test_files(logs, task)):
         try:
             parts = failed_parts(p.read_text(encoding="utf-8", errors="replace")[-20000:])
@@ -147,8 +147,14 @@ def same_failure(logs, task):
         common = parts if common is None else {k: v for k, v in common.items() if k in parts}
         if not common:
             break
-        line, times = next(iter(common.values())), times + 1
-    return line, times
+        found, times = common, times + 1
+    return found, times
+
+
+def same_failure(logs, task):
+    """(a line of the test that has failed in every one of the newest runs, how many runs in a row), or ("", 0)."""
+    parts, times = same_parts(logs, task)
+    return next(iter(parts.values()), ""), times
 
 
 def given_tips(tips, task_id):

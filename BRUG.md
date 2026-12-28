@@ -398,7 +398,7 @@ Tryk **📝 Tip**, mens en opgave kører. Der er to slags hjælp:
   worker lokale, sendes der intet til Claude.
 
 **Det sker også af sig selv.** Er den samme del af testen fejlet tre gange i træk, starter 🔎 Find årsagen, mens workeren arbejder videre
-(højst én gang pr. forsøg). Er Claude ret sikker, får workeren svaret som et råd; dine egne beskeder går stadig forud. Er Claude usikker,
+(højst én gang pr. forsøg for den samme del, og højst tre gange i alt). Er Claude ret sikker, får workeren svaret som et råd; dine egne beskeder går stadig forud. Er Claude usikker,
 sendes intet, og du får en push-besked. Slå det fra på fanen 👾 Crew eller under ⚙ (**Find årsagen af sig selv**, `ORCH_AUTO_CAUSE=0`).
 
 ## Ønsk en ny funktion (💡 Ønske)

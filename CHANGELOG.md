@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **🔎 Find årsagen helps again when another part of the test gets stuck.** It used to start by itself only once per attempt. If the worker got past that
+  failure and then failed three times in a row on something else, no help came. Now it starts again when it is another part of the test, at most
+  three times per attempt.
 - **A test command that cannot run no longer costs three failed attempts.** Planners sometimes chain commands with `&&`, which Windows PowerShell does not
   know, or write a sentence instead of a command, and then the task fails however good the work is. `&&` is now rewritten to something PowerShell
   understands. Any other command it cannot run goes back to the planner before the worker starts. And when the planner looks at a failed task
