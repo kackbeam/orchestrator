@@ -367,36 +367,42 @@ def _timeout_min(orch, run):
         return 150
 
 
-def _worker_done(orch):
-    """Has the orchestrator's own test begun since the newest attempt started? For a run without .clock.json files."""
+def _attempt_began(orch, tid, now):
+    """When the task's newest attempt began, by its ▶ line in the log, or None when the orchestrator's own test has begun
+    since. For a run without .clock.json files."""
     try:
         with open(orch / "logs" / "orchestrator.log", "rb") as f:
             f.seek(0, 2)
-            f.seek(max(0, f.tell() - 65536))
+            f.seek(max(0, f.tell() - 400_000))
             text = f.read().decode("utf-8", "replace")
     except OSError:
-        return False
-    return text.rfind("]   test: ") > text.rfind("] ▶ ")
+        return None
+    i = text.rfind(f"] ▶ {tid} ")
+    m = re.search(r"\[(\d\d):(\d\d):(\d\d)$", text[:i]) if i >= 0 else None
+    if not m or text.find("]   test: ", i) >= 0:
+        return None
+    d = time.localtime(now)
+    began = time.mktime((d.tm_year, d.tm_mon, d.tm_mday, int(m[1]), int(m[2]), int(m[3]), 0, 0, -1))
+    return began if began <= now + 5 else began - 86400   # the log has only the time of day
 
 
 def attempt_left(orch, run, tasks, now):
     """The countdown in the header: {n, left (seconds), limit (minutes), paused}, or None when no worker is at work.
-    The run writes <task>-<attempt>.clock.json. One started before that existed has none: then its start is used."""
+    The run writes <task>-<attempt>.clock.json. One started before that existed has none: then the log is used.
+    (Not the task's `runs`: the plan is not saved until later in the attempt.)"""
     t = next((t for t in reversed(tasks) if t.get("in_progress") and t.get("status") not in ("done", "failed", "skipped")), None)
-    runs = t and t.get("runs") or []
-    if not runs or runs[-1].get("t1"):
+    if not t:
         return None
     n = int(t.get("attempts") or 1)
-    c = read_json(orch / "logs" / f"{t.get('id')}-{n}.clock.json")
-    began = float(runs[-1].get("t0") or now)
-    if isinstance(c, dict) and float(c.get("t0") or 0) >= began - 5:   # an older one is from an attempt that did not count
-        if c.get("ended"):
+    if run.get("clock"):
+        c = read_json(orch / "logs" / f"{t.get('id')}-{n}.clock.json")
+        # no file: the worker has not started yet. An old one: left by a run that was stopped in the middle
+        if not isinstance(c, dict) or c.get("ended") or float(c.get("t0") or 0) < float(run.get("started") or 0) - 5:
             return None
-    elif run.get("clock"):   # this run writes them: the worker has not started yet
-        return None
-    elif _worker_done(orch):
-        return None
     else:
+        began = _attempt_began(orch, t.get("id"), now)
+        if began is None:
+            return None
         c = {"t0": began, "limit": _timeout_min(orch, {})}
     since = c.get("since")
     used = now - float(c["t0"]) - float(c.get("waited") or 0) - (now - since if since else 0)

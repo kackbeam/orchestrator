@@ -1,5 +1,5 @@
 """The countdown in the page's header: how long the worker's attempt may still take. No server, no model."""
-import json, shutil, subprocess, sys, tempfile, unittest
+import json, shutil, subprocess, sys, tempfile, time, unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -21,9 +21,11 @@ class Folder(unittest.TestCase):
 
 class Page(Folder):
     def left(self, minutes, run=None, **task):
-        t = {"id": "M1.T1", "status": "pending", "in_progress": True, "attempts": 1, "runs": [{"t0": T0}], **task}
+        # as in plan.json while the worker is at work: the attempt is not among the task's `runs` yet
+        t = {"id": "M1.T1", "status": "pending", "in_progress": True, "attempts": 1, **task}
+        run = {"clock": True, "started": T0 - 60} if run is None else run
         with mock.patch.dict(webview.os.environ, {"ORCH_WORKER_TIMEOUT_MIN": ""}):
-            return webview.attempt_left(self.orch, run or {}, [{"id": "M1.T0", "status": "done"}, t], T0 + minutes * 60)
+            return webview.attempt_left(self.orch, run, [{"id": "M1.T0", "status": "done"}, t], T0 + minutes * 60)
 
     def clock(self, n=1, **kw):
         o.attempt_clock(self.orch / "logs" / f"M1.T1-{n}.clock.json", kw.pop("t0", T0), kw.pop("limit", 150), **kw)
@@ -34,9 +36,9 @@ class Page(Folder):
         self.assertEqual(self.left(500)["left"], 0)
 
     def test_each_attempt_starts_again(self):
-        self.clock()
+        self.clock(ended=True)
         self.clock(2, t0=T0 + 9000)
-        got = self.left(151, attempts=2, runs=[{"t0": T0, "t1": T0 + 8990}, {"t0": T0 + 9000}])
+        got = self.left(151, attempts=2, runs=[{"t0": T0, "t1": T0 + 8990}])
         self.assertEqual((got["n"], got["left"]), (2, 149 * 60))
 
     def test_a_review_stops_the_clock(self):
@@ -45,25 +47,34 @@ class Page(Folder):
         self.assertEqual(self.left(15)["left"], 142 * 60)
 
     def test_no_clock_when_no_worker_is_at_work(self):
-        self.clock(ended=True)
         self.assertIsNone(self.left(10))
-        self.assertIsNone(self.left(10, runs=[{"t0": T0, "t1": T0 + 5}]))
+        self.clock()
+        self.assertIsNotNone(self.left(10))
         self.assertIsNone(self.left(10, status="done"))
         self.assertIsNone(self.left(10, in_progress=False))
-        self.assertIsNone(self.left(10, runs=[]))
+        self.clock(ended=True)
+        self.assertIsNone(self.left(10))
 
-    def test_the_file_of_an_attempt_that_did_not_count_is_not_used(self):
-        self.clock(t0=T0 - 900, ended=True)
-        self.assertIsNone(self.left(1, run={"clock": True}))
-        self.assertEqual(self.left(1)["left"], 149 * 60)
+    def test_a_file_from_a_run_that_was_stopped_is_not_used(self):
+        self.clock(t0=T0 - 900)
+        self.assertIsNone(self.left(1))
 
-    def test_a_run_from_before_the_files_uses_the_attempts_start(self):
+    def test_a_run_from_before_the_files_uses_the_log(self):
+        at = lambda m: time.strftime("[%H:%M:%S]", time.localtime(T0 + m * 60))
         log = self.orch / "logs" / "orchestrator.log"
-        log.write_text("[10:00:00]   test: old\n[10:01:00] ▶ M1.T1 x (forsøg 1)\n", encoding="utf-8")
-        self.assertEqual(self.left(30)["left"], 120 * 60)
+        log.write_text(f"{at(-9)}   test: old\n{at(-1)} ▶ M1.T1 x (forsøg 1)\n{at(2)}   worker arbejder ... 2 min\n", encoding="utf-8")
+        self.assertEqual(self.left(29, run={})["left"], 120 * 60)
+        self.assertEqual(self.left(29, run={}, attempts=2)["n"], 2)
+        self.assertIsNone(self.left(29, run={}, id="M1.T9"))
         with open(log, "a", encoding="utf-8") as f:
-            f.write("[11:00:00]   test: python t.py\n")
-        self.assertIsNone(self.left(30))
+            f.write(f"{at(28)}   test: python t.py\n")
+        self.assertIsNone(self.left(29, run={}))
+
+    def test_an_attempt_that_began_before_midnight(self):
+        d = time.localtime(T0)
+        night = time.mktime((d.tm_year, d.tm_mon, d.tm_mday, 0, 30, 0, 0, 0, -1))
+        (self.orch / "logs" / "orchestrator.log").write_text("[23:50:00] ▶ M1.T1 x (forsøg 1)\n", encoding="utf-8")
+        self.assertEqual(self.left((night - T0) / 60, run={})["left"], 110 * 60)
 
 
 class Run(Folder):
