@@ -227,7 +227,7 @@ curl.exe -L -o "$m\dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf" https://huggingface.co
 strata install --family glimmer --model GSQ-RCO-IQ3_XXS --gguf-dir "$m\Muse-Glimmer-1.5-30B-GSQ-RCO-CHiPS-Abliterated-IQ3_XXS.gguf" --context 131072 --vision none --port 8090 --yes --no-start
 ```
 
-**Strata Inkling 2 Mini · 128k** skriver cirka 33 tokens i sekundet, 41 på kode og 23 i en lang samtale, mod 11 i Ollama. Før dens gættemodel blev slået til (27 tokens i sekundet), løste den W4 på 5 minutter med 97 point (18 minutter
+**Strata Inkling 2 Mini · 128k** skriver cirka 31 tokens i sekundet, og 23 i en lang samtale, mod 11 i Ollama. Før dens gættemodel blev slået til (27 tokens i sekundet), løste den W4 på 5 minutter med 97 point (18 minutter
 og 96 point i Ollama), men blev ikke færdig med den svære W5 inden for testens 30 minutter, så W6 blev ikke testet. Lad Strata hente den (cirka 15 GB):
 
 ```powershell

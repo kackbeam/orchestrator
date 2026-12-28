@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- **Two Strata models write faster on a 16 GB graphics card.** Inkling 2 Mini now always uses its drafter, a small model that guesses the next words: 41
-  tokens a second on code instead of 26, and 33 on plain text instead of 27. In a long conversation (28,000 tokens) it makes no difference. Agents A1 keeps
+- **Two Strata models write faster on a 16 GB graphics card.** Inkling 2 Mini now always uses its drafter, a small model that guesses the next words: about 31
+  tokens a second instead of 25 in short answers. In a long conversation (28,000 tokens) it makes no difference. Agents A1 keeps
   the memory of the conversation compressed, which leaves room for twice as much of the model on the card: about 17 tokens a second instead of 11 after
   more than 20,000 tokens. The numbers are from single short measurements. Both still have 128k context. It counts from the next time Strata starts with
   the model.
