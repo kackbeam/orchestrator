@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **📖 Tap a file name in the log to see the file.** The names after `read`, `edit`, `write`, `apply_patch` and `grep` are links, in **Log** and **Live**.
+  The file opens under **Dokumentation** with line numbers, on the phone and on the computer, and one tap (or the phone's back button) takes you back
+  to the log. You see the file as it is now, not as it was when the worker opened it. From **Live** it opens at the lines the worker read.
+  Hidden files, files that look like they hold keys, and files git ignores are not shown, except the tests' reports in `findings/`.
 - **⏳ A countdown for the worker's attempt, on every tab.** The top of the page shows how long the attempt may still take, e.g. `⏳ 113:42`, and starts again
   with each new attempt. `×2` means the second attempt. It turns yellow at 20 minutes and red at 5, gets longer when the worker is given extra time, and
   stands still (`⏸`) while a test is reviewed. Tap it for an explanation. It is hidden when no worker is at work, e.g. during the final test.

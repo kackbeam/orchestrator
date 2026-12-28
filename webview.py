@@ -3747,6 +3747,10 @@ def _route_get(self):
         if u.path == "/api/docs":
             import docfiles
             return self._send(200, docfiles.tree(self.orch))
+        if u.path == "/api/docs/source":
+            import docfiles
+            d = docfiles.read_source(self.orch, (q.get("path") or [""])[0])
+            return self._send(404 if d.get("error") else 200, d)
         if u.path in ("/api/docs/file", "/api/docs/image"):
             import docfiles
             root, name = (q.get("root") or [""])[0], (q.get("path") or [""])[0]
@@ -5356,7 +5360,12 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 #dread{min-width:0;overflow:auto;padding:14px 26px 60px}
 #dhead{display:flex;align-items:center;gap:10px;color:#8f9aa8;font-size:12.5px;margin:0 0 16px;padding-bottom:11px;border-bottom:1px solid var(--line)}
 #dhead b{color:#eef2f7;font-weight:600;font-size:14px;overflow-wrap:anywhere} #dhead span{margin-left:auto;white-space:nowrap;background:#1b212a;border:1px solid #2a313c;border-radius:20px;padding:3px 10px;color:#9aa6b4}
+#dfrom{flex:none;padding:6px 11px;border-radius:8px;background:#20385a;color:#e6ebf2;border:1px solid #3a5a86;font:13px system-ui;cursor:pointer} #dfrom[hidden],.ph #dfrom{display:none}
 #dback{display:none;flex:none;padding:6px 11px;border-radius:8px;background:#232a35;color:#e6ebf2;border:1px solid #3a4454;font:13px system-ui;cursor:pointer}
+.fl{cursor:pointer;text-decoration:underline;text-decoration-color:#4c6b8f;text-underline-offset:3px} .fl:hover{text-decoration-color:var(--blue)} .fl:focus-visible{outline:2px solid var(--blue);border-radius:4px}
+#dbody:has(.src){max-width:none} .src{display:flex;border:1px solid #2a303b;border-radius:10px;background:#101318;overflow:hidden}
+.md .src pre{margin:0;border:0;border-radius:0;padding:12px 14px;font:12.8px/1.5 ui-monospace,Consolas,monospace} .md .src pre code{font:inherit;line-height:inherit}
+.md .src .sn{flex:none;padding:12px 8px;text-align:right;color:#5d6875;border-right:1px solid #232a35;user-select:none;overflow:hidden} .md .src .st{flex:1;min-width:0}
 .md{max-width:860px;font:15px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#d9dfe7;overflow-wrap:break-word}
 .md h1,.md h2,.md h3,.md h4,.md h5,.md h6{color:#f1f5fa;line-height:1.3;margin:1.5em 0 .5em;font-weight:650;white-space:normal;overflow:visible;text-overflow:clip}
 .md h1{font-size:26px} .md h2{font-size:20px;padding-bottom:6px;border-bottom:1px solid #262c36} .md h3{font-size:17px} .md h4,.md h5,.md h6{font-size:15px}
@@ -6044,7 +6053,7 @@ document.documentElement.classList.toggle("dk", !PH);
   <div class="pane" id="p-plan"><div id="plan"><div id="ptree"></div><div id="pinfo"></div></div></div>
   <div class="pane" id="p-docs"><div id="docw">
     <div id="dtree"><div id="dtop"><input id="dfilter" type="search" placeholder="Find en fil …" aria-label="Find en fil"><button id="dfold" title="Luk eller åbn alle mapper" aria-label="Luk eller åbn alle mapper">⇕</button></div><div id="dlist">Henter …</div></div>
-    <div id="dread"><div id="dhead"><button id="dback">‹ Filer</button><b id="dname"></b><span id="dmeta"></span></div><div id="dbody" class="md"></div></div></div></div>
+    <div id="dread"><div id="dhead"><button id="dfrom" hidden></button><button id="dback">‹ Filer</button><b id="dname"></b><span id="dmeta"></span></div><div id="dbody" class="md"></div></div></div></div>
   <div class="pane" id="p-orch">
     <div id="revcard"><i>🔬</i><div><h3>Reverse engineering</h3><p>Vælg et program på pc'en eller telefonen, og skriv, hvad du vil vide om det. Værktøjet vælges automatisk: Ghidra, REA, ILSpy, jadx eller 7-Zip.</p></div><button id="revbtn2">Vælg et program</button></div>
     <div id="orchc"></div></div>
@@ -6092,6 +6101,12 @@ function stripRoot(s){ s = String(s == null ? "" : s);
     ROOT_RE = new RegExp(`(?:${q(b)}|${q(b.replace(/\\/g, "/"))})(?:[\\\\/]+|(?=$|[\\s"'\`),;:\\]]))`, "gi"); }
   return s.replace(ROOT_RE, m => /[\\\/]$/.test(m) ? "" : "."); }
 function relp(s){ return stripRoot(s); }
+// A file the worker opened: its name opens the file (srcOpen). Only a plain path inside the project; hidden folders are closed.
+function fileOk(p){ return /^[^:*?"<>|{}…]*[^\\\/:*?"<>|{}…]\.\w+$/.test(p) && !/^[\\\/]{2}|(^|[\\\/])\./.test(p); }
+function fileLink(p, line){   // p: relative to the project
+  const m = p.replace(/^[\\\/]/, "").match(/^(.*[\\\/])?([^\\\/]*)$/), name = `<span class="dir">${escPath(m[1] || "")}</span><b>${esc(m[2])}</b>`;
+  return fileOk(p) ? `<a class="fl" role="link" tabindex="0" title="Vis filen" data-file="${encodeURIComponent(p.replace(/^[\\\/]/, "").replace(/\\/g, "/"))}"${line ? ` data-line="${+line}"` : ""}>${name}</a>` : name;
+}
 function nlines(s){ return String(s || "").split("\n").length; }
 function toolRow(line, id){
   const r = toolRow0(line, id), m = line.match(/^\[[\w.-]+\]\s*(\{[\s\S]*)$/);
@@ -6131,8 +6146,8 @@ function toolRow0(line, id){
       let s = 0; while (s < O.length - p && s < N.length - p && O[O.length - 1 - s] === N[N.length - 1 - s]) s++;
       ex += `<span class="dl">−${O.length - p - s}</span> <span class="ad">+${N.length - p - s}</span>`; }
     else if (a.content != null) ex += `${nlines(a.content)} linjer`;
-    return tdet(lrow("k-tool mono" + (id ? " k-pend" : ""), "", ic, `<span class="tag ${toolCls(name)}">${esc(name)}</span><span class="dir">${escPath(pm[1] || "")}</span>` +
-      `<b>${esc(pm[2] || fp)}</b>${ex ? ` <span class="ex">${ex}</span>` : ""}`, id), a, id);
+    return tdet(lrow("k-tool mono" + (id ? " k-pend" : ""), "", ic, `<span class="tag ${toolCls(name)}">${esc(name)}</span>` +
+      `${pm[2] ? fileLink(fp, a.offset) : `<b>${esc(fp)}</b>`}${ex ? ` <span class="ex">${ex}</span>` : ""}`, id), a, id);
   } else txt = relp(m[2]);
   if (a && a.command && a.description) return tdet(lrow("k-tool" + (id ? " k-pend" : ""), "", ic,
     `<span class="tag ${toolCls(name)}">${esc(name)}</span>${esc(a.description)}<span class="cmd">${esc(String(a.command).split("\n")[0])}</span>`, id), a, id);
@@ -7547,6 +7562,10 @@ function logRow(line){
   if (k.tag && /^(read|edit|write|grep|glob|ls|list|rea)$/i.test(k.tag)) {
     const pm = txt.match(/^[\\\/]?((?:[^\s\\\/]+[\\\/])*)([^\s\\\/]+)$/);
     if (pm) html = `<span class="dir">${escPath(pm[1])}</span><b>${esc(pm[2])}</b>`;
+  }
+  if (k.tag && /^(read|edit|multiedit|write|apply_patch|grep)$/i.test(k.tag)) {   // a patch can name several files
+    const ps = /^apply_patch$/i.test(k.tag) ? txt.split(", ") : [txt];
+    if (ps.some(fileOk)) html = ps.map(p => fileLink(p)).join(", ");
   }
   if (k.c.startsWith("k-task")) {
     const tm2 = txt.match(/^(M\d+\.T\d+)\s+(.*?)(\s*\((forsøg \d+)\))?(?:\s*(☁|🛠|🟠)\s*(.+))?$/u);
@@ -8993,9 +9012,46 @@ const docStore = k => { try { return JSON.parse(localStorage[k] || "null"); } ca
 const docSave = (k, v) => { try { localStorage[k] = JSON.stringify(v); } catch (e) {} };
 const DOC_OPEN = docStore("orchDocOpen") || {};   // folder key -> open?; the roots start open, folders closed
 const DOC_LAST = "orchDoc" + PAGE_PID;
+// A file name tapped in the log opens here. srcFrom: the tab to go back to.
+let srcWant = null, srcFrom = "";
+const SRC_BACK = {log: "Log", live: "Live", home: "Hjem"};
+function srcOpen(path, line){ srcFrom = pane in SRC_BACK ? pane : "log"; srcWant = {path, line}; document.querySelector('nav button[data-p="docs"]').click(); }
+function srcGoBack(){ const p = srcFrom || "log"; if (document.documentElement.classList.contains("ph")) phGo(p); else dkGo(p); }
+async function srcShow(path, line){
+  const seq = ++docSeq, enc = encodeURIComponent(path), img = /\.(png|jpe?g|gif|webp)$/i.test(path);
+  docCur = null; $("#docw").classList.add("read");
+  $("#dname").textContent = path; $("#dmeta").textContent = "…"; $("#dbody").textContent = "Henter …"; $("#dread").scrollTop = 0;
+  if (img) { $("#dmeta").textContent = "billede"; $("#dbody").innerHTML = `<img src="/api/docs/image?root=project&path=${enc}" alt="Billedet findes ikke (længere)">`; return; }
+  let d;
+  try { const r = await fetch(`/api/docs/source?path=${enc}`, {cache: "no-store"}); d = await r.json(); if (!r.ok) throw new Error(d.error || r.status); }
+  catch (e) { if (seq === docSeq) { $("#dmeta").textContent = "–"; $("#dbody").innerHTML = `<p>Kan ikke vises: ${esc(e.message)}</p>`; } return; }
+  if (seq !== docSeq) return;
+  const text = d.text.replace(/\r\n?/g, "\n").replace(/\n$/, ""), n = nlines(text);
+  $("#dname").textContent = d.path;
+  $("#dmeta").textContent = `som den er nu · ${n} linjer · ${new Date(d.mtime * 1000).toLocaleString("da-DK", {dateStyle: "medium", timeStyle: "short"})}`;
+  $("#dbody").innerHTML = `<div class="src"><pre class="sn" aria-hidden="true">${Array.from({length: n}, (_, i) => i + 1).join("\n")}</pre><pre class="st"><code>${esc(text)}</code></pre></div>` +
+    (d.cut ? `<p><em>Filen er meget lang. Kun begyndelsen vises.</em></p>` : "");
+  if (line > 3) { const s = $("#dbody .st"), box = $("#dread"); box.scrollTop += s.getBoundingClientRect().top - box.getBoundingClientRect().top + (line - 3) * s.offsetHeight / n; }
+}
+document.addEventListener("click", e => {
+  const a = e.target.closest && e.target.closest("a.fl"); if (!a || String(getSelection())) return;
+  e.preventDefault(); e.stopPropagation(); srcOpen(decodeURIComponent(a.dataset.file), +a.dataset.line || 0);
+}, true);
+document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches && e.target.matches("a.fl")) { e.preventDefault(); e.target.click(); } });
+$("#dfrom").onclick = srcGoBack;
 async function docsLoad(){
+  const want = srcWant, md = want && /\.(md|markdown)$/i.test(want.path);
+  srcWant = null; if (!want) srcFrom = "";
+  $("#dfrom").hidden = !srcFrom; $("#dfrom").textContent = `‹ ${SRC_BACK[srcFrom] || ""}`;
+  if (want && !md) srcShow(want.path, want.line);   // the list of documents can come later
   try { const r = await fetch("/api/docs", {cache: "no-store"}); if (!r.ok) throw new Error(r.status); docTree = (await r.json()).roots; }
   catch (e) { $("#dlist").innerHTML = `<div class="ogn">Kunne ikke hente: ${esc(e.message)}</div>`; return; }
+  if (want) {
+    if (!md) docsDraw();
+    else if (docTree.some(r => r.id === "project" && r.files.some(f => f.path === want.path))) await docsShow("project", want.path);
+    else { srcShow(want.path, want.line); docsDraw(); }
+    return;
+  }
   const last = docCur || docStore(DOC_LAST), has = x => x && docTree.some(r => r.id === x.root && r.files.some(f => f.path === x.path));
   let first = has(last) ? last : null;
   for (const n of ["readme.da.md", "readme.md", "handover.md"]) for (const r of docTree.slice(0, 1)) {
@@ -11068,7 +11124,7 @@ function phSync(){   // the bars follow the tab, also when something else than t
   document.querySelectorAll("#phnav button").forEach(b => { b.classList.toggle("on", b.dataset.p === m); b.setAttribute("aria-current", b.dataset.p === m ? "page" : "false"); });
   bar.hidden = !(pane in PH_SUB || pane in PH_MORE);
   phPut("#phbar", pane in PH_SUB ? Object.entries(PH_SUB).map(([k, n]) => `<button class="sg${k === pane ? " on" : ""}" data-p="${k}">${n}</button>`).join("") :
-    pane in PH_MORE ? `<button class="bk" data-p="more">‹ Mere</button><b>${pane === "set" ? PH_SET[$("#set").dataset.g] || PH_MORE.set : PH_MORE[pane]}</b>` : "");
+    pane in PH_MORE ? `<button class="bk" data-p="${pane === "docs" && srcFrom || "more"}">‹ ${pane === "docs" && SRC_BACK[srcFrom] || "Mere"}</button><b>${pane === "set" ? PH_SET[$("#set").dataset.g] || PH_MORE.set : PH_MORE[pane]}</b>` : "");
   // the phone's back button: one step in the history stands for "not on Hjem"
   if (pane !== "home" && !phPushed) { phPushed = true; history.pushState({ph: 1}, ""); }
   else if (pane === "home" && phPushed) { phPushed = false; phBackSkip = true; history.back(); }
@@ -11077,7 +11133,8 @@ function phBack(){   // true when there was something to go back from inside the
   if ($("#gsheet").classList.contains("show")) { closeG(); return true; }
   if ($("#qpick").classList.contains("on")) { $("#qpick").classList.remove("on"); return true; }
   if (pane === "plan" && $("#plan").classList.contains("read")) { $("#plan").classList.remove("read"); return true; }
-  if (pane in PH_MORE) { phGo("more"); return true; }
+  if (pane === "docs" && srcFrom === "home") return false;   // the caller goes to Hjem
+  if (pane in PH_MORE) { phGo(pane === "docs" && srcFrom || "more"); return true; }
   return false;
 }
 function phStep(step){   // swipe
