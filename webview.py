@@ -5923,7 +5923,16 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .dk #xp{margin:12px 0 2px} .dk #xpn small+small{display:none}
 .dk .agents{gap:14px} .dk .ag{border-radius:16px}
 /* in the top bar on every tab: the job above, the model below; a line of their own when the window is narrow */
-.dk header .row{flex-wrap:wrap}
+.dk header .row{flex-wrap:wrap} #dkl{display:contents}
+/* the countdown: in the middle, and it keeps its place while hidden, so nothing beside it jumps */
+.dk header #atm{order:1;margin:0 auto;min-width:158px;padding:5px 16px;font-size:20px;font-weight:700;line-height:1.25;text-align:center}
+.dk header #atm:not(.lo):not(.out){color:var(--text)} .dk header #atm[hidden]{display:block;visibility:hidden}
+.dk #revs{order:2} .dk header .row #foot{order:3}
+@media (min-width:2400px){   /* room for the exact middle; the models and the reviewers stay together on the left */
+  .dk header .row{display:grid;grid-template-columns:minmax(max-content,1fr) auto minmax(max-content,1fr)}
+  #dkl{display:flex;align-items:center;gap:8px;grid-area:1/1} .dk #revs{flex-wrap:nowrap}
+  .dk header #atm{grid-area:1/2;margin:0} .dk header .row #foot{grid-area:1/3}
+}
 .dk #revs{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
 .dk #revs button{flex-direction:column;align-items:flex-start;gap:1px;width:auto;max-width:190px;padding:3px 11px 4px;border:1px solid #343b47;border-radius:10px;background:#1c2028;font-size:12.5px;line-height:1.25}
 .dk #revs button:hover,.dk #revs button:focus-visible{border-color:#5b6b80;border-radius:10px;background:#2a313c}
@@ -11328,6 +11337,7 @@ function dkStart(){
     `<div id="dksub" hidden>${sub}</div></div>`, side);
   side.append($("footer"));
   wrap.append($("header"), $("#note"), $("#other"), main);
+  mkEl(`<div id="dkl"></div>`, $("header .row")).append($("#hpw"));
   $("header .row").append($("#foot"));
   const home = mkEl(`<div class="pane" id="p-home"></div>`, main);
   home.append($("#rep"));

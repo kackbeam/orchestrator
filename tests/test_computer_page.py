@@ -28,6 +28,15 @@ class ComputerPage(unittest.TestCase):
         self.assertIn("\nif (PH) phStart();\n", PAGE)
         self.assertIn("\nif (!PH) dkStart();\n", PAGE)
 
+    def test_the_countdown_is_in_the_middle_of_the_top_bar(self):
+        wide = CSS.split("@media (min-width:2400px){", 1)[1].split("\n}", 1)[0]
+        self.assertIn("grid-template-columns:minmax(max-content,1fr) auto minmax(max-content,1fr)", wide)   # equal sides
+        for part, column in (("#dkl", 1), ("#atm", 2), ("#foot", 3)):
+            with self.subTest(part=part):
+                self.assertRegex(wide, rf"{part}\{{[^}}]*grid-area:1/{column}\b")
+        # hidden, it still takes its room: the buttons beside it must not jump when an attempt starts
+        self.assertRegex(CSS, r"\.dk header #atm\[hidden\]\{display:block;visibility:hidden\}")
+
     def test_the_old_view_is_gone(self):
         for part in ("dkold", "dknew", "orchPc\\b", 'id="infobar"', 'id="infoL"', 'id="setgrp"', 'id="wake"', "gamle visning"):
             with self.subTest(part=part):

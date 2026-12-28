@@ -9,6 +9,7 @@
 - **⏳ A countdown for the worker's attempt, on every tab.** The top of the page shows how long the attempt may still take, e.g. `⏳ 113:42`, and starts again
   with each new attempt. `×2` means the second attempt. It turns yellow at 20 minutes and red at 5, gets longer when the worker is given extra time, and
   stands still (`⏸`) while a test is reviewed. Tap it for an explanation. It is hidden when no worker is at work, e.g. during the final test.
+  On the computer it stands in the middle of the top bar with larger text.
 - **🔎 The cloud can be used for reviews only.** **Cloud-worker** has a new choice, **Kun til reviews**: your local model does every task, and the cloud
   models you have chosen still review the tests, the failures and the milestone. Before, turning the cloud worker off turned those reviews off too,
   so nobody read the tests. Picking another local model keeps the choice. A task that keeps failing is not moved to the cloud.

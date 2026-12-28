@@ -336,7 +336,10 @@ On a phone the page has a dashboard of its own: the tabs sit at the bottom (Hjem
   ✔ Test bestod or ✘ Test fejlede (test passed / failed) is shown there for 15 seconds. At the
   top, next to the project name, two small pills show the planner and the worker on the current
   task, e.g. 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B; when the project is stopped, they show the saved
-  choices for the next start. On the phone the pills sit under
+  choices for the next start. A countdown in the middle of the bar shows how long the worker's attempt may
+  still take, e.g. ⏳ 113:42 (⏸ while a test review runs, as the clock stands still; ×2 on the
+  second attempt and so on). It starts over at each attempt, turns amber under 20 minutes and
+  red under 5 minutes, and a tap says how much time is left. On the phone the pills sit under
   **Mere**. Tap a pill to switch planner or worker; the choice is saved at once and used
   from the next task, or at the next start when the project is stopped. A ♥ on a model makes it a favourite: favourites stand first in every
   list where a model is chosen (planner, worker, cloud, reviewers, the lists under ⚙ and a

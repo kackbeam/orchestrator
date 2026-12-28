@@ -333,7 +333,7 @@ På telefonen har siden sit eget dashboard: fanerne ligger i bunden (Hjem, Plan,
   slut, står ✔ Test bestod eller ✘ Test fejlede samme sted i 15 sekunder. Øverst ved siden af
   projektnavnet viser to små mærker planlæggeren og den worker, der kører den aktuelle opgave,
   fx 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B; er projektet stoppet, viser de de gemte valg
-  til næste start. På telefonen står mærkerne under **Mere**. Tryk
+  til næste start. Midt i bjælken viser en nedtælling, hvor længe workerens forsøg højst må vare, fx ⏳ 113:42 (⏸ mens testen gennemgås, hvor uret står stille; ×2 ved andet forsøg og så videre). Den starter forfra ved hvert forsøg, bliver ravfarvet under 20 min. og rød under 5 min., og et tryk siger, hvor meget tid der er tilbage. På telefonen står mærkerne under **Mere**. Tryk
   på et mærke for at skifte planlægger eller worker; valget gemmes med det samme og bruges fra
   næste opgave, eller ved næste start når projektet er stoppet. Et ♥ ud for en model gør den til favorit: favoritter står først i alle lister,
   hvor der vælges en model (planlægger, worker, sky, reviewere, listerne under ⚙ og et nyt
