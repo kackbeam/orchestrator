@@ -37,14 +37,16 @@ MODELS = {
         "config": ("strata-glimmer-gsq-rco-iq3_xxs.json", GLIMMER_ABL),
         "serves": "glimmer-gsq-rco-iq3_xxs", "context": 131072, "max_tokens": 32768, "params": "30B", "gb": 14.3},
     "strata-inkling-2-mini-128k": {
-        # Uden et valgt niveau tænker den "low" i Strata, men "high" i Ollama og hos NVIDIA
+        # Uden et valgt niveau tænker den "low" i Strata, men "high" i Ollama og hos NVIDIA.
+        # dflash2: Strata prøver selv af, om gættemodellen hjælper, men den prøve fejlede på et 16 GB-kort og slog den fra.
         "launch": ["--family", "inkling-2-mini", "--model", "SQ-15", "--context", "128k", "--vision", "off", "--tune", "skip",
-                   "--set", "reasoning_effort=high"],
+                   "--drafting", "dflash2", "--set", "reasoning_effort=high"],
         "done": "models/inkling-2-mini/Inkling-2-Mini-SQ-15.strata.done",
         "serves": "inkling-2-mini-sq-15", "context": 131072, "max_tokens": 32768, "params": "26B-A5B", "gb": 14.9},
     "strata-agents-a1-35b-128k": {   # samme opbygning som Qwen3.6 35B, så Strata kører den som en egen udgave af den
+        # int8: ukomprimeret fylder samtalens hukommelse så meget, at under en fjerdedel af modellen er på et 16 GB-kort
         "launch": ["--model-path", "{data}/models/agents-a1/Agents-A1-Q4_K_M.gguf", "--custom-label", "Agents A1",
-                   "--context", "128k", "--vision", "off", "--tune", "skip"],
+                   "--context", "128k", "--kv", "int8", "--vision", "off", "--tune", "skip"],
         "done": "models/agents-a1/Agents-A1-Q4_K_M.gguf",
         "config": ("strata-qwen36-custom-agents-a1.json", "Agents-A1-Q4_K_M.gguf"),
         "serves": "qwen3.6-35b-a3b-custom-agents-a1", "context": 131072, "max_tokens": 32768, "params": "35B-A3B", "gb": 21.2},

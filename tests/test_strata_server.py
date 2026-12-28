@@ -146,6 +146,15 @@ class Card(Base):
         for part in ("STRATA_Q4S_PCIE_TIER=0", f"idle-unload={s.IDLE_S}", f"--port {s.PORT}", "--access local", "--context 128k"):
             self.assertIn(part, cmd)
 
+    def test_inkling_drafts_and_agents_a1_compresses_its_memory(self):
+        for model, option in ((INKLING, "--drafting dflash2"), (AGENTS, "--kv int8")):
+            with mock.patch.object(s, "program", return_value="strata.cmd"), mock.patch.object(s.subprocess, "Popen") as run:
+                run.return_value.wait.return_value = 0
+                self.assertIsNone(s._launch(model))
+            cmd = " ".join(run.call_args[0][0])
+            self.assertIn(option, cmd)
+            self.assertIn("--context 128k", cmd)
+
     def test_another_strata_model_starts_the_server_again(self):
         def launch(model, restart=False):
             self.f.model, self.f.loaded = s.MODELS[model]["serves"], True

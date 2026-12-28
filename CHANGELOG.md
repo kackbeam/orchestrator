@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Two Strata models write faster on a 16 GB graphics card.** Inkling 2 Mini now always uses its drafter, a small model that guesses the next words: 41
+  tokens a second on code instead of 26, and 33 on plain text instead of 27. In a long conversation (28,000 tokens) it makes no difference. Agents A1 keeps
+  the memory of the conversation compressed, which leaves room for twice as much of the model on the card: about 17 tokens a second instead of 11 after
+  more than 20,000 tokens. The numbers are from single short measurements. Both still have 128k context. It counts from the next time Strata starts with
+  the model.
 - **👾 The three characters work only when the worker sends out a subagent, as before 1.10.** Their fixed jobs (worker, tests and reviews, planner) are gone
   again: it is more fun when they seldom show up. Levels and numbers count subagents only.
 - **A plan is no longer thrown away because the planner forgot an empty list of wishes.** When no 💡 wish waits, the plan is used as it is. When one does,
