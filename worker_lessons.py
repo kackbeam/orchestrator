@@ -123,12 +123,18 @@ class Problem(Exception):
     """An error with a message meant for the user."""
 
 
-ALIAS = {"qwen/qwen4-35b-a3b": "qwen4-35b"}     # the same model under a cloud provider's name
+# the same model under a cloud provider's name (deepseek-v4.1-flash is OpenCode Go's name for deepseek-flash)
+ALIAS = {"qwen/qwen4-35b-a3b": "qwen4-35b", "deepseek-v4.1-flash": "deepseek-flash"}
+
+
+def plain(model):
+    """The model's name without the tag, the context size and Strata's prefix."""
+    return re.sub(r"-\d+k$", "", re.sub(r":latest$", "", str(model or "").strip()), flags=re.I).removeprefix("strata-")
 
 
 def family(model):
-    """The name the rules are kept under: without the tag, the context size and Strata's prefix."""
-    name = re.sub(r"-\d+k$", "", re.sub(r":latest$", "", str(model or "").strip()), flags=re.I).removeprefix("strata-")
+    """The name the rules are kept under: the same for one model, wherever it runs."""
+    name = plain(model)
     return ALIAS.get(name.lower(), name)
 
 
@@ -157,7 +163,29 @@ def load():
         return []
     if not isinstance(data, dict) or not isinstance(data.get("rules"), list):
         raise ValueError("worker-lessons.json har et forkert format")
-    return [r for r in data["rules"] if isinstance(r, dict) and r.get("id") and r.get("text") and r.get("model")]
+    return _joined([r for r in data["rules"] if isinstance(r, dict) and r.get("id") and r.get("text") and r.get("model")])
+
+
+def _joined(rules):
+    """Rules saved under a name that has since got an ALIAS move to the shared name. Until now each rule was only used
+    under its own name, so "own": [name, now] keeps the other name's older tasks out of its effect (own_cases). It is saved
+    with the next change."""
+    moved = {family(r["model"]) for r in rules if r["model"] != family(r["model"])}
+    now = time.time()
+    for r in rules:
+        if family(r["model"]) in moved and not r.get("own"):
+            r["own"] = [plain(r["model"]), now]
+        r["model"] = family(r["model"])
+    return rules
+
+
+def own_cases(r, cases):
+    """The cases that can tell something about the rule: not those from before two names began to share their rules, when
+    the model ran under the other name. It did not have the rule then, and no judge looked for its fault."""
+    name, at = r.get("own") or ("", 0)
+    if not name or (r.get("since") or 0) >= at:
+        return cases
+    return [c for c in cases if c["start"] >= at or c["names"] == {name}]
 
 
 @contextmanager
@@ -222,7 +250,7 @@ def history(model, plans):
                 continue
             for w in sc.get("workers") or []:
                 if isinstance(w, dict) and family(w.get("model")) == family(model) and isinstance(w.get("score"), (int, float)):
-                    out.append({"p": p, "title": str(m.get("title") or ""), "at": float(sc.get("at") or 0), "score": w["score"],
+                    out.append({"p": p, "title": str(m.get("title") or ""), "at": float(sc.get("at") or 0), "score": w["score"], "names": {plain(w["model"])},
                                 "bad": [tidy(x)[:200] for x in w.get("bad") or []], "reverse": any(is_reverse(t) for t in m.get("tasks") or [])})
     return sorted(out, key=lambda h: h["at"])
 
@@ -249,7 +277,7 @@ def task_history(model, plans, logs):
                 end = t.get("finished_at") or t.get("ended_at")
                 if end and task_models(folder, t, end) == {name}:
                     out.append({"p": p, "m": (p, i), "title": tidy(t.get("title"))[:120], "start": float(t.get("started_at") or 0),
-                                "end": float(end), "back": worker_score.sent_back(t), "key": f"{t['id']}@{int(end)}", "reverse": is_reverse(t),
+                                "end": float(end), "back": worker_score.sent_back(t), "key": f"{t['id']}@{int(end)}", "reverse": is_reverse(t), "names": task_names(folder, t, end),
                                 "problems": [tidy(n.get("problem"))[:260] for n in worker_score.back_findings(t)][:4]})
     return sorted(out, key=lambda h: h["end"])
 
@@ -257,11 +285,16 @@ def task_history(model, plans, logs):
 _MODELS = {}    # finished tasks do not change, and the page asks often
 
 
-def task_models(folder, task, end=None):
+def task_names(folder, task, end=None):
+    """The names of the models that worked on the task, as they were called where they ran."""
     key = (str(folder), task["id"], end, task.get("attempts"))
     if not end or key not in _MODELS:
-        _MODELS[key] = {family(worker_score.attempt_model(folder, task, k)) for k in range(1, int(task.get("attempts") or 0) + 1)}
+        _MODELS[key] = {plain(worker_score.attempt_model(folder, task, k)) for k in range(1, int(task.get("attempts") or 0) + 1)}
     return _MODELS[key]
+
+
+def task_models(folder, task, end=None):
+    return {family(n) for n in task_names(folder, task, end)}
 
 
 def sent_back_models(logs, m):
@@ -358,8 +391,8 @@ def rule_cases(r, plans, logs, cache):
     k = (r["model"], unit(r))
     if k not in cache:
         cache[k] = task_history(r["model"], plans, logs) if k[1] == "tasks" else [
-            {"key": f"M@{int(h['at'])}-{zlib.crc32(h['title'].encode()):x}", "start": h["at"], "end": h["at"], "problems": h["bad"], "reverse": h["reverse"]} for h in history(r["model"], plans)]
-    return [c for c in cache[k] if c["reverse"]] if r.get("only") == "reverse" else cache[k]
+            {"key": f"M@{int(h['at'])}-{zlib.crc32(h['title'].encode()):x}", "start": h["at"], "end": h["at"], "problems": h["bad"], "reverse": h["reverse"], "names": h["names"]} for h in history(r["model"], plans)]
+    return [c for c in own_cases(r, cache[k]) if c["reverse"] or r.get("only") != "reverse"]
 
 
 def unit(r):

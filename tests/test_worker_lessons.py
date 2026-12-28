@@ -59,6 +59,23 @@ class LessonsTest(unittest.TestCase):
             self.assertEqual(wl.family(name), "qwen4-35b")
         self.assertEqual(wl.family("nvidia/nemotron-3.5-super-vl-120b-a12b"), "nvidia/nemotron-3.5-super-vl-120b-a12b")
 
+    def test_deepseek_flash_shares_its_rules_with_opencode_go(self):
+        self.assertEqual(wl.family("deepseek-v4.1-flash"), "deepseek-flash")
+        self.assertEqual(wl.family("deepseek-v4-pro"), "deepseek-v4-pro")
+        wl.FILE.write_text(json.dumps({"rules": [       # saved before the two names shared their rules
+            {"id": "a", "model": "deepseek-flash", "status": "active", "text": "Regel A", "since": 1},
+            {"id": "b", "model": "deepseek-v4.1-flash", "status": "active", "text": "Regel B", "since": 2},
+            {"id": "c", "model": "claude-opus", "status": "active", "text": "Regel C", "since": 3}]}), encoding="utf-8")
+        for name in ("deepseek-flash", "deepseek-v4.1-flash"):
+            self.assertIn("- Regel A\n- Regel B\n", wl.block(name))
+            self.assertNotIn("Regel C", wl.block(name))
+        self.assertEqual([(g["model"], len(g["rules"])) for g in wl.info([])], [("claude-opus", 1), ("deepseek-flash", 2)])
+        wl.act("b", "reject")       # the next change saves the move
+        a, b, c = json.loads(wl.FILE.read_text(encoding="utf-8"))["rules"]
+        self.assertEqual((a["own"][0], b["model"], b["own"][0]), ("deepseek-flash", "deepseek-flash", "deepseek-v4.1-flash"))
+        self.assertNotIn("own", c)
+        self.assertEqual(wl.load()[0]["own"], a["own"])     # the time stays
+
     def test_a_rule_for_reverse_engineering_only(self):
         r, = self.suggest(answer("Angiv beviset for hvert navn"))
         wl.act(r["id"], "use")
@@ -279,6 +296,19 @@ class ReviewLessonsTest(unittest.TestCase):
         self.assertEqual((e["before"], e["after"]), ([3, 5], [1, 12]))      # sent back for something else does not count; 9.5 was under way
         self.assertEqual(e["state"], "good")
         self.assertNotIn("before", "".join(self.asked).replace("before a", ""))     # the judge is not told what came when
+
+    def test_tasks_from_before_the_names_shared_rules_do_not_praise_a_rule(self):
+        go, own = "deepseek-v4.1-flash", "deepseek-flash"
+        a = self.project("a", [(own, n, n < 4) for n in range(1, 7)] + [(go, n + .5, True) for n in range(1, 7)],
+                         [(go, n, False) for n in range(11, 41)] + [(own, n, False) for n in range(51, 54)] + [(go, n, False) for n in range(61, 64)])
+        keys = [c["key"] for c in wl.task_history(own, [a[0]], [a[1]]) if c["names"] == {own}][:3]
+        self.rule(10, model=own, own=[own, 50], checked=100, hits=keys)
+        e = self.effect(a)
+        self.assertEqual((e["before"], e["after"]), ([3, 6], [0, 6]))       # the 30 tasks without the rule are not counted
+        self.assertEqual(e["state"], "early")
+        with wl.changing() as rules:        # approved again after the names were joined: every task counts
+            rules[0]["since"] = 50
+        self.assertEqual((self.effect(a)["before"][1], self.effect(a)["after"][1]), (40, 6))
 
     def test_the_colour(self):
         r = {"since": 10, "checked": 99, "from": "reviews"}

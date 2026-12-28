@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **🎓 DeepSeek Flash has one set of learned rules.** DeepSeek and OpenCode Go call the same model `deepseek-flash` and `deepseek-v4.1-flash`, so it had two
+  sets, and what it learned in one place was not used in the other. Now they share the rules. Older tasks done without a rule do not count when
+  the page shows if the rule works. If the two sets hold more than eight rules together, only the eight oldest are used until you remove some
+  (**Mere → Worker-regler**).
 - **🛡 The cheat guard warns the worker while it is still at work.** The guard used to look at the change only when the worker was finished, so a changed test
   file that is not part of the task, or a leftover mock, could cost a whole new attempt that starts with an empty memory. Now the worker hears it as soon as its own test
   passes, once per task, and can roll it back or say why it is needed. No model is asked. The guard before the commit is as strict as before.
