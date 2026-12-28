@@ -77,7 +77,7 @@ def pid_alive(pid):
 
 
 def gpu_busy():
-    """Name of a running project whose worker uses the local model (not cloud-only), else ''."""
+    """Name of a running project that uses the local model (not cloud-only, not Claude as worker), else ''."""
     try:
         reg = json.loads((HERE / "projects.json").read_text(encoding="utf-8")).get("projects", [])
     except (OSError, ValueError):
@@ -95,7 +95,8 @@ def gpu_busy():
         except (OSError, ValueError):
             sett = {}
         cloud_only = sett.get("cloud") == "only" if sett.get("cloud") else run.get("cloud_only")
-        if not cloud_only or sett.get("planner") == "local":
+        claude = (sett.get("worker") or run.get("worker")) == "claude"
+        if not (cloud_only or claude) or sett.get("planner") == "local":
             return d.name
         # settings change between tasks, so the task running now may still be on the local model
         try:

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **🧪 The model test no longer waits for a project that has Claude as worker.** Such a project does not use the graphics card, but the test of a local
+  model waited until it was finished. It still waits when the project has a local planner, or while a task on the local model is still running.
 - **📖 Tap a file name in the log to see the file.** The names after `read`, `edit`, `write`, `apply_patch` and `grep` are links, in **Log** and **Live**.
   The file opens under **Dokumentation** with line numbers, on the phone and on the computer, and one tap (or the phone's back button) takes you back
   to the log. You see the file as it is now, not as it was when the worker opened it. From **Live** it opens at the lines the worker read.
