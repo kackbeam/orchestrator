@@ -2965,7 +2965,7 @@ def start_log_copy(st, args):
             old.unlink()
         info = {"pid": os.getpid(), "started": time.time(), "worker": args.worker,
                 "planner": args.planner, "cloud_only": bool(args.cloud_only or CLOUD_ONLY),
-                "no_cloud": bool(args.no_cloud), "settings": SETTINGS_SIG, "picked": picked_settings()}
+                "no_cloud": bool(args.no_cloud), "clock": True, "settings": SETTINGS_SIG, "picked": picked_settings()}
         tmp = st.dir / "RUN.tmp"
         tmp.write_text(json.dumps(info), encoding="utf-8")
         os.replace(tmp, st.dir / "RUN.json")
@@ -4864,6 +4864,7 @@ def run_claude_worker(st, task, prompt, log):
         th = threading.Thread(target=reader, daemon=True)
         th.start()
         beat, timed_out = t0, 0
+        attempt_clock(log(".clock.json"), t0, worker_timeout_min())
         try:
             while p.poll() is None:
                 time.sleep(2)
@@ -4881,6 +4882,8 @@ def run_claude_worker(st, task, prompt, log):
             kill_tree(p.pid)
             say("  afbrudt: worker stoppet")
             raise
+        finally:
+            attempt_clock(log(".clock.json"), t0, worker_timeout_min(), ended=True)
         th.join(timeout=10)
     result = str(final.get("result") or "")
     log(".out.txt").write_text(result, encoding="utf-8")
@@ -4913,6 +4916,17 @@ def say_block(command, why="kill", agent=""):
     say(f"    🛡 blokeret: {who} {'ville bruge' if why == 'helper' else 'ville stoppe programmer efter navn:'} {_short(command, 160)}{', men en hjælper kan kun læse og søge' if why == 'helper' else ''}")
 
 
+def attempt_clock(path, t0, limit, waited=0.0, since=None, ended=False):
+    """For the page's countdown: when the attempt began, its limit in minutes, and the time spent on test reviews, which
+    does not count (`since`: a review is going on now)."""
+    try:
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"t0": t0, "limit": limit, "waited": round(waited, 1), "since": since, "ended": ended}), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
 def worker_writing():
     """Is the model in the middle of its answer or a tool call (often a whole file), and not just thinking?"""
     return bool(LIVE and LIVE.active and LIVE.phase in ("content", "tool") and time.time() - (LIVE.last_token or 0) < 60)
@@ -4935,11 +4949,16 @@ def _drive_worker(cmd, prompt, live, final, log, st):
             reader.start()
         t0 = time.time()
         last_beat, waited = t0, review_wait_s()
+        clock = None
         try:
             while p.poll() is None:
                 time.sleep(5)
                 mins = (time.time() - t0 - (review_wait_s() - waited)) / 60
                 limit = worker_timeout_min() + final.get("grace", 0)
+                shown = (limit, REVIEW_CLOCK["total"] - waited, REVIEW_CLOCK["since"])
+                if shown != clock:
+                    clock = shown
+                    attempt_clock(log(".clock.json"), t0, *clock)
                 if mins > limit and not final.get("grace") and worker_writing():
                     final["grace"] = round(max(TIMEOUT_GRACE[0], limit * TIMEOUT_GRACE[1]))
                     say(f"  ⏱ tidsgrænsen på {limit} min er nået, men workeren er ved at skrive: den får "
@@ -4994,6 +5013,8 @@ def _drive_worker(cmd, prompt, live, final, log, st):
             kill_tree(p.pid)
             say("  afbrudt: worker stoppet")
             raise
+        finally:
+            attempt_clock(log(".clock.json"), t0, *(clock or (worker_timeout_min(),)), ended=True)
         if reader:
             reader.join(timeout=30)
         if live:

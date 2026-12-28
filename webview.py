@@ -367,6 +367,42 @@ def _timeout_min(orch, run):
         return 150
 
 
+def _worker_done(orch):
+    """Has the orchestrator's own test begun since the newest attempt started? For a run without .clock.json files."""
+    try:
+        with open(orch / "logs" / "orchestrator.log", "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 65536))
+            text = f.read().decode("utf-8", "replace")
+    except OSError:
+        return False
+    return text.rfind("]   test: ") > text.rfind("] ▶ ")
+
+
+def attempt_left(orch, run, tasks, now):
+    """The countdown in the header: {n, left (seconds), limit (minutes), paused}, or None when no worker is at work.
+    The run writes <task>-<attempt>.clock.json. One started before that existed has none: then its start is used."""
+    t = next((t for t in reversed(tasks) if t.get("in_progress") and t.get("status") not in ("done", "failed", "skipped")), None)
+    runs = t and t.get("runs") or []
+    if not runs or runs[-1].get("t1"):
+        return None
+    n = int(t.get("attempts") or 1)
+    c = read_json(orch / "logs" / f"{t.get('id')}-{n}.clock.json")
+    began = float(runs[-1].get("t0") or now)
+    if isinstance(c, dict) and float(c.get("t0") or 0) >= began - 5:   # an older one is from an attempt that did not count
+        if c.get("ended"):
+            return None
+    elif run.get("clock"):   # this run writes them: the worker has not started yet
+        return None
+    elif _worker_done(orch):
+        return None
+    else:
+        c = {"t0": began, "limit": _timeout_min(orch, {})}
+    since = c.get("since")
+    used = now - float(c["t0"]) - float(c.get("waited") or 0) - (now - since if since else 0)
+    return {"n": n, "left": max(0, round(float(c["limit"]) * 60 - used)), "limit": c["limit"], "paused": bool(since)}
+
+
 def stop_reason_of(orch):
     """Why a stopped run stopped: STOPPED.json if the orchestrator wrote one, else a pause
     seen in the log (a PAUSE file is removed by the run, so the log is the only trace)."""
@@ -532,6 +568,7 @@ def project_state(orch):
         "planner_context": read_json(orch / "logs" / "planner-context.json") or None,
         "task_spent": {"id": spent.get("task_id"), "usd": spent.get("task_usd")},
         "timeout_min": _timeout_min(orch, run),
+        "clock": attempt_left(orch, run, cur.get("tasks") or [], time.time()) if running and cur else None,
         "settings_pending": bool(running and run.get("settings", "") != settings_sig(orch)),
         "sky_only": sky_only(orch, run if running else {}),
         "scout": helper_on(orch, run if running else {}, "scout", "ORCH_SCOUT", "0"),
@@ -4248,6 +4285,7 @@ header.lvl #xpd{background:rgba(111,208,140,.45);transition:width 1.2s ease,back
 h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pill{font-size:12px;padding:3px 9px;border-radius:99px;background:#2a2e36;color:var(--dim);white-space:nowrap}
 .pill.run{background:#1f3a29;color:var(--green)}
+#atm{border:0;font-family:inherit;font-variant-numeric:tabular-nums;cursor:pointer;flex:none} #atm.lo{background:#3d3418;color:var(--amber)} #atm.out{background:#3a2222;color:var(--red)}
 h1#pjbtn{cursor:pointer;flex:0 1 auto;display:flex;align-items:center;gap:5px;min-width:0}
 h1#pjbtn span{overflow:hidden;text-overflow:ellipsis}
 #other{display:none;width:calc(100% - 24px);max-width:760px;margin:8px auto 0;padding:10px 14px;border-radius:12px;align-items:center;gap:12px;
@@ -5743,7 +5781,8 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
    phStart() moves the status card, gauges, progress bar, crew and buttons into the Hjem tab; the tabs are at the bottom. */
 .ph header{padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top))}
 .ph header .row{min-height:32px} .ph h1#pjbtn{font-size:18px} .ph header .pill{font-size:12.5px;padding:4px 11px}
-.ph #phst{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--dim)}
+.ph header #atm{padding:4px 8px}
+.ph #phst{flex:1 1 0;text-align:right;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--dim)}
 .ph body[data-ph="home"] #phst{visibility:hidden}
 .ph footer{display:none}
 .ph #jump{bottom:12px} .ph #toast{bottom:calc(var(--phn,62px) + 14px)} .ph #qpill{bottom:calc(var(--phn,62px) + 12px)}
@@ -5944,7 +5983,7 @@ document.documentElement.classList.toggle("ph", PH);
 document.documentElement.classList.toggle("dk", !PH);
 </script></head><body>
 <header>
-  <div class="row"><h1 id="pjbtn" title="Skift projekt"><span>@@PROJECT@@</span></h1><span id="pill" class="pill">…</span><span id="hpw"></span><span id="pjq"></span></div>
+  <div class="row"><h1 id="pjbtn" title="Skift projekt"><span>@@PROJECT@@</span></h1><span id="pill" class="pill">…</span><button type="button" id="atm" class="pill" hidden></button><span id="hpw"></span><span id="pjq"></span></div>
   <button type="button" id="plnow" hidden></button>
   <div id="hnow"><div class="hn1"><span class="hph" id="hph">Henter status …</span><span class="hc" id="hnt"></span>
     <span class="hc" id="hel"></span><span class="hctx" id="hctx"></span></div>
@@ -6556,6 +6595,18 @@ function hwait(on){   // a bar that fills up while the worker waits on a tool wi
   e.title = "Værktøjet venter højst så længe. Er jobbet færdigt før, går workeren videre med det samme.";
 }
 setInterval(hnow, 1000);
+// How long the worker's attempt may still take: in the header, so it is there on every tab. ×2 = the second attempt.
+function clockLeft(s, at){ const c = s && s.clock; return !c ? null : Math.max(0, c.left - (c.paused ? 0 : (at - s.clockAt) / 1000)); }
+function clockDraw(){
+  const e = $("#atm"), c = state && state.clock, left = clockLeft(state, Date.now());
+  e.hidden = left == null; if (left == null) return;
+  e.textContent = `${c.paused ? "⏸" : "⏳"} ${mmss(left)}${c.n > 1 ? " ×" + c.n : ""}`;
+  e.className = "pill" + (left <= 300 ? " out" : left <= 1200 ? " lo" : "");
+  e.title = `Forsøg ${c.n}: ${mmss(left)} tilbage af ${c.limit} min.` + (c.paused ? " Uret står stille, mens testen gennemgås." : "") +
+    " Når tiden er gået, stoppes workeren. Det, den har lavet, bliver liggende.";
+}
+$("#atm").onclick = () => toast($("#atm").title);
+setInterval(clockDraw, 1000);
 $("#plnow").onclick = async () => {
   const open = plBtn && {"færdig-tjek": finishOpen, "gennemgår ændringer": reviewOpen}[plBtn.text];
   if (open) {   // these two have a window of their own
@@ -8042,7 +8093,9 @@ function render(s){
           `<span class="ar">→</span>` + btn("worker", "🛠", "Worker", (p.wk === "claude" ? "🟠 " : p.cl === "only" ? "☁ " : "🖥 ") + mDisp(p.wm || p.wk), "Skift worker") + sky;
       } else h.innerHTML = sky;
       fitNext(h); } }
+  s.clockAt = s.clockAt || Date.now();
   state = s;
+  clockDraw();
   revsDraw(s.reviewers);
   gateTold(s.milestone_test);
   const pill = $("#pill");
