@@ -215,6 +215,14 @@ opgave skal bruge den (cirka et minut første gang, derefter 15 sekunder), og fr
 Strata slipper kortet efter 10 minutter uden brug, eller så snart en model i Ollama skal bruges. Mens workeren kører på
 Strata, svarer Strata også på lokale test-reviews og på tips fra en lokal planlægger. Strata kan også være planlægger: den kører så med modellens egen kontekst (128k), og har workeren en anden Strata-model på grafikkortet, svarer den i stedet, og det står i loggen. Grafikkortet har kun én Strata-model ad gangen, så i planlægger-listen står en model, workeren bruger, grå med grunden, og vælger du en anden Strata-model som worker end planlæggerens, skifter planlæggeren med.
 
+**Strata Qwen4 35B Compact · 128k** er en anden udgave af Qwen4 35B ved siden af Balanced: cirka 27 GB i stedet for 37 GB, så mere af den er på grafikkortet, men den er mindre præcis. Lad Strata hente den én gang:
+
+```powershell
+strata launch --family qwen4-35b-a3b --model compact --context 128k --vision off --port 8090 --tune skip --set STRATA_Q4S_PCIE_TIER=0
+```
+
+Så står den på listen over lokale modeller under ⚙ (som worker og planlægger) og i modeltesten som planlægger og worker.
+
 **Strata Glimmer 1.5 Abliterated · 128k** er en model mere, du kan tilføje: Muse Glimmer 1.5 30B, hvor afslagene er fjernet. Uden et valgt niveau tænker den på mellem, så svarene ikke bliver lange; et niveau valgt i indstillingerne vinder stadig. Den løste
 W4-W6 på 35 minutter med 90-96 point, mod 53 minutter i Ollama. Hent modellen og dens hjælpemodel (14,3 GB), og lad Strata
 installere dem med den motor, de skal bruge (556 MB):
@@ -248,7 +256,7 @@ strata install --family qwen36 --model UD-Q4_K_XL --gguf-dir "$m\Agents-A1-Q4_K_
 
 Så står den i listen over lokale modeller under ⚙ (som worker og planlægger) og i modeltesten som planlægger og worker.
 
-Som worker er Qwen4 35B stadig det bedste valg af de fire: den er den hurtigste, der løser alle tre opgaver.
+Som worker er Qwen4 35B stadig det bedste valg af modellerne: den er den hurtigste, der løser alle tre opgaver.
 
 Strata har én model ad gangen. Skal workeren bruge en anden, starter orchestratoren Strata igen med den (cirka et minut). Svarer Strata lige nu på en anden worker, bliver den ikke smidt ud: skiftet siger, at Strata er i brug med den model. En model står først på listen, når den er hentet, og Strata's opsætning peger på den, så den almindelige Glimmer vises ikke som den abliterated.
 

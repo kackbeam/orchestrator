@@ -217,6 +217,14 @@ task needs it (about a minute the first time, 15 seconds after that) and frees O
 Strata lets go of the card after 10 minutes without use, or as soon as a model in Ollama is needed. While the worker runs on
 Strata, local test reviews and tips from a local planner are answered by Strata too. Strata can also be the planner: it then runs with the model's own context (128k), and if the worker has another Strata model on the graphics card, that model answers instead and the log says so. The graphics card holds only one Strata model, so in the planner list a model the worker is using is shown greyed out with the reason, and choosing a Strata worker model other than the planner's switches the planner too.
 
+**Strata Qwen4 35B Compact · 128k** is a second build of Qwen4 35B beside Balanced: about 27 GB instead of 37 GB, so more of it fits on the graphics card, but it is less precise. Let Strata fetch it once:
+
+```powershell
+strata launch --family qwen4-35b-a3b --model compact --context 128k --vision off --port 8090 --tune skip --set STRATA_Q4S_PCIE_TIER=0
+```
+
+It is then in the list of local models on ⚙ (as worker and planner) and in the model test as planner and worker.
+
 **Strata Glimmer 1.5 Abliterated · 128k** is a second model you can add: Muse Glimmer 1.5 30B with the refusals removed. It thinks at the medium level by default, so its answers stay short; a level chosen in the settings still wins. It solved
 W4-W6 in 35 minutes with 90-96 points, against 53 minutes in Ollama. Fetch the model and its helper model (14.3 GB), and let Strata
 install them with the engine they need (556 MB):
@@ -250,7 +258,7 @@ strata install --family qwen36 --model UD-Q4_K_XL --gguf-dir "$m\Agents-A1-Q4_K_
 
 It is then in the list of local models on ⚙ (as worker and planner) and in the model test as planner and worker.
 
-For a worker, Qwen4 35B is still the best choice of the four: it is the fastest that solves all three tasks.
+For a worker, Qwen4 35B is still the best choice of the models: it is the fastest that solves all three tasks.
 
 Strata has one model at a time. When the worker needs another one, the orchestrator starts Strata again with it (about a minute). If Strata is answering another worker right now, it is not thrown out: the switch says Strata is in use with that model. A model is only listed when it is fetched and Strata's setup points at it, so the plain Glimmer is not shown as the abliterated one.
 
