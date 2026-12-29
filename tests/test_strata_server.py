@@ -155,6 +155,12 @@ class Card(Base):
             self.assertIn(option, cmd)
             self.assertIn("--context 128k", cmd)
 
+    def test_the_default_thinking_level_shown_is_the_one_strata_is_started_with(self):
+        for model, level in ((GLIMMER, "medium"), (INKLING, "high")):
+            launch = " ".join(s.MODELS[model]["launch"])
+            self.assertIn(f"--set reasoning_effort={level}", launch)
+            self.assertEqual(webview.think_info("strata", model)[1], level)
+
     def test_another_strata_model_starts_the_server_again(self):
         def launch(model, restart=False):
             self.f.model, self.f.loaded = s.MODELS[model]["serves"], True

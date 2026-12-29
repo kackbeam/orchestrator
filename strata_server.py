@@ -31,7 +31,9 @@ MODELS = {
         "done": "models/qwen4-35b-a3b/Qwen4-35B-A3B-Balanced.strata.done",   # Strata lægger den, når filen er tjekket
         "serves": "qwen4-35b-a3b-balanced", "context": 131072, "max_tokens": 32768, "params": "35B-A3B", "gb": 36.8},
     "strata-glimmer-1.5-abliterated-128k": {
-        "launch": ["--family", "glimmer", "--model", "GSQ-RCO-IQ3_XXS", "--context", "128k", "--vision", "off", "--tune", "skip"],
+        # Uden et valgt niveau tænker den på højeste niveau, og det gør svarene lange.
+        "launch": ["--family", "glimmer", "--model", "GSQ-RCO-IQ3_XXS", "--context", "128k", "--vision", "off", "--tune", "skip",
+                   "--set", "reasoning_effort=medium"],
         "done": f"models/glimmer-abliterated/{GLIMMER_ABL}",
         # Strata kalder den det samme som den almindelige Glimmer. Opsætningen viser, hvilken fil den bruger.
         "config": ("strata-glimmer-gsq-rco-iq3_xxs.json", GLIMMER_ABL),

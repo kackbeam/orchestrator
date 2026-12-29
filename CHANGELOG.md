@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **💭 Strata Glimmer 1.5 thinks at the medium level by default.** It used its highest level when no level was chosen, which made its answers long.
+  A level chosen under **Worker-tænkning** still wins, and Glimmer in Ollama is unchanged.
 - **📄 The file names in a task's details are links too.** When the box says `ANDROID E2E FAILED - se findings/android_e2e.txt`, a tap opens the report. It works in
   the test's lines, the attempts, the worker's answer, the review, the whole test output and the planned files, on the phone and on the computer, and the back button
   leads back to the task. When a test saves a report of the failure under `findings/`, that line is shown as well.
