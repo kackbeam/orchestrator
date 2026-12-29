@@ -484,9 +484,10 @@ at slette det. Hold musen over mærkerne på et testresultat for en kort forklar
 skjult test, vagt, tid, tok/s, pris og point). En lokal test venter, hvis et projekt bruger
 grafikkortet. Under **☑ Sæt flere i
 kø** kan du sætte flere modeller i kø og vælge testen: hurtig, fuld (W4–W6), de lette alene
-(W1–W3) eller begge sæt (W1–W6). De testes efter hinanden, og en model, der går over
-tidsgrænsen (1–30 min pr. opgave), stoppes, så den næste starter; ventetid på grafikkortet
-tæller ikke med i tidsgrænsen. Den gemmes som stoppet og tæller ikke med i gennemsnittet.
+(W1–W3) eller begge sæt (W1–W6). De testes efter hinanden, og en opgave, der går over
+tidsgrænsen (1–60 min pr. opgave), stoppes, mens modellens andre opgaver stadig køres – de
+går først i køen, hver med sin egen tidsgrænse; ventetid på grafikkortet tæller ikke med i
+tidsgrænsen. Det gemmes som stoppet og tæller ikke med i gennemsnittet.
 Den samme model og de samme opgaver sættes ikke i køen to gange; en test, der dækker de
 opgaver, den samme model allerede venter på, overtager dens plads. Tryk ↻ på en model for at
 sætte en fuld test af det viste sæt i køen igen; kortet viser, om testen kører, venter på

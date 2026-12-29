@@ -493,9 +493,10 @@ it. Hover the badges on a test result for a short explanation (visible and hidde
 guard, time, tok/s, cost and score). A local test waits while a project is using the GPU. Under **☑ Sæt flere i kø** (put
 several in the queue) you can queue several models and choose the test: quick, full
 (W4–W6), the easy set alone (W1–W3) or both sets (W1–W6). They are tested one after another,
-and a model that goes over the time limit (1–30 min per task) is stopped so the next one
-starts; waiting for the graphics card does not count in the time limit. It is saved as
-stopped and does not count in the average. The same model and the same tasks are not queued
+and a task that goes over the time limit (1–60 min per task) is stopped, while the model's
+other tasks still run – they go first in the queue, each with its own time limit; waiting
+for the graphics card does not count in the time limit. That result is saved as stopped and
+does not count in the average. The same model and the same tasks are not queued
 twice; a test that covers the tasks the same model already waits for takes over its place. Tap ↻ on a
 model to queue a full test of the set shown again; its card shows if the test is running,
 waiting for the graphics card or which place it has in the queue. Tap a task's points twice
