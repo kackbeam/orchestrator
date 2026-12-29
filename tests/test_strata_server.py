@@ -47,6 +47,8 @@ class Fake:
     def __init__(self):
         self.model = s.MODELS[M]["serves"]
         self.service, self.loaded, self.in_flight, self.last, self.ollama, self.calls = "strata", True, 0, 0, [], []
+        self.live, self.answer = {}, threading.Event()   # what /metrics says; the answer waits for the event when it is cleared
+        self.answer.set()
         me = self
 
         class H(BaseHTTPRequestHandler):
@@ -64,6 +66,8 @@ class Fake:
                 if self.path == "/v1/status":
                     return self.out({"service": me.service, "model": me.model, "loaded": me.loaded,
                                      "activity": {"in_flight": me.in_flight, "last_request_at": me.last}})
+                if self.path == "/metrics":
+                    return self.out({"live": me.live})
                 self.out({"models": [{"name": n, "size_vram": v} for n, v in me.ollama]})
 
             def do_POST(self):
@@ -78,6 +82,7 @@ class Fake:
                 elif self.path == "/api/chat":
                     return self.out({"message": {"content": "ollama"}, "done": True})
                 elif self.path == "/v1/chat/completions":
+                    me.answer.wait(10)
                     return self.out({"choices": [{"message": {"content": '{"ok": true}'}}],
                                      "usage": {"prompt_tokens": 7, "completion_tokens": 3}})
                 self.out({})
@@ -366,6 +371,39 @@ class Planner(Base):
         start.assert_not_called()
         self.assertEqual(self.f.calls[0][0], "/v1/chat/completions")
         self.assertIn(f"i stedet for {GLIMMER}", self.said[0])
+
+    def live_file(self, other=False, **live):
+        """The live file of one planner call, read while the model works and when it is done."""
+        self.f.live = {"running": 1, **live}
+        self.f.answer.clear()
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        read = lambda: "".join(f.read_text(encoding="utf-8") for f in Path(d.name).glob("*.live.txt"))
+        with mock.patch.multiple(o, PLANNER_LIVE_DIR=Path(d.name), PLANNER_LABEL="planlægger", STRATA_LOOK_S=0.01), \
+                mock.patch.dict(os.environ):
+            os.environ.pop("ORCH_NO_LIVE", None)
+            t = threading.Thread(target=lambda: o.ollama_chat({"model": M, "format": self.SCHEMA, "messages": []}, 5))
+            t.start()
+            end = time.time() + (0.3 if other else 5)
+            while time.time() < end and "tokens" not in read():
+                time.sleep(0.01)
+            meanwhile = read()
+            self.f.answer.set()
+            t.join(10)
+        return meanwhile, read()
+
+    def test_the_live_file_shows_how_far_strata_is(self):
+        meanwhile, after = self.live_file(phase="thinking", generated=6639, tok_s_mean=71.4)
+        self.assertIn("--- tænker ---\ntænker · 6.639 tokens · 71 tok/s", meanwhile)
+        self.assertIn('--- skriver ---\n{"ok": true}', after)
+        self.assertIn("===== slut: 3 tokens på", after)   # the number Strata gives with the answer
+        self.assertIn("skriver svaret · 9 tokens", self.live_file(phase="answering", generated=9)[0])
+
+    def test_numbers_that_may_be_another_answers_are_not_shown(self):
+        for other in ({"running": 2}, {"queued": 1}, {"phase": "reading the prompt"}):
+            meanwhile, after = self.live_file(other=True, **{"phase": "thinking", "generated": 6639, **other})
+            self.assertNotIn("6.639", meanwhile + after)
+            self.assertIn('{"ok": true}', after)
 
     def test_a_planner_that_cannot_start_says_why(self):
         self.f.loaded = False

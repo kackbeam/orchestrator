@@ -3086,7 +3086,7 @@ class PlannerLive:
         """hidden: the model thinks without showing it (Claude), so silence means that it thinks."""
         self.label, self.model, self.hidden, self.usual = PLANNER_LABEL, model, hidden, None
         self.phase, self.n, self.t0 = None, 0, time.time()
-        self.last = self.t0
+        self.last, self.doing, self.noted = self.t0, None, 0
 
     def __enter__(self):
         PLANNER_LIVE_DIR.mkdir(parents=True, exist_ok=True)
@@ -3106,6 +3106,14 @@ class PlannerLive:
         self.f.flush()
         self.n += 1
 
+    def progress(self, doing, n, speed):
+        """Only the count is known, not the words: a line in the live file now and then shows that it moves."""
+        if doing != self.doing or time.time() - self.noted >= 5:
+            what = "tænker" if doing == "tænker" else "skriver svaret"
+            self.add("tænker", f"{what} · {n:,} tokens".replace(",", ".") + (f" · {speed:.0f} tok/s" if speed else "") + "\n")
+            self.noted = time.time()
+        self.doing, self.n = doing, n
+
     def tick(self):
         """A line in the log once a minute."""
         if time.time() - self.last >= 60:
@@ -3114,7 +3122,7 @@ class PlannerLive:
                     self.usual = self.usual_time()
                 what = "tænker · " + (f"plejer at tage {self.usual} min i alt" if self.usual else "intet skrevet endnu")
             else:
-                what = f"{self.phase or 'venter'} · {self.n:,} tokens".replace(",", ".")
+                what = f"{self.doing or self.phase or 'venter'} · {self.n:,} tokens".replace(",", ".")
             say(f"  {self.label} ... {(time.time() - self.t0) / 60:.0f} min · {what}")
             self.last = time.time()
 
@@ -3144,6 +3152,7 @@ class PlannerLive:
 
 
 STRATA_BUSY = False   # a worker runs on Strata in this process
+STRATA_LOOK_S = 2     # seconds between two looks at how far a planner's answer from Strata is
 
 
 def strata_answers():
@@ -3166,9 +3175,26 @@ def strata_chat(model, body, timeout):
     tokens = (body.get("options") or {}).get("num_predict") or strata_server.MODELS[model]["max_tokens"]
     if not planner_live_on():
         return strata_server.ask(body["messages"], body.get("format"), tokens, timeout)
-    with PlannerLive(model) as live:   # Strata answers in one piece: the live file shows the wait, then the answer
-        out = strata_server.ask(body["messages"], body.get("format"), tokens, timeout)
-        live.add("answer", out["message"]["content"])
+    with PlannerLive(model) as live:   # Strata answers in one piece: the live file shows how far it is, then the answer
+        done = threading.Event()
+
+        def watch():
+            while not done.wait(STRATA_LOOK_S):
+                p = strata_server.progress()
+                if done.is_set():
+                    return
+                if p:
+                    live.progress(p["phase"], p["tokens"], p["speed"])
+                live.tick()
+        t = threading.Thread(target=watch, daemon=True)
+        t.start()
+        try:
+            out = strata_server.ask(body["messages"], body.get("format"), tokens, timeout)
+        finally:
+            done.set()
+            t.join()   # it writes to the same file
+        live.add("skriver", out["message"]["content"])
+        live.n = out.get("eval_count") or live.n
     return out
 
 

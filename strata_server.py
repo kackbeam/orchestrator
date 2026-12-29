@@ -128,6 +128,20 @@ def in_use(within=0):
                                      (within and time.time() - (a.get("last_request_at") or 0) < within)))
 
 
+def progress():
+    """Hvor langt svaret er: {"phase", "tokens", "speed"}, eller None når det ikke vides. Et svar efter et skema holder
+    Strata tilbage, til det er tjekket, så tallene er alt, der kan vises imens."""
+    try:
+        with urllib.request.urlopen(URL + "/metrics", timeout=3) as r:
+            d = json.loads(r.read()).get("live") or {}
+        if (d.get("running") or 0) > 1 or d.get("queued") or d.get("waiting"):
+            return None   # flere spørgsmål på én gang: tallene kan være et andet svars
+        phase = {"thinking": "tænker", "answering": "skriver"}.get(d.get("phase"))
+        return {"phase": phase, "tokens": int(d.get("generated") or 0), "speed": d.get("tok_s_mean") or 0} if phase else None
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None
+
+
 def release(force=False):
     """Slip grafikkortet, så Ollama kan bruge det. Intet sker, når en worker er ved at få svar (medmindre `force`)."""
     if not loaded() or (in_use() and not force):
