@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **⚡ Strata can also run the Compact build of Qwen4 35B.** It is smaller than Balanced, so more of it fits on the graphics card, but it is less precise.
+  It is on the list as **Strata Qwen4 35B Compact · 128k** once Strata has downloaded it. Balanced is unchanged and stays the first choice.
 - **⏱ A model test may take up to 60 minutes per task, and a timeout only stops that task.** The limit was 30 minutes at most, and a model that hit it on W5
   never got to try W6. Now its other tasks still run, each with a full hour of its own. 60 minutes is also the new default.
 - **↻ Run one model test again.** Tap a task's points on the results board, e.g. `W2 100`, and tap again to confirm: only that task goes in the queue.

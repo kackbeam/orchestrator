@@ -52,6 +52,11 @@ MODELS = {
         "done": "models/agents-a1/Agents-A1-Q4_K_M.gguf",
         "config": ("strata-qwen36-custom-agents-a1.json", "Agents-A1-Q4_K_M.gguf"),
         "serves": "qwen3.6-35b-a3b-custom-agents-a1", "context": 131072, "max_tokens": 32768, "params": "35B-A3B", "gb": 21.2},
+    "strata-qwen4-35b-compact-128k": {   # samme model som den øverste i en mindre udgave: mere af den er på kortet, men den er mindre præcis
+        "launch": ["--family", "qwen4-35b-a3b", "--model", "compact", "--context", "128k", "--vision", "off",
+                   "--tune", "skip", "--set", "STRATA_Q4S_PCIE_TIER=0"],
+        "done": "models/qwen4-35b-a3b/Qwen4-35B-A3B-Compact.strata.done",
+        "serves": "qwen4-35b-a3b-compact", "context": 131072, "max_tokens": 32768, "params": "35B-A3B", "gb": 27.2},
 }
 _START = threading.Lock()
 

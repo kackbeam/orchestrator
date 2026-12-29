@@ -174,6 +174,7 @@ _THINK = {
         "thinkingmachines/inkling-2-mini": ({**_EFFORT, "max": "max"}, "high"),
     },
     "strata": {"strata-qwen4-35b-128k": ({"off": "none", "low": "low", "high": "high", "max": "xhigh"}, "high"),
+               "strata-qwen4-35b-compact-128k": ({"off": "none", "low": "low", "high": "high", "max": "xhigh"}, "high"),
                # the launch settings of these two (strata_server.py) set the level used when nothing is sent
                "strata-glimmer-1.5-abliterated-128k": ({"low": "low", "medium": "medium", "high": "high", "max": "xhigh"}, "medium"),
                "strata-inkling-2-mini-128k": ({"off": "none", **_EFFORT, "max": "max"}, "high"),
