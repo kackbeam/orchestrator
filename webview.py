@@ -1384,6 +1384,7 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "milestone_reviewer": ("reviewer", ()), "guard_judge": ("reviewer", ()),
     "fail_reviewer": ("reviewer", ("off",)),   # not a local model: the worker's own is on the graphics card meanwhile
     "worker_score": ("reviewer", ("0",)),   # who grades the worker after a milestone
+    "fail_reviewer_was": ("reviewer", ()), "worker_score_was": ("reviewer", ()),   # the model to go back to when a right-click turns it on again
     "worker_lessons": ("choice", ["", "1", "0"]),   # rules learned from the worker's weaknesses (worker_lessons.py)
     "guard_auto": ("choice", ["", "1", "0"]),   # a judge settles the clear cases the cheat guard stops
     "worker_timeout_min": ("int", (5, 600)), "notify_hours": ("num", (0, 48)),
@@ -5950,6 +5951,11 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .dk #revs button{flex-direction:column;align-items:flex-start;gap:1px;width:auto;max-width:190px;padding:3px 11px 4px;border:1px solid #343b47;border-radius:10px;background:#1c2028;font-size:12.5px;line-height:1.25}
 .dk #revs button:hover,.dk #revs button:focus-visible{border-color:#5b6b80;border-radius:10px;background:#2a313c}
 .dk #revs span:first-child{font-size:10.5px} .dk #revs b{margin:0;max-width:100%}
+/* turned off with a right-click: a red disc with a black bar over the button */
+.dk #revs .no{position:relative;padding-right:46px}   /* the name stays readable */
+.dk #revs .no::before,.dk #revs .no::after{content:"";position:absolute;right:7px;top:50%;pointer-events:none}
+.dk #revs .no::before{width:32px;height:32px;margin-top:-16px;border-radius:50%;background:#e5383b;box-shadow:0 0 0 1.5px #14161a}
+.dk #revs .no::after{width:32px;height:6px;margin-top:-3px;background:#000;transform:rotate(-45deg)}
 .dk #revs .rm{display:inline} .dk #revs .rp{display:none} .dk #revs .on{border-color:var(--blue)}
 @media (max-width:1499px){
   #dkgrid{grid-template-columns:var(--w0,minmax(0,1fr)) 14px var(--w1,minmax(0,1fr))}
@@ -8005,6 +8011,25 @@ document.addEventListener("click", e => {
   if (e.target.id === "qpick") $("#qpick").classList.remove("on");
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape") $("#qpick").classList.remove("on"); });
+// A right-click on a reviewer in the header turns it off, or on again.
+let revSaving = false;
+async function revToggle(role){
+  if (revSaving) return;
+  revSaving = true;
+  try {
+    const st = (await (await fetch("/api/settings", {cache: "no-store"})).json()).settings || {};   // as saved now, also from the phone
+    const r = ((state && state.reviewers) || []).find(x => x.key === role), name = REVS[role][0], wasOff = revIsOff(role, st);
+    if (!wasOff && r && (r.next || r).who === "off") { toast(`${name} er fra, fordi skyen er slået fra. Venstreklik, og vælg en lokal model`); return; }
+    if (!await saveSwitch(revFlip(role, st))) return;
+    toast((wasOff ? `✔ ${name} er slået til` : role === "guard" ? "🚫 Snydvagtens dommer er slået fra: du bliver selv spurgt" : `🚫 ${name} er slået fra`) +
+      (state && state.running ? " fra næste opgave" : ""));
+    pollSoon(0);
+  } catch (e) { toast("Fejl: " + e.message); }
+  finally { revSaving = false; }
+}
+document.addEventListener("contextmenu", e => {
+  const b = e.target.closest("#revs button"); if (b) { e.preventDefault(); revToggle(b.dataset.qp.slice(4)); }
+});
 // ---------------------------------------------------------------- info panels (computer only)
 let infoLast = "";
 const BRAIN = `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M48 16c-6-8-22-6-24 6-11 1-16 13-10 21-8 7-6 21 4 24-2 11 9 19 19 15 3 6 11 6 11-1z"/><path d="M52 16c6-8 22-6 24 6 11 1 16 13 10 21 8 7 6 21-4 24 2 11-9 19-19 15-3 6-11 6-11-1z"/><path d="M24 22c1 7 7 10 13 8M14 43c7-3 13 0 15 6M18 67c3-7 10-9 16-6M37 82c-3-7 0-12 6-13M48 42c-7-1-11 3-11 9M76 22c-1 7-7 10-13 8M86 43c-7-3-13 0-15 6M82 67c-3-7-10-9-16-6M63 82c3-7 0-12-6-13M52 56c7-1 11 3 11 9"/></svg>`;
@@ -8035,12 +8060,13 @@ const revBusy = planner => { const k = revKind(planner); return k === "report" ?
 let revNow = "";
 const revWho = r => REV_WHO[r.who] || PLN[r.who] || hcap(r.who);
 const revModel = r => r.model ? niceModel(r.model) : revWho(r);
+const revOff = r => r.who === "off" || r.who === "you";   // the guard without a judge asks the user
 function revsDraw(list){   // a click opens the picker; a choice the run has not taken yet is shown in amber
   const html = (list || []).map(r => {
     const [name, what] = REVS[r.key], n = r.next, x = n || r, a = n ? "→ " : "";
     const now = r.model ? ": " + niceModel(r.model) : r.who === "off" ? " (slået fra)" : "";
-    const tip = what + now + (n ? `. Fra næste opgave: ${revModel(n)}` : "") + ". Klik for at vælge";
-    return `<button type="button" data-qp="rev:${r.key}" class="${n ? "nx" : r.who === "off" ? "off" : r.key === revNow ? "on" : ""}" title="${esc(tip)}"><span>${name}</span>` +
+    const tip = what + now + (n ? `. Fra næste opgave: ${revModel(n)}` : "") + `. Klik for at vælge, højreklik for at slå ${revOff(x) ? "til" : "fra"}`;
+    return `<button type="button" data-qp="rev:${r.key}" class="${n ? "nx" : r.who === "off" ? "off" : r.key === revNow ? "on" : ""}${revOff(x) ? " no" : ""}" title="${esc(tip)}"><span>${name}</span>` +
       `<b><span class="rp">${esc(a + revWho(x))}</span><span class="rm">${esc(a + revModel(x))}</span></b></button>`;
   }).join("");
   const el = $("#revs"); if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
@@ -8077,6 +8103,12 @@ function revItems(role, st, o, run){
   items.push({g: role === "guard" ? "Uden model" : "Slået fra"});
   items.push({label: role === "guard" ? "👤 Spørg altid mig" : "🚫 Fra", ch: sw ? {[sw]: "0"} : {[key]: role === "worker" ? "0" : "off"}, cur: isOff, m: "", note: ""});
   return items;
+}
+const revIsOff = (role, st) => REV_ON[role] ? st[REV_ON[role]] === "0" : st[REV_KEY[role]] === (role === "worker" ? "0" : "off");
+function revFlip(role, st){   // the settings that turn a reviewer off, or on again with the model it had
+  const sw = REV_ON[role], key = REV_KEY[role], off = revIsOff(role, st);
+  if (sw) return {[sw]: off ? "1" : "0"};
+  return off ? {[key]: st[key + "_was"] || "", [key + "_was"]: ""} : {[key]: role === "worker" ? "0" : "off", [key + "_was"]: st[key] || ""};
 }
 function revChoice(role, st){   // the saved choice in a few words, for ⚙
   const x = revItems(role, st, setData.options || {}, lastRun).find(i => i.cur);

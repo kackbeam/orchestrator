@@ -183,6 +183,28 @@ class Picker(unittest.TestCase):
         self.assertEqual([[re.sub(r"^\S+ ", "", x["label"]) for x in i if x["cur"]] for i in l],
                          [["DeepSeek"], ["DeepSeek"], ["DeepSeek"], ["Claude · Sonnet"], ["Samme som planlæggeren"]])
 
+    def flip(self, role, st):
+        src = Path(webview.__file__).read_text(encoding="utf-8")
+        part = src[src.index("const REV_KEY ="):src.index("function revChoice(")]
+        r = subprocess.run(["node", "-"], input=f"{part}\nconsole.log(JSON.stringify(revFlip({json.dumps(role)}, {json.dumps(st)})));",
+                           capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        new, err = webview.clean_settings({**st, **json.loads(r.stdout)})
+        self.assertIsNone(err)
+        return new
+
+    def test_a_right_click_turns_it_off_and_the_next_one_brings_the_model_back(self):
+        chosen = {"test": {"test_reviewer": "nvidia", "test_review_nvidia_model": "a/b"}, "milestone": {"milestone_reviewer": "nvidia:a/b"},
+                  "fail": {"fail_reviewer": "opencode:g"}, "worker": {"worker_score": "claude"}, "guard": {"guard_judge": "gemini:g"}}
+        for role, st in chosen.items():
+            for start in (st, {}):
+                off = self.flip(role, start)
+                on = self.flip(role, off)
+                rows = lambda s: {r["key"]: (r["who"], r["model"]) for r in webview._reviewers(s, {})}
+                self.assertEqual(rows(off)[role][0], "you" if role == "guard" else "off", role)
+                self.assertEqual({k: v for k, v in rows(off).items() if k != role}, {k: v for k, v in rows(start).items() if k != role})
+                self.assertEqual(rows(on), rows(start), role)
+
     def test_no_local_model_while_the_worker_works_and_no_cloud_when_it_is_off(self):
         fail, test, guard = self.items(("fail", {}), ("test", {"cloud": "off"}), ("guard", {"cloud": "off"}))
         self.assertFalse([x for x in fail if "🖥" in x["label"]])

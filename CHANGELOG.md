@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **🚫 Right-click a reviewer in the top bar to turn it off.** The button gets a red disc with a black bar, and another right-click turns it on again with the
+  same model. A left click still chooses the model. During a run it takes effect from the next task. With the cheat guard's judge off, the run asks you instead.
 - **🔒 ▶ Start is locked while another project runs.** The button says which one, e.g. `🔒 MyProject kører`, on the front page and in the project list.
   Stop that project first, or press **➕ Kø** and the next one starts by itself.
 - **A project can no longer run twice at the same time.** If the file that says "I am running" was lost, the project looked stopped and could be started again
