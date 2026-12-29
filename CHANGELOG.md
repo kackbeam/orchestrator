@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **🧪 Two model tests of the same local model can run right after each other.** A test said it was done a few seconds before the model had left the graphics card.
+  The queue then started the next test too early, and its first attempt failed before the model had written anything. Now the card is free first.
 - **⚡ Strata can also run the Compact build of Qwen4 35B.** It is smaller than Balanced, so more of it fits on the graphics card, but it is less precise.
   It is on the list as **Strata Qwen4 35B Compact · 128k** once Strata has downloaded it. Balanced is unchanged and stays the first choice.
 - **⏱ A model test may take up to 60 minutes per task, and a timeout only stops that task.** The limit was 30 minutes at most, and a model that hit it on W5

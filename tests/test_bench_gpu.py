@@ -1,5 +1,5 @@
 """Modeltesten venter på grafikkortet: hvilke kørende projekter bruger den lokale model?"""
-import json, os, sys, tempfile, unittest
+import io, json, os, sys, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -34,6 +34,44 @@ class GpuBusy(unittest.TestCase):
         log = "[10:00:00] ▶ M1.T1 Noget (forsøg 1) 🛠 dsh · strata-qwen4-35b-128k\n"
         self.assertEqual(self.busy({"worker": "claude"}, log), "spil")
         self.assertEqual(self.busy({"worker": "claude"}, log + "[10:09:00] ▶ M1.T1 Noget (forsøg 1) 🟠 claude-sonnet\n"), "")
+
+
+class LetsGoFirst(unittest.TestCase):
+    """The queue starts the next test when this one no longer runs, so the model must be gone by then."""
+
+    M = "strata-inkling-2-mini-128k"
+
+    def run_main(self, work):
+        import orchestrator as o
+        seen = []
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.multiple(bench, BENCH=Path(d), STATUS=Path(d) / "status.json", run_worker_bench=work,
+                                    unload_model=lambda name: seen.append(json.loads(bench.STATUS.read_text(encoding="utf-8")))), \
+                mock.patch.object(bench.WATCH, "start"), \
+                mock.patch.object(bench, "open", lambda *a, **k: io.StringIO(), create=True), \
+                mock.patch.object(bench.strata_server, "installed", return_value=[self.M]), \
+                mock.patch.multiple(o, WORKER=o.WORKER, ask=o.ask, notify=o.notify), \
+                mock.patch.dict(os.environ), \
+                mock.patch.object(sys, "argv", ["bench.py", "worker", "--kind", "local", "--model", self.M, "--cases", "W6"]), \
+                mock.patch.object(sys, "stdout", io.StringIO()), mock.patch.object(sys, "stderr", io.StringIO()):
+            try:
+                bench.main()
+            except RuntimeError:
+                pass
+            end = json.loads(bench.STATUS.read_text(encoding="utf-8"))
+        return seen, end
+
+    def test_the_model_is_released_before_the_test_says_it_is_done(self):
+        seen, end = self.run_main(lambda *a: None)
+        self.assertEqual([x["running"] for x in seen], [True])
+        self.assertEqual((end["running"], end["phase"]), (False, "færdig"))
+
+    def test_also_when_the_test_breaks(self):
+        def broken(*a):
+            raise RuntimeError("i stykker")
+        seen, end = self.run_main(broken)
+        self.assertEqual([x["running"] for x in seen], [True])
+        self.assertEqual((end["running"], end["phase"]), (False, "stoppet: i stykker"))
 
 
 if __name__ == "__main__":

@@ -639,15 +639,21 @@ def main():
         f"{len(cases)} opgave(r)")
     try:
         (run_planner if args.type == "planner" else run_worker_bench)(args, cases, run_id)
-        write_status(running=False, phase="færdig", ended=time.time())
+        end = "færdig"
         say("Modeltest færdig.")
     except BaseException as e:
-        write_status(running=False, phase=f"stoppet: {e}"[:200], ended=time.time())
+        end = f"stoppet: {e}"[:200]
         say(f"Modeltest stoppet: {e}")
         raise
     finally:
-        if args.kind == "local":   # free the local model's memory after every run, also a stopped one
-            unload_model(args.model)
+        # The queue starts the next test when this one no longer runs. So let go of the model first: Strata says
+        # it is loaded until it is all gone, and refuses the next test's first question meanwhile.
+        try:
+            if args.kind == "local":   # free the local model's memory after every run, also a stopped one
+                write_status(phase="slipper grafikkortet …")
+                unload_model(args.model)
+        finally:
+            write_status(running=False, phase=end, ended=time.time())
 
 
 if __name__ == "__main__":
