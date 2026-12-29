@@ -51,6 +51,58 @@ class QueueClockTest(unittest.TestCase):
     def test_a_slow_model_is_still_stopped(self):
         self.assertEqual(len(self.run_loop("workeren arbejder (forsøg 1) …")), 1)
 
+    def test_the_other_tasks_still_run_after_a_timeout(self):
+        cur = {"type": "worker", "kind": "local", "model": "m", "cases": "both"}
+        other = {**cur, "model": "n"}
+        q = {"items": [other], "current": cur}
+        webview.queue_rest(q, 5)                 # stopped on W5, the fifth of six
+        self.assertEqual(q["items"], [{**cur, "cases": "W6"}, other])
+        for done, now in ((6, cur), (0, cur), (3, None)):   # the last task, not begun, not started from the queue
+            q = {"items": [other], "current": now}
+            webview.queue_rest(q, done)
+            self.assertEqual(q["items"], [other])
+
+    def test_a_timeout_starts_the_next_task_with_a_new_clock(self):
+        clock, stops, starts = [time.time()], [], []
+        start = clock[0]
+        cur = {"type": "worker", "kind": "local", "model": "m", "cases": "full"}
+        with tempfile.TemporaryDirectory() as d:
+            b = Path(d)
+
+            def status(running, pid, i, case):
+                (b / "status.json").write_text(json.dumps({"running": running, "pid": pid, "i": i, "case": case, "phase": "x"}), encoding="utf-8")
+
+            def sleep(_):
+                clock[0] += 60
+                if clock[0] > start + 100 * 60:
+                    raise Done
+
+            def stop(reason):
+                stops.append((clock[0] - start) // 60)
+                status(False, 1, 1, "W4")
+
+            def begin(item):
+                starts.append(item["cases"])
+                status(True, 2, 1, item["cases"])
+                return 200, ""
+
+            status(True, 1, 1, "W4")
+            (b / "queue.json").write_text(json.dumps({"items": [], "cap": 3600, "started": start, "current": cur}), encoding="utf-8")
+            with mock.patch.multiple(webview, BENCH_DIR=b, BENCH_QUEUE=b / "queue.json", pid_alive=lambda pid: True,
+                                     bench_stop=stop, bench_start=begin), \
+                    mock.patch.object(webview.time, "sleep", sleep), mock.patch.object(webview.time, "time", lambda: clock[0]):
+                with self.assertRaises(Done):
+                    webview.bench_queue_loop()
+                left = webview.queue_read()["items"]
+        self.assertEqual(len(stops), 1)          # W5 has not used its own hour yet
+        self.assertEqual((starts, [x["cases"] for x in left]), (["W5"], ["W6"]))
+
+    def test_the_cap_is_an_hour_at_most(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.multiple(webview, BENCH_DIR=Path(d), BENCH_QUEUE=Path(d) / "queue.json"):
+            for sent, used in ((3600, 3600), (None, 3600), (99999, 3600), (300, 300)):
+                webview.queue_add({"type": "worker", "cases": "easy", "cap": sent, "items": [{"kind": "local", "model": "m"}]})
+                self.assertEqual(webview.queue_read()["cap"], used)
+
     def test_bench_writes_the_phase_the_page_looks_for(self):
         src = Path(webview.__file__).with_name("bench.py").read_text(encoding="utf-8")
         self.assertIn('phase=f"venter på at {name} holder pause', src)

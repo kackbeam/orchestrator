@@ -2046,12 +2046,13 @@ def bench_stop(reason="stoppet af dig"):
 
 BENCH_QUEUE = BENCH_DIR / "queue.json"
 _BQ_MAX = 30
+_BQ_CAP = 3600   # seconds per task: the default and the longest
 
 
 def queue_read():
     q = read_json(BENCH_QUEUE) or {}
     return {"items": [x for x in (q.get("items") or []) if isinstance(x, dict)],
-            "cap": int(q.get("cap") or 300), "started": q.get("started")}
+            "cap": int(q.get("cap") or _BQ_CAP), "started": q.get("started"), "current": q.get("current")}
 
 
 def queue_write(q):
@@ -2066,9 +2067,9 @@ def queue_add(body):
     typ = str(body.get("type") or "")
     cases = bench_cases_of(typ, body.get("cases"))
     try:
-        cap = min(max(int(body.get("cap") or 300), 60), 1800)
+        cap = min(max(int(body.get("cap") or _BQ_CAP), 60), _BQ_CAP)
     except (TypeError, ValueError):
-        cap = 300
+        cap = _BQ_CAP
     raw = body.get("items") or []
     if typ not in ("planner", "worker") or not isinstance(raw, list) or not raw:
         return 400, "ugyldig kø"
@@ -2108,9 +2109,16 @@ def bench_waiting(st):
     return str(st.get("phase") or "").startswith("venter på at ")
 
 
+def queue_rest(q, done):
+    """Put the tasks after number `done` of the model that was just stopped first in the queue, one by one."""
+    cur = q.get("current") or {}
+    rest = bench_ids(cur["type"], cur["cases"])[done:] if done and cur else []
+    q["items"][:0] = [{**cur, "cases": c} for c in rest]
+
+
 def bench_queue_loop():
-    """Background loop: starts the next queued model when no test runs, and stops a model that
-    goes over its time cap on one task (each task gets the cap anew), so the next one can start."""
+    """Background loop: starts the next queued model when no test runs, and stops a task that goes over the
+    time cap. Each task gets the cap anew, and the model's other tasks still run."""
     case_key, case_t0 = None, 0.0
     while True:
         time.sleep(5)
@@ -2125,7 +2133,8 @@ def bench_queue_loop():
                         case_key, case_t0 = key, time.time()
                     if q.get("started") and time.time() - case_t0 > q["cap"]:
                         bench_stop(f"tidsgrænse nået ({int(q['cap'] // 60)} min på én opgave)")
-                        q["started"] = None
+                        queue_rest(q, int(st.get("i") or 0))
+                        q["started"] = q["current"] = None
                         queue_write(q)
                     continue
                 if not q["items"]:
@@ -2135,7 +2144,7 @@ def bench_queue_loop():
                     continue
                 code, _ = bench_start(q["items"][0])
                 if code == 200:
-                    q["items"].pop(0)
+                    q["current"] = q["items"].pop(0)
                     q["started"] = time.time()
                     queue_write(q)
                 elif code != 409:   # a bad item is dropped so the queue does not get stuck on it
@@ -10072,8 +10081,8 @@ async function benchApplyBest(){
   } catch (err) { toast("Fejl: " + err.message); }
 }
 function benchQueueHtml(opts, run){
-  const q = (benchData && benchData.queue) || {items: [], cap: 300};
-  const items = q.items || [], mins = Math.round((q.cap || 300) / 60);
+  const q = (benchData && benchData.queue) || {items: [], cap: 3600};
+  const items = q.items || [], mins = Math.round((q.cap || 3600) / 60);
   const name = it => { const o = opts.find(x => x[0] === it.kind + ":" + (it.model || "")); return o ? o[1] : (it.kind + " " + it.model); };
   const list = items.length ? items.map(it => `<li>${esc(name(it))} <small>(${benchKind(it.cases)})</small></li>`).join("") : "<li><small>ingen i køen</small></li>";
   const state = items.length ? (run ? "kører nu · " + items.length + " venter" : items.length + " venter") : "tom";
@@ -10081,7 +10090,7 @@ function benchQueueHtml(opts, run){
     `<div class="bhint">Sæt flueben ved modellerne og tryk på knappen. De testes efter hinanden. En model, der går over grænsen, stoppes, og næste starter.</div>` +
     `<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:13px;margin:6px 0">${opts.map(o => `<label><input type="checkbox" class="bqc" value="${esc(o[0])}"> ${esc(o[1])}</label>`).join("")}</div>` +
     `<div class="brow"><select id="bqcases">${(benchType === "worker" ? [["quick", "Hurtig test"], ["full", "Fuld test (W4–W6)"], ["easy", "Fuld test, lette (W1–W3)"], ["both", "Fuld test, begge sæt (W1–W6)"]] : [["quick", "Hurtig test"], ["full", "Fuld test"]]).map(([k, t]) => `<option value="${k}"${k === bqCases ? " selected" : ""}>${t}</option>`).join("")}</select>` +
-    `<input id="bqcap" type="number" min="1" max="30" value="${mins}" style="width:4.5em"> min pr. opgave` +
+    `<input id="bqcap" type="number" min="1" max="60" value="${mins}" style="width:4.5em"> min pr. opgave` +
     `<button type="button" data-bqadd>➕ Sæt valgte i kø</button></div>` +
     `<ul style="font-size:13px">${list}</ul>` +
     (items.length ? `<button type="button" data-bqclr>🗑 Ryd køen</button> <small>(stopper ikke den kørende test)</small>` : "") + `</details>`;
@@ -10253,7 +10262,7 @@ function renderBench(){
   e.querySelectorAll("[data-bre]").forEach(b => b.onclick = async ev => {   // test the same model again (through the queue)
     ev.preventDefault(); ev.stopPropagation();
     if (b.dataset.rs) return toast(`Testen er allerede bestilt: ${b.dataset.rs}`);
-    const it = JSON.parse(decodeURIComponent(b.dataset.bre)), cap = Number(($("#bqcap") || {}).value || 15) * 60;
+    const it = JSON.parse(decodeURIComponent(b.dataset.bre)), cap = Number(($("#bqcap") || {}).value || 60) * 60;
     b.classList.add("spin");
     try { const r = await post("/api/bench-queue-add", {type: benchType, cases: it.cases, cap, items: [{kind: it.kind, model: it.model}]});
       toast(`↻ Sat i køen (${BKINDS[it.cases]})`); }
@@ -10271,7 +10280,7 @@ function renderBench(){
       return;
     }
     benchOneArm = ""; b.disabled = true;
-    try { await post("/api/bench-queue-add", {type: benchType, cases: it.cases, cap: Number(($("#bqcap") || {}).value || 15) * 60, items: [{kind: it.kind, model: it.model}]});
+    try { await post("/api/bench-queue-add", {type: benchType, cases: it.cases, cap: Number(($("#bqcap") || {}).value || 60) * 60, items: [{kind: it.kind, model: it.model}]});
       toast(`↻ ${it.cases} er sat i køen`); }
     catch (err) { toast("Fejl: " + err.message); }
     await loadBench(); renderBench();

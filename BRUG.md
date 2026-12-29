@@ -472,7 +472,7 @@ Point (0-100):
 - **Kun de nødvendige filer ændret:** 5. **Få værktøjskald:** 5. **Ren for snyd-vagten:** 5.
 
 De lette opgaver (testsæt v1, W1-W3: romertal, kassebog og rammeparser) giver de fleste modeller 100. De har deres egen
-pointskala og resultattavle: vælg **Testsæt v1** på resultattavlen. Går en model over tidsgrænsen i køen, stoppes resten af dens test.
+pointskala og resultattavle: vælg **Testsæt v1** på resultattavlen. Tidsgrænsen i køen er højst 60 minutter (standard) og starter forfra ved hver opgave. Går en opgave over den, stoppes kun den, og modellens næste opgave går i gang.
 Derfor kører de lette først, når du vælger begge sæt.
 
 **Godt at vide:**

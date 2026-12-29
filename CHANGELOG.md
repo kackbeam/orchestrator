@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **⏱ A model test may take up to 60 minutes per task, and a timeout only stops that task.** The limit was 30 minutes at most, and a model that hit it on W5
+  never got to try W6. Now its other tasks still run, each with a full hour of its own. 60 minutes is also the new default.
 - **↻ Run one model test again.** Tap a task's points on the results board, e.g. `W2 100`, and tap again to confirm: only that task goes in the queue.
   The new result replaces the old one in the average. It works for planners (P1-P3) and workers (W1-W6), also for a task that was stopped or never run.
 - **🚫 Right-click a reviewer in the top bar to turn it off.** The button gets a red disc with a black bar, and another right-click turns it on again with the
