@@ -404,7 +404,6 @@ På telefonen har siden sit eget dashboard: fanerne ligger i bunden (Hjem, Plan,
   bliver stående. Forvalgene (Kun lokalt, Standard, Maks kvalitet) sætter også planlæggeren; Maks kvalitet sætter også Planlægger-tænkning og Worker-tænkning til Maks. Under **Mere** i venstre menu åbner **System og forbrug**, **Indstillinger** og **Modeller og test** hver sin del. Ændringer
   slår igennem fra næste opgave. Her ligger også **🧪 Modeltest** (se nedenfor) og **⚡ Hastighedstest**.
   Under **⚡ Hvor hurtig er modellen nu?** måler **⚡ Test nu** én valgt model lige nu (3 kørsler, tokens pr. sekund), siger om den er hurtigere eller langsommere end normalt og viser resultatet pr. dag.
-  Et flueben samme sted (slået fra fra start) tester alle de gratis NVIDIA-modeller hver 8. time, mens websiden kører.
   Under ⚙ Kørsel ligger **🧭 Stående instrukser**: faste regler til planlæggeren (fx "commit efter
   hver milepæl"), som også milepæls-reviewet skal respektere.
   Under ⚙ → Kontrol kan hver review-opgave få sin egen model med samme vælger som linjerne i

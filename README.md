@@ -412,7 +412,6 @@ On a phone the page has a dashboard of its own: the tabs sit at the bottom (Hjem
   changes in the form stay. The presets (Kun lokalt, Standard, Maks kvalitet) set the planner too; Maks kvalitet also sets the planner and worker thinking to max. Under **Mere** in the left menu, **System og forbrug**, **Indstillinger** and **Modeller og test** open each part. Changes take
   effect from the next task. The **🧪 Model test** and **⚡ Speed test** live here too (see below).
   Under **⚡ Hvor hurtig er modellen nu?**, **⚡ Test nu** measures one chosen model right now (3 runs, tokens per second), says whether it is faster or slower than usual and shows the result per day.
-  A checkbox there (off by default) tests all the free NVIDIA models every 8 hours while the web page runs.
   Under ⚙ Kørsel are the **🧭 Stående instrukser** (standing instructions): fixed rules for the
   planner (e.g. "commit after every milestone") that the milestone review must respect too.
   Under ⚙ → Kontrol each reviewer job can be given a model of its own with the same picker as
