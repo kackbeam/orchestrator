@@ -14,6 +14,16 @@ class Points(unittest.TestCase):
         p = webview.test_points("OK 01: a.py\nnoise\nFEJL: b.py exit 1\nValueError: bad\n3 passed, 2 failed\ntests=9 failures=0 errors=0", False)
         self.assertEqual(p, {"ok": ["OK 01: a.py"], "bad": ["FEJL: b.py exit 1", "ValueError: bad", "3 passed, 2 failed"]})
 
+    def test_a_heading_gives_way_to_what_it_lists(self):
+        text = "UNIT OK\nFEJLEDE DELE:\n  gba: image_changes_on_a\n  exception: RuntimeError: x\nFejlede dele gemt: findings/e2e_fail_1.txt\nE2E FAILED - se findings/e2e.txt\nnoise"
+        self.assertEqual(webview.test_points(text, False), {"ok": ["UNIT OK"], "bad": [
+            "gba: image_changes_on_a", "exception: RuntimeError: x", "Fejlede dele gemt: findings/e2e_fail_1.txt", "E2E FAILED - se findings/e2e.txt"]})
+        self.assertEqual(webview.test_points("a\nFEJLEDE DELE:\nb", False)["bad"], ["a", "FEJLEDE DELE:", "b"])   # nothing listed: better than nothing
+
+    def test_a_traceback_is_not_a_list(self):
+        self.assertEqual(webview.test_points('Traceback (most recent call last):\n  File "a.py", line 1\nValueError: x', False)["bad"],
+                         ["Traceback (most recent call last):", "ValueError: x"])
+
     def test_passed_test_has_no_failures(self):
         p = webview.test_points("FAILED: first try\nALL OK\nALL OK\n", True)
         self.assertEqual(p, {"ok": ["ALL OK"], "bad": []})

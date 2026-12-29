@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **📄 The file names in a task's details are links too.** When the box says `ANDROID E2E FAILED - se findings/android_e2e.txt`, a tap opens the report. It works in
+  the test's lines, the attempts, the worker's answer, the review, the whole test output and the planned files, on the phone and on the computer, and the back button
+  leads back to the task. When a test saves a report of the failure under `findings/`, that line is shown as well.
+- **The reason a test failed is no longer just a heading.** A line such as `FEJLEDE DELE:` hid what came below it. Now the box shows the parts that failed.
 - **🧪 The model test no longer waits for a project that has Claude as worker.** Such a project does not use the graphics card, but the test of a local
   model waited until it was finished. It still waits when the project has a local planner, or while a task on the local model is still running.
 - **📖 Tap a file name in the log to see the file.** The names after `read`, `edit`, `write`, `apply_patch` and `grep` are links, in **Log** and **Live**.

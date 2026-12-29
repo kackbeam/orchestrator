@@ -1,5 +1,5 @@
 """A file name tapped in the log opens the file. What may be shown, and which names become links. No server, no model."""
-import json, shutil, subprocess, sys, tempfile, unittest
+import json, re, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -66,6 +66,24 @@ class Links(unittest.TestCase):
         self.assertEqual([n for n, k in zip(names, ok) if k], names[:3] + ["min fil.txt"])
         self.assertIn('data-file="a%2Fb.py" data-line="40"', link)
         self.assertNotIn("<a", plain)
+
+    def test_paths_in_a_text_become_links(self):
+        page = webview.PAGE
+        part = page[page.index("function stripRoot("):page.index("function nlines(")]
+        texts = ["E2E FAILED - se findings/android_e2e.txt", "fejl i tools/a.py:12.", 'File "C:\\proj\\src\\a.py", line 7, in main', "se src\\æ-b.kt og docs/x.md",
+                 "<b>src/a.py</b> & mere", "C:\\other\\a.py", "https://x.dk/a/b.html", ".orch/logs/a.txt", "a.kt og/eller 3/4.5", "src/../../ude.txt", ""]
+        js = ("const ROOT = 'C:\\\\proj', esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'), escPath = esc; let ROOT_RE = null;\n" + part +
+              f"\nconsole.log(JSON.stringify({json.dumps(texts)}.map(fileText)));")
+        r = subprocess.run(["node", "-"], input=js, capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = json.loads(r.stdout)
+        links = [re.findall(r'data-file="([^"]*)"(?: data-line="(\d+)")?>([^<]*)</a>', x) for x in out]
+        self.assertEqual(links[:5], [[("findings%2Fandroid_e2e.txt", "", "findings/android_e2e.txt")], [("tools%2Fa.py", "12", "tools/a.py")],
+                                     [("src%2Fa.py", "7", "src\\a.py")], [("src%2F%C3%A6-b.kt", "", "src\\æ-b.kt"), ("docs%2Fx.md", "", "docs/x.md")],
+                                     [("src%2Fa.py", "", "src/a.py")]])
+        self.assertEqual(links[5:], [[]] * 6)
+        self.assertTrue(out[4].startswith("&lt;b>") and out[4].endswith("&lt;/b> &amp; mere"), out[4])   # the rest is still escaped
+        self.assertTrue(out[1].endswith("</a>:12."), out[1])
 
 
 if __name__ == "__main__":

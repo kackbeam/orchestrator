@@ -726,6 +726,7 @@ def orch_prompt(orch, name):
 _POINT_BAD = re.compile(r"\b(?:FEJL|FEJLEDE|FAIL|FAILED|ERROR|USTABIL TEST|Traceback)\b|\b\w*(?:Error|Exception)\b:|[✗✘❌]|\b[1-9]\d* (?:failed|errors?)\b"
                         r"|\b(?:failures|errors)=[1-9]")
 _POINT_OK = re.compile(r"\b(?:OK|PASS|PASSED)\b|\b[Bb]est(?:od|ået)\b|[✓✔✅]|\b[1-9]\d* passed\b|\.\.\. ok$")
+_POINT_REPORT = re.compile(r"(?i)(?:fejl|fail).*\bfindings[\\/]\S+\.(?:txt|md)\b")   # where the test saved its report of the failure
 _POINT_NOISE = re.compile(r"^(?:\+|At |i |CategoryInfo|FullyQualifiedErrorId)\s*")   # where PowerShell says an error happened
 
 
@@ -733,8 +734,10 @@ def test_points(text, passed):
     """The lines of a test's output that say what passed and what failed: {"ok": [...], "bad": [...]}. A passed test has no
     failures (it may have tried something twice). A failed one that names none gets its last lines instead."""
     ok, bad, last, shell = [], [], [], []   # shell: PowerShell's own errors, which it breaks over several lines
-    part = []
+    part, listed = [], False   # listed: inside the indented list under a heading such as "FEJLEDE DELE:"
     for line in str(text or "").splitlines():
+        listed = listed and line[:1].isspace()
+        inside = listed
         line = line.strip()
         if not line or _POINT_NOISE.match(line):
             if line and part:
@@ -744,7 +747,10 @@ def test_points(text, passed):
         part.append(line)
         last.append(line[:300])
         hit = ok if passed and _POINT_OK.search(line) else None if passed else \
-            bad if _POINT_BAD.search(line) else ok if _POINT_OK.search(line) else None
+            bad if inside or _POINT_BAD.search(line) else ok if _POINT_OK.search(line) else bad if _POINT_REPORT.search(line) else None
+        if hit is bad and not inside and re.fullmatch(r"[\w ]{1,40}:", line):   # a heading: the list says more than it does
+            listed = True
+            continue
         if hit is not None and line[:300] not in hit:
             hit.append(line[:300])
     if not passed and not bad:
@@ -6112,9 +6118,18 @@ function stripRoot(s){ s = String(s == null ? "" : s);
 function relp(s){ return stripRoot(s); }
 // A file the worker opened: its name opens the file (srcOpen). Only a plain path inside the project; hidden folders are closed.
 function fileOk(p){ return /^[^:*?"<>|{}…]*[^\\\/:*?"<>|{}…]\.\w+$/.test(p) && !/^[\\\/]{2}|(^|[\\\/])\./.test(p); }
-function fileLink(p, line){   // p: relative to the project
-  const m = p.replace(/^[\\\/]/, "").match(/^(.*[\\\/])?([^\\\/]*)$/), name = `<span class="dir">${escPath(m[1] || "")}</span><b>${esc(m[2])}</b>`;
+function fileLink(p, line, plain){   // p: relative to the project; plain: as the text around it
+  const m = p.replace(/^[\\\/]/, "").match(/^(.*[\\\/])?([^\\\/]*)$/), name = plain ? esc(p) : `<span class="dir">${escPath(m[1] || "")}</span><b>${esc(m[2])}</b>`;
   return fileOk(p) ? `<a class="fl" role="link" tabindex="0" title="Vis filen" data-file="${encodeURIComponent(p.replace(/^[\\\/]/, "").replace(/\\/g, "/"))}"${line ? ` data-line="${+line}"` : ""}>${name}</a>` : name;
+}
+// Text with the project's files as links: a path with a folder in it ("se findings/e2e.txt", "src/a.py:12"), not a bare name.
+function fileText(s){
+  let h = "", at = 0; s = stripRoot(s);
+  for (const m of s.matchAll(/(?<![\p{L}\p{N}_.:\\\/@-])((?:[\p{L}\p{N}_.@+-]+[\\\/])+[\p{L}\p{N}_.@+-]*\.[A-Za-z]\w{0,9})(?![\p{L}\p{N}_\\\/])(?:(?::|"?, line )(\d+))?/gu)) {
+    if (!fileOk(m[1])) continue;
+    h += esc(s.slice(at, m.index)) + fileLink(m[1], m[2], true); at = m.index + m[1].length;
+  }
+  return h + esc(s.slice(at));
 }
 function nlines(s){ return String(s || "").split("\n").length; }
 function toolRow(line, id){
@@ -8412,7 +8427,7 @@ async function planInfo(s, sel){   // fetches the details when something about t
 }
 const pCard = (icon, title, body, sub) => body ? `<section class="pc"><h3><i>${icon}</i>${title}${sub ? `<small>${sub}</small>` : ""}</h3>${body}</section>` : "";
 const pTile = (v, label, cls) => `<div class="tile ${cls || ""}"><b>${v}</b><small>${label}</small></div>`;
-const pNotes = l => l.map(x => `<div class="note ${esc(x.sev)}"><b>${esc(SEV[x.sev] || x.sev || "fund")}${x.file ? " · " + esc(x.file) : ""}</b>${esc(x.problem)}${x.fix ? `<i>→ ${esc(x.fix)}</i>` : ""}</div>`).join("");
+const pNotes = l => l.map(x => `<div class="note ${esc(x.sev)}"><b>${esc(SEV[x.sev] || x.sev || "fund")}${x.file ? " · " + fileText(x.file) : ""}</b>${fileText(x.problem)}${x.fix ? `<i>→ ${fileText(x.fix)}</i>` : ""}</div>`).join("");
 const usdTxt = v => "$" + v.toFixed(v < 0.1 ? 3 : 2);
 function planOverview(s){
   const ms = s.milestones || [], L = ms.filter(x => x.work > 0), max = Math.max(1, ...L.map(x => x.work)), m = s.milestone;
@@ -8546,12 +8561,12 @@ function planTask(d, s, sel){
     (d.status === "pending" && !now && !del && sel.n === pCurrent(s) ? `<button class="mredo" data-del="${esc(d.id)}" data-title="${esc(d.title)}">🗑 Slet opgave</button>` : "") + `</div>` +
     `<h2>${esc(d.title)}</h2><p class="plead">${esc(lead)}</p>` + (now ? `<div class="now" id="pnow"></div>` : "") +
     (tr ? `<div class="tiles">` + pTile(w ? dur(w) : "–", "⏱ arbejdstid") + pTile(tr, "🔁 forsøg", tr > 1 ? "warn" : "") + pTile(d.claude ? "🟠 " + esc(niceModel(d.claude)) : d.cloud ? "☁ Sky" : "🖥 Lokal", "model kørte her") + (+d.usd ? pTile(usdTxt(+d.usd), "💰 pris", "usd") : "") + `</div>` : "") +
-    pCard("🎯", "Hvad skal opgaven opnå?", d.done_when ? `<div class="ptx">${esc(d.done_when)}</div>` : "") +
-    pCard("🏁", "Hvad kom der ud af det?", res ? `<div class="ptx">${esc(res)}</div>` : "") +
+    pCard("🎯", "Hvad skal opgaven opnå?", d.done_when ? `<div class="ptx">${fileText(d.done_when)}</div>` : "") +
+    pCard("🏁", "Hvad kom der ud af det?", res ? `<div class="ptx">${fileText(res)}</div>` : "") +
     pCard("🔁", "Forsøgene", (d.tries || []).length > 1 || +d.fails ? tdTries(d, now) : "") +
     pCard("🧪", "Hvad sagde testen?", tdPoints(d)) +
     pCard("🔎", "Fund fra gennemgangen", pNotes(d.notes)) +
-    pCard("🛠", "Tekniske detaljer", tdSecs(d, now) + tdFold("prompt", "📨 Beskeden til workeren", "", `<div class="ptx sm">${esc(d.prompt || "")}</div>`, false));
+    pCard("🛠", "Tekniske detaljer", tdSecs(d, now) + tdFold("prompt", "📨 Beskeden til workeren", "", `<div class="ptx sm">${fileText(d.prompt || "")}</div>`, false));
 }
 $("#plan").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
@@ -9022,10 +9037,10 @@ const docSave = (k, v) => { try { localStorage[k] = JSON.stringify(v); } catch (
 const DOC_OPEN = docStore("orchDocOpen") || {};   // folder key -> open?; the roots start open, folders closed
 const DOC_LAST = "orchDoc" + PAGE_PID;
 // A file name tapped in the log opens here. srcFrom: the tab to go back to.
-let srcWant = null, srcFrom = "";
-const SRC_BACK = {log: "Log", live: "Live", home: "Hjem"};
-function srcOpen(path, line){ srcFrom = pane in SRC_BACK ? pane : "log"; srcWant = {path, line}; document.querySelector('nav button[data-p="docs"]').click(); }
-function srcGoBack(){ const p = srcFrom || "log"; if (document.documentElement.classList.contains("ph")) phGo(p); else dkGo(p); }
+let srcWant = null, srcFrom = "", srcTask = null;   // srcTask: the task whose sheet lay over the tab; it opens again on the way back
+const SRC_BACK = {log: "Log", live: "Live", home: "Hjem", plan: "Plan"};
+function srcOpen(path, line){ srcTask = gKind === "task" ? tdSel : null; if (gKind) closeG(); srcFrom = pane in SRC_BACK ? pane : "log"; srcWant = {path, line}; document.querySelector('nav button[data-p="docs"]').click(); }
+function srcGoBack(){ const p = srcFrom || "log"; if (document.documentElement.classList.contains("ph")) phGo(p); else dkGo(p); if (srcTask) openTask(srcTask, true); srcTask = null; }
 async function srcShow(path, line){
   const seq = ++docSeq, enc = encodeURIComponent(path), img = /\.(png|jpe?g|gif|webp)$/i.test(path);
   docCur = null; $("#docw").classList.add("read");
@@ -10993,8 +11008,8 @@ function tdHtml(d){
   return `<div class="tdh"><span class="tid2">${esc(d.id)}</span><b>${esc(d.title)}</b></div>` +
     `<div class="gnote" style="margin:3px 0 0">M${esc(String(d.milestone))} · ${esc(shortTitle(d.milestone_title, d.milestone))}</div>` +
     `<div class="tdv ${st[1]}"><b>${st[0]}</b><p>${esc(taskLead(d, run, w))}</p><div class="tdc">${c.join("")}</div></div>` + tdSteps(d, run) +
-    sec("🎯 Hvad skal opgaven opnå?", d.done_when ? `<div class="ptx sm">${esc(d.done_when)}</div>` : "") +
-    sec("🏁 Workerens svar", res ? `<div class="ptx sm">${esc(res)}</div>` : "") +
+    sec("🎯 Hvad skal opgaven opnå?", d.done_when ? `<div class="ptx sm">${fileText(d.done_when)}</div>` : "") +
+    sec("🏁 Workerens svar", res ? `<div class="ptx sm">${fileText(res)}</div>` : "") +
     sec("🔁 Forsøgene", (d.tries || []).length > 1 || +d.fails ? tdTries(d, run) : "") +
     sec("🧪 Hvad sagde testen?", tdPoints(d)) +
     sec("🔎 Fund fra reviewet", (imp.length ? pNotes(imp) : "") + (rest.length ? tdFold("notes", cnt(rest.length, "mindre fund", "mindre fund"), "", pNotes(rest), false) : "")) +
@@ -11009,7 +11024,7 @@ function tdSteps(d, run){   // what has passed and what has not, a line for each
   const l = tdLast(d), f = d.commit ? d.commit.files : [], imp = d.notes.filter(sevBad).length, mi = d.notes.length - imp, g = (d.guard || []).slice(-1)[0], over = d.status === "done" && !run;
   if (!l && !d.commit && !run) return "";
   const live = run && !(l && l === d.tries[d.tries.length - 1]), when = l && l.t1 ? ` kl. ${hhmm(l.t1)}` : "", no = l && l.n && (live || d.tries.length > 1) ? ` i forsøg ${l.n}` : "";
-  const why = l && l.points && l.points.bad.length ? `: <em>${esc(l.points.bad[0].slice(0, 160))}</em>` : "";
+  const why = l && l.points && l.points.bad.length ? `: <em>${fileText(l.points.bad[0].slice(0, 160))}</em>` : "";
   let h = live ? row("now", "Lige nu", `workeren er i gang${+d.attempts ? ` med forsøg ${d.attempts}` : ""}`) : "";
   h += l ? row(l.state === "bad" ? "bad" : "ok", "Test", (l.state === "bad" ? "fejlede" : "bestod") + no + when + (l.state === "bad" ? why : "")) : over ? row("ok", "Test", "bestod") : row("", "Test", "ikke kørt endnu");
   h += d.notes.length ? row(imp ? "warn" : "ok", "Review", [imp ? cnt(imp, "vigtigt fund", "vigtige fund") : "", mi ? cnt(mi, "mindre fund", "mindre fund") : ""].filter(Boolean).join(" og ") + (d.tries.length > 1 ? " i alt" : "")) : row("", "Review", "ingen fund noteret");
@@ -11018,7 +11033,7 @@ function tdSteps(d, run){   // what has passed and what has not, a line for each
     : row(over || run || d.status === "pending" ? "" : "bad", "Gemt", over ? "ingen commit fundet" : run || d.status === "pending" ? "først når testen er bestået" : "intet blev gemt i projektet");
   return `<div class="tsts">${h}</div>`;
 }
-const tdPt = (l, bad) => l.map(x => `<div class="tpt ${bad ? "bad" : "ok"}"><i>${bad ? "✕" : "✓"}</i><span>${esc(x)}</span></div>`).join("");
+const tdPt = (l, bad) => l.map(x => `<div class="tpt ${bad ? "bad" : "ok"}"><i>${bad ? "✕" : "✓"}</i><span>${fileText(x)}</span></div>`).join("");
 function tdTries(d, run){   // a line for each attempt: how it ended, and why it was not the last one
   const B = {review: "testen bestod, men reviewet sendte arbejdet tilbage", guard: "testen bestod, men vagten sendte arbejdet tilbage", empty: "testen bestod, men ingen filer var ændret"};
   return d.tries.map(x => {
@@ -11041,15 +11056,15 @@ function tdSecs(d, run){   // folded: the diff, the whole test output, the guard
     h += tdFold("diff", "🧾 Ændringer", `${d.commit.files.length} fil${d.commit.files.length === 1 ? "" : "er"} · <span class="da">+${a}</span> <span class="dd">−${r}</span>`, diffFiles(d.commit), false);
   } else h += `<div class="gnote">🧾 ${run ? "Ingen commit endnu: opgaven er i gang." : "Ingen commit for denne opgave."}</div>`;
   if (d.test) h += tdFold("test", "🧪 Hele testens output", `forsøg ${d.test.attempt} · kl. ${hhmm(d.test.time)}`,
-    `<pre class="tout">${d.test.cut ? "…\n" : ""}${esc(d.test.text.trim() || "(intet output)")}</pre>`, false);
+    `<pre class="tout">${d.test.cut ? "…\n" : ""}${fileText(d.test.text.trim() || "(intet output)")}</pre>`, false);
   if ((d.guard || []).length) h += tdFold("guard", "🛡 Vagten", d.guard.every(g => g.auto) ? "afgjort uden dig" : "", d.guard.map(g => {
     const act = {commit: "Godkendt", retry: "Sendt tilbage", quit: "Stoppet"}[g.act] || g.act;
     return `<div class="note"><b>${esc(act)} ${g.auto ? "af vagten selv" : "af dig"} · kl. ${hhmm(g.t)}${g.by ? ` · dommer: ${esc(g.by)} (sikkerhed: ${esc(g.confidence)})` : ""}</b>` +
       `${esc(g.summary || "")}${(g.reasons || []).map(x => `<br>· ${esc(x)}`).join("")}${g.message ? `<i>→ ${esc(g.message)}</i>` : ""}` +
       `<div class="gnote">Vagten reagerede på: ${(g.found || []).map(esc).join(" · ")}</div></div>`; }).join(""), false);
   h += tdFold("goal", "📁 Testkommando og filer", "",
-    (d.test_cmd ? `<div class="gnote">Test: <code>${esc(d.test_cmd)}</code></div>` : "") +
-    (d.files_planned.length ? `<div class="gnote">📁 ${d.files_planned.map(esc).join(" · ")}</div>` : ""), false);
+    (d.test_cmd ? `<div class="gnote">Test: <code>${fileText(d.test_cmd)}</code></div>` : "") +
+    (d.files_planned.length ? `<div class="gnote">📁 ${d.files_planned.map(p => fileLink(String(p), 0, true)).join(" · ")}</div>` : ""), false);
   return h;
 }
 async function openTask(id, user){
@@ -11143,7 +11158,8 @@ function phBack(){   // true when there was something to go back from inside the
   if ($("#qpick").classList.contains("on")) { $("#qpick").classList.remove("on"); return true; }
   if (pane === "plan" && $("#plan").classList.contains("read")) { $("#plan").classList.remove("read"); return true; }
   if (pane === "docs" && srcFrom === "home") return false;   // the caller goes to Hjem
-  if (pane in PH_MORE) { phGo(pane === "docs" && srcFrom || "more"); return true; }
+  if (pane === "docs" && srcFrom) { srcGoBack(); return true; }
+  if (pane in PH_MORE) { phGo("more"); return true; }
   return false;
 }
 function phStep(step){   // swipe
@@ -11234,7 +11250,7 @@ function phStart(){
     if (e.target.id === "phnu" && pane !== "rules") { phGo("rules"); $("#p-rules").scrollTop = 0; return; }   // the number is the suggestions waiting
     if (b.dataset.p === phMain(pane)) { if (pane in PH_MORE) phGo("more"); else if (pane === "plan") $("#plan").classList.remove("read"); $("#p-" + pane).scrollTop = pane === "log" ? 1e9 : 0; }   // a second tap: back to the start of the tab
     else phGo(b.dataset.p); };
-  $("#phbar").onclick = e => { const b = e.target.closest("button"); if (b) { if (b.dataset.p in PH_SUB) phWork = b.dataset.p; phGo(b.dataset.p); } };
+  $("#phbar").onclick = e => { const b = e.target.closest("button"); if (!b) return; if (pane === "docs" && srcFrom) return srcGoBack(); if (b.dataset.p in PH_SUB) phWork = b.dataset.p; phGo(b.dataset.p); };
   $("#p-more").addEventListener("click", e => { const b = e.target.closest(".phl button[data-p]"); if (!b) return; if (b.dataset.g) setGroup(b.dataset.g); phGo(b.dataset.p); $("#p-" + pane).scrollTop = 0; });
   $("#phwake").onclick = () => wakeToggle().then(phDraw); $("#iconhelp").onclick = iconHelp;
   ms.onclick = () => { pPick({k: "m", n: state && state.milestone ? state.milestone.number : 0}); phGo("plan"); };
