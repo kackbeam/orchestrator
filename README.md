@@ -131,7 +131,7 @@ left off.
 | 📱 **Phone web view** | The phone has a dashboard of its own: **Hjem** (home) gathers the status, three gauges (worker, planner, VRAM), the milestone, the crew, the buttons and the latest news; the tabs at the bottom are Hjem, Plan, Arbejde (work: Log, Live and To-do), Crew and Mere (more: Reviews, Worker-regler, Orchestrator, System, Settings and the model test). Every other screen has the computer's dashboard: the tabs are a menu on the left, and Hjem shows it all on one screen. Swipe sideways on the phone to switch tab (left = next, right = previous). Important messages (errors, budget, going in circles, long tasks) are shown large (in the bottom bar on a computer, in Hjem on the phone) for 12 hours; tap to hide. |
 | 👾 **Crew** | Three characters – BitCruncher, J-Rod and Boo – play the worker's subagents in the bottom bar while they work, at the top of the page, and in the log (the character's name on every row, and `agent · <name>` on the first and last). Each keeps its own numbers across all projects – subagents solved and failed, files opened, searches, tokens, times the guard caught it, tasks between midnight and 5 and the fastest task – and its numbers and level from before, rises in level with a title and earns badges; the **👾 Crew** tab shows each profile. Only for fun and uses no tokens: nothing changes what the run does or what a subagent is told. With the dsh worker the tab also has switches for the scout before big tasks and for the worker's own subagents; the tab also has a switch for **🔎 Find årsagen af sig selv** (whether Claude looks for the cause by itself after three equal failures, on by default). |
 | 🔔 **Push notifications** | Notification via ntfy when it stops, asks something or gets stuck. |
-| 🗂️ **Multiple projects** | One shared web page for all projects. Start and pause from the phone. The page starts again by itself if it closes. |
+| 🗂️ **Multiple projects** | One shared web page for all projects. Start and pause from the phone; while one project runs, Start is locked for the others. The page starts again by itself if it closes. |
 | ➕ **Add a project** | **➕ Tilføj projekt** in the project picker puts a folder from the PC on the list (a folder with a plan as it is; any other folder gets a plan with your goal and becomes a git project if it is not one), or downloads one of your own GitHub repositories to its own folder. The GitHub list needs GitHub CLI (`gh`) signed in. |
 | 🔍 **Review and show** | If a project was changed outside the orchestrator since its last run (commits or files), **Vis** (show) and **Start** are locked in the project list. "Review og vis" has the planner compare the open tasks and the milestones with those changes, and then the project can be started. You can pass the corrections on to the worker with one tap; the plan itself is not changed. |
 | 🌉 **Test bridge** | The worker runs in a sandbox but can get the task's own test run outside it, e.g. for browser tests. |
@@ -416,18 +416,22 @@ On a phone the page has a dashboard of its own: the tabs sit at the bottom (Hjem
 - **Questions:** buttons for approval, a field for corrections and **🧭 Spørg planlæggeren, hvad du skal svare** (ask the planner what to answer), which explains the question and marks the answer it recommends. You still answer yourself.
 - **Project picker:** switch between projects, and start or pause them. When you
   start one while another runs, you can pause the other first; a project can also be queued. Only one
-  project runs at a time, also when you start it from a terminal. When another project than the one shown is running or waiting
+  project runs at a time, also when you start it from a terminal: while another project runs, **▶ Start** is locked as **🔒 <name> kører**. When another project than the one shown is running or waiting
   for an answer, a bar above the tabs says so, and one tap switches to it. A project the planner calls finished shows **🏁 færdigt**, and starting it asks first; **🏁 Færdig-tjek** checks it against the goal, and **📦 Arkivér** takes a stopped project off the list (see [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#several-projects)). **➕ Tilføj projekt** in the picker adds a project from a folder on the PC or downloads one of your own GitHub repositories; see [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#several-projects). The **🔬 Reverse engineer et program** button in the picker
   turns a program file into an analysis project (see [Reverse Engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering)).
   The same sheet opens from the **🔬 Reverse engineering** card at the top of the Orchestrator tab.
 - **▶ Start:** when the project shown is stopped, **⏸ Pause** at the bottom becomes **▶ Start**.
+  While another project runs, it is locked and shows **🔒 <name> kører** instead; stop that project first, or put this one in the queue.
   On the phone the buttons are in Hjem, and Pause is called **⏹ Stop**, also in the project picker, where the badge **⏹ stop efter opgaven** (stop after the task) and **▶ Fortryd stop** (undo stop) use the same word; it does the same. The computer still says Pause.
 - **⛔ Nødstop** (emergency stop): stops the run at once (tap twice) without finishing the
   current task. The second tap must come 1–5 seconds after the first, and the button turns
   red while it waits for it. **⏸ Pause** finishes the task first. The web page checks that the
   process in `.orch/RUN.json` is still the orchestrator that wrote the file (its start time),
   so a pid Windows gave to another program after a run is neither shown as running nor
-  killed. `RUN.json` is removed when the run ends.
+  killed. `RUN.json` is removed when the run ends. If the run cannot be stopped, `RUN.json` is
+  kept and the page says that the run is still going. A run also holds an operating-system
+  lock while its process lives, so it still counts as running when `RUN.json` is lost; the
+  lock is released when the process ends, however it ends.
 - **The crew in the footer:** while the worker has subagents out, three characters – BitCruncher, J-Rod and Boo – stand in the bottom bar on the computer and in **Hjem** on the phone and play those, one for each subagent. Each
   says what it is doing, and a tap opens its profile on the **👾 Crew** tab. They disappear when
   the attempt ends, and when the run waits for an answer or has stopped. In the log, every row of a subagent carries the same character's name,

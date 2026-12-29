@@ -129,7 +129,7 @@ hvor du slap.
 | 📱 **Webside til telefonen** | Telefonen har sit eget dashboard: **Hjem** samler status, tre målere (worker, planner, VRAM), milepælen, crewet, knapperne og seneste nyt; fanerne i bunden er Hjem, Plan, Arbejde (Log, Live og To-do), Crew og Mere (Reviews, Worker-regler, Orchestrator, System, Indstillinger og modeltesten). Alle andre skærme har computerens dashboard: fanerne er en menu i venstre side, og Hjem viser det hele på én skærm. Stryg til siden på telefonen for at skifte fane (til venstre = næste, til højre = forrige). Vigtige beskeder (fejl, budget, at modellen går i ring, lange opgaver) vises stort (i bunden på en computer, i Hjem på telefonen) i 12 timer; tryk for at skjule. |
 | 👾 **Crew** | Tre figurer – BitCruncher, J-Rod og Boo – spiller workerens subagenter i bunden, mens de arbejder, øverst på siden og i loggen (figurens navn på hver række, og `agent · <navn>` på den første og sidste). Hver har sine egne tal på tværs af alle projekter – subagenter løst og fejlet, åbnede filer, søgninger, tokens, gange taget på fersk gerning, opgaver mellem midnat og kl. 5 og den hurtigste opgave – og beholder sine gamle tal og niveauer, stiger i level med en titel og optjener badges; fanen **👾 Crew** viser hver profil. Kun for sjov og bruger ingen tokens: intet ændrer, hvad kørslen gør, eller hvad en subagent får at vide. Med dsh-workeren har fanen også kontakter til spejderen før store opgaver og til workerens egne subagenter; fanen har også en kontakt til **🔎 Find årsagen af sig selv** (om Claude leder efter årsagen af sig selv efter tre lige fejl; til som standard). |
 | 🔔 **Push-beskeder** | Besked via ntfy, når den stopper, spørger om noget eller sidder fast. |
-| 🗂️ **Flere projekter** | Én fælles webside til alle projekter. Start og pause fra telefonen. Siden starter igen af sig selv, hvis den lukkes. |
+| 🗂️ **Flere projekter** | Én fælles webside til alle projekter. Start og pause fra telefonen; mens ét projekt kører, er Start låst for de andre. Siden starter igen af sig selv, hvis den lukkes. |
 | ➕ **Tilføj et projekt** | **➕ Tilføj projekt** i projektvælgeren lægger en mappe fra pc'en på listen (en mappe med en plan som den er; enhver anden mappe får en plan med dit mål og bliver et git-projekt, hvis den ikke er det), eller henter et af dine egne GitHub-repositories til sin egen mappe. GitHub-listen kræver GitHub CLI (`gh`), logget ind. |
 | 🔍 **Review og vis** | Er et projekt ændret uden om orkestratoren siden sidste kørsel (commits eller filer), er **Vis** og **Start** låst i projektlisten. »Review og vis« lader planlæggeren sammenligne de åbne opgaver og milepælene med ændringerne, og derefter kan projektet startes. Du kan give rettelserne videre til workeren med ét tryk; planen selv ændres ikke. |
 | 🌉 **Test-bro** | Workeren kører i en sandkasse, men kan få opgavens egen test kørt uden for den, fx til browsertests. |
@@ -407,18 +407,22 @@ På telefonen har siden sit eget dashboard: fanerne ligger i bunden (Hjem, Plan,
 - **Spørgsmål:** knapper til godkendelse, et felt til rettelser og **🧭 Spørg planlæggeren, hvad du skal svare**, som forklarer spørgsmålet og markerer det svar, den anbefaler. Du svarer stadig selv.
 - **Projektvælger:** skift mellem projekter, og start eller sæt dem på pause. Starter du ét,
   mens et andet kører, kan du sætte det andet på pause først; et projekt kan også sættes i kø. Kun ét
-  projekt kører ad gangen, også når du starter det fra en terminal. Kører et andet projekt end det viste, eller venter det på
+  projekt kører ad gangen, også når du starter det fra en terminal: mens et andet projekt kører, er **▶ Start** låst som **🔒 <navn> kører**. Kører et andet projekt end det viste, eller venter det på
   svar, står det i en bjælke over fanerne, og ét tryk skifter til det. Et projekt, planlæggeren kalder færdigt, viser **🏁 færdigt**, og start af det spørger først; **🏁 Færdig-tjek** tjekker det mod målet, og **📦 Arkivér** tager et stoppet projekt af listen (se [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#flere-projekter)). **➕ Tilføj projekt** i vælgeren lægger et projekt fra en mappe på pc'en eller henter et af dine egne GitHub-repositories; se [Websiden](https://github.com/kackbeam/orchestrator/wiki/Web-View-da#flere-projekter). Knappen **🔬 Reverse engineer et program** i vælgeren
   laver en programfil om til et analyseprojekt (se [Reverse engineering](https://github.com/kackbeam/orchestrator/wiki/Reverse-Engineering-da)).
   Samme ark åbnes fra kortet **🔬 Reverse engineering** øverst på Orchestrator-fanen.
 - **▶ Start:** når det viste projekt er stoppet, bliver **⏸ Pause** nederst på siden til **▶ Start**.
+  Mens et andet projekt kører, er den låst og viser **🔒 <navn> kører** i stedet; stop det projekt først, eller sæt dette i kø.
   På telefonen står knapperne i Hjem, og Pause hedder **⏹ Stop**, også i projektvælgeren, hvor mærkatet **⏹ stop efter opgaven** og knappen **▶ Fortryd stop** bruger samme ord; den gør det samme. Pc'en siger stadig Pause.
 - **⛔ Nødstop:** stopper kørslen med det samme (tryk to gange), uden at gøre den aktuelle
   opgave færdig. Det andet tryk skal komme 1–5 sek. efter det første, og knappen bliver rød,
   mens den venter på det. **⏸ Pause** gør opgaven færdig først. Websiden tjekker, at processen
   i `.orch/RUN.json` stadig er den orchestrator, der skrev filen (dens starttid), så et pid,
   Windows har givet til et andet program efter en kørsel, hverken vises som "kører" eller
-  bliver dræbt. `RUN.json` fjernes, når kørslen slutter.
+  bliver dræbt. `RUN.json` fjernes, når kørslen slutter. Kan kørslen ikke stoppes, beholdes
+  `RUN.json`, og siden siger, at kørslen stadig er i gang. En kørsel holder også en lås i
+  operativsystemet, så længe dens proces lever, så den stadig tæller som kørende, hvis
+  `RUN.json` bliver væk; låsen slippes, når processen slutter, uanset hvordan.
 - **Crewet i bunden:** når workeren har subagenter ude, står tre figurer – BitCruncher, J-Rod og Boo – i bunden på computeren og i **Hjem** på telefonen og spiller dem, én pr. subagent. Hver siger, hvad den
   laver, og et tryk åbner dens profil på fanen **👾 Crew**. De forsvinder, når forsøget slutter,
   og når kørslen venter på et svar eller er stoppet. I loggen har hver række af subagenten den samme figurs navn, og den første og sidste siger
