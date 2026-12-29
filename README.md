@@ -217,7 +217,7 @@ task needs it (about a minute the first time, 15 seconds after that) and frees O
 Strata lets go of the card after 10 minutes without use, or as soon as a model in Ollama is needed. While the worker runs on
 Strata, local test reviews and tips from a local planner are answered by Strata too. Strata can also be the planner: it then runs with the model's own context (128k), and if the worker has another Strata model on the graphics card, that model answers instead and the log says so. The graphics card holds only one Strata model, so in the planner list a model the worker is using is shown greyed out with the reason, and choosing a Strata worker model other than the planner's switches the planner too.
 
-**Strata Glimmer 1.5 Abliterated · 128k** is a second model you can add: Muse Glimmer 1.5 30B with the refusals removed. It solved
+**Strata Glimmer 1.5 Abliterated · 128k** is a second model you can add: Muse Glimmer 1.5 30B with the refusals removed. It thinks at the medium level by default, so its answers stay short; a level chosen in the settings still wins. It solved
 W4-W6 in 35 minutes with 90-96 points, against 53 minutes in Ollama. Fetch the model and its helper model (14.3 GB), and let Strata
 install them with the engine they need (556 MB):
 
