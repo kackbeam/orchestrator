@@ -3601,6 +3601,7 @@ class DeepSeekPlanner:
 
     def call(self, system, user, schema, effort=None, think=""):
         self.conversation = uuid.uuid4().hex   # the retries below belong to the same one
+        self.out_tokens = 0   # what the model wrote in all of them, for the model test's speed
         level = think_value(think_levels(self.PROVIDER, self.model), self.model, think) if think else None
         sys_msg = (system + "\n\nAnswer with one JSON object only (no markdown), matching "
                    "this JSON schema exactly:\n" + json.dumps(schema))
@@ -3627,6 +3628,8 @@ class DeepSeekPlanner:
                 out = self._chat({k: v for k, v in body.items() if k not in extra})
             u = out.get("usage", {})
             self.last_usage = u
+            # Gemini leaves its thinking out of completion_tokens, but not out of the total
+            self.out_tokens += max(u.get("completion_tokens") or 0, (u.get("total_tokens") or 0) - (u.get("prompt_tokens") or 0))
             self.context = {"used": (u.get("prompt_tokens") or 0) + (u.get("completion_tokens") or 0),
                             "of": MODEL_CONTEXT_K.get(self.model, 0) * 1024, "model": self.model}
             cost = ""
@@ -3749,7 +3752,7 @@ class OpenCodePlanner(OpenCodeGo, NvidiaPlanner):
                 notify("🔀 OpenCode Go har nået sit loft. DeepSeek planlægger (koster penge), til der er plads igen.", 4, "error")
             backup = DeepSeekPlanner()
             out = backup.call(*args, **kw)
-            self.last_usage, self.context = backup.last_usage, backup.context
+            self.last_usage, self.context, self.out_tokens = backup.last_usage, backup.context, backup.out_tokens
             return out
 
 

@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import bench  # noqa: E402
 import liveproxy  # noqa: E402
 import orch_common  # noqa: E402
 import watch  # noqa: E402
@@ -80,6 +81,11 @@ class ResultsTest(unittest.TestCase):
     def test_pool_score_falls_back_to_v1(self):
         self.write({"case": "W1", "score": 90})
         self.assertEqual(orch_common.bench_score("m", self.results), 90)
+
+    def test_a_test_with_only_short_answers_gets_a_marked_speed(self):
+        self.assertEqual(bench.worker_speed(300, 10, 900, 60), {"tps": 30.0})
+        self.assertEqual(bench.worker_speed(0, 0.0, 900, 60), {"tps": 15.0, "tps_old": True})
+        self.assertEqual(bench.worker_speed(0, 0.0, 20, 13), {"tps": None})   # it hardly answered
 
     def test_old_speed_is_hidden_or_marked(self):
         def fixed(**kw):

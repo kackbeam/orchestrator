@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- **⚡ The results board shows the speed of a Strata model tested as planner.** The badge with tok/s was missing, so two builds of the same model were hard to compare.
+- **⚡ The results board shows the speed of every tested model.** The badge with tok/s was missing for Strata models and most cloud models tested as planner, and for
+  worker tests with only short answers. Where waiting is counted too, or a provider does not count the thinking, the number is too low and says so (`for lavt`, or a `*`).
 - **🧠 A Strata model used as planner shows how far it is.** The page stood still until the whole answer was there, and then said `1 tokens`. Now it says e.g.
   `tænker · 6.639 tokens · 71 tok/s` all the way, in projects and in the model test. Strata holds the words back until the answer is checked, so they still come at the end.
 - **🧪 Two model tests of the same local model can run right after each other.** A test said it was done a few seconds before the model had left the graphics card.

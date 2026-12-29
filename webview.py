@@ -10121,7 +10121,7 @@ function benchCase(e){
   }
   if (e.secs) ch.push(`<span title="Hvor lang tid workeren brugte på opgaven">⏱ ${e.secs >= 90 ? dur(e.secs) : Math.round(e.secs) + " s"}</span>`);
   if (e.t_first != null) ch.push(`<span title="Ventetid fra et modelkald starter, til modellen svarer (gennemsnit). Høj ventetid skyldes oftest udbyderen.">⏳ første svar ${e.t_first} s</span>`);
-  if (e.tps) ch.push(`<span title="${e.tps_old ? "Gammel måling: ventetid og værktøjer er regnet med, så tallet er for lavt" : "Skrivehastighed: tokens pr. sekund, mens modellen skriver"}">⚡ ${Math.round(e.tps)} tok/s${e.tps_old ? " (gammel måling)" : ""}</span>`);
+  if (e.tps) ch.push(`<span title="${e.type === "planner" ? (e.tps_old ? "Udbyderen tæller ikke modellens tænkning med, så tallet er for lavt" : e.kind === "local" ? "Skrivehastighed: tokens pr. sekund, mens modellen skriver" : "Alle tokens delt med hele tiden, også ventetiden") : e.tps_old ? "Ventetid og værktøjer er regnet med, så tallet er for lavt" : "Skrivehastighed: tokens pr. sekund, mens modellen skriver"}">⚡ ${Math.round(e.tps)} tok/s${e.tps_old ? " (for lavt)" : ""}</span>`);
   if (e.usd) ch.push(`<span title="Omkostning i USD for skykald">💰 $${e.usd.toFixed(3)}</span>`);
   return `<div class="bcase"><div class="h"><b>${esc(e.case)} ${esc(e.case_title || "")}</b><span style="color:var(--dim)" title="Opgavens sværhedsgrad og dato">${esc(e.level || "")} · ${esc(e.date || "")}</span>` +
     `<span class="s sc ${scCls(e.score || 0)}" title="Samlet score for testen (op til 100)">${e.stopped ? "–" : e.score || 0}</span>` +
@@ -10212,7 +10212,7 @@ function renderBench(){
       const ch = BCASES[benchType].map(c => chip(m, c));
       if (m.secs) ch.push(`<span>⏱ ${m.secs >= 90 ? dur(m.secs) : Math.round(m.secs) + " s"} pr. opgave</span>`);
       if (m.wait != null) ch.push(`<span title="Gennemsnitlig ventetid på modellens første svar">⏳ ${m.wait.toFixed(1).replace(".", ",")} s</span>`);
-      if (m.tps) ch.push(`<span title="${m.tpsOld ? "Gammel måling, hvor ventetid er regnet med" : "Tokens pr. sekund"}">⚡ ${Math.round(m.tps)} tok/s${m.tpsOld ? "*" : ""}</span>`);
+      if (m.tps) ch.push(`<span title="${m.tpsOld ? "Tallet er for lavt: ventetid er regnet med, eller tænkning er ikke" : "Tokens pr. sekund"}">⚡ ${Math.round(m.tps)} tok/s${m.tpsOld ? "*" : ""}</span>`);
       if (m.usd) ch.push(`<span>💰 $${m.usd.toFixed(3)}</span>`);
       if (now) ch.unshift(`<span class="bnow">${now}</span>`);
       const key = benchType + ":" + m.id, top = m === ag[0];

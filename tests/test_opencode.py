@@ -160,6 +160,19 @@ class CallTest(unittest.TestCase):
         self.assertEqual(ids[0], ids[1])       # the second try belongs to the same conversation
         self.assertNotEqual(ids[1], ids[2])    # the next plan does not
 
+    def test_the_model_test_gets_the_speed(self):
+        def answer(text, **usage):
+            return 200, {"choices": [{"message": {"content": text}, "finish_reason": "stop"}], "usage": usage}
+        import bench
+        plan = json.dumps({k: "x" for k in o.PLAN_SCHEMA["required"]})
+        with server(answer("no json", prompt_tokens=10, completion_tokens=30),   # the second try counts too
+                    answer(plan, prompt_tokens=10, completion_tokens=20, total_tokens=100)) as (url, _), \
+                env(OPENCODE_GO_API_KEY="go-test", ORCH_CLOUD_BASE_URL=url), mock.patch.object(bench, "o", o), \
+                mock.patch.object(o, "planner_live_on", return_value=False), mock.patch.object(bench, "time", mock.Mock(time=mock.Mock(side_effect=[0, 60]))), \
+                contextlib.redirect_stdout(io.StringIO()):
+            info = bench.call_planner("opencode", "", "s", "u")[1]
+        self.assertEqual((info["tokens"], info["tps"]), (120, 2.0))   # 30 + 90: thinking left out of completion_tokens
+
     def test_deepseek_plans_while_the_limit_is_reached(self):
         for refusal in (LIMIT, ENDED):
             r, seen, backup, push = self.run_planner(refusal, refusal, '{"title": "M1"}', calls=3)

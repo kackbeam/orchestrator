@@ -185,7 +185,9 @@ def call_planner(kind, model, system, user):
         p = {"nvidia": o.NvidiaPlanner, "gemini": o.GeminiPlanner, "opencode": o.OpenCodePlanner}[kind](model or None)   # the line it prints names the model under test
         plan = p.call(system, user, o.PLAN_SCHEMA)
         secs = time.time() - t0
-        return plan, {"secs": round(secs, 1), "tokens": None, "tps": None, "usd": 0, "model": p.model}
+        n = p.out_tokens   # the API's own count
+        return plan, {"secs": round(secs, 1), "tokens": n or None, "tps": round(n / secs, 1) if n and secs else None,
+                      "usd": 0, "model": p.model}
     if kind == "claude":
         p = o.ClaudePlanner()
         if model:   # opus, sonnet or haiku; "" = Claude Code's own default
@@ -276,6 +278,16 @@ def judge(plan, case):
     sc = {k: max(1, min(10, int(r.get(k) or 1))) for k in keys}
     return {"scores": sc, "total": round(sum(sc.values()) / len(keys) * 10), "comment": r.get("comment", ""),
             "model": p.model, "usd": round(usd, 4)}
+
+
+def worker_speed(rate_tokens, rate_secs, tokens, secs):
+    """tok/s while the model writes. When every call was too short to time: all tokens over all the time, marked
+    tps_old because waiting and tools count too. A model that hardly wrote anything gets no speed."""
+    if rate_secs:
+        return {"tps": round(rate_tokens / rate_secs, 1)}
+    if tokens >= 200 and secs:
+        return {"tps": round(tokens / secs, 1), "tps_old": True}
+    return {"tps": None}
 
 
 def run_planner(args, cases, run_id):
@@ -513,7 +525,7 @@ def run_worker_bench(args, cases, run_id):
         entry["secs"] = round(work_secs)
         entry["tokens"] = tok_total
         entry["speed_v"] = 2   # tps is pure writing speed; before this it included waiting and tools
-        entry["tps"] = round(rate_tokens / rate_secs, 1) if rate_secs else None
+        entry.update(worker_speed(rate_tokens, rate_secs, tok_total, work_secs))
         entry["t_first"] = round(sum(waits) / len(waits), 1) if waits else None
         if CLOUD_RUN:
             entry["usd"] = round(o.CLOUD_SPENT.get("usd", 0) - usd0, 4)
