@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **🔒 ▶ Start is locked while another project runs.** The button says which one, e.g. `🔒 MyProject kører`, on the front page and in the project list.
+  Stop that project first, or press **➕ Kø** and the next one starts by itself.
+- **A project can no longer run twice at the same time.** If the file that says "I am running" was lost, the project looked stopped and could be started again
+  beside itself: tasks were done twice, and one run deleted the question the other one was waiting on. Now the run holds a lock that Windows releases when
+  it ends, and a second run is refused, also from a terminal. **⛔ Nødstop** says so if the run could not be stopped, instead of showing it as stopped.
 - **💭 Strata Glimmer 1.5 thinks at the medium level by default.** It used its highest level when no level was chosen, which made its answers long.
   A level chosen under **Worker-tænkning** still wins, and Glimmer in Ollama is unchanged.
 - **📄 The file names in a task's details are links too.** When the box says `ANDROID E2E FAILED - se findings/android_e2e.txt`, a tap opens the report. It works in

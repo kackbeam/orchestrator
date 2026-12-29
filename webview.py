@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 import orch_common
 import milestone_test
+import run_lock
 import strata_server
 if "_LOADED_MTIME" in globals():   # hot reload of the page: take the shared rules and model lists along
     __import__("importlib").reload(orch_common)
@@ -524,7 +525,7 @@ def project_state(orch):
     import finish_check, infopanel
     plan = read_plan(orch)
     run = read_json(orch / "RUN.json") or {}
-    running = run_alive(run)
+    running = project_running(orch.parent)
     finished = None if running else finish_check.finished(orch, plan)
     q = read_json(orch / "QUESTION.json") if running else None
     if q and not pid_alive(q.get("pid")):
@@ -538,6 +539,7 @@ def project_state(orch):
         "project": orch.parent.name,
         "pid": project_id(orch.parent),
         "running": running,
+        "other_running": "" if running else next((d.name for d in others_running(orch.parent)), ""),   # locks ▶ Start
         # Why the run stopped (STOPPED.json, written by the orchestrator); empty while it runs.
         "stop_reason": None if running else stop_reason_of(orch),
         "finished": finished,     # the planner says that the goal is reached: {at, reason, planner}
@@ -2803,7 +2805,8 @@ def lessons_waiting():
 
 
 def project_running(proj):
-    return run_alive(read_json(Path(proj) / ".orch" / "RUN.json"))
+    """By RUN.json, or by the lock the run holds: RUN.json can be lost while the run goes on."""
+    return run_alive(read_json(Path(proj) / ".orch" / "RUN.json")) or bool(run_lock.holds(proj, pid_alive))
 
 
 def others_running(proj, extra=None):
@@ -3214,10 +3217,12 @@ def launch_run(proj):
     _LAUNCHED[project_id(proj)] = time.time()
 
 
-def kill_run(orch, reason, wait=False):
+def kill_run(orch, reason):
     """End the project's run now, with everything it started. The page shows `reason`.
-    With `wait`, False means the process is still there after 5 s."""
+    False: the process is still there after 5 s. RUN.json is then kept, so nobody starts a second run."""
     run = read_json(orch / "RUN.json") or {}
+    if not run_alive(run):
+        run = run_lock.holds(orch.parent, pid_alive) or run
     pid = int(run.get("pid") or 0)
     tmp = orch / "STOPPED.tmp"
     tmp.write_text(json.dumps({"reason": reason, "at": time.strftime("%H:%M:%S")}, ensure_ascii=False), encoding="utf-8")
@@ -3228,11 +3233,12 @@ def kill_run(orch, reason, wait=False):
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         else:
             os.kill(pid, 9)
-        for _ in range(50 if wait else 0):
+        for _ in range(50):
             if not run_alive(run):
                 break
             time.sleep(0.1)
-        if wait and run_alive(run):
+        if run_alive(run):
+            (orch / "STOPPED.json").unlink(missing_ok=True)
             return False
     for f in ("RUN.json", "RUN.lock"):
         try:
@@ -3258,7 +3264,7 @@ def restart_milestone(orch, body):
             if project_running(proj):
                 if (read_json(orch / "RUN.json") or {}).get("pid") == os.getpid():
                     raise mr.RestartError("Kørslen viser selv denne side. Stop den først, og prøv igen")
-                if not kill_run(orch, "Stoppet, fordi milepælen startes forfra", wait=True):
+                if not kill_run(orch, "Stoppet, fordi milepælen startes forfra"):
                     raise mr.RestartError("Kørslen kunne ikke stoppes, så intet er ændret")
             r = mr.restart(proj, bool(body.get("rollback")), i["number"], i["newest"], bool(body.get("replan")))
             (orch / "DELETE_TASKS.json").unlink(missing_ok=True)
@@ -3979,7 +3985,8 @@ def _route_post(self):
         if u.path == "/api/kill":   # emergency stop: ends the run now, the current task is not finished
             if not project_running(orch.parent):
                 return self._send(409, {"error": "Orchestratoren kører ikke"})
-            kill_run(orch, "Nødstop: stoppet med det samme fra websiden (opgaven er ikke færdig)")
+            if not kill_run(orch, "Nødstop: stoppet med det samme fra websiden (opgaven er ikke færdig)"):
+                return self._send(500, {"error": "Kørslen kunne ikke stoppes og kører stadig. Prøv igen"})
             return self._send(200, {"ok": True})
         if u.path == "/api/milestone-restart":
             return self._send(*restart_milestone(orch, body if isinstance(body, dict) else {}))
@@ -6680,8 +6687,9 @@ async function pjLoad(){
     const o = p.outside, lock = !!o && o.status !== "done", off = lock ? ` disabled title="Projektet er ændret uden om orkestratoren. Tryk Review og vis først"` : "";
     if (o) btns.push(`<button class="rv" data-a="review">${o.status === "working" ? "⏳ Review i gang …" : o.status === "done" ? "🔍 Se review" : "🔍 Review og vis"}</button>`);
     if (!p.current) btns.push(`<button data-a="select"${off}>👁 Vis</button>`);
-    const busy = pjData.projects.some(x => x.status !== "stop");
-    if (p.status === "stop" && !p.queued && !p.line) btns.push(`<button class="go" data-a="start"${off}>▶ Start</button>`);
+    const runs = pjData.projects.find(x => x.status !== "stop"), busy = !!runs;
+    if (p.status === "stop" && !p.queued && !p.line) btns.push(busy ? `<button disabled title="Kun ét projekt kan køre ad gangen">🔒 ${esc(runs.name)} kører</button>`
+                                                                    : `<button class="go" data-a="start"${off}>▶ Start</button>`);
     if (idle && (fin.finished || p.all_done || fin.check)) btns.push(`<button class="rv" data-a="finish">${fin.check === "working" ? "⏳ Færdig-tjek i gang …" : fin.check ? "🏁 Se færdig-tjek" : "🏁 Færdig-tjek"}</button>`);
     if (idle && busy && !fin.finished) btns.push(`<button data-a="lineadd"${off || ` title="Starter af sig selv, når det kørende projekt stopper"`}>➕ Kø</button>`);
     if (p.line > 1) btns.push(`<button data-a="lineup" title="Tidligere i køen">⬆</button>`);
@@ -8189,12 +8197,14 @@ function render(s){
   const canStart = !s.running && !!s.pid;
   if (s.running) startClicked = 0;
   const starting = canStart && Date.now() - startClicked < 45000;
-  pb.textContent = starting ? "⏳ Starter …" : canStart ? "▶ Start" : s.pause_pending ? si + " efter opgaven" : sp.mode === "milestone" ? si + " efter milepælen"
+  const locked = canStart && !starting && s.other_running;   // only one project runs at a time
+  pb.title = locked ? `Kun ét projekt kan køre ad gangen. Stop ${s.other_running} først, eller sæt projektet i kø på projektlisten` : "";
+  pb.textContent = starting ? "⏳ Starter …" : locked ? `🔒 ${s.other_running} kører` : canStart ? "▶ Start" : s.pause_pending ? si + " efter opgaven" : sp.mode === "milestone" ? si + " efter milepælen"
     : sp.mode === "time" ? si + " kl. " + (sp.at || "?") : PH ? "⏹ Stop" : "⏸ Pause";
   pb.classList.toggle("set", !canStart && !!(s.pause_pending || sp.mode));
-  pb.classList.toggle("go", canStart);
+  pb.classList.toggle("go", canStart && !locked);
   pb.dataset.start = canStart ? "1" : "";
-  pb.disabled = starting || (!s.running && !canStart && !s.pause_pending && !sp.mode);
+  pb.disabled = starting || !!locked || (!s.running && !canStart && !s.pause_pending && !sp.mode);
   const wt = (s.tips || []).filter(t => !t.seen && !t.task_done).length;   // a finished task never gets its tip
   $("#tipb").innerHTML = "📝 Tip" + (wt ? `<span class="bd">${wt}</span>` : "");
   const ww = (s.wishes || []).filter(x => x.status === "waiting").length;

@@ -11,6 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import orchestrator  # noqa: E402
+import run_lock  # noqa: E402
 import webview  # noqa: E402
 
 
@@ -27,6 +28,9 @@ class OneProjectTest(unittest.TestCase):
             self.addCleanup(p.stop)
         webview.PROJECTS_FILE.write_text(json.dumps(
             {"projects": [{"path": str(x)} for x in (self.a, self.b, self.c)]}), encoding="utf-8")
+        p = mock.patch.object(run_lock, "FILE", self.root / "run.lock")   # not the lock of a real run on this PC
+        p.start()
+        self.addCleanup(p.stop)
         p = mock.patch.object(webview, "launch_run")
         self.launch = p.start()
         self.addCleanup(p.stop)

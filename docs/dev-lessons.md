@@ -90,3 +90,4 @@ Why the code is as it is. Read this before changing the worker, the cloud calls,
   `doc_gate`; only Færdig-tjek read it. Seen on 2026-12-26: a task rewrote a function, and an earlier task's test looked for the old source line. The task's own test
   passed, the milestone was closed with a red test, and the next planner only got the review's findings. `last_review` now starts with `red_tests`. It covers the
   last finished milestone only: later milestones run their own tests, not the old ones.
+- Two runs of the same project worked side by side on 2026-12-29: double commits, and the run that ended deleted the other one's `QUESTION.json`, so the page showed "running" and nothing to answer. The page only knew a run by `RUN.json`, and `kill_run()` deleted that file without checking that the process had died. What let the second start through that day was not proven. `run_lock.py` closes every such path, since the lock follows the process and not a file.

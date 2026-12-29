@@ -16,7 +16,7 @@ Usage:
 import base64, argparse, datetime, fnmatch, functools, json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, types, urllib.error, urllib.request, uuid
 from pathlib import Path
 import urllib.parse
-import attempt_notes, craft_proxy, crew, image_looks, report_review, scout, strata_server
+import attempt_notes, craft_proxy, crew, image_looks, report_review, run_lock, scout, strata_server
 from orch_common import cloud_config, patch_files, vision_choice, VISION_SMALL, VISION_CLOUD, model_provider, CLOUD_PRESETS, FREE_PROVIDERS, FREE_WORDS, provider_headers, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, think_levels, ollama_think_levels, openai_think, pick_think, migrate_settings, THINK_NAMES, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
 
 # ---------------------------------------------------------------- settings from the web page
@@ -238,7 +238,8 @@ PLANNER_LIVE_DIR = None   # set in main for `run` (st.logs); None = no streaming
 # code compiles, it saves state and exits with RELOAD_EXIT, and the supervisor starts it
 # again on the new code. All state is in plan.json, so nothing is lost.
 RELOAD_EXIT = 75
-CODE_FILES = [Path(__file__).resolve(), Path(__file__).resolve().parent / "liveproxy.py", Path(strata_server.__file__).resolve(),
+BUSY_EXIT = 76        # another run has the lock (run_lock.py), so this one did nothing
+CODE_FILES = [Path(__file__).resolve(), Path(run_lock.__file__).resolve(), Path(__file__).resolve().parent / "liveproxy.py", Path(strata_server.__file__).resolve(),
               Path(__file__).resolve().parent / "worker_score.py", Path(__file__).resolve().parent / "worker_lessons.py", Path(__file__).resolve().parent / "orch_common.py",
               Path(scout.__file__).resolve(), Path(crew.__file__).resolve(), Path(image_looks.__file__).resolve(), Path(report_review.__file__).resolve(), Path(report_review.check_report.__file__).resolve()]
 CODE_SIG = None      # set at start of the child
@@ -2323,6 +2324,10 @@ def supervise(st):
         say(f"{other} kører, og kun ét projekt kan køre ad gangen. Sæt {other} på pause først, eller sæt "
             f"{st.proj.name} i kø på websiden (➕ Kø). Stopper.")
         sys.exit(1)
+    lock = run_lock.holder(_webview().pid_alive)
+    if lock:
+        say(f"{Path(lock['path']).name} kører allerede (pid {lock['pid']}), og kun ét projekt kan køre ad gangen. Stopper.")
+        sys.exit(1)
     hosting = start_web(st)
     reloaded = False
     while True:
@@ -2336,6 +2341,8 @@ def supervise(st):
                 break
             except KeyboardInterrupt:
                 continue   # the child got Ctrl+C too; let it finish and save
+        if rc == BUSY_EXIT:   # the other run goes on: its files and the queue are not ours to touch
+            sys.exit(1)
         if rc != RELOAD_EXIT:
             clear_run_file(st, p.pid)
             after_run(st, hosting)
@@ -7521,6 +7528,9 @@ def main():
         a.no_cloud, a.cloud_only = SETTINGS["cloud"] == "off", SETTINGS["cloud"] == "only"
     if a.worker == "claude":   # every task runs on Claude, also with "Kun sky" left in the settings
         a.cloud_only = CLOUD_ONLY = False
+    if not run_lock.acquire(st.proj):   # before anything is written: the other run may be in this very folder
+        say("En anden kørsel er i gang, og kun ét projekt kan køre ad gangen. Stopper.")
+        sys.exit(BUSY_EXIT)
     exclude_pause_file(st)   # before start_log_copy writes RUN.json, so git never sees it
     start_log_copy(st, a)
     if SETTINGS:

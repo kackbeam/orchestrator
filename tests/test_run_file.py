@@ -53,14 +53,19 @@ class RunAliveTest(unittest.TestCase):
 class KillTest(unittest.TestCase):
     """The real /api/kill branch of the web page's POST router."""
 
-    def post_kill(self, orch):
+    def post_kill(self, orch, dies=True):
         sent = {}
         h = SimpleNamespace(path="/api/kill", headers={"X-Orch": "1", "Content-Length": "2"},
                             rfile=io.BytesIO(b"{}"), _authed=lambda q: True,
                             _send=lambda code, body: sent.update(code=code, body=body))
         with mock.patch.object(webview, "pick_orch", return_value=orch), \
                 mock.patch.object(webview.subprocess, "run") as run, \
-                mock.patch.object(webview.os, "kill") as kill:
+                mock.patch.object(webview.os, "kill") as kill, mock.patch.object(webview.time, "sleep"):
+            if dies:   # the kill is mocked and this process lives on, so say that it worked
+                real = webview.run_alive
+                p = mock.patch.object(webview, "run_alive", lambda r: not (run.called or kill.called) and real(r))
+                p.start()
+                self.addCleanup(p.stop)
             webview._route_post(h)
         return sent, run, kill
 
@@ -81,12 +86,24 @@ class KillTest(unittest.TestCase):
             orch.mkdir()
             (orch / "RUN.json").write_text(json.dumps({"pid": os.getpid(), "started": time.time()}),
                                            encoding="utf-8")
-            sent, run, kill = self.post_kill(orch)   # mocked: this test process survives
+            sent, run, kill = self.post_kill(orch)
             self.assertEqual(sent["code"], 200)
             self.assertTrue(run.called or kill.called)
             if run.called:
                 self.assertIn(str(os.getpid()), run.call_args[0][0])
             self.assertFalse((orch / "RUN.json").exists())
+
+    def test_a_run_that_survives_nodstop_still_counts_as_running(self):
+        """RUN.json was deleted anyway, so the project looked stopped and a second run was started beside it."""
+        with tempfile.TemporaryDirectory() as d:
+            orch = Path(d) / ".orch"
+            orch.mkdir()
+            (orch / "RUN.json").write_text(json.dumps({"pid": os.getpid(), "started": time.time()}), encoding="utf-8")
+            sent, _, _ = self.post_kill(orch, dies=False)
+            self.assertEqual(sent["code"], 500)
+            self.assertTrue((orch / "RUN.json").exists())
+            self.assertFalse((orch / "STOPPED.json").exists())
+            self.assertTrue(webview.project_running(d))
 
 
 class ClearRunFileTest(unittest.TestCase):
