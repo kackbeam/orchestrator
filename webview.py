@@ -1935,8 +1935,15 @@ def bench_detail(eid):
     return None
 
 
+def bench_ids(typ, cases):
+    import bench_cases
+    return [c["id"] for c in bench_cases.pick(typ, cases)]
+
+
 def bench_cases_of(typ, cases):
-    """Which tasks a test runs (bench_cases.pick). Only the worker has two sets."""
+    """Which tasks a test runs (bench_cases.pick): a set, or one task by its id. Only the worker has two sets."""
+    if cases and bench_ids(typ, cases) == [cases]:
+        return cases
     return cases if cases == "full" or typ == "worker" and cases in ("easy", "both") else "full" if cases in ("easy", "both") else "quick"
 
 
@@ -2073,10 +2080,12 @@ def queue_add(body):
             item = {"type": typ, "kind": str(it.get("kind") or "")[:20],
                     "model": str(it.get("model") or "")[:120], "cases": cases}
             same = [x for x in q["items"] if {**x, "cases": cases} == item]
-            if any(x["cases"] in (cases, "both") for x in same):
+            new = set(bench_ids(typ, cases))
+            if any(new <= set(bench_ids(typ, x["cases"])) for x in same):
                 continue                 # the same tasks are not queued twice
-            if cases == "both" and same:   # it covers what the model already waits for, and keeps its place
-                same[0]["cases"] = "both"
+            same = [x for x in same if set(bench_ids(typ, x["cases"])) < new]
+            if same:                     # it covers what the model already waits for, and keeps its place
+                same[0]["cases"] = cases
                 q["items"] = [x for x in q["items"] if not any(x is y for y in same[1:])]
             else:
                 q["items"].append(item)
@@ -5685,6 +5694,9 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .bent .nm{min-width:0} .bent .nm b{font-size:14px;overflow-wrap:anywhere} .bent .nm .ch{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 .bpv{font-size:11.5px;font-weight:600;padding:1px 7px;border-radius:99px;background:#2c2540;color:#c9b6ff;white-space:nowrap}
 .bent .ch span{font-size:11.5px;padding:1px 7px;border-radius:99px;background:#262a31;color:#c9d1db}
+.bent .ch .b1{font:inherit;font-size:11.5px;line-height:inherit;margin:0;padding:1px 7px;border:0;border-radius:99px;background:#262a31;color:#c9d1db;cursor:pointer}
+.bent .ch .b1:hover,.bent .ch .b1:focus-visible{box-shadow:0 0 0 1px currentColor} .bent .ch .b1.arm{background:#26364a;color:var(--blue);box-shadow:0 0 0 1px currentColor}
+@media (max-width:700px){.bent .nm .ch{gap:6px} .bent .ch .b1{font-size:12.5px;padding:5px 10px}}   /* room for a finger */
 .bent .ch .bnow{background:#26364a;color:var(--blue)} .bent summary .bre.busy{color:var(--blue);border-color:#3b5f8a}
 .bent .ch .g{background:#1f3a29;color:var(--green)} .bent .ch .y{background:#3d3418;color:var(--amber)} .bent .ch .r{background:#3a2222;color:#ff9b9b}
 .bent .sc{font:700 20px system-ui,sans-serif;text-align:right;min-width:2.6em} .bent .sc small{display:block;font-size:10.5px;font-weight:400;color:var(--dim)}
@@ -9818,7 +9830,7 @@ function renderStats(){
 // ---------------------------------------------------------------- model test (bench.py)
 function benchFree(){ if (!benchHold) return; benchHold = false; if (benchHeld) { benchHeld = false; setTimeout(renderBench, 50); } }
 ["pointerup", "pointercancel", "touchend", "touchcancel"].forEach(t => window.addEventListener(t, benchFree, {passive: true}));
-let benchDelArm = {}, benchLog = {top: 0, bottom: true}, benchLastH = "", benchHold = false, benchHeld = false;
+let benchDelArm = {}, benchOneArm = "", benchLog = {top: 0, bottom: true}, benchLastH = "", benchHold = false, benchHeld = false;
 let bqSel = new Set();
 let bvisMore = {};
 let benchData = null, benchType = localStorage.orchBenchType || "planner", benchOpen = {}, benchPlans = {}, benchArm = 0;
@@ -9827,6 +9839,12 @@ let bsuite = localStorage.orchBenchSuite || "v2";
 const BCASES = {planner: ["P1", "P2", "P3"], get worker(){ return bsuite === "v1" ? ["W1", "W2", "W3"] : ["W4", "W5", "W6"]; }};
 const suiteOf = e => e.suite || "v1";
 const BKINDS = {quick: "hurtig", full: "fuld", easy: "fuld, lette opgaver", both: "fuld, begge sæt"};   // a test's cases -> its name
+const benchKind = c => BKINDS[c] || (/^[WP]\d+$/.test(c || "") ? "kun " + c : "hurtig");
+function benchIds(type, cases){   // the tasks a test runs, in order (bench_cases.pick)
+  if (/^[WP]\d+$/.test(cases || "")) return [cases];
+  if (type === "planner") return cases === "full" ? ["P1", "P2", "P3"] : ["P1"];
+  return {full: ["W4", "W5", "W6"], easy: ["W1", "W2", "W3"], both: ["W1", "W2", "W3", "W4", "W5", "W6"]}[cases] || ["W4"];
+}
 let bqCases = "quick";   // chosen for the queue; kept here, for the page is redrawn all the time while a test runs
 let speedData = null, speedSel = null, speedOpen = false;
 async function loadSpeed(){
@@ -10057,7 +10075,7 @@ function benchQueueHtml(opts, run){
   const q = (benchData && benchData.queue) || {items: [], cap: 300};
   const items = q.items || [], mins = Math.round((q.cap || 300) / 60);
   const name = it => { const o = opts.find(x => x[0] === it.kind + ":" + (it.model || "")); return o ? o[1] : (it.kind + " " + it.model); };
-  const list = items.length ? items.map(it => `<li>${esc(name(it))} <small>(${BKINDS[it.cases] || "hurtig"})</small></li>`).join("") : "<li><small>ingen i køen</small></li>";
+  const list = items.length ? items.map(it => `<li>${esc(name(it))} <small>(${benchKind(it.cases)})</small></li>`).join("") : "<li><small>ingen i køen</small></li>";
   const state = items.length ? (run ? "kører nu · " + items.length + " venter" : items.length + " venter") : "tom";
   return `<details class="bq"><summary>☑ Sæt flere i kø (${esc(state)})</summary>` +
     `<div class="bhint">Sæt flueben ved modellerne og tryk på knappen. De testes efter hinanden. En model, der går over grænsen, stoppes, og næste starter.</div>` +
@@ -10165,21 +10183,29 @@ function renderBench(){
   const ag = benchAgg(benchType);
   const isLoc = m => m.kind === "local", BTOP = 6;
   const q0 = (benchData && benchData.queue && benchData.queue.items) || [], waiting = run && /^venter på at /.test(st.phase || "");
-  const reState = m => {   // what "Test igen" has already led to for this model
-    const a = m.all[0], same = x => x.type === benchType && x.kind === a.kind;
-    if (run && same(st) && ((st.model || "") === (a.model || "") || a.kind === "deepseek" || a.kind === "cloud"))
-      return waiting ? "⏳ venter på grafikkortet" : "🧪 testes nu";
-    const i = q0.findIndex(x => same(x) && (x.model || "") === (a.model || ""));
-    return i < 0 ? "" : `⏳ nr. ${i + 1} i køen`;
+  const reState = (m, need) => {   // what is already ordered for this model; with `need`: a test with all these tasks. One task counts only until it is done
+    const a = m.all[0], same = x => x.type === benchType && x.kind === a.kind, has = ids => !need || need.every(c => ids.includes(c));
+    const only = c => /^[WP]\d+$/.test(c || "") ? ` (kun ${c})` : "";
+    if (run && same(st) && ((st.model || "") === (a.model || "") || a.kind === "deepseek" || a.kind === "cloud") &&
+        has(benchIds(benchType, st.cases).slice(need && need.length === 1 ? Math.max(0, (st.i || 1) - 1) : 0)))
+      return (waiting ? "⏳ venter på grafikkortet" : "🧪 testes nu") + only(st.cases);
+    const i = q0.findIndex(x => same(x) && (x.model || "") === (a.model || "") && has(benchIds(benchType, x.cases)));
+    return i < 0 ? "" : `⏳ nr. ${i + 1} i køen${only(q0[i].cases)}`;
+  };
+  const chip = (m, c) => {   // one task's points: two taps run that task again
+    const x = m.last[c], s = reState(m, [c]), a = m.all[0], k = benchType + "|" + m.id + "|" + c, arm = !s && benchOneArm === k;
+    return `<button type="button" class="b1 ${arm ? "arm" : x ? scCls(x.score || 0) : ""}" data-b1="${esc(k)}" data-s="${esc(s)}" ` +
+      `data-it="${encodeURIComponent(JSON.stringify({kind: a.kind || "", model: a.model || "", cases: c}))}" title="${esc(s || `Tryk for at køre kun ${c} igen`)}">` +
+      (arm ? `↻ Kør ${c} igen?` : `${s ? s.slice(0, 2).trim() + " " : ""}${c} ${x ? x.score || 0 : m.stop[c] ? "⏹" : "–"}`) + `</button>`;
   };
   const card = (m, ix) => {
-      const rs = reState(m);
-      const ch = BCASES[benchType].map(c => m.last[c] ? `<span class="${scCls(m.last[c].score || 0)}">${c} ${m.last[c].score || 0}</span>` : `<span>${c} ${m.stop[c] ? "⏹" : "–"}</span>`);
+      const now = reState(m), rs = reState(m, BCASES[benchType]);   // rs: the whole set is ordered already
+      const ch = BCASES[benchType].map(c => chip(m, c));
       if (m.secs) ch.push(`<span>⏱ ${m.secs >= 90 ? dur(m.secs) : Math.round(m.secs) + " s"} pr. opgave</span>`);
       if (m.wait != null) ch.push(`<span title="Gennemsnitlig ventetid på modellens første svar">⏳ ${m.wait.toFixed(1).replace(".", ",")} s</span>`);
       if (m.tps) ch.push(`<span title="${m.tpsOld ? "Gammel måling, hvor ventetid er regnet med" : "Tokens pr. sekund"}">⚡ ${Math.round(m.tps)} tok/s${m.tpsOld ? "*" : ""}</span>`);
       if (m.usd) ch.push(`<span>💰 $${m.usd.toFixed(3)}</span>`);
-      if (rs) ch.unshift(`<span class="bnow">${rs}</span>`);
+      if (now) ch.unshift(`<span class="bnow">${now}</span>`);
       const key = benchType + ":" + m.id, top = m === ag[0];
       return `<details class="bent${top ? " r1" : ""}" data-bk="${esc(key)}"${benchOpen[key] ? " open" : ""}><summary><span class="rk">${top ? "🏆" : ix + 1}</span>` +
         `<span class="nm"><b>${esc(m.name)}</b>${m.prov ? ` <small class="bpv" title="Udbyderen, som modellen blev testet hos">${esc(m.prov)}</small>` : ""}<span class="ch">${ch.join("")}</span></span>` +
@@ -10234,6 +10260,21 @@ function renderBench(){
     catch (err) { toast("Fejl: " + err.message); }
     b.classList.remove("spin");
     setTimeout(loadBench, 600);
+  });
+  e.querySelectorAll("[data-b1]").forEach(b => b.onclick = async ev => {   // only one task again (through the queue)
+    ev.preventDefault(); ev.stopPropagation();   // the row must not fold out
+    if (b.dataset.s) return toast(`Testen er allerede bestilt: ${b.dataset.s}`);
+    const k = b.dataset.b1, it = JSON.parse(decodeURIComponent(b.dataset.it));
+    if (benchOneArm !== k) {   // the first tap asks: a test can hold the graphics card for half an hour
+      benchOneArm = k; renderBench();
+      setTimeout(() => { if (benchOneArm === k) { benchOneArm = ""; renderBench(); } }, 4000);
+      return;
+    }
+    benchOneArm = ""; b.disabled = true;
+    try { await post("/api/bench-queue-add", {type: benchType, cases: it.cases, cap: Number(($("#bqcap") || {}).value || 15) * 60, items: [{kind: it.kind, model: it.model}]});
+      toast(`↻ ${it.cases} er sat i køen`); }
+    catch (err) { toast("Fejl: " + err.message); }
+    await loadBench(); renderBench();
   });
   e.querySelectorAll(".bqc").forEach(c => { c.checked = bqSel.has(c.value); c.onchange = () => { c.checked ? bqSel.add(c.value) : bqSel.delete(c.value); }; });
   e.querySelectorAll("details.bq").forEach(d => { d.open = !!benchOpen.bq; d.ontoggle = () => { benchOpen.bq = d.open; }; });

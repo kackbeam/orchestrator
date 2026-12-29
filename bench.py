@@ -3,7 +3,7 @@
   python bench.py planner --kind local --model qwen4-35b-64k:latest [--cases quick|full]
   python bench.py planner --kind deepseek [--model deepseek-v4-flash]
   python bench.py planner --kind claude
-  python bench.py worker  --kind local --model qwen4-35b-64k:latest [--cases quick|full|easy|both]
+  python bench.py worker  --kind local --model qwen4-35b-64k:latest [--cases quick|full|easy|both|W2]
   python bench.py worker  --kind cloud
   python bench.py worker  --kind nvidia --model nvidia/nemotron-3.5-super-vl-120b-a12b
 
@@ -538,7 +538,7 @@ def main():
     ap.add_argument("type", choices=["planner", "worker"])
     ap.add_argument("--kind", required=True, choices=["local", "deepseek", "claude", "cloud", *FREE_PROVIDERS])
     ap.add_argument("--model", default="")
-    ap.add_argument("--cases", default="quick", choices=["quick", "full", "easy", "both"])
+    ap.add_argument("--cases", default="quick", help="quick, full, easy, both, or one task's id, e.g. W2")
     args = ap.parse_args()
     if args.type == "worker" and args.kind not in ("local", "cloud", *FREE_PROVIDERS):
         raise SystemExit("worker-test: --kind local, cloud, nvidia, gemini eller opencode")
@@ -621,6 +621,8 @@ def main():
         if args.model not in names:
             raise SystemExit(f"Ollama kender ikke modellen {args.model}")
     cases = bc.pick(args.type, args.cases)
+    if args.cases not in ("quick", "full", "easy", "both") and [c["id"] for c in cases] != [args.cases]:
+        raise SystemExit(f"Ukendt testopgave: {args.cases}")
     label = {"local": args.model, "deepseek": args.model or "DeepSeek", "claude": "Claude" + (f" {args.model}" if args.model else ""),
              "cloud": "DeepSeek (sky)", **dict.fromkeys(FREE_PROVIDERS, args.model)}[args.kind]
     write_status(running=True, pending=None, type=args.type, kind=args.kind, model=label, cases=args.cases, run=run_id,

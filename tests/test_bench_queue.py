@@ -1,4 +1,6 @@
 import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -81,6 +83,25 @@ class BothSetsTest(unittest.TestCase):
     def test_nothing_is_tested_twice(self):
         self.assertEqual(self.queue(("a", "both"), ("a", "full"), ("a", "easy"), ("a", "both")), [("a", "both")])
         self.assertEqual(self.queue(("a", "full"), ("a", "easy"), ("a", "full")), [("a", "full"), ("a", "easy")])
+
+    def test_one_task_by_its_id(self):
+        self.assertEqual([self.ids("worker", c) for c in ("W2", "W5")] + [self.ids("planner", "P3")], [["W2"], ["W5"], ["P3"]])
+        self.assertEqual([webview.bench_cases_of("worker", c) for c in ("W2", "P1", "W9", "--x")], ["W2", "quick", "quick", "quick"])
+        self.assertEqual([webview.bench_cases_of("planner", c) for c in ("P2", "W2")], ["P2", "quick"])
+
+    def test_one_task_in_the_queue(self):
+        self.assertEqual(self.queue(("a", "W2"), ("b", "W2"), ("a", "W2"), ("a", "W3")), [("a", "W2"), ("b", "W2"), ("a", "W3")])
+        self.assertEqual(self.queue(("a", "easy"), ("a", "W2"), ("a", "W5")), [("a", "easy"), ("a", "W5")])
+        self.assertEqual(self.queue(("a", "W2"), ("b", "W4"), ("a", "W3"), ("a", "easy")), [("a", "easy"), ("b", "W4")])
+
+    @unittest.skipUnless(shutil.which("node"), "node mangler")
+    def test_the_page_knows_the_same_tasks(self):
+        src = Path(webview.__file__).read_text(encoding="utf-8")
+        part = src[src.index("function benchIds("):]
+        asked = [(t, c) for t, cs in (("worker", ("quick", "full", "easy", "both", "W1", "W6")), ("planner", ("quick", "full", "P2"))) for c in cs]
+        js = part[:part.index("\n}\n") + 3] + f"console.log(JSON.stringify({json.dumps(asked)}.map(([t, c]) => benchIds(t, c))));"
+        r = subprocess.run(["node", "-"], input=js, capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(json.loads(r.stdout or "null"), [self.ids(t, c) for t, c in asked], r.stderr)
 
     def test_an_easy_task_is_run_and_gets_its_own_points(self):
         """The whole way through bench.py with a worker that writes the right answer: no model is asked."""

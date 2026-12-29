@@ -445,6 +445,8 @@ modeller får præcis de samme opgaver, så pointene kan sammenlignes.
 5. Se **🏆 Resultattavlen**. Tryk på en model for at se point pr. opgave, dommerens begrundelse
    og selve planen eller workerens resultat. **🗑** ved et resultat sletter det (tryk to gange).
    Har modellen et ældre resultat på samme opgave, tæller det så i stedet.
+6. **Kør kun én opgave igen:** Tryk på opgavens point på resultattavlen, fx `W2 100`, og tryk igen for at bekræfte. Så kommer kun den opgave
+   i køen, og det nye resultat tæller i stedet for det gamle. ↻ ved modellen kører hele det viste testsæt igen.
 
 **Planlægger-testen:** Modellen planlægger første milepæl for et opdigtet projekt
 (kassebog fra bank-CSV, hundevægt-webapp og en akvarie-sensor med ESP32) med præcis samme
@@ -481,7 +483,7 @@ Derfor kører de lette først, når du vælger begge sæt.
 - **Kun én test ad gangen.** Resultattavlen bruger det nyeste resultat for hver opgave.
 - **Kommandolinjen:** `python bench.py planner --kind local --model qwen4-35b-64k --cases full`
   (eller `--kind deepseek` / `claude`) og `python bench.py worker --kind cloud` (eller
-  `--kind local --model ...`).
+  `--kind local --model ...`). `--cases W2` kører kun den ene opgave.
 - Resultater ligger i `bench\results.jsonl`, logs og testprojekter i `bench\runs\`. Mappen
   kommer ikke med på GitHub.
 

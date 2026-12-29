@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **↻ Run one model test again.** Tap a task's points on the results board, e.g. `W2 100`, and tap again to confirm: only that task goes in the queue.
+  The new result replaces the old one in the average. It works for planners (P1-P3) and workers (W1-W6), also for a task that was stopped or never run.
 - **🚫 Right-click a reviewer in the top bar to turn it off.** The button gets a red disc with a black bar, and another right-click turns it on again with the
   same model. A left click still chooses the model. During a run it takes effect from the next task. With the cheat guard's judge off, the run asks you instead.
 - **🔒 ▶ Start is locked while another project runs.** The button says which one, e.g. `🔒 MyProject kører`, on the front page and in the project list.
