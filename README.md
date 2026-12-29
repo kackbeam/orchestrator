@@ -496,10 +496,12 @@ several in the queue) you can queue several models and choose the test: quick, f
 and a model that goes over the time limit (1–30 min per task) is stopped so the next one
 starts; waiting for the graphics card does not count in the time limit. It is saved as
 stopped and does not count in the average. The same model and the same tasks are not queued
-twice; a both-sets run takes over the place of the same model's other queued set. Tap ↻ on a
+twice; a test that covers the tasks the same model already waits for takes over its place. Tap ↻ on a
 model to queue a full test of the set shown again; its card shows if the test is running,
-waiting for the graphics card or which place it has in the queue.
-The same runs from the command line with `bench.py` (see Commands).
+waiting for the graphics card or which place it has in the queue. Tap a task's points twice
+(e.g. W2 100) to queue only that task again.
+The same runs from the command line with `bench.py` (see Commands), also with one task's id,
+e.g. `--cases W2`.
 
 **Access** requires a secret key. The first time, you open the link with `?k=…`; after that
 the browser remembers it. Never open the port in your router; use Tailscale (see below).

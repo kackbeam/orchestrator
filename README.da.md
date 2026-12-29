@@ -487,11 +487,12 @@ kø** kan du sætte flere modeller i kø og vælge testen: hurtig, fuld (W4–W6
 (W1–W3) eller begge sæt (W1–W6). De testes efter hinanden, og en model, der går over
 tidsgrænsen (1–30 min pr. opgave), stoppes, så den næste starter; ventetid på grafikkortet
 tæller ikke med i tidsgrænsen. Den gemmes som stoppet og tæller ikke med i gennemsnittet.
-Den samme model og de samme opgaver sættes ikke i køen to gange; en kørsel med begge sæt
-overtager pladsen for den samme models andet sæt i køen. Tryk ↻ på en model for at sætte en
-fuld test af det viste sæt i køen igen; kortet viser, om testen kører, venter på
-grafikkortet, eller hvilket nummer den har i køen. Det samme kan køres fra kommandolinjen
-med `bench.py` (se Kommandoer).
+Den samme model og de samme opgaver sættes ikke i køen to gange; en test, der dækker de
+opgaver, den samme model allerede venter på, overtager dens plads. Tryk ↻ på en model for at
+sætte en fuld test af det viste sæt i køen igen; kortet viser, om testen kører, venter på
+grafikkortet, eller hvilket nummer den har i køen. Tryk to gange på en opgaves point (fx
+W2 100) for at sætte kun den opgave i køen igen. Det samme kan køres fra kommandolinjen
+med `bench.py` (se Kommandoer), også med én opgaves id, fx `--cases W2`.
 
 **Adgang** kræver en hemmelig nøgle. Første gang åbner du linket med `?k=…`, og derefter
 husker browseren den. Åbn aldrig porten i routeren; brug Tailscale (se nedenfor).
