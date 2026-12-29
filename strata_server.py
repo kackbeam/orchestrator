@@ -240,6 +240,7 @@ def ask(messages, schema=None, max_tokens=None, timeout=900):
     if max_tokens:
         body["max_tokens"] = max_tokens
     d = _post(URL + "/v1/chat/completions", body, timeout)
-    u = d.get("usage") or {}
+    u, t = d.get("usage") or {}, d.get("timings") or {}   # Strata måler i millisekunder, Ollama i nanosekunder
     return {"message": {"role": "assistant", "content": d["choices"][0]["message"].get("content") or ""},
-            "prompt_eval_count": u.get("prompt_tokens"), "eval_count": u.get("completion_tokens"), "done": True}
+            "prompt_eval_count": u.get("prompt_tokens"), "eval_count": u.get("completion_tokens"),
+            "eval_duration": int((t.get("predicted_ms") or 0) * 1e6), "done": True}

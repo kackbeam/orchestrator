@@ -49,6 +49,7 @@ class Fake:
         self.service, self.loaded, self.in_flight, self.last, self.ollama, self.calls = "strata", True, 0, 0, [], []
         self.live, self.answer = {}, threading.Event()   # what /metrics says; the answer waits for the event when it is cleared
         self.answer.set()
+        self.timings = {"timings": {"predicted_ms": 60.0}}
         me = self
 
         class H(BaseHTTPRequestHandler):
@@ -84,7 +85,7 @@ class Fake:
                 elif self.path == "/v1/chat/completions":
                     me.answer.wait(10)
                     return self.out({"choices": [{"message": {"content": '{"ok": true}'}}],
-                                     "usage": {"prompt_tokens": 7, "completion_tokens": 3}})
+                                     "usage": {"prompt_tokens": 7, "completion_tokens": 3}, **me.timings})
                 self.out({})
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
         self.srv.daemon_threads = True
@@ -404,6 +405,13 @@ class Planner(Base):
             meanwhile, after = self.live_file(other=True, **{"phase": "thinking", "generated": 6639, **other})
             self.assertNotIn("6.639", meanwhile + after)
             self.assertIn('{"ok": true}', after)
+
+    def test_the_model_test_gets_the_speed(self):
+        import bench
+        with mock.patch.object(o, "planner_live_on", return_value=False), mock.patch.object(bench, "o", o):
+            self.assertEqual(bench.call_planner("local", M, "s", "u")[1]["tps"], 50.0)   # 3 tokens in 60 ms
+            self.f.timings = {}   # a Strata that does not say: no speed, and not a wrong one
+            self.assertIsNone(bench.call_planner("local", M, "s", "u")[1]["tps"])
 
     def test_a_planner_that_cannot_start_says_why(self):
         self.f.loaded = False
