@@ -244,6 +244,35 @@ class Project(Base):
         self.assertIn("fortsæt derfra", seen[1][2])
         self.assertEqual((self.task["status"], self.task["attempts"]), ("done", 1))
 
+    def test_a_worker_stopped_in_a_ring_is_not_approved_on_the_test_alone(self):
+        notes = []
+
+        def worker(st, task, note=""):
+            notes.append(note)
+            self.write("findings/story.md")
+            if len(notes) == 1:
+                task["_circled"] = True
+            return "ok"
+        self.execute(worker, test=(True, ""))
+        self.assertEqual(len(notes), 2)
+        self.assertIn(f"findes ikke endnu: {REPORT}.", notes[1])     # story.md is there
+        self.assertIn("FÆRDIG NÅR", notes[1])
+        self.assertEqual((self.task["status"], self.task["attempts"]), ("done", 2))
+        self.assertEqual([r.get("back") for r in self.task["runs"]], ["circled", None])
+
+    def test_a_worker_that_keeps_going_round_ends_at_the_planner(self):
+        seen = []
+
+        def worker(st, task, note=""):
+            seen.append(note)
+            self.write("a.txt")
+            task["_circled"] = True
+            return "ok"
+        self.set(MAX_ATTEMPTS=3)
+        self.execute(worker, test=(True, ""), review={"action": "skip", "reason": "r"})
+        self.assertEqual((len(seen), self.task["status"]), (3, "skipped"))
+        self.assertNotIn("M1.T1", self.git("log", "--format=%s"))   # nothing was committed as if it were done
+
     def test_the_next_task_starts_locally_while_the_cloud_is_slow(self):
         self.strata(installed=[STRATA])
         self.set(CLOUD_SLOW_UNTIL=time.time() + 600)

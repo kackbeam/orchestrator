@@ -11062,7 +11062,7 @@ function tdSteps(d, run){   // what has passed and what has not, a line for each
 }
 const tdPt = (l, bad) => l.map(x => `<div class="tpt ${bad ? "bad" : "ok"}"><i>${bad ? "✕" : "✓"}</i><span>${fileText(x)}</span></div>`).join("");
 function tdTries(d, run){   // a line for each attempt: how it ended, and why it was not the last one
-  const B = {review: "testen bestod, men reviewet sendte arbejdet tilbage", guard: "testen bestod, men vagten sendte arbejdet tilbage", empty: "testen bestod, men ingen filer var ændret"};
+  const B = {review: "testen bestod, men reviewet sendte arbejdet tilbage", guard: "testen bestod, men vagten sendte arbejdet tilbage", empty: "testen bestod, men ingen filer var ændret", circled: "testen bestod, men workeren gik i ring og blev stoppet, før den var færdig"};
   return d.tries.map(x => {
     const now = x.state === "now", [cls, txt] = x.state === "ok" ? ["ok", "testen bestod"] : x.state === "bad" ? ["bad", "testen fejlede"] : x.state === "back" ? ["warn", B[x.back] || "testen bestod, men arbejdet blev sendt tilbage"]
       : now && run ? ["now", "i gang"] : ["", "afbrudt, tæller ikke med"];

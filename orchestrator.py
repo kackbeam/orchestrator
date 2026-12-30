@@ -1129,7 +1129,8 @@ def task_base(st, task):
     if task.get("attempts", 0) == 0 or not ok:
         task["base"], task["started_at"] = head, time.time()
         for k in ("long_notified", "had_fail", "test_review_retry", "review_notes", "_fail_reviews",
-                  "_infra", "attempts_before", "_test_review", "worker_commits", "_outside", "guard", "_guard_told", "_loop_note", "_cause"):
+                  "_infra", "attempts_before", "_test_review", "worker_commits", "_outside", "guard", "_guard_told", "_loop_note", "_cause",
+                  "_circled", "circled_backs"):
             task.pop(k, None)
     return task["base"]
 
@@ -4703,7 +4704,9 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
         task["_quota"] = final["quota"]
     if final.get("error"):
         result += f"\n(worker-fejl: {final['error']})"
+    task.pop("_circled", None)
     if final.get("loop_abort"):
+        task["_circled"] = True   # it never got to say that it was done: see execute_task
         call, rep = final["loop_abort"]
         did = (f"skiftede {ring_text(final['loop_ring'])} {rep} gange i træk" if final.get("loop_pair")
                else f"kaldte det samme værktøj med de samme argumenter {rep} gange i træk")
@@ -6796,6 +6799,20 @@ def keep_notes(st, task):
     return keep
 
 
+CIRCLED_MAX = 2   # attempts in a task that may be sent back because the guard stopped the worker although the test passes
+
+
+def circled_note(st, task):
+    """To the worker after an attempt that was stopped in a ring, but whose test passes."""
+    gone = [f for f in task.get("files") or [] if not (st.proj / f).exists()]
+    return ("Forrige forsøg blev stoppet, fordi workeren gik i ring, før den selv var færdig. Testen består, men den dækker "
+            "ikke nødvendigvis hele opgaven. Ændringerne ligger ucommittet i projektet (git status/diff): fortsæt derfra. "
+            "Gå OPGAVE og FÆRDIG NÅR igennem punkt for punkt, og lav det, der mangler."
+            + (f" Disse af opgavens filer findes ikke endnu: {', '.join(gone[:20])}. Kan en af dem ikke laves som beskrevet, fx "
+               "fordi navnet er forkert, så skriv hvorfor i RESULTAT, og hvad du har gjort i stedet." if gone else "")
+            + " Er alt der allerede, så skriv i RESULTAT, hvor hvert krav er opfyldt.")
+
+
 def execute_task(st, planner, m, task):
     global CURRENT_TASK, CLOUD_SLOW_UNTIL, LOCAL_STANDIN_OK
     note = resume = ""
@@ -6907,6 +6924,12 @@ def execute_task(st, planner, m, task):
                             "årsagen, så testen består hver gang. Output fra den fejlede kørsel:\n\n"
                             + out2)
                 say("  ✘ testen er ustabil: bestod én gang og fejlede ved gentagelsen")
+        circled = task.pop("_circled", False)
+        if ok and circled and task.get("circled_backs", 0) >= CIRCLED_MAX:
+            ok = False
+            test_out = (f"Testen bestod, men workeren er gået i ring og blevet stoppet i {task['circled_backs'] + 1} forsøg, før den "
+                        "var færdig. Arbejdet er derfor ikke godkendt: opgaven eller dens test kan være forkert.\n\n" + str(test_out))
+            say("  ✘ testen bestod, men workeren blev igen stoppet, før den var færdig: godkendes ikke")
         task["in_progress"] = False
         if not ok:
             task["had_fail"] = True
@@ -6932,6 +6955,13 @@ def execute_task(st, planner, m, task):
                     note += f"\n\nBesked fra brugeren: {typed}"
                 runs[-1]["back"] = "empty"   # why a passed attempt was not the last one: shown on the page
                 continue
+        elif ok and circled:   # a passed test does not say that a worker that was stopped had done the task
+            task["circled_backs"] = task.get("circled_backs", 0) + 1
+            runs[-1]["back"] = "circled"
+            st.save()
+            say("  testen bestod, men workeren blev stoppet, før den var færdig: den skal holde arbejdet op mod opgavens krav")
+            note = circled_note(st, task)
+            continue
         if ok:
             git(st.proj, "add", "-A")
             # The guard and the test review look at what is committed now (staged vs HEAD), not at

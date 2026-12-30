@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **🛑 A task is no longer approved on its test alone when the guard has stopped the worker.** A worker that went round in circles was stopped half-way, but the test only
+  looked at older files and passed, so the task was committed as done. Now the worker gets the task back, with a list of the files that are missing, and must
+  hold its work up against each requirement. If it is stopped a third time, the planner decides what to do.
 - **🛡 The guard also sees a worker that goes round in three or four calls.** It knew one call again and again, and two that take turns. A worker that did the same search,
   download and checksum over and over was not noticed. Now it gets a tip after three rounds, and is stopped after eight, as before (`ORCH_LOOP_ABORT`).
 - **⏳ A Gemini worker waits at Google's limit per minute instead of stopping.** The free tier allows e.g. 15 calls a minute, and a fast worker used them in seconds. The
