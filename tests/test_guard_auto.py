@@ -191,7 +191,7 @@ class GuardCheckTest(unittest.TestCase):
                      "# temp fix", "# debug, temporary", "# midlertidig debugkode"):
             self.write("app.py", line + "\n")
             self.assertTrue(self.found() or line == "# debug, temporary", line)
-        for line in ("# uses no mocks", "no_mocks = True", "# uden fake data", "temporary_file = 1", "tmp_path = 1", "temp_code_dir = 1", "template_fix = 1",
+        for line in ("# uses no mocks", "no_mocks = True", "# uden fake data", "# intet mocking, intet svaekket krav", "temporary_file = 1", "tmp_path = 1", "temp_code_dir = 1", "template_fix = 1",
                      "# temporary fixture", "# midlertidige testfiler", "smock = 1"):
             self.write("app.py", line + "\n")
             self.assertEqual(self.found(), [], line)

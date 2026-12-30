@@ -1085,7 +1085,7 @@ SUSPECT_RE = re.compile(r"\b(?:TEMP|TMP)[ _-]?(?:DIAG|DEBUG|HACK)\b|\bDEBUG[- ]?
                         r"|\bmidlertidig\w*[ _-]+(?:diag\w*|debug\w*|hack\w*|workaround\w*|omgå\w*|fix\w*|kode|patch\w*|ændring\w*|snyd\w*)"
                         r"|\b(?:diag\w*|debug\w*|hack\w*)[ _-]+midlertidig\w*"
                         r"|(?<![A-Za-zÆØÅæøå])(?:mock|fake)\w*|(?-i:(?<=[a-z])(?:Mock|Fake)\w*)|\bMemReg\b", re.I)
-NEGATION_RE = re.compile(r"(?<![^\W_])(?:ingen|uden|ikke|aldrig|no|not|without|never)(?![^\W_])[\w\s-]{0,12}$", re.I)
+NEGATION_RE = re.compile(r"(?<![^\W_])(?:ingen|intet|uden|ikke|aldrig|no|not|without|never)(?![^\W_])[\w\s-]{0,12}$", re.I)
 TEST_NAME_RE = re.compile(r"(?:^|/)(?:test_|selftest_|check_)[^/]*$|(?:^|/)(?:tests?|__tests__)/"
                           r"|[^/]\.(?:test|spec)\.[cm]?[jt]sx?$|[^/]_test\.(?:go|py|dart|exs|rb|cc|cpp)$|[^/]_spec\.rb$")   # lower case
 TEST_CLASS_RE = re.compile(r"[a-z0-9_]Tests?\.(?:cs|fs|vb|java|kt|swift|php|cpp)$")   # FooTest.kt; the case tells it from latest.cs
@@ -6180,11 +6180,11 @@ class TestBridge:
             except Exception as e:   # the test goes on
                 say(f"    kunne ikke se, om testen stadig skal bruges: {e}")
             return bool(dropped)
-        self.runs += 1
-        if self.runs > BRIDGE_MAX_RUNS:
+        if self.runs >= BRIDGE_MAX_RUNS:   # refused: not a run, so it is not counted
             code, out = 2, (f"Grænsen på {BRIDGE_MAX_RUNS} testkørsler i dette forsøg er nået. "
                             "Afslut opgaven, og skriv i RESULTAT, hvad testen sidst viste.")
         else:
+            self.runs += 1
             say(f"    ⇄ worker bad om testkørsel uden sandkasse (#{self.runs}) · venter på testresultat, op til {TEST_TIMEOUT_MIN} min")
             self.tree, acts = tree_fingerprint(self.st), WORKER_ACTS
             global BRIDGE_TEST

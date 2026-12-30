@@ -66,6 +66,13 @@ class Result(Project):
         self.bridge.runs = o.BRIDGE_MAX_RUNS
         self.do_run(True)
         self.assertIn("FEJLEDE", self.now()[0])
+        self.assertEqual(self.bridge.stop(), o.BRIDGE_MAX_RUNS)   # the refused one is not counted
+
+    def test_the_last_allowed_run_is_run_and_counted(self):
+        self.bridge.runs = o.BRIDGE_MAX_RUNS - 1
+        self.do_run(True)
+        self.assertIn("bestod", self.now()[0])
+        self.assertEqual(self.bridge.stop(), o.BRIDGE_MAX_RUNS)
 
     def test_the_tip_says_that_it_failed_even_when_the_review_is_wrong(self):
         self.do_run(False, "[FAIL] f.2")
