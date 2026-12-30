@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **🔀 A change of model no longer looks like work that was sent back.** When a cloud model did not answer or was too slow and another one took the task over, the first card in the
+  log said "↻ sendt tilbage", as if the model had done a bad job. Now it says "🔀 modellen svarede ikke", "🔀 modellen var for langsom" or "⚠ kom ikke i gang".
 - **🛡 The guard no longer reacts to a comment that says "intet mocking".** It knew "ingen" and "uden", but not "intet", so a worker whose test had passed was told that it
   looked like cheating. It then changed the comment and ran the whole test again.
 - **🧪 The log counts only the test runs that were run.** When a worker had used its 20 test runs and asked for one more, the refused one was counted too, so the log said 21.

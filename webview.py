@@ -7636,6 +7636,14 @@ function niceModel(m){
 }
 function tsecs(t){ const m = t.match(/^(\d\d):(\d\d):(\d\d)$/); return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : null; }
 const CFG_RE = /^(Worker:|Push-beskeder|Live-visning|Cloud-review|Cloud-worker|(?:DeepSeek|NVIDIA|Gemini|OpenCode Go)-planner bruger|Claude-planner|Lokal planlægger bruger|dsh-worker bruger|⚙|↻|python .*orchestrator\.py live)/i;
+// Why the task's card ends without a result when the same task starts again: a line in the log says that the model never
+// answered or was too slow. Then nobody sent the work back.
+function cutWhy(body, was){
+  if (/^🔀 .+ svarer ikke \(/u.test(body)) return "🔀 modellen svarede ikke";
+  if (/^🔀 .+ er for langsom \(/u.test(body)) return "🔀 modellen var for langsom";
+  if (/^⚠ workeren kom ikke i gang/u.test(body)) return "⚠ kom ikke i gang";
+  return was || "";
+}
 function logPlace(el, line){
   const raw = line.replace(/\r/g, ""), m = raw.match(/^\[(\d\d:\d\d:\d\d)\]\s?(.*)$/);
   const tm = m ? m[1] : "", body = (m ? m[2] : raw).trim();
@@ -7646,8 +7654,8 @@ function logPlace(el, line){
     const id = (body.match(/M\d+\.T\d+/) || [""])[0], tr = +((body.match(/\(forsøg (\d+)\)/) || [])[1] || 1);
     if (curSec) { const p = curSec.el; p.classList.remove("run");
       if (!p.matches(".ok,.fail")) { const again = curSec.id === id; p.classList.add(again ? "retry" : "stop");
-        p.querySelector(".tsm .st").textContent = again ? "↻ sendt tilbage" : "⏹ afbrudt";
-        if (again) p.querySelector("summary .ic").textContent = "↩️"; } }
+        p.querySelector(".tsm .st").textContent = again ? curSec.why || "↻ sendt tilbage" : "⏹ afbrudt";
+        if (again) p.querySelector("summary .ic").textContent = !curSec.why ? "↩️" : curSec.why.startsWith("🔀") ? "🔀" : "⚠️"; } }
     const wm = body.match(/\s(☁|🛠|🟠)\s*(\S.*)$/), wk = wm ? wm[2].match(/^(dsh)\s*·\s*/i) : null;
     const wnm = niceModel(wk ? wm[2].slice(wk[0].length) : wm ? wm[2] : "");
     const wnh = `<b>${esc(wnm)}</b>`;
@@ -7691,6 +7699,7 @@ function logPlace(el, line){
   }
   let html = logRow(line);
   if (curSec) {
+    if (tm) curSec.why = cutWhy(body, curSec.why);
     if (/^\s*▸ /.test(body) || /^▸/.test(body)) { curSec.tools++; curSec.el.querySelector(".tn").textContent = "🔧 " + curSec.tools; }
     const fin = tm && body.match(/^(✔|✘)\s*(M\d+\.T\d+)/);
     if (fin && fin[2] === curSec.id) {
