@@ -25,9 +25,10 @@ TEST_TIMEOUT = 180
 def clean_env():
     """Without git's own variables: a hook sets GIT_DIR and GIT_INDEX_FILE, and the tests' git commands in
     their temporary folders would then work on this repository. And with a port nobody answers on, so a test
-    cannot make a real Strata let go of its model."""
+    cannot make a real Strata let go of its model. Neutrino is not installed in a test for the same reason."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    env.update(PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1", ORCH_STRATA_PORT="1")
+    env.update(PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1", ORCH_STRATA_PORT="1", ORCH_NEUTRINO_PORT="1",
+               ORCH_NEUTRINO_DIR=str(ROOT / "no-neutrino"))
     return env
 
 

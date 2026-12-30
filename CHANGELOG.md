@@ -4,6 +4,9 @@
 
 - **🔀 A change of model no longer looks like work that was sent back.** When a cloud model did not answer or was too slow and another one took the task over, the first card in the
   log said "↻ sendt tilbage", as if the model had done a bad job. Now it says "🔀 modellen svarede ikke", "🔀 modellen var for langsom" or "⚠ kom ikke i gang".
+- **⚡ Neutrino 2 can be chosen as local model.** It is Inkling 2 Mini compressed to 4.8 GB, so all of it is on the graphics card, with about 9 GB of 16 GB left. In the model test it was about as good as
+  Qwen4 35B Compact on Strata. It is on the list as **Neutrino 2 · 128k**, as worker and planner and in the model test, once its program and model are fetched (see the README). The orchestrator starts
+  its server when it is needed, stops it after 10 minutes without use, and lets it take turns with Strata and Ollama on the graphics card.
 - **🛡 The guard no longer reacts to a comment that says "intet mocking".** It knew "ingen" and "uden", but not "intet", so a worker whose test had passed was told that it
   looked like cheating. It then changed the comment and ran the whole test again.
 - **🧪 The log counts only the test runs that were run.** When a worker had used its 20 test runs and asked for one more, the refused one was counted too, so the log said 21.

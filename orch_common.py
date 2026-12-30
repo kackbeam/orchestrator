@@ -178,7 +178,8 @@ _THINK = {
                # the launch settings of these two (strata_server.py) set the level used when nothing is sent
                "strata-glimmer-1.5-abliterated-128k": ({"low": "low", "medium": "medium", "high": "high", "max": "xhigh"}, "medium"),
                "strata-inkling-2-mini-128k": ({"off": "none", **_EFFORT, "max": "max"}, "high"),
-               "strata-agents-a1-35b-128k": ({"off": "none", "on": "high"}, "on")},
+               "strata-agents-a1-35b-128k": ({"off": "none", "on": "high"}, "on"),
+               "neutrino-2-128k": ({"off": "none", **_EFFORT, "max": "xhigh"}, "high")},   # neutrino_server.py starts it on high
     "gemini": {   # "max" is refused by them all
         "gemini-3.8-flash": (_EFFORT, "medium"),
         "gemini-4-hydrogen": (_GEMINI_4, ""),

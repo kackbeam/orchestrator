@@ -240,6 +240,7 @@ PLANNER_LIVE_DIR = None   # set in main for `run` (st.logs); None = no streaming
 RELOAD_EXIT = 75
 BUSY_EXIT = 76        # another run has the lock (run_lock.py), so this one did nothing
 CODE_FILES = [Path(__file__).resolve(), Path(run_lock.__file__).resolve(), Path(__file__).resolve().parent / "liveproxy.py", Path(strata_server.__file__).resolve(),
+              Path(strata_server.neutrino_server.__file__).resolve(),
               Path(__file__).resolve().parent / "worker_score.py", Path(__file__).resolve().parent / "worker_lessons.py", Path(__file__).resolve().parent / "orch_common.py",
               Path(scout.__file__).resolve(), Path(crew.__file__).resolve(), Path(image_looks.__file__).resolve(), Path(report_review.__file__).resolve(), Path(report_review.check_report.__file__).resolve()]
 CODE_SIG = None      # set at start of the child
@@ -3217,7 +3218,7 @@ def strata_chat(model, body, timeout):
     else:
         err = strata_server.start(say, model)
         if err:
-            raise RuntimeError(f"Strata-planlæggeren kunne ikke startes: {err}")
+            raise RuntimeError(f"{strata_server.server_name(model)}-planlæggeren kunne ikke startes: {err}")
     tokens = (body.get("options") or {}).get("num_predict") or strata_server.plan_tokens(answers)
     if not planner_live_on():
         return strata_server.ask(body["messages"], body.get("format"), tokens, timeout)
@@ -3252,7 +3253,7 @@ def ollama_chat(body, timeout):
         return strata_chat(model, body, timeout)
     if strata_server.loaded():
         if strata_answers():
-            say(f"  ⚡ workeren bruger grafikkortet, så Strata svarer i stedet for {body['model']}")
+            say(f"  ⚡ workeren bruger grafikkortet, så {strata_server.server_name(strata_server.name_of(strata_server.status()))} svarer i stedet for {body['model']}")
             return strata_server.ask(body["messages"], body.get("format"), (body.get("options") or {}).get("num_predict"), timeout)
         strata_server.release()
     live_on = planner_live_on()
@@ -4718,7 +4719,7 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
     if strata:
         err = strata_server.start(say, worker_model_name())
         if err or not LIVE_PATCH:
-            return f"(intet svar fra worker)\n{err or 'Strata kræver en dsh-profil med Ollama i'}"   # INFRA_RE: not an attempt
+            return f"(intet svar fra worker)\n{err or 'Modelserveren kræver en dsh-profil med Ollama i'}"   # INFRA_RE: not an attempt
     elif not cloud:
         strata_server.release()   # Ollama needs the graphics card
     saved_live = LIVE
@@ -4749,6 +4750,7 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
     global LOOP_FINAL, LOOP_STATE
     LOOP_FINAL, LOOP_STATE = final, st
     STRATA_BUSY = strata
+    let_sleep = strata_server.keep_awake(worker_model_name() if strata else "")
     bridge.start()
     try:
         found = scout_report(st, task, cmd, final)
@@ -4763,6 +4765,7 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
         if runs:
             say(f"    worker fik testen kørt uden sandkasse {runs} gang(e)")
         LIVE, CLOUD_ACTIVE, STRATA_BUSY = saved_live, False, False
+        let_sleep()
         LOOP_FINAL = LOOP_STATE = None
         if loop_note(final):
             task["_loop_note"] = loop_note(final)
@@ -5227,12 +5230,13 @@ def start_live(st, standin=False):
             return
         server, extra = "Ollama", None
         if strata:
-            server, m = "Strata", worker_model_name().removesuffix(":latest")
+            m = worker_model_name().removesuffix(":latest")
+            server = strata_server.server_name(m)
             extra = {"id": m, **{k: strata_server.MODELS[m][k] for k in ("context", "max_tokens")}}
         if standin and LIVE:
             LIVE.close()
         if not no_live:
-            LIVE = liveproxy.LiveProxy(strata_server.URL, server) if strata else liveproxy.LiveProxy()
+            LIVE = liveproxy.LiveProxy(strata_server.url(m), server) if strata else liveproxy.LiveProxy()
             LIVE.inject, LIVE.on_agent, LIVE.on_block = live_tip, say_agent, say_block
             level = local_level() if worker_effort() and (standin or not CLOUD_ONLY) else None
             LIVE.extra = think_fields(level) if level else None
@@ -5242,7 +5246,7 @@ def start_live(st, standin=False):
         st.logs.mkdir(parents=True, exist_ok=True)
         LIVE_PATCH = st.logs / "dsh-live.patch.yml"
         tmo = float(os.environ.get("ORCH_DSH_MODEL_TIMEOUT_MIN", "60"))
-        patch = liveproxy.make_patch(read(user_patch), LIVE.url if LIVE else strata_server.URL, tmo, extra)
+        patch = liveproxy.make_patch(read(user_patch), LIVE.url if LIVE else strata_server.url(worker_model_name()), tmo, extra)
         if re.fullmatch(r"[\w.:/@-]{1,120}", os.environ.get("ORCH_DSH_MODEL", "")):   # web page; else profile default
             m = os.environ["ORCH_DSH_MODEL"]
             patch += ("- id: agent-default-model\n  name: \"@deepseek-ai/dsh-agent-default-model\"\n"
@@ -6831,7 +6835,7 @@ def review_failure(st, planner, m, task, result, test_out):
 # A worker run that died on infrastructure (model server down, proxy 502, no answer) is
 # not an attempt: wait for the model and run it again. And a passing test is not enough to
 # call a task done when the worker changed nothing (that happened while Ollama was down).
-INFRA_RE = re.compile(r"SERVER: 5\d\d|SERVER: 429|(?:Ollama|Strata) ikke tilg|ECONNREFUSED|WinError 10061|"
+INFRA_RE = re.compile(r"SERVER: 5\d\d|SERVER: 429|(?:Ollama|Strata|Neutrino) ikke tilg|ECONNREFUSED|WinError 10061|"
                       r"fetch failed|intet svar fra (?:Claude-)?worker|DEGRADED|Function not found|"
                       r"Gateway Time-?out|Service Unavailable|Too Many Requests", re.I)
 # The provider refuses more calls (Gemini's free tier allows few per day, OpenCode Go has a limit for 5 hours, a week
@@ -6881,7 +6885,7 @@ def model_up():
 
 def wait_for_model(task):
     """Block until the local model server answers again (push once). Strata is started again from here."""
-    name = "Strata" if on_strata() else "Ollama"
+    name = strata_server.server_name(worker_model_name()) if on_strata() else "Ollama"
     up = (lambda: strata_server.start(lambda s: None, worker_model_name()) is None) if on_strata() else model_up
     if up():
         return

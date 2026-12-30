@@ -260,6 +260,23 @@ Som worker er Qwen4 35B stadig det bedste valg af modellerne: den er den hurtigs
 
 Strata har én model ad gangen. Skal workeren bruge en anden, starter orchestratoren Strata igen med den (cirka et minut). Svarer Strata lige nu på en anden worker, bliver den ikke smidt ud: skiftet siger, at Strata er i brug med den model. En model står først på listen, når den er hentet, og Strata's opsætning peger på den, så den almindelige Glimmer vises ikke som den abliterated.
 
+### Neutrino som lokal worker
+
+[Neutrino-2](https://huggingface.co/FermionResearch/Neutrino-2) er Inkling 2 Mini, som Fermion Research har komprimeret til 4,8 GB. Den kører kun på Fermions egen server, som delvist er lukket kode, og licensen er gratis til privat brug (læs den før anden brug).
+Hele modellen er på grafikkortet, og der er cirka 9 GB af 16 GB tilbage. I modeltesten løste den W4-W6 på 14 minutter med 92-97 point og cirka 98 tokens i sekundet (RTX 4060 Ti), så den er omtrent lige så god som Qwen4 35B Compact på Strata. Den kan ikke se billeder.
+Hent programmet og modellen (cirka 5,5 GB) til en mappe, der hedder `neutrino`, ved siden af orchestratorens mappe. Kør dette i orchestratorens mappe:
+
+```powershell
+mkdir ..\neutrino
+python -m venv ..\neutrino\.venv
+..\neutrino\.venv\Scripts\python -m pip install fermion-research==0.3.46 nvidia-cublas-cu12 nvidia-cuda-nvrtc-cu12
+curl.exe -L --create-dirs -o ..\neutrino\models\neutrino-2-server.weights https://huggingface.co/FermionResearch/Neutrino-2/resolve/main/neutrino-2-server.weights
+curl.exe -L -o ..\neutrino\models\neutrino-2-draft-server.weights https://huggingface.co/FermionResearch/Neutrino-2-Draft/resolve/main/neutrino-2-draft-server.weights
+```
+
+Så står **Neutrino 2 · 128k** på listen over lokale modeller under ⚙ (som worker og planlægger) og i modeltesten. Orchestratoren starter serveren, når en opgave skal bruge den, og stopper den efter 10 minutter uden brug. Den skiftes med Strata og Ollama om
+grafikkortet efter de samme regler som ovenfor. En Neutrino-server, du selv har startet, bliver hverken brugt eller stoppet. Som planlægger bliver den bedt om at følge planens form, men i modsætning til Strata håndhæver serveren den ikke.
+
 ## Kom i gang
 
 1. **Skriv en målfil** til dit projekt, fx `mål.md` (se [Målfilen](#målfilen)).
@@ -692,6 +709,8 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_TEST_REVIEW_LOCAL_MODEL` | `qwen4-35b-64k:latest` | Ollama-modellen, når en lokal model laver test-reviewet |
 | `ORCH_TEST_REVIEW_CLAUDE_MODEL` | `sonnet` | Claude-modellen, når Claude laver test-reviewet: `opus`, `sonnet` eller `haiku` |
 | `ORCH_STRATA_PORT` | `8090` | Porten, Strata svarer på |
+| `ORCH_NEUTRINO_PORT` | `8100` | Porten, Neutrino svarer på |
+| `ORCH_NEUTRINO_DIR` | `..\neutrino` | Mappen med Neutrinos program (`.venv`) og model (`models`) |
 | `ORCH_TEST_KEYS` | | Navne på API-nøgler, som projektets tests gerne må få alligevel, adskilt af komma |
 | `ORCH_REVIEW_MILESTONE` | 1 | `0` slår milepæls-review fra |
 | `ORCH_MILESTONE_REVIEWER` | | Hvem gennemgår en færdig milepæl: `provider` eller `provider:model` (fx `claude:opus`, `gemini:model`, `local:model`). Tom = DeepSeek. En valgt cloud-model bruges ikke med `--no-cloud`; en lokal model virker der |

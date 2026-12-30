@@ -262,6 +262,23 @@ For a worker, Qwen4 35B is still the best choice of the models: it is the fastes
 
 Strata has one model at a time. When the worker needs another one, the orchestrator starts Strata again with it (about a minute). If Strata is answering another worker right now, it is not thrown out: the switch says Strata is in use with that model. A model is only listed when it is fetched and Strata's setup points at it, so the plain Glimmer is not shown as the abliterated one.
 
+### Neutrino as local worker
+
+[Neutrino-2](https://huggingface.co/FermionResearch/Neutrino-2) is Inkling 2 Mini compressed to 4.8 GB by Fermion Research. It runs only on Fermion's own server, which is partly closed source, and its license is free for personal use (read it before other use).
+The whole model fits on the graphics card, with about 9 GB of 16 GB left. In the model test it solved W4-W6 in 14 minutes with 92-97 points at about 98 tokens a second (RTX 4060 Ti), so it is about as good as Qwen4 35B Compact on Strata. It cannot see images.
+Fetch the program and the model (about 5.5 GB) into a folder named `neutrino` beside the orchestrator's folder. Run this in the orchestrator's folder:
+
+```powershell
+mkdir ..\neutrino
+python -m venv ..\neutrino\.venv
+..\neutrino\.venv\Scripts\python -m pip install fermion-research==0.3.46 nvidia-cublas-cu12 nvidia-cuda-nvrtc-cu12
+curl.exe -L --create-dirs -o ..\neutrino\models\neutrino-2-server.weights https://huggingface.co/FermionResearch/Neutrino-2/resolve/main/neutrino-2-server.weights
+curl.exe -L -o ..\neutrino\models\neutrino-2-draft-server.weights https://huggingface.co/FermionResearch/Neutrino-2-Draft/resolve/main/neutrino-2-draft-server.weights
+```
+
+**Neutrino 2 · 128k** is then in the list of local models on ⚙ (as worker and planner) and in the model test. The orchestrator starts the server when a task needs it and stops it after 10 minutes without use. It takes turns with Strata and Ollama on the
+graphics card by the same rules as above. A Neutrino server you started yourself is neither used nor stopped. As planner it is asked to follow the plan's form, but unlike Strata the server does not enforce it.
+
 ## Getting started
 
 1. **Write a goal file** for your project, e.g. `mål.md` (see [The goal file](#the-goal-file)).
@@ -702,6 +719,8 @@ important:
 | `ORCH_TEST_REVIEW_LOCAL_MODEL` | `qwen4-35b-64k:latest` | The Ollama model when a local model reviews the tests |
 | `ORCH_TEST_REVIEW_CLAUDE_MODEL` | `sonnet` | The Claude model when Claude reviews the tests: `opus`, `sonnet` or `haiku` |
 | `ORCH_STRATA_PORT` | `8090` | The port Strata answers on |
+| `ORCH_NEUTRINO_PORT` | `8100` | The port Neutrino answers on |
+| `ORCH_NEUTRINO_DIR` | `..\neutrino` | The folder with Neutrino's program (`.venv`) and model (`models`) |
 | `ORCH_TEST_KEYS` | | Names of API keys the project's tests may have anyway, separated by commas |
 | `ORCH_REVIEW_MILESTONE` | 1 | `0` turns milestone review off |
 | `ORCH_MILESTONE_REVIEWER` | | Who reviews a finished milestone: `provider` or `provider:model` (e.g. `claude:opus`, `gemini:model`, `local:model`). Empty = DeepSeek. A chosen cloud model is not used with `--no-cloud`; a local model works there |

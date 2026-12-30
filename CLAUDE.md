@@ -16,7 +16,7 @@ Personal paths and setup are in `CLAUDE.local.md` (not in git).
 
 - **Run loop**: `orchestrator.py` (`python orchestrator.py run <project>`). **Web page**: `webview.py`, one HTML/CSS/JS string + HTTP API.
 - **Planner**: DeepSeek API (default), NVIDIA NIM, Google Gemini, OpenCode Go, Claude Code or a local Ollama model.
-- **Worker**: `dsh` (DeepSeek Harness) with a local model (Ollama or Strata) or a cloud model through `liveproxy.py`;
+- **Worker**: `dsh` (DeepSeek Harness) with a local model (Ollama, Strata or Neutrino) or a cloud model through `liveproxy.py`;
   else Claude Code. A task that keeps failing can be escalated to Claude Code.
 - **Reviews**: DeepSeek reviews tests, failed tests and whole milestones; the test review can use another model.
 - **State**: `<project>\.orch\` (`plan.json`, `settings.json`, `logs\`, `RUN.json`, `STOPPED.json`, `QUESTION.json`).

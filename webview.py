@@ -7861,8 +7861,8 @@ function favOptions(sel){   // a plain <select> cannot have hearts, but it shows
   const g = document.createElement("optgroup"); g.label = "❤️ Favoritter"; g.append(...mine.map(o => { const c = o.cloneNode(true), p = o.value.split(":")[0]; if (/^(nvidia|gemini|opencode)$/.test(p)) c.textContent += " · " + PLN[p]; return c; })); sel.prepend(g);
 }
 favLoad();
-const isStrata = m => /^strata-/.test(m || "");
-// The graphics card holds one Strata model, so planner and worker can only use the same one.
+const isStrata = m => /^(strata|neutrino)-/.test(m || "");   // the models in strata_server.py: their own server, not Ollama
+// The graphics card holds one of them, so planner and worker can only use the same one.
 function strataInUse(st, lastRun){
   const cl = st.cloud || (lastRun && lastRun.cloud_only ? "only" : "auto");
   const w = st.worker !== "claude" && cl !== "only" && isStrata(st.dsh_model) ? st.dsh_model : "";
@@ -7972,7 +7972,7 @@ async function qpOpen(kind){
   $("#qpb").querySelectorAll(".qo").forEach(b => b.onclick = async () => {
     const x = items[+b.dataset.i];
     if (x.off && rev) { toast(x.off + ". Slå den til under Cloud-worker i ⚙, eller vælg en lokal model."); return; }
-    if (x.off) { toast(x.off + ". Kun én Strata-model kan være på grafikkortet ad gangen."); return; }
+    if (x.off) { toast(x.off + ". Kun én af de modeller kan være på grafikkortet ad gangen."); return; }
     try {
       const j = await post("/api/settings", {changes: x.ch});
       if (setLoaded && setData) {   // the ⚙ tab is built: show the choice there, and keep what the user has changed but not saved
@@ -10484,7 +10484,7 @@ function mMeta(kind, v){
     `title="${st.ok} af ${st.attempts} forsøg bestået">✅ ${Math.round(st.ok / st.attempts * 100)} %${st.tps ? " · ⚡ " + st.tps.toFixed(0) + " tok/s" : ""}</span>`);
   if (ft && ft.moe) t.push(`<span class="moe" title="Mixture of Experts: kun en lille del regnes pr. token, så den tåler bedre at ligge delvist i RAM">MoE${ft.active ? " · " + esc(ft.active) + " aktive" : ""}</span>`);
   if ((o.loaded || []).some(x => x === v || x === v + ":latest")) t.push(`<span class="live">● i hukommelsen</span>`);
-  if ((o.strata || []).includes(v)) t.push(`<span title="Strata er en modelserver ved siden af Ollama. Den starter selv, når workeren skal bruge den, og Ollamas modeller bliver frigivet imens.">⚡ egen server · hurtigst på dette grafikkort</span>`);
+  if ((o.strata || []).includes(v)) t.push(`<span title="Modellen har sin egen server ved siden af Ollama. Den starter selv, når workeren skal bruge den, og Ollamas modeller bliver frigivet imens.">⚡ egen server${/^neutrino-/.test(v) ? "" : " · hurtigst på dette grafikkort"}</span>`);
   else if (kind === "dsh" && !(o.ollama || []).some(x => x === v || x === v + ":latest")) t.push(`<span class="miss">ikke hentet</span>`);
   return t.join("");
 }
@@ -10531,7 +10531,7 @@ function openPick(btn){
     `<span class="rd"></span><span style="min-width:0">${pickHTML(k, kind, v).replace(/<span class="ar">›<\/span>$/, "")}${offs(v) ? `<div class="why">Workeren bruger ${esc(mDisp(used))}</div>` : ""}</span></button>${favHeart(favKey(who, v))}</div>`).join("");
   favClicks($("#mlist"), draw); mFilter();
   $("#mlist").querySelectorAll(".mopt").forEach(el => el.onclick = () => {
-    if (el.classList.contains("off")) { toast("Kun én Strata-model kan være på grafikkortet ad gangen."); return; }
+    if (el.classList.contains("off")) { toast("Kun én af de modeller kan være på grafikkortet ad gangen."); return; }
     inp.value = el.dataset.v; btn.innerHTML = pickHTML(k, kind, el.dataset.v); markSet(); closePick(); });
   };
   draw(); favLoad().then(() => { if (pickKey === k) draw(); });
