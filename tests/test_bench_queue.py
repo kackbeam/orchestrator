@@ -173,7 +173,7 @@ class BothSetsTest(unittest.TestCase):
             return "RESULT: ok"
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d, mock.patch.multiple(
                 bench, BENCH=Path(d), RESULTS=Path(d) / "results.jsonl", STATUS=Path(d) / "status.json", o=orchestrator, create=True,
-                wait_for_gpu=lambda: None, say=lambda *a: None), \
+                wait_for_gpu=lambda: None, start_model=lambda m: 0, say=lambda *a: None), \
                 mock.patch.multiple(orchestrator, run_worker=worker, start_live=lambda st: None, LIVE=None, CURRENT_TASK=None, say=lambda *a, **k: None):
             bench.run_worker_bench(SimpleNamespace(kind="local", model="m"), bench_cases.pick("worker", "both")[:1], "r")
             got = json.loads((Path(d) / "results.jsonl").read_text(encoding="utf-8"))

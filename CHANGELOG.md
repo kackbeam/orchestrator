@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **🧪 A model that cannot start no longer gets 0 points in the model test.** When a test was stopped in the middle of an answer, the server needed a moment to let go of the graphics card. The next
+  model in the queue was refused and got 0 points in every task within seconds. Now the test tries again for up to 3 minutes. A model that still cannot start is shown as not measured, with the reason.
 - **🔀 A change of model no longer looks like work that was sent back.** When a cloud model did not answer or was too slow and another one took the task over, the first card in the
   log said "↻ sendt tilbage", as if the model had done a bad job. Now it says "🔀 modellen svarede ikke", "🔀 modellen var for langsom" or "⚠ kom ikke i gang".
 - **⚡ Neutrino 2 can be chosen as local model.** It is Inkling 2 Mini compressed to 4.8 GB, so all of it is on the graphics card, with about 9 GB of 16 GB left. In the model test it was about as good as

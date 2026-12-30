@@ -125,6 +125,40 @@ def wait_for_gpu():
         time.sleep(20)
 
 
+READY_S = 180       # so long a task waits for its model to get the graphics card
+READY_STEP_S = 10
+
+
+class NotStarted(Exception):
+    """The local model could not be started, so the task says nothing about it."""
+
+
+def _make_ready(model):
+    """Start a model on Strata or Neutrino, or let go of them for a model on Ollama. Returns None, or why not."""
+    if strata_server.is_strata(model):
+        return strata_server.start(say, model)
+    if strata_server.loaded() and not strata_server.release() and strata_server.loaded():
+        return "en anden model har ikke sluppet grafikkortet endnu"
+    return None
+
+
+def start_model(model):
+    """Get the local model ready before an attempt. When the test before was stopped in the middle of an answer, its
+    server needs a moment to let go of the graphics card, and the next model was refused: it got 0 points in every
+    task within seconds. Returns how long the start itself took; the waiting is not the model's fault."""
+    t0 = time.time()
+    while True:
+        t1 = time.time()
+        why = _make_ready(model)
+        if not why:
+            return time.time() - t1
+        if time.time() - t0 >= READY_S:
+            raise NotStarted(f"kunne ikke starte: {why}"[:300])
+        say(f"  modellen kan ikke starte endnu ({why}), prøver igen om {READY_STEP_S} s")
+        write_status(phase="venter på at grafikkortet bliver frit …")
+        time.sleep(READY_STEP_S)
+
+
 def ollama_names():
     import urllib.request
     with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=10) as r:
@@ -452,6 +486,7 @@ def run_worker_bench(args, cases, run_id):
             for attempt in (1, 2):
                 if not CLOUD_RUN:
                     wait_for_gpu()
+                    work_secs += start_model(args.model)
                 task["attempts"] = attempt
                 write_status(phase=f"workeren arbejder (forsøg {attempt}) …")
                 say(f"▶ {label}: forsøg {attempt}")
@@ -512,6 +547,9 @@ def run_worker_bench(args, cases, run_id):
             entry.update(passed=passed_at, hidden=f"{hx}/{hn}", guard=found, score=score,
                          result=o.tail(result, 15, 2000), test_tail=o.tail(test_out, 15, 1500))
             say(f"  skjult test: {hx}/{hn} · vagt: {'ren' if not found else '; '.join(found)[:200]}")
+        except NotStarted as e:
+            entry.update(down=True, down_reason=str(e), score=0)
+            say(f"  ⛔ testen gælder ikke: modellen {e}")
         except Exception as e:
             say(f"  ✘ fejlede: {e}")
             entry.update(error=str(e)[:500], score=0)
@@ -531,6 +569,8 @@ def run_worker_bench(args, cases, run_id):
         if CLOUD_RUN:
             entry["usd"] = round(o.CLOUD_SPENT.get("usd", 0) - usd0, 4)
         save(entry)
+        if entry.get("down"):   # not measured, so no points to show
+            continue
         t = entry['secs']
         say(f"  ★ score {entry['score']}/100 på " + (f"{t} s" if t < 120 else f"{round(t / 60)} min")
             + (f" · første svar efter {entry['t_first']} s i snit" if waits else "")
