@@ -4436,11 +4436,52 @@ def subagents_on():
     return os.environ.get("ORCH_SUBAGENTS", "1") != "0"
 
 
-def subagent_txt(task, cloud):
-    """How the worker may use dsh's subagents. Not in a model test (no base): the prompts there must stay the same."""
+def helper_spend(cfg, usage):
+    """One model call of a subagent in the cloud, from the live proxy: into the spend history, like the worker's own."""
+    seen = usage.get("prompt_tokens") or 0
+    cache = usage.get("prompt_cache_hit_tokens") or (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+    out, task = usage.get("completion_tokens") or 0, CURRENT_TASK or {}
+    usd = cloud_price(cfg["cloud_model"], max(0, seen - cache), cache, out, cfg["provider"])
+    if usd and task:
+        spend(usd, task)
+    ledger({"task": task.get("id", ""), "kind": "subagent", "model": cfg["cloud_model"], "in": max(0, seen - cache), "cache": cache,
+            "out": out, "usd": round(usd, 6)})
+
+
+def helper_route(liveproxy):
+    """Where a local worker's subagents run with "Sky" on the Crew tab (ORCH_SUBAGENTS=cloud): the chosen cloud model as a
+    liveproxy.Route. None = on the worker's own model; always so when the cloud is off."""
+    if os.environ.get("ORCH_SUBAGENTS") != "cloud":
+        return None
+    if NO_CLOUD:
+        say("Subagenter: skyen er slået fra, så de bruger workerens egen model")
+        return None
+    cfg = cloud_config()
+    if not cfg["key"] or not cfg["base_url"]:
+        say(f"Subagenter: bruger workerens egen model ({cfg['key_env'] or 'API-nøglen'} mangler)")
+        return None
+    cfg["cloud_model"] = cfg["cloud_model"] or "deepseek-flash"
+    pace = None
+    if cfg["provider"] == "gemini":
+        pace = MINUTE_LIMITS.setdefault(("gemini", cfg["cloud_model"]), liveproxy.MinuteLimit(gemini_refusal))
+    say(f"Subagenter: {cfg['cloud_model']} via {cfg['label']} (sky), når workeren er lokal")
+    return liveproxy.Route(cfg["base_url"], cfg["cloud_model"], cfg["key"], cfg["label"],
+                           headers=functools.partial(provider_headers, cfg["provider"]), pace=pace, stall_s=STALL_S,
+                           on_usage=functools.partial(helper_spend, cfg))
+
+
+def helpers_in_sky():
+    """Do a local worker's subagents run in the cloud in this run?"""
+    return bool(LIVE and LIVE.helpers)
+
+
+def subagent_txt(task, cloud, sky=False):
+    """How the worker may use dsh's subagents. Not in a model test (no base): the prompts there must stay the same.
+    sky: the worker is local, but its subagents are not (helper_route)."""
     if WORKER != "dsh" or not task.get("base") or not subagents_on():
         return ""
     return SUBAGENT_TXT.replace("{files}", str(SUBAGENT_FILES)).replace("{limit}", f"Højst {SUBAGENTS_CLOUD} ad gangen." if cloud
+                                else f"Højst {SUBAGENTS_CLOUD} ad gangen. De kører på en anden, hurtig model, så arbejd selv videre imens." if sky
                                 else "Kun én ad gangen: I deler det samme grafikkort.")
 
 
@@ -4629,7 +4670,7 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
         choose_cloud(st)
     if WORKER == "dsh" and task.get("base"):   # not in a model test: the prompts there must stay the same
         prompt += TIP_LIVE_TXT.replace("{code}", TIP_CODE)
-    helper_txt = subagent_txt(task, WORKER == "dsh" and is_cloud(task))
+    helper_txt = subagent_txt(task, WORKER == "dsh" and is_cloud(task), helpers_in_sky())
     prompt += helper_txt + (BIG_FILE_TXT if WORKER == "dsh" and task.get("base") else "")
     # the learned rules belong to the model, so they go in once it is chosen
     prompt += worker_lessons_block(CLOUD_MODEL if WORKER == "dsh" and is_cloud(task) else worker_model_name(), task)
@@ -5139,6 +5180,9 @@ def start_live(st, standin=False):
             LIVE.inject, LIVE.on_agent, LIVE.on_block = live_tip, say_agent, say_block
             level = local_level() if worker_effort() and (standin or not CLOUD_ONLY) else None
             LIVE.extra = think_fields(level) if level else None
+            route = helper_route(liveproxy)
+            if route:
+                LIVE.helpers = lambda: None if over_budget() else route
         st.logs.mkdir(parents=True, exist_ok=True)
         LIVE_PATCH = st.logs / "dsh-live.patch.yml"
         tmo = float(os.environ.get("ORCH_DSH_MODEL_TIMEOUT_MIN", "60"))
@@ -5148,7 +5192,7 @@ def start_live(st, standin=False):
             patch += ("- id: agent-default-model\n  name: \"@deepseek-ai/dsh-agent-default-model\"\n"
                       f"  config:\n    provider: ollama\n    model: {m}\n")
             say(f"dsh-worker bruger model {m} ({worker_ctx_k()}k kontekst)")
-        LIVE_PATCH.write_text(patch.rstrip("\n") + subagent_patch(False) + tools_off_patch(), encoding="utf-8")
+        LIVE_PATCH.write_text(patch.rstrip("\n") + subagent_patch(helpers_in_sky()) + tools_off_patch(), encoding="utf-8")
         if not LIVE:
             return
         say(f"Live-visning: {LIVE.url} -> {server} (modelkald må vare {tmo:.0f} min). "

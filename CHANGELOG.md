@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **🤝 A local worker's subagents can run in the cloud.** The switch on the Crew tab now has three choices: **Fra**, **Samme model** and **Sky**. With "Sky" the worker stays on the
+  graphics card, and the helpers that read and search for it use the chosen cloud worker model, up to 3 at a time, while it goes on working. The files they read are sent to the cloud.
+  With the cloud turned off nothing leaves the PC, and when the cloud does not answer, the helpers use the worker's own model for the rest of the attempt.
 - **🔎 The milestone review sees the program first.** There is room for a limited amount of changes, and the files came in alphabetical order. In a big milestone the manuals and test
   data used the room, and the code itself was left out. Now the program comes first, then tests, data and documents, both in the diff and among the files shown in full.
 - **🔎 A local worker no longer turns your reviews off.** Picking a model under **Lokal (dit grafikkort)** in the worker menu also set the cloud to off, and the reviewers in the cloud

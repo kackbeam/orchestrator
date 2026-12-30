@@ -581,6 +581,7 @@ def project_state(orch):
         "sky_only": sky_only(orch, run if running else {}),
         "scout": helper_on(orch, run if running else {}, "scout", "ORCH_SCOUT", "0"),
         "subagents": helper_on(orch, run if running else {}, "subagents", "ORCH_SUBAGENTS"),
+        "subagents_sky": subagents_sky(orch, run if running else {}),
         "auto_cause": switch_on(orch, "auto_cause", "ORCH_AUTO_CAUSE"),
         "worker_next": worker_next(orch, run) if running else None,
         "picks": None if running else picks(orch),
@@ -1374,7 +1375,7 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "review_reports": ("choice", ["", "1", "0"]),   # analysis reports against the code (report_review.py)
     "craft_anything": ("choice", ["", "1", "0"]),   # reading tools for programs (craft_proxy.py)
     "scout": ("choice", ["", "1", "0"]),   # the helper before a big task (scout.py)
-    "subagents": ("choice", ["", "1", "0"]),   # the helpers the worker sends out itself
+    "subagents": ("choice", ["", "1", "cloud", "0"]),   # the helpers the worker sends out itself; cloud: a local worker's run in the cloud
     "auto_cause": ("choice", ["", "1", "0"]),   # Claude looks for the cause by itself after three equal failures
     "test_reviewer": ("choice", ["", "deepseek", "claude", "nvidia", "gemini", "opencode", "local"]),   # who reviews the tests
     "test_review_nvidia_model": ("model", None), "test_review_gemini_model": ("model", None), "test_review_opencode_model": ("model", None),
@@ -1417,6 +1418,14 @@ def sky_only(orch, run):
 
 def switch_on(orch, key, env, default="1"):
     return str((read_json(orch / "settings.json") or {}).get(key) or os.environ.get(env, default)) != "0"
+
+
+def subagents_sky(orch, run):
+    """Is "Sky" chosen for the worker's subagents? "on", or "off" while the cloud is off, so they stay on the PC. None = not chosen."""
+    s = migrate_settings(read_json(orch / "settings.json") or {})
+    if (s.get("subagents") or os.environ.get("ORCH_SUBAGENTS")) != "cloud":
+        return None
+    return "off" if (s["cloud"] == "off" if s.get("cloud") else run.get("no_cloud")) else "on"
 
 
 def helper_on(orch, run, key, env, default="1"):
@@ -5083,6 +5092,9 @@ footer .sp{flex:1}
 #crewsw u{position:relative;flex:none;width:42px;height:24px;border-radius:99px;background:#4a5260;text-decoration:none}
 #crewsw u::after{content:"";position:absolute;top:4px;left:4px;width:16px;height:16px;border-radius:50%;background:#dfe5ec;transition:left .15s}
 #crewsw .on u{background:#3b82c4} #crewsw .on u::after{left:22px}
+#crewsw .sw3{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 16px;border-radius:16px;background:#2f343d} #crewsw .sw3[hidden]{display:none}
+#crewsw .sw3>span{flex:1 1 200px} #crewsw .sw3 .seg{flex:0 1 auto;margin-left:auto}
+#crewsw .sw3 .seg button{display:block;width:auto;flex:none;padding:7px 12px;border-radius:8px;text-align:center;white-space:nowrap}
 #crewp{max-width:1240px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
 .cwp{display:flex;flex-direction:column;gap:12px;min-width:0;padding:0 16px 16px;border-radius:16px;overflow:hidden;background:var(--panel);
   border:1px solid color-mix(in srgb,var(--c) 35%,var(--line))}
@@ -6053,7 +6065,7 @@ document.documentElement.classList.toggle("dk", !PH);
     <div id="orchc"></div></div>
   <div class="pane" id="p-rules"><div id="rulec"></div></div>
   <div class="pane" id="p-reviews"><div id="rvw"></div></div>
-  <div class="pane" id="p-crew"><div id="crewsw"><button type="button" data-sw="scout" role="switch" hidden><span><b>🧩 Spejder før store opgaver</b><small></small></span><u></u></button><button type="button" data-sw="subagents" role="switch" hidden><span><b>🤝 Workerens egne subagenter</b><small></small></span><u></u></button><button type="button" data-sw="auto_cause" role="switch" hidden><span><b>🔎 Find årsagen af sig selv</b><small></small></span><u></u></button></div><div id="crewp"></div></div>
+  <div class="pane" id="p-crew"><div id="crewsw"><button type="button" data-sw="scout" role="switch" hidden><span><b>🧩 Spejder før store opgaver</b><small></small></span><u></u></button><div class="sw3" data-sw="subagents" hidden><span><b>🤝 Workerens egne subagenter</b><small></small></span><div class="seg" role="group" aria-label="Workerens egne subagenter"><button type="button" data-v="0">Fra</button><button type="button" data-v="1">Samme model</button><button type="button" data-v="cloud">☁ Sky</button></div></div><button type="button" data-sw="auto_cause" role="switch" hidden><span><b>🔎 Find årsagen af sig selv</b><small></small></span><u></u></button></div><div id="crewp"></div></div>
   <div class="pane" id="p-set"><div id="set"><div id="setstat"><span class="si">⏳</span><span>Henter indstillinger …</span></div>
     <div id="sysc" data-g="sys"></div><div id="push" data-g="sys"></div><div id="spend" data-g="sys"></div><div id="mstat" data-g="sys"></div><div id="bench" data-g="test"></div><div id="speed1" data-g="test"></div><div id="speed" data-g="test"></div><div class="presets" id="presets" data-g="run"></div><div id="setform" data-g="run"></div><div id="notec" data-g="run"></div><div id="setdiff"></div><button class="sreset" id="setreset">Nulstil alt til standard</button>
     <div id="setbar"><span class="n">Ingen ændringer</span><button id="setundo" disabled>Fortryd</button>
@@ -6502,18 +6514,31 @@ function crewCard(p, k){
 let crewPageHtml = "";
 const CREW_SW = {   // setting: [what the toast calls it, text when on, text when off]
   scout: ["🧩 Spejderen", "Til: en hjælper finder stederne i koden, før workeren går i gang. Workeren venter imens. Kun når workeren kører i skyen: med en lokal model sendes den ikke ud.", "Fra: workeren går i gang med det samme og finder selv stederne."],
-  subagents: ["🤝 Subagenter", "Til: workeren må selv sende hjælpere ud, som læser og søger for den, mens den arbejder.", "Fra: workeren læser og søger selv alt."],
+  subagents: ["🤝 Subagenter", "Samme model: workeren må selv sende hjælpere ud, som læser og søger for den. Med en lokal worker deler de grafikkortet, og det gør den langsommere.",
+    "Fra: workeren læser og søger selv alt.", "Sky: en lokal workers hjælpere læser og søger i skyen, op til 3 ad gangen, mens den selv arbejder videre. De filer, de læser, bliver sendt til skyen.",
+    "Sky er valgt, men skyen er slået fra under ⚙, så hjælperne bruger workerens egen model."],
   auto_cause: ["🔎 Find årsagen af sig selv", "Til: er den samme del af testen fejlet 3 gange i træk, leder Claude efter årsagen, mens workeren arbejder videre. Sikre svar sendes til workeren, og du får besked om de usikre.", "Fra: Claude leder kun, når du trykker på knappen under Tip."]};
 function crewSwDraw(){
   for (const b of $("#crewsw").children) {
-    const k = b.dataset.sw, on = state ? state[k] : null;
+    const k = b.dataset.sw, on = state ? state[k] : null, sky = k === "subagents" && on && state.subagents_sky;
     b.hidden = on == null; if (b.hidden) continue;
-    b.classList.toggle("on", on); b.setAttribute("aria-checked", on);
-    const s = b.querySelector("small"), t = CREW_SW[k][on ? 1 : 2]; if (s.textContent !== t) s.textContent = t;
+    if (k === "subagents") for (const x of b.querySelectorAll("[data-v]")) {
+      const me = x.dataset.v === (on ? sky ? "cloud" : "1" : "0"); x.classList.toggle("on", me); x.setAttribute("aria-pressed", me);
+    } else { b.classList.toggle("on", on); b.setAttribute("aria-checked", on); }
+    const s = b.querySelector("small"), t = CREW_SW[k][sky ? sky === "off" ? 4 : 3 : on ? 1 : 2]; if (s.textContent !== t) s.textContent = t;
   }
 }
 $("#crewsw").addEventListener("click", async e => {
   const b = e.target.closest("[data-sw]"); if (!b) return;
+  if (b.dataset.sw === "subagents") {
+    const x = e.target.closest("[data-v]"); if (!x || x.classList.contains("on")) return;
+    const v = x.dataset.v; x.disabled = true;
+    if (await saveSwitch({subagents: v})) {
+      if (state) { state.subagents = v !== "0"; state.subagents_sky = v === "cloud" ? "on" : null; }   // the server knows if the cloud is off
+      crewSwDraw(); toast(`🤝 Subagenter: ${x.textContent}${state && state.running ? " fra næste opgave" : ""}`);
+    }
+    x.disabled = false; return;
+  }
   const k = b.dataset.sw, on = !b.classList.contains("on");
   b.disabled = true;
   if (await saveSwitch({[k]: on ? "1" : "0"})) { if (state) state[k] = on; crewSwDraw(); toast(`${CREW_SW[k][0]} er slået ${on ? "til" : "fra"}${state && state.running ? " fra næste opgave" : ""}`); }
@@ -9545,7 +9570,7 @@ const SET = [
   ["claude_worker_model", "🟠", "Claude-model som worker", "seg", [["opus","Opus"],["haiku","Haiku"]], "Kun med worker = Claude. Opus er stærkest, Haiku er hurtigst og bruger mindst af abonnementet. Standard: Opus."],
   ["cloud", "☁️", "Cloud-worker", "seg", [["auto","Til"],["reviews","Kun til reviews"],["off","Fra"],["only","Kun sky"]], "Til: svære opgaver og efter 2 fejl. Koster API-kredit. Kun til reviews: den lokale model laver alle opgaver, og sky-modeller gennemgår dem. Fra: heller ingen reviews i skyen. Med Claude som worker bruges skyen kun til reviews."],
   ["scout", "🧩", "Spejder før store opgaver", "seg", [["1","Til"],["0","Fra"]], "En hjælper finder stederne i koden, før workeren går i gang med en opgave, hvis filer fylder over 50 KB. Workeren venter imens, som regel under et minut. Kun når workeren kører i skyen: med en lokal model ville det tage flere minutter, så dér sendes den ikke ud. Kun med worker = dsh. Kan også slås til og fra på fanen Crew. Standard: Fra, for målinger viste ingen tydelig hjælp."],
-  ["subagents", "🤝", "Workerens egne subagenter", "seg", [["1","Til"],["0","Fra"]], "Workeren må selv sende hjælpere ud, som læser og søger for den, mens den arbejder. De kan ikke rette noget. Slået fra får workeren slet ikke værktøjet. Spejderen har sin egen kontakt. Kun med worker = dsh. Kan også slås til og fra på fanen Crew. Standard: Til."],
+  ["subagents", "🤝", "Workerens egne subagenter", "seg", [["1","Samme model"],["cloud","Sky"],["0","Fra"]], "Workeren må selv sende hjælpere ud, som læser og søger for den, mens den arbejder. De kan ikke rette noget. Samme model: de bruger workerens egen model. Sky: når workeren er lokal, bruger de cloud-worker-modellen, op til 3 ad gangen, og de filer, de læser, sendes til skyen. Er skyen slået fra, eller svarer den ikke, bruger de workerens egen model. Slået fra får workeren slet ikke værktøjet. Spejderen har sin egen kontakt. Kun med worker = dsh. Kan også vælges på fanen Crew. Standard: Samme model."],
   ["auto_cause", "🔎", "Find årsagen af sig selv", "seg", [["1","Til"],["0","Fra"]], "Er den samme del af testen fejlet 3 gange i træk, læser Claude projektet og leder efter årsagen, mens workeren arbejder videre. Er Claude ret sikker, får workeren svaret som et råd. Ellers får du besked og kan læse det under Tip. Højst ét kald på dit Claude-abonnement pr. forsøg for den samme fejl, og højst tre i alt. Kan også slås til og fra på fanen Crew. Standard: Til."],
   ["🤖", "Modeller"],
   ["deepseek_model", "🧠", "Planlægger-model (DeepSeek)", "deepseek", null, "Standard: DeepSeek Flash."],

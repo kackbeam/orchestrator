@@ -146,8 +146,9 @@ class Proxy(unittest.TestCase):
         got = []
         for line in raw.decode("utf-8").splitlines():
             if line.startswith("data: {"):
-                for tc in json.loads(line[6:])["choices"][0]["delta"].get("tool_calls") or []:
-                    liveproxy.add_tool_call(got, tc, tc["function"])
+                for ch in json.loads(line[6:])["choices"]:
+                    for tc in ch["delta"].get("tool_calls") or []:
+                        liveproxy.add_tool_call(got, tc, tc["function"])
         return [(n, json.loads(x)) for n, x, _ in got]
 
     def request(self, *messages):
@@ -215,7 +216,135 @@ class Proxy(unittest.TestCase):
         self.assertEqual([(c[0], json.loads(c[1])) for c in calls], [("a", {"x": 1}), ("b", {"y": 2}), ("c", {"z": 3})])
 
 
+class Sky(unittest.TestCase):
+    """The worker's calls go to one server, its subagents' to another."""
+    TASK = "Find X i koden\n\nYour final answer"
+
+    ask, text, request, received = Proxy.ask, Proxy.text, Proxy.request, staticmethod(Proxy.received)
+
+    def setUp(self):
+        Proxy.setUp(self)
+        test = self
+        self.sky, self.status, self.bills = [], 200, []
+
+        class Cloud(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                test.sky.append((self.path, dict(self.headers), body))
+                self.send_response(test.status)
+                self.end_headers()
+                if test.status == 200:
+                    self.wfile.write(chunk(content="fra skyen") + chunk("stop") + b'data: {"choices": [], "usage": {"prompt_tokens": 90, "completion_tokens": 7}}\n\n')
+                else:
+                    self.wfile.write(b'{"error": "nede"}')
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Cloud)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        self.route = liveproxy.Route(f"http://127.0.0.1:{srv.server_address[1]}/zen/v1", "sky-model", "hemmelig", "Skyen",
+                                     headers=lambda talk: {"x-session": talk}, on_usage=self.bills.append)
+        self.p.helpers = lambda: self.route
+        self.p.extra = {"reasoning_effort": "low"}
+
+    def test_only_the_subagent_goes_to_the_cloud(self):
+        self.ask("start")
+        self.assertEqual((len(Model.seen), self.sky), (1, []))
+        self.assertIn("fra skyen", self.ask(self.TASK).decode())
+        self.assertEqual(len(Model.seen), 1)
+        path, headers, body = self.sky[0]
+        self.assertEqual((path, body["model"]), ("/zen/v1/chat/completions", "sky-model"))
+        self.assertEqual((headers["Authorization"], headers["x-session"]), ("Bearer hemmelig", f"{self.p.session}-1"))
+        self.assertNotIn("reasoning_effort", body)               # that level is the worker's
+        self.assertEqual(self.log[0], "subagent agent-1 startet: Find X (☁ sky-model)")
+        self.assertIn("☁ sky-model", self.text())
+        self.assertEqual(self.bills, [{"prompt_tokens": 90, "completion_tokens": 7}])
+        self.assertNotIn("hemmelig", self.text() + str(self.log) + str(Model.seen))
+
+    def test_it_can_still_only_read(self):
+        self.ask("start")
+        with mock.patch.object(Model, "seen", self.seen_in_the_cloud()):
+            self.request({"role": "user", "content": self.TASK})
+        self.assertEqual([t["function"]["name"] for t in self.sky[0][2]["tools"]], ["read", "grep", "glob", "mcp__craft__core_overview_show"])
+
+    @staticmethod
+    def seen_in_the_cloud():
+        return [{"tools": []}]                                   # request() looks here for what the worker's server got
+
+    def test_a_cloud_that_refuses_gives_the_call_to_the_workers_model(self):
+        self.status = 503
+        self.ask("start")
+        got = self.received(self.ask(self.TASK))
+        self.assertEqual(got, [("grep", {"pattern": "X"})])       # answered by the worker's own model
+        self.assertEqual((len(self.sky), len(Model.seen)), (1, 2))
+        self.ask("Læs log", "…", "mere")
+        self.assertEqual(len(self.sky), 1)                       # not asked again in this attempt
+        told = [x for x in self.log if "svarer ikke" in x]
+        self.assertEqual(len(told), 1)
+        self.assertIn("Skyen svarer ikke (HTTP 503", told[0])
+        self.assertEqual(self.bills, [])
+        self.p.reset(self.live)
+        self.status = 200
+        self.ask("start")
+        self.ask(self.TASK)
+        self.assertEqual(len(self.sky), 2)                       # a new attempt tries it again
+
+    def test_a_cloud_that_is_not_there(self):
+        self.route.port = 1
+        self.ask("start")
+        self.assertEqual(self.received(self.ask(self.TASK)), [("grep", {"pattern": "X"})])
+        self.assertEqual(self.sky, [])
+
+    def test_no_route_now(self):
+        self.p.helpers = lambda: None                            # as when the day's budget is used up
+        self.ask("start")
+        self.ask(self.TASK)
+        self.assertEqual((len(self.sky), len(Model.seen)), (0, 2))
+
+
 class Setup(unittest.TestCase):
+    def test_where_the_subagents_run(self):
+        cfg = {"provider": "opencode", "label": "OpenCode Go", "base_url": "https://sky.test/zen/v1", "key": "k", "key_env": "K", "cloud_model": "hy4-flash"}
+
+        def ask(setting, off=False, **more):
+            with mock.patch.dict(os.environ, {"ORCH_SUBAGENTS": setting}), mock.patch.object(o, "NO_CLOUD", off), mock.patch.object(o, "say"), \
+                    mock.patch.object(o, "cloud_config", return_value={**cfg, **more}):
+                return o.helper_route(liveproxy)
+        self.assertEqual([ask("1"), ask("0"), ask("cloud", off=True), ask("cloud", key="")], [None] * 4)
+        r = ask("cloud")
+        self.assertEqual((r.host, r.path, r.model, r.key), ("sky.test", "/zen/v1/chat/completions", "hy4-flash", "k"))
+        self.assertIn("x-opencode-session", r.headers("abc"))
+        with mock.patch.dict(os.environ, {"ORCH_SUBAGENTS": "cloud"}):
+            self.assertTrue(o.subagents_on())
+        with mock.patch.object(o, "WORKER", "dsh"):
+            text = o.subagent_txt({"id": "M1.T1", "base": "abc"}, False, True)
+        self.assertIn(f"Højst {o.SUBAGENTS_CLOUD} ad gangen. De kører på en anden", text)
+
+    def test_its_use_is_counted(self):
+        with mock.patch.object(o, "ledger") as led, mock.patch.object(o, "spend") as spent, mock.patch.object(o, "CURRENT_TASK", {"id": "M1.T1"}):
+            o.helper_spend({"provider": "opencode", "cloud_model": "hy4-flash"},
+                           {"prompt_tokens": 100, "completion_tokens": 5, "prompt_tokens_details": {"cached_tokens": 60}})
+            spent.assert_not_called()                            # a subscription has no price per call
+            o.helper_spend({"provider": "deepseek", "cloud_model": "deepseek-flash"}, {"prompt_tokens": 10**6, "completion_tokens": 0})
+        self.assertGreater(spent.call_args[0][0], 0)
+        e = led.call_args_list[0][0][0]
+        self.assertEqual((e["task"], e["kind"], e["in"], e["cache"], e["out"], e["usd"]), ("M1.T1", "subagent", 40, 60, 5, 0))
+
+    def test_sky_on_the_page(self):
+        self.assertEqual(webview.clean_settings({"subagents": "cloud"}), ({"subagents": "cloud"}, None))
+        with TemporaryDirectory() as d, mock.patch.dict(os.environ):
+            os.environ.pop("ORCH_SUBAGENTS", None)
+
+            def ask(settings, run=None):
+                (Path(d) / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
+                return webview.subagents_sky(Path(d), run or {}), webview.helper_on(Path(d), {}, "subagents", "ORCH_SUBAGENTS")
+            self.assertEqual(ask({"subagents": "1", "cloud": "reviews"}), (None, True))
+            self.assertEqual(ask({"subagents": "cloud", "cloud": "reviews"}), ("on", True))
+            self.assertEqual(ask({"subagents": "cloud", "cloud": "off"}), ("off", True))
+            self.assertEqual(ask({"subagents": "cloud"}, {"no_cloud": True}), ("off", True))
+
     def test_prompt_only_for_dsh_in_a_real_run(self):
         with mock.patch.object(o, "WORKER", "dsh"):
             self.assertEqual(o.subagent_txt({"id": "W1"}, False), "")

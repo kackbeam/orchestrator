@@ -192,10 +192,35 @@ def new_call(n=0, q=None):
     repetition check. agent: the subagent that makes the call, or None. tools: its tool calls, [name, arguments, id].
     phase, tokens, usage, start, first and last: its own numbers, since calls may overlap. paused: when it last waited
     for the limit per minute. head, held and said: its
-    place in the live file (_out)."""
+    place in the live file (_out). bill: the whole usage the model server sent."""
     return {"n": n, "queue": q, "fixed": False, "text": "", "checked": 0, "warned": False,
             "agent": None, "sent": False, "tools": [], "answer": "", "phase": None, "tokens": 0, "usage": None,
-            "over": False, "start": None, "first": None, "last": None, "head": "", "held": [], "said": False, "paused": 0}
+            "over": False, "start": None, "first": None, "last": None, "head": "", "held": [], "said": False, "paused": 0,
+            "bill": None}
+
+
+class Route:
+    """Another model server for the subagents' calls ("Sky" on the Crew tab): where it is, and what its requests need.
+    headers, pace, extra and stall_s are as in LiveProxy. on_usage(usage) gets the model's own count of each call."""
+    LOCAL_FIELDS = ("think", "options", "keep_alive", "chat_template_kwargs")   # only a local model server knows these
+
+    def __init__(self, base_url, model, key="", name="", headers=None, pace=None, extra=None, stall_s=0, on_usage=None):
+        u = urlsplit(base_url)
+        self.https, self.host = u.scheme == "https", u.hostname
+        self.port = u.port or (443 if self.https else 80)
+        self.path = u.path.rstrip("/") + "/chat/completions"
+        self.model, self.key, self.name = model, key, name or u.hostname
+        self.headers, self.pace, self.extra, self.stall_s, self.on_usage = headers, pace, extra, stall_s, on_usage
+
+    def request(self, body):
+        """The chat request as this server wants it, or None when it cannot be read."""
+        try:
+            d = {k: v for k, v in json.loads(body).items() if k not in self.LOCAL_FIELDS}
+        except (ValueError, AttributeError):
+            return None
+        d["model"] = self.model
+        new = json.dumps(d, ensure_ascii=False).encode("utf-8")
+        return self.extra and add_fields(new, self.extra) or new
 
 
 class MinuteLimit:
@@ -270,6 +295,7 @@ class LiveProxy:
         self.extra = None         # fields for the worker's own chat requests (the thinking level), or None
         self.pace = None          # a MinuteLimit for the chat requests, or None
         self.headers = None       # callable(conversation id) -> headers the provider wants on each call, or None
+        self.helpers = None       # callable -> the Route for the subagents' calls, or None: the same server as the worker's
         self.running = {}         # call number -> its new_call(); the worker's side calls may overlap its own
         self.reset()
         proxy = self
@@ -326,6 +352,7 @@ class LiveProxy:
             self.keepalives = 0
             self.stalls = 0          # calls in a row that stopped in the middle; an answer that ends sets it to 0
             self.agents = []         # the subagents the worker has started in this attempt
+            self.helpers_down = False   # their own server did not answer: the rest of the attempt they use the worker's
             self.holder = None       # the call that writes to the live file now; the others wait in line
             self.line = []
             self.speaker = ""        # who the newest output came from: "" = the worker itself
@@ -400,6 +427,13 @@ class LiveProxy:
         return (next((a for a in hits if ids & a["ids"]), None)
                 or (next((a for a in hits if not a["calls"]), None) if not answers else None)
                 or max((a for a in hits if a["calls"]), key=lambda a: a["t0"], default=hits[-1]))
+
+    def _route(self):
+        """The subagents' own model server, or None: then they use the worker's."""
+        try:
+            return self.helpers() if self.helpers and not self.helpers_down else None
+        except Exception:
+            return None
 
     def _conversation(self, agent, helper):
         """The id of the conversation a request belongs to. Each subagent has a conversation of its own."""
@@ -582,6 +616,8 @@ class LiveProxy:
             try:
                 ev = json.loads(data)
                 usage = ev.get("usage")
+                if isinstance(usage, dict):
+                    me["bill"] = usage
                 if isinstance(usage, dict) and usage.get("completion_tokens"):
                     with self.lock:
                         self.usage_tokens = me["usage"] = int(usage["completion_tokens"])
@@ -609,16 +645,19 @@ class LiveProxy:
         body = h.rfile.read(length) if length else None
         headers = {k: v for k, v in h.headers.items() if k.lower() not in HOP}
         is_chat = h.command == "POST" and "chat/completions" in h.path
-        extra = self.extra if is_chat and body else None
-        if extra:
-            new = add_fields(body, extra)
-            extra, body = (extra, new) if new else (None, body)
         agent = self._agent_of(body) if is_chat and body else None
         helper = bool(agent) or is_chat and self._is_helper(body)
         if helper:
             body = only_reading(body)
             if agent and out_of_time(agent):
                 body = must_answer(body)
+        away = self._route() if helper and body else None
+        away_body = away.request(body) if away else None
+        away = away if away_body else None
+        extra = self.extra if is_chat and body else None
+        if extra:
+            new = add_fields(body, extra)
+            extra, body = (extra, new) if new else (None, body)
         plain = body   # without a tip: a restart adds the newest one
         note = None
         if is_chat and body and self.inject and not helper:   # the tips are for the worker itself
@@ -644,26 +683,29 @@ class LiveProxy:
                 self.call_start = time.time()
                 self.first_token = self.last_token = None
                 who = f"🧩 subagent {agent['name']}: {agent['title'].replace('=====', '')} · " if agent else ""
+                who += f"☁ {away.model} · " if away else ""
                 self._out(me, f"\n\n===== modelkald #{n} kl. {time.strftime('%H:%M:%S')} "
                               f"({who}prompt {len(body or b'')//1024} KB) =====\n"
                               + (f"📝 [{'besked fra brugeren' if 'BESKED FRA BRUGEREN' in note else 'påmindelse'} sendt med til modellen]\n" if note else ""), head=True)
-            self._tell(started)
+            self._tell(started + (f" (☁ {away.model})" if started and away else ""))
         # Ask for an uncompressed body: the proxy reads the stream to show the text
         # (Ollama never compresses; DeepSeek's API does when the client allows it).
-        headers = {k: v for k, v in headers.items() if k.lower() not in ("host", "accept-encoding")}
-        headers["Accept-Encoding"] = "identity"
-        headers["Host"] = self.up_host if self.up_port in (80, 443) else f"{self.up_host}:{self.up_port}"
-        if self.headers:
-            own = self.headers(self._conversation(agent, helper))
+        asked_with = {k: v for k, v in headers.items() if k.lower() not in ("host", "accept-encoding")}
+
+        def headers_for(to):
+            host, port, own = (to.host, to.port, to.headers) if to else (self.up_host, self.up_port, self.headers)
+            own = dict(own(self._conversation(agent, helper))) if own else {}
+            if to and to.key:
+                own["Authorization"] = f"Bearer {to.key}"
             taken = {k.lower() for k in own}
-            headers = {**{k: v for k, v in headers.items() if k.lower() not in taken}, **own}
-        conn = http.client.HTTPSConnection if self.https else http.client.HTTPConnection
+            return {**{k: v for k, v in asked_with.items() if k.lower() not in taken}, "Accept-Encoding": "identity",
+                    "Host": host if port in (80, 443) else f"{host}:{port}", **own}
         streaming = is_chat and b'"stream":true' in (body or b"").replace(b" ", b"")
 
-        def pause(src):
+        def pause(src, pace):
             # Waits for room under the limit per minute. False when nobody waits for the answer any more.
             waited = False
-            while (left := self.pace.take()) > 0:
+            while (left := pace.take()) > 0:
                 if src in cut:
                     return False
                 left = min(left, 0.5)
@@ -676,34 +718,40 @@ class LiveProxy:
                         self.call_start = asked_at
             return src not in cut
 
-        def pump(up, body, src):
+        def pump(up, body, src, to):
             # Reads Ollama in its own thread so the relay loop can send keepalives.
             # src: which request the pieces belong to; the rest of one that was cut off is dropped.
+            # to: the subagents' own Route, or None for the worker's server.
+            pace, fields, path = (to.pace, to.extra, to.path) if to else (self.pace, extra, h.path)
             try:
-                refusal = None
-                for left in range(PACE_TRIES if self.pace and is_chat else 0, -1, -1):
-                    if self.pace and is_chat and not pause(src):
+                headers, refusal = headers_for(to), None
+                for left in range(PACE_TRIES if pace and is_chat else 0, -1, -1):
+                    if pace and is_chat and not pause(src, pace):
                         return
-                    up.request(h.command, h.path, body=body, headers=headers)
+                    up.request(h.command, path, body=body, headers=headers)
                     up.raw = up.sock   # getresponse() lets go of it when the server answers "Connection: close"
                     r, refusal = up.getresponse(), None
-                    if not (self.pace and is_chat and r.status == 429):
+                    if not (pace and is_chat and r.status == 429):
                         break
                     refusal = r.read()
-                    wait = self.pace.refused(r.status, refusal.decode("utf-8", "replace"))
+                    wait = pace.refused(r.status, refusal.decode("utf-8", "replace"))
                     if wait is None or not left:
                         break
                     with self.lock:
-                        self.events.append(f"PAUSE: {wait:.0f} s" + (f", højst {self.pace.limit} kald i minuttet herfra" if self.pace.limit else ""))
+                        self.events.append(f"PAUSE: {wait:.0f} s" + (f", højst {pace.limit} kald i minuttet herfra" if pace.limit else ""))
                         self._out(me, f"\n[grænsen pr. minut er nået: venter {wait:.0f} s]\n")
-                if extra and r.status in (400, 422):   # the level may be what it refuses: ask once more without it
+                if fields and r.status in (400, 422):   # the level may be what it refuses: ask once more without it
                     r.read()
-                    up.request(h.command, h.path, body=add_fields(body, dict.fromkeys(extra)), headers=headers)
+                    up.request(h.command, path, body=add_fields(body, dict.fromkeys(fields)) or body, headers=headers)
                     r = up.getresponse()
                     if r.status < 400:
-                        self.extra = None
+                        (to or self).extra = None
                         with self.lock:
                             self.events.append("modelserveren afviste tænkeniveauet, så modellen bruger sin egen standard")
+                if to and r.status != 200:
+                    text = (refusal or r.read()).decode("utf-8", "replace")
+                    q.put(("away", f"HTTP {r.status}: {one_line(text, 160)}", src))
+                    return
                 q.put(("resp", r, src))
                 if refusal:   # already read
                     q.put(("data", refusal, src))
@@ -717,11 +765,12 @@ class LiveProxy:
                     q.put(("data", chunk, src))
                 q.put(("end", None, src))
             except Exception as e:   # includes the error when we close `up` ourselves
-                q.put(("err", e, src))
+                q.put(("away" if to else "err", e, src))
 
         def ask(body, src):
-            up = conn(self.up_host, self.up_port, timeout=None)
-            threading.Thread(target=pump, args=(up, body, src), daemon=True).start()
+            host, port, https = (away.host, away.port, away.https) if away else (self.up_host, self.up_port, self.https)
+            up = (http.client.HTTPSConnection if https else http.client.HTTPConnection)(host, port, timeout=None)
+            threading.Thread(target=pump, args=(up, body, src, away), daemon=True).start()
             return up
 
         def ask_again(new, why):
@@ -736,6 +785,19 @@ class LiveProxy:
                 me.update(text="", checked=0, warned=False, answer="", phase=None)
                 self._out(me, f"\n\n===== modelkald #{n} {why} =====\n")
             up, asked = ask(new, src), time.time()
+
+        def come_home(why, now):
+            # The subagents' own server does not work: this call (when it can still be asked again) and the rest of the
+            # attempt's go to the worker's.
+            nonlocal away, stall_s
+            with self.lock:
+                first, self.helpers_down = not self.helpers_down, True
+            if first:
+                self._tell(f"subagent {agent['name'] if agent else '(ukendt)'}: {away.name} svarer ikke ({why}). Resten af forsøget bruger "
+                           "subagenterne workerens egen model")
+            if now:
+                away, stall_s = None, self.stall_s
+                ask_again(plain, f"går til workerens egen model, for {why}")
 
         part = held = b""   # a line that is not whole yet; tool calls that are not checked yet
 
@@ -764,8 +826,8 @@ class LiveProxy:
         cut = set()   # the requests that were cut off
         src, tips, again = 0, 0, False   # requests sent before this one, those with a tip; again: a restart waits for a whole event
         asked = time.time()
-        stall_s = self.stall_s if is_chat else 0
-        up = ask(body, src)
+        stall_s = (away or self).stall_s if is_chat else 0
+        up = ask(away_body if away else body, src)
         aborted = False
         headers_sent = False
         err_status = None
@@ -794,6 +856,10 @@ class LiveProxy:
                         quiet = f"har ikke givet noget nyt i {stall_s / 60:.0f} min"
                         # What the worker already has of a tool call cannot be taken back, and neither can half an event.
                         whole = streaming and at_boundary and not me["fixed"] and not err_status
+                        if away:
+                            come_home(quiet, whole)
+                            if whole:
+                                continue
                         with self.lock:
                             self.stalls += 1
                             self.events.append(f"STALL: modelkald #{n} {quiet}: " + ("spørger igen" if whole else "afbrudt, så workeren prøver igen"))
@@ -833,6 +899,12 @@ class LiveProxy:
                     continue
                 if of != [src]:
                     continue
+                if kind == "away":
+                    whole = at_boundary and not me["fixed"] and (streaming or not headers_sent)
+                    come_home(one_line(val, 200), whole)
+                    if whole:
+                        continue
+                    kind = "err"
                 if kind == "resp":
                     if headers_sent:
                         if val.status != 200:
@@ -916,7 +988,7 @@ class LiveProxy:
                         self.tokens = toks
                     gen = (me["last"] or 0) - (me["first"] or 0)   # generation time, from first to last token
                     rate = toks / gen if toks > 1 and gen >= MIN_RATE_S else 0
-                    if rate:
+                    if rate and not away:
                         self.rate_tokens += toks
                         self.rate_secs += gen
                     if aborted:
@@ -925,6 +997,11 @@ class LiveProxy:
                     self._out(me, f"\n===== {'AFBRUDT af dsh' if aborted else 'slut'}: {toks} tokens "
                                   f"på {dur/60:.1f} min" + (f" ({rate:.0f} tok/s)" if rate else "") + " =====\n")
                     self._done(me)
+                if away and away.on_usage and me["bill"]:
+                    try:
+                        away.on_usage(me["bill"])
+                    except Exception:
+                        pass   # only the numbers
                 if agent:
                     for text in self._agent_step(me, toks, aborted or err_status):
                         self._tell(text)

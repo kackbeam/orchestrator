@@ -298,8 +298,15 @@ subagenter i workerens ekstra regler, bruger workeren dem sjældent, så figurer
 ### 🤝 Workerens egne subagenter (fanen 👾 Crew)
 
 Mens workeren arbejder, kan den selv sende hjælpere ud, som læser og søger for den: højst 3 ad gangen i skyen og én ad gangen med en
-lokal model. Kontakten ved siden af spejderens slår dem til og fra for det projekt, du ser, fra næste opgave. Slået fra får workeren
-slet ikke værktøjet og læser selv. Den findes også under ⚙ (`ORCH_SUBAGENTS`). De to kontakter er uafhængige af hinanden.
+lokal model. Vælg ved siden af spejderens kontakt for det projekt, du ser. Det gælder fra næste opgave:
+
+- **Fra** (`ORCH_SUBAGENTS=0`): workeren får slet ikke værktøjet og læser selv.
+- **Samme model** (`1`, standard): hjælperne bruger workerens egen model. Er den lokal, deles de om grafikkortet, og det gør workeren langsommere.
+- **Sky** (`cloud`): en lokal worker bliver på grafikkortet, men dens hjælpere bruger cloud-worker-modellen under ⚙, op til 3 ad gangen, og
+  workeren kan arbejde videre imens. De filer, hjælperne læser, bliver sendt til skyen. Er skyen slået fra under ⚙, eller er dagsbudgettet
+  brugt, bruger de workerens egen model. Det gør de også resten af forsøget, hvis skyen ikke svarer. En worker i skyen mærker ingen forskel.
+
+Valget findes også under ⚙. Det er uafhængigt af spejderens kontakt.
 
 ### Fælles webside, der altid kører
 
