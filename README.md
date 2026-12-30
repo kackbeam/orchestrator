@@ -518,7 +518,7 @@ columns – local models on the left and cloud models on the right – with 6 pe
 time, picked in a dropdown (local or cloud models). Tap a model for the judge's reasoning and
 the plan itself. Tap 🗑 twice on a single test result to delete
 it. Hover the badges on a test result for a short explanation (visible and hidden test,
-guard, time, tok/s, cost and score). A local test waits while a project is using the GPU. Under **☑ Sæt flere i kø** (put
+guard, time, tok/s, cost and score). A local test waits while a project is using the GPU, and tries for up to 3 minutes to get it; if the model still cannot start, its result shows as not measured. Under **☑ Sæt flere i kø** (put
 several in the queue) you can queue several models and choose the test: quick, full
 (W4–W6), the easy set alone (W1–W3) or both sets (W1–W6). They are tested one after another,
 and a task that goes over the time limit (1–60 min per task) is stopped, while the model's

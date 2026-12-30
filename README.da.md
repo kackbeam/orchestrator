@@ -509,7 +509,8 @@ en rullemenu (lokale eller cloud-modeller). Tryk på en model for dommerens begr
 planen. Tryk 🗑 to gange på et enkelt testresultat for
 at slette det. Hold musen over mærkerne på et testresultat for en kort forklaring (synlig og
 skjult test, vagt, tid, tok/s, pris og point). En lokal test venter, hvis et projekt bruger
-grafikkortet. Under **☑ Sæt flere i
+grafikkortet, og prøver i op til 3 minutter at få det; kan modellen stadig ikke starte, vises
+resultatet som ikke målt. Under **☑ Sæt flere i
 kø** kan du sætte flere modeller i kø og vælge testen: hurtig, fuld (W4–W6), de lette alene
 (W1–W3) eller begge sæt (W1–W6). De testes efter hinanden, og en opgave, der går over
 tidsgrænsen (1–60 min pr. opgave), stoppes, mens modellens andre opgaver stadig køres – de
