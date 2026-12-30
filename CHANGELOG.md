@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **🔎 A local worker no longer turns your reviews off.** Picking a model under **Lokal (dit grafikkort)** in the worker menu also set the cloud to off, and the reviewers in the cloud
+  went with it. With a planner in the cloud it now picks **Kun til reviews**: the local model does the tasks, and your reviewers go on. The menu says `med sky-reviews` or
+  `uden sky-reviews` at each local model. With a local planner, or when you have turned the cloud off yourself, everything stays on the PC as before.
 - **📐 Strata Qwen4 35B Compact has more room for a plan.** An answer could be 32,768 tokens with the thinking, and Compact thought for 24,576 of them. A long plan was cut off, and
   Strata answered `502 Bad Gateway`. As planner it now gets 49,152 tokens. As worker nothing changes, and neither does any other model.
 - **🛑 A task is no longer approved on its test alone when the guard has stopped the worker.** A worker that went round in circles was stopped half-way, but the test only

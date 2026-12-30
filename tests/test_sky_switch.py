@@ -93,11 +93,21 @@ class Pickers(unittest.TestCase):
         self.assertEqual(cur, [{"cloud": "reviews"}])
 
     def test_another_local_model_keeps_the_reviews(self):
-        for cloud, want in (("reviews", "reviews"), ("off", "off"), ("only", "off")):
+        for cloud, want in (("reviews", "reviews"), ("off", "off"), ("only", "reviews")):
             rows = self.rows("worker", {"worker": "dsh", "cloud": cloud, "dsh_model": "b"})
             pick = [x for x in rows if x["label"] == "🖥 strata-a"][0]
             self.assertEqual(pick["ch"]["cloud"], want)
+            self.assertEqual(pick["note"], "uden sky-reviews" if want == "off" else "med sky-reviews")
             self.assertEqual([x["label"] for x in rows if x["cur"]], ["☁ DeepSeek Flash"] if cloud == "only" else ["🖥 b"])
+
+    def test_a_local_worker_keeps_the_reviews_unless_all_is_local(self):
+        def pick(**s):
+            return [x["ch"]["cloud"] for x in self.rows("worker", {"dsh_model": "b", **s}) if x["label"] == "🖥 strata-a"][0]
+        self.assertEqual(pick(worker="dsh", cloud="only", planner="opencode"), "reviews")
+        self.assertEqual(pick(worker="dsh", planner="deepseek"), "reviews")          # nothing chosen: the cloud is on
+        self.assertEqual(pick(worker="claude", planner="claude", cloud="auto"), "reviews")
+        self.assertEqual(pick(worker="claude", planner="claude", cloud="off"), "off")   # the user turned the cloud off
+        self.assertEqual(pick(worker="dsh", cloud="only", planner="local"), "off")   # everything stays on the PC
 
 
 if __name__ == "__main__":

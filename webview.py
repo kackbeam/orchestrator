@@ -7887,8 +7887,11 @@ async function qpOpen(kind){
       for (const m of ms) add("☁ " + niceModel(m), {worker: "dsh", cloud: "only", cloud_provider: k, cloud_model: m}, cl === "only" && pr === k && cloudModelOf(st) === m);
     }
     g("Lokal (dit grafikkort)");
-    const only = cl === "reviews" ? "reviews" : "off";   // another local model must not turn the reviews off
-    for (const m of (o.dsh || [])) add("🖥 " + niceModel(m), {cloud: only, worker: "dsh", dsh_model: m}, cl === only && st.dsh_model === m);
+    // A local worker must not turn the cloud reviews off by itself. They stay off when the cloud is turned off, and when the
+    // planner is local too: then the choice means that everything stays on this PC.
+    const skyPlan = (st.planner || (lastRun && lastRun.planner) || "deepseek") !== "local";
+    const only = cl === "reviews" || (st.cloud !== "off" && skyPlan) ? "reviews" : "off", revs = only === "off" ? "uden sky-reviews" : "med sky-reviews";
+    for (const m of (o.dsh || [])) add("🖥 " + niceModel(m), {cloud: only, worker: "dsh", dsh_model: m}, cl === only && st.dsh_model === m, revs);
     for (const m of (o.dsh || []).slice(0, 3)) add("🖥 " + niceModel(m) + " + sky ved fejl", {cloud: "auto", worker: "dsh", dsh_model: m}, cl === "auto" && st.dsh_model === m, "skyen tager over");
   }
   const plan = strataInUse(st, lastRun).planner;

@@ -563,7 +563,7 @@ Projektets kode sendes til DeepSeek i de opgaver, der kører i skyen. Nøglen er
 orchestratoren skriver sin egen `.orch\logs\dsh-cloud.patch.yml`.
 
 - `--no-cloud` kører alt lokalt.
-- **Kun til reviews** (⚙ → Cloud-worker): den lokale model laver alle opgaver, også dem planlæggeren har mærket ☁, og sky-modellerne laver stadig reviews. Koden sendes altså til dem, der gennemgår. En opgave, der bliver ved med at fejle, flyttes ikke til skyen.
+- **Kun til reviews** (⚙ → Cloud-worker): den lokale model laver alle opgaver, også dem planlæggeren har mærket ☁, og sky-modellerne laver stadig reviews. Koden sendes altså til dem, der gennemgår. En opgave, der bliver ved med at fejle, flyttes ikke til skyen. Vælger du en lokal model under **Worker** i toppen, bliver det sat sådan af sig selv, så dine reviews fortsætter. Er planlæggeren også lokal, eller har du selv valgt **Slet ikke**, forbliver alt på pc'en.
 - `ORCH_CLOUD_MAX` (standard 4) er antal ☁-opgaver pr. milepæl.
 - **Claude som fast worker:** Vælg Claude · Opus eller Claude · Haiku under Worker i toppen (eller ⚙ → Worker). Claude Code løser så alle opgaver på dit abonnement, uden sandkasse. DeepSeek laver stadig reviews, medmindre Cloud-worker er slået fra. Når abonnementets grænse er nået, venter kørslen, til den åbner igen; vælg en anden worker for at fortsætte med det samme. Er Claude Code ikke logget ind, spørger siden (log ind med `claude auth login`).
 - **Claude Code ved eskalering:** Når en opgave er eskaleret til Claude (🟠), bliver Claudes session gemt. Loggen skriver `🟠 Claude-session: <id>`, og du kan åbne hele samtalen bagefter med `claude --resume <id>` i en terminal i projektmappen.
