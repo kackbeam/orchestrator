@@ -10,7 +10,9 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -209,6 +211,55 @@ class CallTest(unittest.TestCase):
             else:
                 self.assertEqual(r, {"title": "fund"})
                 backup.review.assert_not_called()
+
+    def quiet_review(self, *steps, silence=0.6):
+        """A streamed review; steps: seconds to wait, or bytes to send. Returns (result, DeepSeek's stand-in, log)."""
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(200)
+                self.end_headers()
+                try:
+                    for x in steps:
+                        if isinstance(x, bytes):
+                            self.wfile.write(x)
+                            self.wfile.flush()
+                        else:
+                            time.sleep(x)
+                except OSError:
+                    pass   # the review has hung up
+        s = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+        backup = mock.Mock()
+        with tempfile.TemporaryDirectory() as d, env(OPENCODE_GO_API_KEY="go-test", ORCH_CLOUD_BASE_URL=f"http://127.0.0.1:{s.server_address[1]}/v1"), \
+                mock.patch.multiple(o, REVIEWER=backup, PLANNER_LIVE_DIR=Path(d), ledger=mock.DEFAULT), \
+                mock.patch.object(o, "planner_live_on", return_value=True), mock.patch.object(o.OpenCodeReviewer, "SILENCE", silence), \
+                mock.patch.object(o, "norm_findings", side_effect=lambda d, s: d), contextlib.redirect_stdout(io.StringIO()) as out:
+            return o.OpenCodeReviewer().review(None, "test", "s", "u", SCHEMA), backup, out.getvalue()
+
+    def test_a_silent_review_goes_to_deepseek(self):
+        for steps in ([3], [b": keepalive\n\n", 0.2] * 10):   # nothing at all; only signs of life from the server
+            t = time.time()
+            r, backup, log = self.quiet_review(*steps)
+            self.assertIs(r, backup.review.return_value)
+            self.assertIn("har ikke givet noget nyt", log)
+            self.assertLess(time.time() - t, 2)
+
+    def test_a_review_that_still_thinks_may_take_its_time(self):
+        def ev(**d):
+            return ("data: " + json.dumps({"choices": [{"delta": d}]}) + "\n\n").encode()
+        r, backup, _ = self.quiet_review(*[ev(reasoning_content="hm "), 0.3] * 4, ev(content='{"title": "fund"}'), b"data: [DONE]\n\n")
+        self.assertEqual(r, {"title": "fund"})
+        backup.review.assert_not_called()
+
+    def test_who_has_the_limit(self):
+        self.assertEqual([c.SILENCE for c in (o.OpenCodeReviewer, o.NvidiaReviewer, o.GeminiReviewer, o.OpenCodePlanner, o.CloudReviewer)],
+                         [o.STALL_S, o.STALL_S, 0, 0, 0])
 
     def test_the_probe_is_let_in(self):
         with server("ok") as (url, _), env(OPENCODE_GO_API_KEY="go-test", ORCH_CLOUD_BASE_URL=url):

@@ -607,6 +607,7 @@ samme sted (`ORCH_TEST_REVIEW_CLAUDE_MODEL`). Svarer Claude, NVIDIA, Gemini elle
   til Amiga-programmer, som det ikke kan læse, og fra i alle andre.
 - **Milepæls-review:** Når milepælens sidste opgave er bestået, gennemgås hele milepælens diff.
   Er den for stor til ét review, kommer programkoden først, så tests, data og til sidst dokumenter.
+  Giver review-modellen (OpenCode Go eller NVIDIA) intet nyt i 5 minutter, tager DeepSeeks egen API reviewet (`ORCH_STALL_S`).
   Fundene vises før "Planlæg næste?", står i `.orch\logs\review-M<n>.md`, kommer med i
   dokumentationen, og planlæggeren får de vigtige med, så næste milepæl starter med at rette dem.
 

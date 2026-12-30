@@ -3554,6 +3554,7 @@ class DeepSeekPlanner:
     label = "DeepSeek"
     URL = "https://api.deepseek.com"
     TIMEOUT = 1800   # seconds per planner call
+    SILENCE = 0        # seconds a streamed answer may give nothing new before it is given up; 0 = TIMEOUT decides
     JSON_MODE = True   # send response_format=json_object (DeepSeek); other providers get the JSON from the prompt
     max_tokens = None  # set in __init__; None = DEEPSEEK_MAX_TOKENS
     ERROR_CHARS = 300  # of the API's error text
@@ -3589,10 +3590,14 @@ class DeepSeekPlanner:
                                       "Accept-Encoding": "identity",
                                       **provider_headers(self.PROVIDER, self.conversation)})
         content, usage, finish = [], {}, None
+        quiet = f"{self.label}: {self.model} har ikke givet noget nyt i {self.SILENCE / 60:.0f} min"
         with PlannerLive(self.model) as live:
+            heard = time.time()
             try:
-                with urllib.request.urlopen(req, timeout=self.TIMEOUT) as r:
+                with urllib.request.urlopen(req, timeout=min(self.TIMEOUT, self.SILENCE or self.TIMEOUT)) as r:
                     for raw in r:
+                        if self.SILENCE and time.time() - heard > self.SILENCE:   # a server may send comments for ever
+                            raise RuntimeError(quiet)
                         line = raw.decode("utf-8", errors="replace").strip()
                         if not line.startswith("data:"):
                             continue
@@ -3611,10 +3616,16 @@ class DeepSeekPlanner:
                             live.add("skriver", d.get("content"))
                             if d.get("content"):
                                 content.append(d["content"])
+                            if any(d.get(k) for k in ("content", "reasoning_content", "reasoning")):
+                                heard = time.time()
                             finish = ch.get("finish_reason") or finish
                         live.tick()
             except urllib.error.HTTPError as e:
                 raise RuntimeError(f"{self.label} API {e.code}: {e.read().decode(errors='replace')[:self.ERROR_CHARS]}") from e
+            except (TimeoutError, urllib.error.URLError) as e:
+                if self.SILENCE and isinstance(getattr(e, "reason", e), TimeoutError):
+                    raise RuntimeError(quiet) from e
+                raise
         return {"choices": [{"message": {"content": "".join(content)}, "finish_reason": finish}],
                 "usage": usage}
 
@@ -3890,8 +3901,9 @@ def doc_excerpt(text, limit, milestones=PLANNER_MILESTONES):
 
 class NvidiaReviewer(NvidiaPlanner):
     """Reviews on NVIDIA's free endpoints. They are often slow or down: DeepSeek then takes the review,
-    if it is allowed in this run."""
+    if it is allowed in this run. A model that still thinks or writes may take its time (SILENCE)."""
     name = "nvidia-review"
+    SILENCE = STALL_S
 
     def __init__(self, model=None):
         cfg = cloud_config(self.PROVIDER)
@@ -3918,6 +3930,7 @@ class NvidiaReviewer(NvidiaPlanner):
 class GeminiReviewer(GeminiLimits, NvidiaReviewer):
     """Reviews on Gemini's free tier; DeepSeek takes over when Gemini fails, as with NVIDIA."""
     name = "gemini-review"
+    SILENCE = 0   # some of its models do not show that they think, so silence tells nothing
 
 
 class OpenCodeReviewer(OpenCodeGo, NvidiaReviewer):

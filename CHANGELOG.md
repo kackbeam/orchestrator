@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **⏱ A review model that has gone silent no longer holds up the run for half an hour.** When a review on OpenCode Go or NVIDIA gives nothing new for 5 minutes, DeepSeek's own API takes it.
+  A model that still thinks or writes may take its time. It is the same limit as for the cloud worker (`ORCH_STALL_S`).
 - **🤝 A local worker's subagents can run in the cloud.** The switch on the Crew tab now has three choices: **Fra**, **Samme model** and **Sky**. With "Sky" the worker stays on the
   graphics card, and the helpers that read and search for it use the chosen cloud worker model, up to 3 at a time, while it goes on working. The files they read are sent to the cloud.
   With the cloud turned off nothing leaves the PC, and when the cloud does not answer, the helpers use the worker's own model for the rest of the attempt.
