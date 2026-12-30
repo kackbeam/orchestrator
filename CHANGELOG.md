@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **🛡 The guard also sees a worker that goes round in three or four calls.** It knew one call again and again, and two that take turns. A worker that did the same search,
+  download and checksum over and over was not noticed. Now it gets a tip after three rounds, and is stopped after eight, as before (`ORCH_LOOP_ABORT`).
 - **⏳ A Gemini worker waits at Google's limit per minute instead of stopping.** The free tier allows e.g. 15 calls a minute, and a fast worker used them in seconds. The
   attempt then ended with `kvoten er brugt op`, and the model test gave 0 to 22 points for tasks the model had hardly started on. Now the orchestrator learns the
   limit from Google's first refusal, sends the call again after the pause, and spreads the rest. A key without a limit is not slowed. The limit per day still stops it.

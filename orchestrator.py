@@ -2578,28 +2578,37 @@ def _loop_review(st, task, final, what, path):
         final["loop_pending"] = False
 
 
+RING_WORDS = {2: "to", 3: "tre", 4: "fire"}   # the rings the guard sees: so many calls that come again in the same order
+
+
 def loop_count(final, name, sig, text):
-    """How many times in a row the worker has done the same thing: one call again and again, or two calls taking
-    turns (A B A B), counted in rounds. Calls that wait for a job are no part of a round: waiting is not a loop.
-    Keeps final["_rep"] and, for two calls, final["_pair"] (what the two are)."""
-    calls = final.get("_calls") or []          # the two newest calls: (sig, name, text)
-    last, before = (calls[-1] if calls else None), (calls[-2] if len(calls) > 1 else None)
-    same = bool(last) and sig == last[0]
+    """How many times in a row the worker has done the same thing: one call again and again, or a ring of two to four
+    calls in the same order (A B C A B C), counted in rounds. Calls that wait for a job are no part of a ring: waiting
+    is not a loop. Keeps final["_rep"] and, for a ring, final["_ring"] (how many calls) and final["_pair"] (what they are)."""
+    calls = final.get("_calls") or []          # the newest calls: (sig, name, text)
+    same = bool(calls) and sig == calls[-1][0]
     final["_row"] = final.get("_row", 0) + 1 if same else 1
     if not same:
         final["_row_t0"] = time.time()
-    if same or name in WAIT_TOOLS or (last and last[1] in WAIT_TOOLS):
-        final["_alt"] = 1                       # the length of the tail where two calls take turns
-    elif before and sig == before[0]:
-        final["_alt"] = final.get("_alt", 1) + 1
-    else:
-        final["_alt"] = 2 if last else 1
-    final["_calls"] = (calls + [(sig, name, text)])[-2:]
-    rounds = final["_alt"] // 2
-    two = rounds > 1 and rounds > final["_row"]
-    final["_pair"] = f"{last[2]} og {text}" if two else ""
-    final["_rep"] = rounds if two else final["_row"]
+    if name in WAIT_TOOLS:
+        calls, final["_again"] = [], {}
+    # for each size of ring: how many calls in a row were the same as the one that many calls before
+    before = final.get("_again") or {}
+    again = {n: before.get(n, 0) + 1 if len(calls) >= n and calls[-n][0] == sig else 0 for n in RING_WORDS}
+    final["_again"] = again
+    final["_calls"] = calls = (calls + [(sig, name, text)])[-max(RING_WORDS):]
+    rounds, size = max((again[n] // n + 1 if again[n] else 1, -n) for n in RING_WORDS)
+    ring = rounds > 1 and rounds > final["_row"]
+    final["_ring"] = -size if ring else 0
+    names = [c[2] for c in calls[size:]] if ring else []
+    final["_pair"] = ", ".join(names[:-1]) + " og " + names[-1] if ring else ""
+    final["_rep"] = rounds if ring else final["_row"]
     return final["_rep"]
+
+
+def ring_text(size):
+    """What a worker does that goes round in the same few calls."""
+    return "frem og tilbage mellem de samme to kald" if size == 2 else f"rundt mellem de samme {RING_WORDS[size]} kald"
 
 
 def loop_should_abort(final, limit):
@@ -4696,7 +4705,7 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
         result += f"\n(worker-fejl: {final['error']})"
     if final.get("loop_abort"):
         call, rep = final["loop_abort"]
-        did = (f"skiftede frem og tilbage mellem de samme to kald {rep} gange i træk" if final.get("loop_pair")
+        did = (f"skiftede {ring_text(final['loop_ring'])} {rep} gange i træk" if final.get("loop_pair")
                else f"kaldte det samme værktøj med de samme argumenter {rep} gange i træk")
         result += (f"\n(Forsøget blev stoppet: workeren {did}: {call}. Kør ikke samme kommando igen og igen; "
                    f"brug resultatet du fik, eller prøv en anden fremgangsmåde.)")
@@ -5033,7 +5042,7 @@ def _drive_worker(cmd, prompt, live, final, log, st):
                 if final.get("loop_abort"):
                     kill_tree(p.pid)
                     call, rep = final["loop_abort"]
-                    what = "runder med de samme to kald" if final.get("loop_pair") else "ens værktøjskald"
+                    what = f"runder med de samme {RING_WORDS[final['loop_ring']]} kald" if final.get("loop_pair") else "ens værktøjskald"
                     say(f"  ⛔ worker stoppet: {rep} {what} i træk ({_short(call, 120)})")
                     notify(f"{CURRENT_TASK['id'] if CURRENT_TASK else '?'}: worker stoppet efter "
                            f"{rep} {what} i træk", 3, "loop")
@@ -5293,8 +5302,8 @@ def follow_events(stream, path, final):
                 pair = final["_pair"]
                 if rep == 3 and before != 3 and not waits:     # a round of two calls stays at 3 for one call more
                     if pair:
-                        what = f"du har skiftet frem og tilbage mellem de samme to kald 3 gange i træk ({pair[:300]})"
-                        short = "workeren skifter frem og tilbage mellem de samme to kald"
+                        what = f"du har skiftet {ring_text(final['_ring'])} 3 gange i træk ({pair[:150 * final['_ring']]})"
+                        short = f"workeren skifter {ring_text(final['_ring'])}"
                     else:
                         what = f"du har kaldt {name} med præcis de samme argumenter 3 gange i træk ({_args_summary(args)[:200]})"
                         short = f"workeren har kaldt {name} med præcis de samme argumenter 3 gange i træk"
@@ -5305,7 +5314,7 @@ def follow_events(stream, path, final):
                     # _drive_worker sees this and stops the worker (it would otherwise run
                     # in circles until the timeout).
                     final["loop_abort"] = (pair or f"{name} {_args_summary(args)[:160]}", rep)
-                    final["loop_pair"] = bool(pair)
+                    final["loop_pair"], final["loop_ring"] = bool(pair), final["_ring"]
             elif t == "tool_result":
                 bad = ev.get("error") or ev.get("status") not in (None, "completed")
                 if bad:

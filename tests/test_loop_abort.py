@@ -70,6 +70,26 @@ class LoopAbortTest(unittest.TestCase):
         helper.assert_called_once()
         self.assertIn("to kald", helper.call_args[0][1])
 
+    def test_three_or_four_calls_in_a_ring(self):
+        for ring in ("abc", "abcd", "aab"):
+            self.assertNotIn("loop_abort", self.run_events([call(c) for c in ring * 8][:-1]), ring)
+            final = self.run_events([call(c) for c in ring * 8])
+            text, rep = final["loop_abort"]
+            self.assertEqual((rep, final["loop_ring"]), (8, len(ring)))
+            self.assertEqual(text.count("pwsh"), len(ring))
+
+    def test_a_ring_warns_once_after_three_rounds(self):
+        with mock.patch.object(orchestrator, "loop_help", return_value=False) as helper:
+            self.run_events([call(c) for c in "xy" + "abc" * 3][:-1])
+            helper.assert_not_called()
+            self.run_events([call(c) for c in "xy" + "abc" * 4])
+        helper.assert_called_once()
+        self.assertIn("tre kald", helper.call_args[0][1])
+
+    def test_the_same_checks_after_each_edit_are_not_a_ring(self):
+        lines = [x for i in range(20) for x in (call(f"edit {i}"), call("test"), call("read log"))]
+        self.assertNotIn("loop_pushed", self.run_events(lines))
+
     def test_edits_between_the_runs_are_not_a_loop(self):
         lines = [x for i in range(20) for x in (call(f"edit {i}"), call("test"))]
         final = self.run_events(lines)
