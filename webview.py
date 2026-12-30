@@ -6535,13 +6535,13 @@ $("#crewsw").addEventListener("click", async e => {
     const v = x.dataset.v; x.disabled = true;
     if (await saveSwitch({subagents: v})) {
       if (state) { state.subagents = v !== "0"; state.subagents_sky = v === "cloud" ? "on" : null; }   // the server knows if the cloud is off
-      crewSwDraw(); toast(`🤝 Subagenter: ${x.textContent}${state && state.running ? " fra næste opgave" : ""}`);
+      crewSwDraw(); toast(`🤝 Subagenter: ${x.textContent}${state && state.running ? " fra næste forsøg eller opgave" : ""}`);
     }
     x.disabled = false; return;
   }
   const k = b.dataset.sw, on = !b.classList.contains("on");
   b.disabled = true;
-  if (await saveSwitch({[k]: on ? "1" : "0"})) { if (state) state[k] = on; crewSwDraw(); toast(`${CREW_SW[k][0]} er slået ${on ? "til" : "fra"}${state && state.running ? " fra næste opgave" : ""}`); }
+  if (await saveSwitch({[k]: on ? "1" : "0"})) { if (state) state[k] = on; crewSwDraw(); toast(`${CREW_SW[k][0]} er slået ${on ? "til" : "fra"}${state && state.running ? " fra næste forsøg eller opgave" : ""}`); }
   b.disabled = false;
 });
 function crewPage(){
@@ -7951,7 +7951,7 @@ async function qpOpen(kind){
   const draw = () => {
   const mine = favs.map(k => items.findIndex(x => x.fav === k)).filter(i => i >= 0);
   $("#qpb").innerHTML = `<h3>${{planner: "🧠 Vælg planlægger", cloud: "☁ Vælg, hvordan skyen bruges"}[kind] || (rev ? "🔎 Vælg " + REVS[rev][0].toLowerCase() : "🛠 Vælg worker")}</h3>` +
-    `<div class="qn">${state && state.running ? "Gemmes nu og bruges fra næste opgave. Den opgave, der kører, gøres færdig først." : "Gemmes nu og bruges, næste gang orchestratoren startes."}${rev ? ` ${REVS[rev][1]}.` : ""} 256k eller 1M er, hvor mange tokens modellen kan rumme${kind !== "planner" && !rev ? " (orchestratoren bruger højst 256k af dem hos sky-modellerne)" : ""}.${rev ? "" : ` 💭 er, hvad ⚙ → ${kind === "planner" ? "Planlægger" : "Worker"}-tænkning kan sættes til hos modellen.`}${go.length ? " Billigst og dyrest gælder OpenCode Go: hvor mange kald abonnementet rækker til." : ""}${sp.length ? " ⚡ er farten i den seneste hastighedstest." : ""}${Object.keys(wsc).length ? " ⭐ er workerens gennemsnitskarakter (antal milepæle i parentes)." : ""}</div>` +
+    `<div class="qn">${state && state.running ? "Gemmes nu og bruges fra næste forsøg eller opgave. Det forsøg, der kører, gøres færdigt først." : "Gemmes nu og bruges, næste gang orchestratoren startes."}${rev ? ` ${REVS[rev][1]}.` : ""} 256k eller 1M er, hvor mange tokens modellen kan rumme${kind !== "planner" && !rev ? " (orchestratoren bruger højst 256k af dem hos sky-modellerne)" : ""}.${rev ? "" : ` 💭 er, hvad ⚙ → ${kind === "planner" ? "Planlægger" : "Worker"}-tænkning kan sættes til hos modellen.`}${go.length ? " Billigst og dyrest gælder OpenCode Go: hvor mange kald abonnementet rækker til." : ""}${sp.length ? " ⚡ er farten i den seneste hastighedstest." : ""}${Object.keys(wsc).length ? " ⭐ er workerens gennemsnitskarakter (antal milepæle i parentes)." : ""}</div>` +
     (mine.length ? `<div class="qg">❤️ Favoritter</div>` + mine.map(i => row(items[i], i, true)).join("") : "") +
     items.map((x, i) => x.g ? `<div class="qg">${esc(x.g)}</div>` : row(x, i)).join("");
   favClicks($("#qpb"), draw);
@@ -7967,7 +7967,7 @@ async function qpOpen(kind){
         if (state) state.settings_pending = !!state.running;
         buildSettings({...j.settings, ...kept});
       } else setData = null;
-      toast(`✔ ${x.label.replace(/^\S+\s/, "")}: gemt, bruges ${state && state.running ? "fra næste opgave" : "ved næste start"}`); }
+      toast(`✔ ${x.label.replace(/^\S+\s/, "")}: gemt, bruges ${state && state.running ? "fra næste forsøg eller opgave" : "ved næste start"}`); }
     catch (e) { toast("Fejl: " + e.message); }
     $("#qpick").classList.remove("on");
   });
@@ -7995,7 +7995,7 @@ async function skyToggle(btn){
     btn.classList.toggle("on", on); btn.setAttribute("aria-checked", on);
     if (state) state.sky_only = on;
     toast((on ? "☁ Kun sky er slået til" : "🖥 Kun sky er slået fra: den lokale model laver opgaverne, uden reviews i skyen") +
-      (state && state.running ? " fra næste opgave" : ""));
+      (state && state.running ? " fra næste forsøg eller opgave" : ""));
   }
   btn.disabled = false;
 }
@@ -8016,7 +8016,7 @@ async function revToggle(role){
     if (!wasOff && r && (r.next || r).who === "off") { toast(`${name} er fra, fordi skyen er slået fra. Venstreklik, og vælg en lokal model`); return; }
     if (!await saveSwitch(revFlip(role, st))) return;
     toast((wasOff ? `✔ ${name} er slået til` : role === "guard" ? "🚫 Snydvagtens dommer er slået fra: du bliver selv spurgt" : `🚫 ${name} er slået fra`) +
-      (state && state.running ? " fra næste opgave" : ""));
+      (state && state.running ? " fra næste forsøg eller opgave" : ""));
     pollSoon(0);
   } catch (e) { toast("Fejl: " + e.message); }
   finally { revSaving = false; }
@@ -8059,7 +8059,7 @@ function revsDraw(list){   // a click opens the picker; a choice the run has not
   const html = (list || []).map(r => {
     const [name, what] = REVS[r.key], n = r.next, x = n || r, a = n ? "→ " : "";
     const now = r.model ? ": " + niceModel(r.model) : r.who === "off" ? " (slået fra)" : "";
-    const tip = what + now + (n ? `. Fra næste opgave: ${revModel(n)}` : "") + `. Klik for at vælge, højreklik for at slå ${revOff(x) ? "til" : "fra"}`;
+    const tip = what + now + (n ? `. Fra næste forsøg eller opgave: ${revModel(n)}` : "") + `. Klik for at vælge, højreklik for at slå ${revOff(x) ? "til" : "fra"}`;
     return `<button type="button" data-qp="rev:${r.key}" class="${n ? "nx" : r.who === "off" ? "off" : r.key === revNow ? "on" : ""}${revOff(x) ? " no" : ""}" title="${esc(tip)}"><span>${name}</span>` +
       `<b><span class="rp">${esc(a + revWho(x))}</span><span class="rm">${esc(a + revModel(x))}</span></b></button>`;
   }).join("");
@@ -8165,10 +8165,10 @@ function render(s){
       if (s.running && s.run) {
         const pl = PLN[s.run.planner] || hcap(s.run.planner || "");
         const wk = curWorker || (s.run.worker === "claude" ? "🟠 Claude" : s.run.cloud_only ? "☁ Sky" : "🖥 " + niceModel(s.run.worker || ""));
-        h.innerHTML = `<button class="pw" data-qp="planner" title="Skift planlægger (gælder fra næste opgave)">🧠 <span class="lb">Planner</span> <b>${esc(pl)}</b> <i>▾</i></button><span class="ar">→</span>` +
-          `<span class="pwc"><button class="pw" data-qp="worker" title="Skift worker (gælder fra næste opgave)">🛠 <span class="lb">Worker</span> <b>${esc(wk)}</b>${(() => { spdLoad(); const x = workerSpeed(lstat && lstat.tps, liveTps, curModel, spdRes);
+        h.innerHTML = `<button class="pw" data-qp="planner" title="Skift planlægger (gælder fra næste forsøg eller opgave)">🧠 <span class="lb">Planner</span> <b>${esc(pl)}</b> <i>▾</i></button><span class="ar">→</span>` +
+          `<span class="pwc"><button class="pw" data-qp="worker" title="Skift worker (gælder fra næste forsøg eller opgave)">🛠 <span class="lb">Worker</span> <b>${esc(wk)}</b>${(() => { spdLoad(); const x = workerSpeed(lstat && lstat.tps, liveTps, curModel, spdRes);
           return x ? `<span class="tps" title="${esc(x.tip)}">⚡ ${x.about ? "≈" : ""}${Math.round(x.v)} tok/s</span>` : ""; })()} <i>▾</i></button>` +
-          (nx && nx !== wk ? `<button class="pw pnext" data-qp="worker" title="Valgt: ${esc(nx)}. Den tages i brug fra næste opgave.">⏳ ${esc(nx)}</button>` : "") + `</span>` + sky;
+          (nx && nx !== wk ? `<button class="pw pnext" data-qp="worker" title="Valgt: ${esc(nx)}. Den tages i brug fra næste forsøg eller opgave.">⏳ ${esc(nx)}</button>` : "") + `</span>` + sky;
       } else if (s.picks) {   // stopped: what the next start uses
         const p = savedPicks(s.picks.settings, s.picks, s.run || {});
         const btn = (k, ic, lb, x, tip) => `<button class="pw" data-qp="${k}" title="${tip} (bruges, næste gang projektet startes)">${ic} <span class="lb">${lb}</span> <b>${esc(x)}</b> <i>▾</i></button>`;
@@ -9403,7 +9403,7 @@ async function saveOrchRun(){
     review_milestone: $("#orevm").value, review_tests: $("#orevt").value, cloud_max: $("#ocloudmax").value.trim(),
     cloud: $("#ocloud").value, worker_effort: $("#oworkeff").value, claude_escalate: $("#oescal").value};
   try { await post("/api/settings", {changes}); setData = null; setLoaded = false; orchRunDirty = false;
-    toast("✔ Kørsel gemt, bruges fra næste opgave");
+    toast("✔ Kørsel gemt, bruges fra næste forsøg eller opgave");
     await loadOrch(); }
   catch (e) { toast("Fejl: " + e.message); }
 }

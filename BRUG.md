@@ -625,7 +625,7 @@ først. Har den nye kode en syntaksfejl, fortsætter den på den gamle og siger 
 En PAUSE-fil bliver ikke slettet ved sådan en genstart.
 
 **Vælg model til hver reviewer:** Klik på reviewerens knap i topbjælken (computer), eller brug Indstillinger → Kontrol.
-**Højreklik** på knappen slår revieweren fra (rød cirkel med sort streg) og til igen med samme model. Under en kørsel gælder det fra næste opgave.
+**Højreklik** på knappen slår revieweren fra (rød cirkel med sort streg) og til igen med samme model. Under en kørsel gælder det fra næste forsøg eller opgave, ligesom de andre indstillinger.
 Er snydvagten slået fra, stopper vagten stadig mistænkelige ændringer, men så venter kørslen på, at du svarer.
 Milepæl, fejl, karakter til workeren og snydvagten kan hver få sin egen model: `ORCH_MILESTONE_REVIEWER`,
 `ORCH_FAIL_REVIEWER`, `ORCH_WORKER_SCORE` og `ORCH_GUARD_JUDGE`, skrevet som `udbyder:model`, fx `claude:opus`,

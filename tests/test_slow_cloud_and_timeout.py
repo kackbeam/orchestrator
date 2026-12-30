@@ -273,6 +273,56 @@ class Project(Base):
         self.assertEqual((len(seen), self.task["status"]), (3, "skipped"))
         self.assertNotIn("M1.T1", self.git("log", "--format=%s"))   # nothing was committed as if it were done
 
+    def test_new_settings_reach_the_next_attempt(self):
+        self.set(MAX_ATTEMPTS=3, CODE_SIG="code", SETTINGS_SIG="old", TEST_RECHECK="0")
+        notes, sig = [], ["old"]
+
+        def worker(st, task, note=""):
+            notes.append((task["attempts"], note))
+            self.write("a.txt", f"{len(notes)}\n")
+            sig[0] = "new"   # the user saves a setting while the worker is at it
+            return "ok"
+        m = {"tasks": [self.task]}
+        with mock.patch.dict(os.environ, {"ORCH_CHILD": "1"}), mock.patch.object(o, "settings_sig", side_effect=lambda: sig[0]):
+            with self.assertRaises(SystemExit) as e:
+                self.execute(worker, test=(False, "fejl 42"))
+            self.assertEqual((e.exception.code, len(notes)), (o.RELOAD_EXIT, 1))
+            self.assertIsNone(o.handed_over(m))   # a run the user starts asks about the changes as always
+            with mock.patch.dict(os.environ, {"ORCH_RELOADED": "1"}):
+                self.assertIs(o.handed_over(m), self.task)
+            self.assertEqual((self.root / "a.txt").read_text(encoding="utf-8"), "1\n")   # the work is still there
+            self.set(SETTINGS_SIG="new")   # the run has started again
+            self.execute(worker, test=(True, ""))
+        self.assertEqual(notes[1][0], 2)
+        self.assertIn("fejl 42", notes[1][1])
+        self.assertEqual(self.task["status"], "done")
+        self.assertNotIn("_handover", self.task)
+
+    def test_a_task_goes_on_without_a_restart_when_nothing_was_saved(self):
+        self.set(MAX_ATTEMPTS=2, CODE_SIG="code", SETTINGS_SIG="old")
+        seen = []
+        with mock.patch.dict(os.environ, {"ORCH_CHILD": "1"}), mock.patch.object(o, "settings_sig", return_value="old"), \
+                mock.patch.object(o, "code_sig", return_value="newer code"):   # new code waits for the next task
+            self.execute(lambda st, t, note="": seen.append(note) or "ok", review={"action": "skip", "reason": "r"})
+        self.assertEqual(len(seen), 2)
+
+    def test_the_run_goes_on_with_a_handed_over_task_without_asking(self):
+        class Stop(Exception):
+            pass
+        for reloaded, asked, ran in (("1", 0, 1), ("", 1, 0)):
+            self.task["_handover"] = {"note": "n", "resume": ""}
+            m = {"title": "M1", "status": "approved", "base": "x", "tasks": [self.task]}
+            st = SimpleNamespace(**{**vars(self.st), "current": lambda: m})
+            with mock.patch.dict(os.environ, {"ORCH_RELOADED": reloaded}), mock.patch.object(o, "dirty", return_value=[" M a.txt"]), \
+                    mock.patch.object(o, "ask", return_value="q") as ask, mock.patch.object(o, "check_pause", return_value=True) as pause, \
+                    mock.patch.object(o, "check_reload"), mock.patch.object(o, "import_scores"), mock.patch("builtins.print"), \
+                    mock.patch.object(o, "execute_task", side_effect=Stop) as execute:
+                try:
+                    o.cmd_run(st, None)
+                except Stop:
+                    pass
+            self.assertEqual((ask.call_count, execute.call_count, pause.call_count), (asked, ran, 0))
+
     def test_the_next_task_starts_locally_while_the_cloud_is_slow(self):
         self.strata(installed=[STRATA])
         self.set(CLOUD_SLOW_UNTIL=time.time() + 600)

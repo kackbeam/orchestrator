@@ -2234,7 +2234,7 @@ def check_reload(st):
     if settings_sig() != SETTINGS_SIG:
         st.save()
         (st.logs / "cloud-spent.json").write_text(json.dumps(CLOUD_SPENT), encoding="utf-8")
-        say("⚙ Nye indstillinger fra websiden: genstarter mellem opgaverne med dem ...")
+        say("⚙ Nye indstillinger fra websiden: genstarter med dem ...")
         sys.exit(RELOAD_EXIT)
     sig = code_sig()
     if sig == CODE_SIG or sig == BAD_SIG:
@@ -2252,6 +2252,25 @@ def check_reload(st):
     (st.logs / "cloud-spent.json").write_text(json.dumps(CLOUD_SPENT), encoding="utf-8")
     say("↻ Ny orchestrator-kode fundet: genstarter mellem opgaverne med de nye regler ...")
     sys.exit(RELOAD_EXIT)
+
+
+def reload_between_tries(st, task, note, resume):
+    """Between two attempts at a task: restart when the user has saved new settings. The task goes on where it was: what
+    the next attempt must be told is kept in the plan, and the worker's uncommitted changes stay in the project."""
+    if not os.environ.get("ORCH_CHILD") or not CODE_SIG or settings_sig() == SETTINGS_SIG:
+        return
+    task["_handover"] = {"note": note, "resume": resume}
+    st.save()
+    say(f"  {task['id']} fortsætter med de nye indstillinger efter genstarten")
+    check_reload(st)
+
+
+def handed_over(m):
+    """The task that a restart between two attempts interrupted, or None. Only right after that restart: a run the user
+    starts asks about uncommitted changes as always."""
+    if not os.environ.get("ORCH_RELOADED"):
+        return None
+    return next((t for t in m["tasks"] if t["status"] == "pending" and t.get("_handover")), None)
 
 
 def _webview():
@@ -6896,7 +6915,14 @@ def execute_task(st, planner, m, task):
         task["attempts"] -= 1
         st.save()
         say(f"  forrige forsøg på {task['id']} blev afbrudt og tæller ikke med")
+    told = task.pop("_handover", None)
+    if told:
+        note, resume = told["note"], told["resume"]
+    first = True
     while True:
+        if not first:
+            reload_between_tries(st, task, note, resume)
+        first = False
         task["attempts"] = task.get("attempts", 0) + 1
         task["in_progress"] = True
         st.save()
@@ -7422,7 +7448,7 @@ def cmd_run(st, planner):
             m["status"] = "approved"
             st.save()
             wishes_approved(st, m)
-        if dirty(st.proj):
+        if dirty(st.proj) and not handed_over(m):
             print("\n".join(dirty(st.proj)))
             a = ask("Der er ucommittede ændringer. [c] commit dem / [q] stop: ")
             if a.lower() != "c":
@@ -7448,9 +7474,10 @@ def cmd_run(st, planner):
                 break
             tried.append(t)
             if t["status"] == "pending":
-                if check_pause(st):
+                going_on = t is handed_over(m)   # in the middle of a task: a pause waits until it is done
+                if not going_on and check_pause(st):
                     return
-                if CLOUD_ONLY and CLOUD and over_budget():
+                if not going_on and CLOUD_ONLY and CLOUD and over_budget():
                     st.save()
                     say("⏸ Stoppet: dagsbudgettet er brugt, og kun sky er valgt. Kør 'run' igen i morgen, "
                         "eller hæv budgettet under ⚙.")
@@ -7698,7 +7725,7 @@ def main():
     say("Push-beskeder: " + (notify_target() and "til" or "slået fra (opsæt med 'notify')"))
     exclude_pause_file(st)
     if os.environ.get("ORCH_RELOADED"):
-        say("↻ Genstartet mellem opgaverne: kører nu på den nye kode / de nye indstillinger.")
+        say("↻ Genstartet: kører nu på den nye kode / de nye indstillinger.")
         try:
             CLOUD_SPENT.update(json.loads(read(st.logs / "cloud-spent.json")))
         except ValueError:

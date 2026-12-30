@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **⚙ New settings reach a task that is under way.** They used to wait for the next task, so a task that failed went on without the reviewer or worker you had just chosen. Now
+  the run restarts itself between two attempts too. The next attempt still knows what went wrong, and the worker's unfinished changes stay in the project.
 - **⏱ A review model that has gone silent no longer holds up the run for half an hour.** When a review on OpenCode Go or NVIDIA gives nothing new for 5 minutes, DeepSeek's own API takes it.
   A model that still thinks or writes may take its time. It is the same limit as for the cloud worker (`ORCH_STALL_S`).
 - **🤝 A local worker's subagents can run in the cloud.** The switch on the Crew tab now has three choices: **Fra**, **Samme model** and **Sky**. With "Sky" the worker stays on the
