@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **⏳ A Gemini worker waits at Google's limit per minute instead of stopping.** The free tier allows e.g. 15 calls a minute, and a fast worker used them in seconds. The
+  attempt then ended with `kvoten er brugt op`, and the model test gave 0 to 22 points for tasks the model had hardly started on. Now the orchestrator learns the
+  limit from Google's first refusal, sends the call again after the pause, and spreads the rest. A key without a limit is not slowed. The limit per day still stops it.
 - **The automatic speed test of the NVIDIA models is gone.** The checkbox that tested them every 8 hours is removed. You can still measure a model yourself with **⚡ Test nu** or the speed test of several models.
 - **⚡ The results board shows the speed of every tested model.** The badge with tok/s was missing for Strata models and most cloud models tested as planner, and for
   worker tests with only short answers. Where waiting is counted too, or a provider does not count the thinking, the number is too low and says so (`for lavt`, or a `*`).

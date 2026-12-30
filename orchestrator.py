@@ -799,6 +799,8 @@ def start_cloud(st, enabled):
             LIVE_CLOUD.inject, LIVE_CLOUD.on_agent, LIVE_CLOUD.on_block = live_tip, say_agent, say_block
             if wants:
                 LIVE_CLOUD.headers = functools.partial(provider_headers, cfg["provider"])
+            if cfg["provider"] == "gemini":
+                LIVE_CLOUD.pace = MINUTE_LIMITS.setdefault(("gemini", CLOUD_MODEL), liveproxy.MinuteLimit(gemini_refusal))
             LIVE_CLOUD.stall_s = STALL_S   # not for a local model: it may be silent while it writes a whole file
             # Keep the API path prefix (NVIDIA NIM needs /v1/chat/completions) behind the proxy.
             base = LIVE_CLOUD.url + urllib.parse.urlsplit(cfg["base_url"]).path.rstrip("/")
@@ -3719,6 +3721,16 @@ def gemini_wait(error):
     return min(max(int(d.group(1)) + 1, 5), 90) if d else 30
 
 
+MINUTE_LIMITS = {}   # (provider, model) -> liveproxy.MinuteLimit: what was learned outlives the proxy
+
+
+def gemini_refusal(status, text):
+    """(seconds to wait or None, calls per minute or None) of an answer that refuses the cloud worker's call."""
+    m = (re.search(r'"quotaId":\s*"\w*RequestsPerMinute(?:(?!"quotaId").)*?"quotaValue":\s*"?(\d+)', text, re.S)
+         or re.search(r"\blimit: (\d+)\b[^\n]*requests per minute", text, re.I))
+    return gemini_wait(f"Gemini API {status}: {text}"), int(m.group(1)) if m else None
+
+
 class GeminiPlanner(GeminiLimits, NvidiaPlanner):
     """The planner on Gemini. As with NVIDIA, the prompt asks for JSON."""
     name = "gemini"
@@ -5036,6 +5048,8 @@ def _drive_worker(cmd, prompt, live, final, log, st):
                             say(f"    🛡 vagten afbrød {e[9:]} og startede det igen med sit tip")
                         elif e.startswith("STALL: "):
                             say(f"    ⏳ {e[7:]}")
+                        elif e.startswith("PAUSE: "):
+                            say(f"    ⏳ {CLOUD_LABEL}s grænse pr. minut er nået: venter {e[7:]}")
                         else:
                             say(f"    ⚠ {e}")
                 check_long_task()

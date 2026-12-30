@@ -15,7 +15,7 @@ dsh's subagents talk to the model through the same proxy, but dsh's own events o
 proxy sees the worker start it and knows its calls again by their first message, so it can name them in the live
 file and tell the log what the subagent does (`on_agent`). Calls that overlap are written one after the other.
 """
-import http.client, json, queue, re, socket, threading, time, uuid
+import collections, http.client, json, queue, re, socket, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
@@ -39,6 +39,7 @@ KEEPALIVE_S = 30
 # the output (a tool call, unstreamed thinking) arrives as one burst at the end, so the time from
 # first to last piece is far too short and tok/s far too high (500 tok/s against 190 in the test).
 MIN_RATE_S = 3.0
+PACE_TRIES = 5           # times one model call is asked again after a refusal at the limit per minute
 
 
 # The worker harness has one shell tool, named "pwsh". Some models call it by their own name
@@ -189,11 +190,48 @@ _ARG_KEYS = ("command", "path", "file_path", "pattern", "query", "url", "descrip
 def new_call(n=0, q=None):
     """What is kept for one model call. fixed: it can no longer be asked again. over: the answer is whole. text, checked and warned: the
     repetition check. agent: the subagent that makes the call, or None. tools: its tool calls, [name, arguments, id].
-    phase, tokens, usage, start, first and last: its own numbers, since calls may overlap. head, held and said: its
+    phase, tokens, usage, start, first and last: its own numbers, since calls may overlap. paused: when it last waited
+    for the limit per minute. head, held and said: its
     place in the live file (_out)."""
     return {"n": n, "queue": q, "fixed": False, "text": "", "checked": 0, "warned": False,
             "agent": None, "sent": False, "tools": [], "answer": "", "phase": None, "tokens": 0, "usage": None,
-            "over": False, "start": None, "first": None, "last": None, "head": "", "held": [], "said": False}
+            "over": False, "start": None, "first": None, "last": None, "head": "", "held": [], "said": False, "paused": 0}
+
+
+class MinuteLimit:
+    """Keeps a model's calls under the provider's limit per minute, so the worker waits instead of being refused.
+    The limit is learned from the first refusal: a key without one is never slowed down.
+    read(status, text) -> (seconds to wait, or None when waiting does not help; calls per minute, or None)."""
+    WINDOW = 61.0
+
+    def __init__(self, read):
+        self.read, self.lock = read, threading.Lock()
+        self.limit, self.until = None, 0.0
+        self.starts = collections.deque(maxlen=1000)   # when the calls of the last minute were sent
+
+    def take(self):
+        """0 when a call may be sent now (it is then counted), else the seconds until it is worth asking again."""
+        with self.lock:
+            now = time.time()
+            while self.starts and now - self.starts[0] >= self.WINDOW:
+                self.starts.popleft()
+            wait = self.until - now
+            if self.limit and len(self.starts) >= self.limit:
+                wait = max(wait, self.starts[-self.limit] + self.WINDOW - now)
+            if wait > 0:
+                return wait
+            self.starts.append(now)
+            return 0
+
+    def refused(self, status, text):
+        """Seconds the provider wants us to wait, or None. Learns the limit, with one call to spare."""
+        wait, limit = self.read(status, text)
+        if wait is not None:
+            with self.lock:
+                self.until = max(self.until, time.time() + wait)
+                if limit:
+                    self.limit = max(1, limit - 1)
+        return wait
 
 
 def one_line(text, limit):
@@ -230,6 +268,7 @@ class LiveProxy:
         self.on_block = None      # callable(command, why, subagent's name): a command was held back; why: see BLOCK_WHY
         self.stall_s = 0          # ask again when a call has given nothing new for this long; 0 = never
         self.extra = None         # fields for the worker's own chat requests (the thinking level), or None
+        self.pace = None          # a MinuteLimit for the chat requests, or None
         self.headers = None       # callable(conversation id) -> headers the provider wants on each call, or None
         self.running = {}         # call number -> its new_call(); the worker's side calls may overlap its own
         self.reset()
@@ -621,13 +660,42 @@ class LiveProxy:
         conn = http.client.HTTPSConnection if self.https else http.client.HTTPConnection
         streaming = is_chat and b'"stream":true' in (body or b"").replace(b" ", b"")
 
+        def pause(src):
+            # Waits for room under the limit per minute. False when nobody waits for the answer any more.
+            waited = False
+            while (left := self.pace.take()) > 0:
+                if src in cut:
+                    return False
+                left = min(left, 0.5)
+                waited, me["paused"] = True, time.time() + left   # not a call that has gone silent
+                time.sleep(left)
+            if waited:   # the wait is not the model's own time
+                with self.lock:
+                    me["start"] = asked_at = time.time()
+                    if n == self.calls:
+                        self.call_start = asked_at
+            return src not in cut
+
         def pump(up, body, src):
             # Reads Ollama in its own thread so the relay loop can send keepalives.
             # src: which request the pieces belong to; the rest of one that was cut off is dropped.
             try:
-                up.request(h.command, h.path, body=body, headers=headers)
-                up.raw = up.sock   # getresponse() lets go of it when the server answers "Connection: close"
-                r = up.getresponse()
+                refusal = None
+                for left in range(PACE_TRIES if self.pace and is_chat else 0, -1, -1):
+                    if self.pace and is_chat and not pause(src):
+                        return
+                    up.request(h.command, h.path, body=body, headers=headers)
+                    up.raw = up.sock   # getresponse() lets go of it when the server answers "Connection: close"
+                    r, refusal = up.getresponse(), None
+                    if not (self.pace and is_chat and r.status == 429):
+                        break
+                    refusal = r.read()
+                    wait = self.pace.refused(r.status, refusal.decode("utf-8", "replace"))
+                    if wait is None or not left:
+                        break
+                    with self.lock:
+                        self.events.append(f"PAUSE: {wait:.0f} s" + (f", højst {self.pace.limit} kald i minuttet herfra" if self.pace.limit else ""))
+                        self._out(me, f"\n[grænsen pr. minut er nået: venter {wait:.0f} s]\n")
                 if extra and r.status in (400, 422):   # the level may be what it refuses: ask once more without it
                     r.read()
                     up.request(h.command, h.path, body=add_fields(body, dict.fromkeys(extra)), headers=headers)
@@ -637,6 +705,8 @@ class LiveProxy:
                         with self.lock:
                             self.events.append("modelserveren afviste tænkeniveauet, så modellen bruger sin egen standard")
                 q.put(("resp", r, src))
+                if refusal:   # already read
+                    q.put(("data", refusal, src))
                 while True:
                     chunk = r.read1(65536)
                     if not chunk:
@@ -716,7 +786,7 @@ class LiveProxy:
                 wait = KEEPALIVE_S
                 if stall_s:
                     # Counted from the last word, not the last byte: a server may send comments for ever.
-                    left = max(asked, me["last"] or 0) + stall_s - time.time()
+                    left = max(asked, me["last"] or 0, me["paused"]) + stall_s - time.time()
                     if left <= 0 and me["over"]:   # only the end of the stream is missing
                         stall_s = 0
                         q.put(("end", None, src))
@@ -831,6 +901,7 @@ class LiveProxy:
                         pass
                     break
         finally:
+            cut.add(src)  # a request that still waits for its turn is not sent
             hang_up(up)   # closing also makes Ollama stop generating for an aborted call
             if is_chat:
                 with self.lock:

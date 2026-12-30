@@ -170,7 +170,7 @@ left off.
 - **A planner** (at least one):
   - DeepSeek API, with `DEEPSEEK_API_KEY` (default; cheap)
   - NVIDIA NIM, with `NVIDIA_API_KEY` (`--planner nvidia`; Nemotron 3.5 Super by default)
-  - Google Gemini, with `GEMINI_API_KEY` (`--planner gemini`; Gemini 3.8 Flash by default). It has a free quota with limits per minute and per day
+  - Google Gemini, with `GEMINI_API_KEY` (`--planner gemini`; Gemini 3.8 Flash by default). It has a free quota with limits per minute and per day; at the limit per minute the worker waits and goes on
   - OpenCode Go, with `OPENCODE_GO_API_KEY` (`--planner opencode`; `deepseek-v4.1-flash` by default). It is a subscription with limits per 5 hours, week and month; DeepSeek plans when the limit is reached
   - Claude: the Claude Code CLI (subscription) first, otherwise `ANTHROPIC_API_KEY`
   - a local model in Ollama or Strata (`--planner local`; free, but weaker)

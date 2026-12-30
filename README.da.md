@@ -168,7 +168,7 @@ hvor du slap.
 - **En planlægger** (mindst én):
   - DeepSeek API, med `DEEPSEEK_API_KEY` (standard; billig)
   - NVIDIA NIM, med `NVIDIA_API_KEY` (`--planner nvidia`; standard Nemotron 3.5 Super)
-  - Google Gemini, med `GEMINI_API_KEY` (`--planner gemini`; standard Gemini 3.8 Flash). Har en gratis kvote med loft pr. minut og pr. dag
+  - Google Gemini, med `GEMINI_API_KEY` (`--planner gemini`; standard Gemini 3.8 Flash). Har en gratis kvote med loft pr. minut og pr. dag; ved loftet pr. minut venter workeren og fortsætter
   - OpenCode Go, med `OPENCODE_GO_API_KEY` (`--planner opencode`; standard `deepseek-v4.1-flash`). Det er et abonnement med loft pr. 5 timer, uge og måned; DeepSeek planlægger, når loftet er nået
   - Claude: Claude Code CLI (abonnement) først, ellers `ANTHROPIC_API_KEY`
   - en lokal model i Ollama eller Strata (`--planner local`; gratis, men svagere)
