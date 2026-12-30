@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **⏩ The tests after the documentation step take less time when one of them fails.** The orchestrator then tries the older texts, up to three rounds. Each round now
+  starts with the test that failed, so a round that still fails ends at once instead of repeating the long tests before it. A text is only accepted after every test has passed.
 - **✂ An answer that is cut off no longer costs a pointless test.** When one answer hits the model's ceiling (32,768 tokens on Strata, the thinking included), the worker stops and what
   it was writing is lost. It was never told, so it could do the same again. Now the log says so, and the next attempt is told to write in small pieces and save each one. If nothing
   at all was saved, the test is skipped, for it can only fail. The attempt still counts, so a worker that keeps doing it ends at the planner.

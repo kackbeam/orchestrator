@@ -291,6 +291,37 @@ class SummarizeDocGateTest(unittest.TestCase):
         self.assertIn("M1.T1", told)
         self.assertIn("en ny tekst", (self.root / "analyse.md").read_text(encoding="utf-8"))   # not the text's fault
 
+    def gate_of_three(self, red):
+        """A gate of A, B and C, where red(id, analyse, handover) says which are red. Returns the order they ran in."""
+        self.m["tasks"] = [{"id": i, "status": "done", "title": i, "done_when": "x", "test": i, "files": ["x.py"]} for i in "ABC"]
+        ran = []
+
+        def exec_test(st, t, tag, cancel=None):
+            ran.append(t["id"])
+            texts = [(self.root / f).read_text(encoding="utf-8") for f in ("analyse.md", "HANDOVER.md")]
+            return not red(t["id"], *texts), ""
+        with mock.patch.object(orchestrator, "exec_test", exec_test):
+            self.run_summary("## M1 – Test (2026-12-20)\nny analyse\n", handover="ny overlevering")
+        return "".join(ran)
+
+    def test_undoing_runs_the_red_test_first(self):
+        ran = self.gate_of_three(lambda i, a, h: i == "C")          # red whatever the text says
+        self.assertEqual(ran, "ABCC" + "C" * 3)                     # not A and B again for each older text
+        self.assertEqual(self.m["doc_gate"]["failed"], ["C"])
+        self.assertFalse(self.m["doc_gate"]["ok"])
+
+    def test_the_whole_gate_runs_before_an_older_text_is_accepted(self):
+        ran = self.gate_of_three(lambda i, a, h: i == "C" and "ny overlevering" in h)
+        self.assertEqual(ran, "ABCC" + "C" + "CAB")                 # HANDOVER.md was to blame: C is green, then A and B too
+        self.assertTrue(self.m["doc_gate"]["ok"])
+        self.assertIn("HANDOVER.md urørt", self.m["doc_gate"]["note"])
+        self.assertIn("ny analyse", (self.root / "analyse.md").read_text(encoding="utf-8"))
+
+    def test_a_test_that_turns_red_while_undoing_also_runs_first(self):
+        ran = self.gate_of_three(lambda i, a, h: i == ("B" if "ny analyse" not in a else "C"))
+        self.assertEqual(ran, "ABCC" + "CAB" + "BC" + "B")
+        self.assertFalse(self.m["doc_gate"]["ok"])
+
     def test_the_clock_writes_once_a_minute_and_never_stops_the_test(self):
         t, said = [1000.0], []
         with mock.patch.object(orchestrator.time, "time", lambda: t[0]), mock.patch.object(orchestrator, "say", said.append):

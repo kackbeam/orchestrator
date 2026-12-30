@@ -7300,12 +7300,14 @@ def gate_clock(task_id, every=60):
     return tick
 
 
-def run_doc_gate(st, m, tag, again=False):
+def run_doc_gate(st, m, tag, again=False, first=()):
     """Run the milestone's gate again; stops at the first red test and returns its id (in a
     list), or [] when everything passed.
     again: a red test gets one more try. One that only fails now and then (a timeout while the PC is busy)
-    must not get the new documentation thrown away."""
-    for t in doc_gate_tasks(m):
+    must not get the new documentation thrown away.
+    first: ids of tests that were red in an earlier round. They run before the others, so a round that is still
+    red ends at once instead of after the long tests before it. A green round has still run the whole gate."""
+    for t in sorted(doc_gate_tasks(m), key=lambda t: t["id"] not in first):
         ok, out = exec_test(st, t, tag, gate_clock(t["id"]))
         note = ""
         if not ok and again:
@@ -7411,11 +7413,12 @@ def summarize_milestone(st, planner, m):
             undo = [("analyse.md urørt", old_analyse, handover),
                     ("HANDOVER.md urørt", new_analyse, old_handover),
                     ("analyse.md og HANDOVER.md urørt", old_analyse, old_handover)]
-            last = failed
+            last, seen_red = failed, list(failed)
             for i, (what, a_txt, h_txt) in enumerate(undo, 2):
                 analyse_p.write_text(a_txt, encoding="utf-8")
                 handover_p.write_text(h_txt, encoding="utf-8")
-                last = run_doc_gate(st, m, f"doktjek{i}")
+                last = run_doc_gate(st, m, f"doktjek{i}", first=seen_red)
+                seen_red += last
                 if not last:
                     gate_note = f"{what}: den nye tekst brød " + ", ".join(failed)
                     break
