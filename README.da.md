@@ -215,7 +215,7 @@ opgave skal bruge den (cirka et minut første gang, derefter 15 sekunder), og fr
 Strata slipper kortet efter 10 minutter uden brug, eller så snart en model i Ollama skal bruges. Mens workeren kører på
 Strata, svarer Strata også på lokale test-reviews og på tips fra en lokal planlægger. Strata kan også være planlægger: den kører så med modellens egen kontekst (128k), og har workeren en anden Strata-model på grafikkortet, svarer den i stedet, og det står i loggen. Grafikkortet har kun én Strata-model ad gangen, så i planlægger-listen står en model, workeren bruger, grå med grunden, og vælger du en anden Strata-model som worker end planlæggerens, skifter planlæggeren med.
 
-**Strata Qwen4 35B Compact · 128k** er en anden udgave af Qwen4 35B ved siden af Balanced: cirka 27 GB i stedet for 37 GB, så mere af den er på grafikkortet, men den er mindre præcis. Lad Strata hente den én gang:
+**Strata Qwen4 35B Compact · 128k** er en anden udgave af Qwen4 35B ved siden af Balanced: cirka 27 GB i stedet for 37 GB, så mere af den er på grafikkortet, men den er mindre præcis. Som planlægger må den skrive en plan på op til 49.152 tokens, inklusive det, den tænker; som worker er grænsen uændret (32.768). Lad Strata hente den én gang:
 
 ```powershell
 strata launch --family qwen4-35b-a3b --model compact --context 128k --vision off --port 8090 --tune skip --set STRATA_Q4S_PCIE_TIER=0

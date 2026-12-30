@@ -217,7 +217,7 @@ task needs it (about a minute the first time, 15 seconds after that) and frees O
 Strata lets go of the card after 10 minutes without use, or as soon as a model in Ollama is needed. While the worker runs on
 Strata, local test reviews and tips from a local planner are answered by Strata too. Strata can also be the planner: it then runs with the model's own context (128k), and if the worker has another Strata model on the graphics card, that model answers instead and the log says so. The graphics card holds only one Strata model, so in the planner list a model the worker is using is shown greyed out with the reason, and choosing a Strata worker model other than the planner's switches the planner too.
 
-**Strata Qwen4 35B Compact · 128k** is a second build of Qwen4 35B beside Balanced: about 27 GB instead of 37 GB, so more of it fits on the graphics card, but it is less precise. Let Strata fetch it once:
+**Strata Qwen4 35B Compact · 128k** is a second build of Qwen4 35B beside Balanced: about 27 GB instead of 37 GB, so more of it fits on the graphics card, but it is less precise. As a planner it may write a plan of up to 49,152 tokens, thinking included; as a worker its limit is unchanged (32,768). Let Strata fetch it once:
 
 ```powershell
 strata launch --family qwen4-35b-a3b --model compact --context 128k --vision off --port 8090 --tune skip --set STRATA_Q4S_PCIE_TIER=0
