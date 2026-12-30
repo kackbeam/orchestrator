@@ -1,5 +1,5 @@
 """A cloud model that is too slow, a worker stopped by the time limit, and the notes a split leaves behind."""
-import os, subprocess, sys, tempfile, time, unittest
+import json, os, subprocess, sys, tempfile, time, unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -243,6 +243,61 @@ class Project(Base):
         self.assertEqual([x[:2] for x in seen], [(1, True), (1, False)])
         self.assertIn("fortsæt derfra", seen[1][2])
         self.assertEqual((self.task["status"], self.task["attempts"]), ("done", 1))
+
+    def cut(self, saved, attempts=2):
+        """A worker whose first answers are cut off. Returns the tests that were run and the finished task's milestone."""
+        seen, tests = [], []
+
+        def worker(st, task, note=""):
+            seen.append(task["attempts"])
+            if len(seen) >= attempts:
+                self.write("a.txt")
+            else:
+                if saved:
+                    self.write("half.txt")
+                task["_cut_off"] = True
+            return "ok"
+
+        def test(st, task):
+            tests.append(task["attempts"])
+            return len(seen) >= attempts, "nej"
+        m = {"tasks": [self.task]}
+        with mock.patch.object(o, "run_worker", side_effect=worker), mock.patch.object(o, "run_test", side_effect=test),                 mock.patch.object(o, "exec_test", return_value=(True, "")),                 mock.patch.object(o, "review_failure", return_value={"action": "skip", "reason": "r"}) as planner,                 mock.patch.object(o, "review_test", return_value=[]), mock.patch.object(o, "guard_check", return_value=[]),                 mock.patch.object(o, "review_test_failure", return_value=""), mock.patch.object(o, "auto_find_cause"):
+            o.execute_task(self.st, None, m, self.task)
+        return tests, planner.call_count
+
+    def test_a_cut_off_answer_with_nothing_saved_skips_the_test(self):
+        self.assertEqual(self.cut(saved=False), ([2], 0))
+        self.assertEqual((self.task["status"], self.task["attempts"]), ("done", 2))
+        self.assertEqual([r.get("back") for r in self.task["runs"]], ["full", None])
+        self.assertFalse(self.task.get("fails"))       # no test failed
+        self.assertNotIn("_cut_off", self.task)
+
+    def test_work_that_was_saved_before_the_cut_is_tested(self):
+        self.assertEqual(self.cut(saved=True)[0], [1, 2])
+
+    def test_a_worker_that_is_cut_off_every_time_ends_at_the_planner(self):
+        self.assertEqual(self.cut(saved=False, attempts=9), ([2], 1))
+        self.assertEqual(self.task["status"], "skipped")
+
+    def test_the_next_attempt_is_told_to_write_in_small_pieces(self):
+        self.set(CLOUD=False, CLOUD_ONLY=False, on_strata=lambda: False, on_claude=lambda t: False, tips_for=lambda *a, **k: [])
+        ends = [{"kind": "max-tokens"}, {"kind": "completed"}]
+
+        def drive(cmd, prompt, live, final, log, st):
+            lines = [json.dumps(e) for e in ({"type": "status", "phase": "step_end", "step": 1, "usage": {"inputTokens": 9, "outputTokens": 32768}},
+                                             {"type": "final", "reason": ends[self.task["attempts"] - 1], "text": "Nu skriver jeg det hele:"})]
+            o.follow_events(iter(lines), log(".events.jsonl"), final)
+            log(".out.txt").write_text(final["answer"], encoding="utf-8")
+            log(".err.txt").write_text("", encoding="utf-8")
+        with mock.patch.object(o, "_drive_worker", side_effect=drive), mock.patch.object(o.strata_server, "release"):
+            self.task["attempts"] = 1
+            self.assertIn("ramte loftet på 32.768 tokens", o.run_worker(self.st, self.task))
+            self.assertTrue(self.task["_cut_off"])
+            self.task["attempts"] = 2
+            self.assertNotIn("loftet", o.run_worker(self.st, self.task))
+        self.assertNotIn("_cut_off", self.task)        # an attempt that ends as it should clears it
+        self.assertIn("højst ca. 150 linjer", (self.st.logs / "M1.T1-2.prompt.txt").read_text(encoding="utf-8"))
 
     def test_a_worker_stopped_in_a_ring_is_not_approved_on_the_test_alone(self):
         notes = []

@@ -64,6 +64,12 @@ class Tries(unittest.TestCase):
         l = self.tries(attempts=2, in_progress=True, runs=[{"t0": 1000, "t1": 1100, "ok": False}, {"t0": 1200}])
         self.assertEqual([(x["n"], x["state"]) for x in l], [(1, "bad"), (None, "now")])
 
+    def test_an_attempt_whose_answer_was_cut_off_shows_no_test(self):
+        self.log("M1.T1-1.test.txt", "FEJL: an older task's", 1100)
+        self.log("M1.T1-2.test.txt", "FEJL: y", 1500)
+        l = self.tries(attempts=2, runs=[{"t0": 1000, "t1": 1100, "ok": False, "back": "full"}, {"t0": 1400, "t1": 1500, "ok": False}])
+        self.assertEqual([(x["n"], x["state"], x["points"] and x["points"]["bad"]) for x in l], [(1, "full", None), (2, "bad", ["FEJL: y"])])
+
     def test_passed_but_sent_back(self):
         runs = [{"t0": 1000, "t1": 1100, "ok": True}, {"t0": 1200, "t1": 1300, "ok": True}]
         back = lambda **t: [(x["state"], x["back"]) for x in self.tries(attempts=2, **{"runs": runs, **t})]

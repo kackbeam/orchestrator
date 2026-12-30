@@ -775,7 +775,8 @@ def _log_tail(f, since=0, size=64000):
 
 def task_tries(orch, tid, t):
     """The task's attempts, oldest first. state: ok, bad (the test failed), back (the test passed, but the work was sent back;
-    back says by whom: review, guard, empty or ""), now (not over) and cut (interrupted, does not count and has no number)."""
+    back says by whom: review, guard, empty or ""), full (an answer hit the model's ceiling and nothing was saved, so the test was
+    not run), now (not over) and cut (interrupted, does not count and has no number)."""
     runs = [r for r in t.get("runs") or [] if isinstance(r, dict) and r.get("t0")]
     n = int(t.get("attempts") or 0) - (1 if t.get("in_progress") else 0) - sum("ok" in r for r in runs)
     out = []
@@ -788,6 +789,10 @@ def task_tries(orch, tid, t):
             out.append(e)
             continue
         n += 1
+        if r.get("back") == "full":
+            e.update(n=n, state="full")
+            out.append(e)
+            continue
         e.update(n=n, state="ok" if r["ok"] else "bad")
         if r["ok"] and (nxt or r.get("back")):
             guard = any(isinstance(g, dict) and g.get("act") == "retry" and nxt and (r.get("t1") or 0) - 5 <= (g.get("t") or 0) <= nxt["t0"] + 5
@@ -11072,7 +11077,7 @@ function tdHtml(d){
 }
 const sevBad = x => ["critical", "major", "important"].includes(x.sev);
 function tdLast(d){   // the last attempt whose test has been run
-  return [...(d.tries || [])].reverse().find(x => x.n != null) || null;
+  return [...(d.tries || [])].reverse().find(x => x.n != null && x.state !== "full") || null;
 }
 function tdSteps(d, run){   // what has passed and what has not, a line for each step
   const row = (cls, name, txt) => `<div class="tst ${cls}"><i>${{ok: "✓", bad: "✕", warn: "!", now: "▶"}[cls] || "–"}</i><b>${name}</b><span>${txt}</span></div>`;
@@ -11093,6 +11098,7 @@ function tdTries(d, run){   // a line for each attempt: how it ended, and why it
   const B = {review: "testen bestod, men reviewet sendte arbejdet tilbage", guard: "testen bestod, men vagten sendte arbejdet tilbage", empty: "testen bestod, men ingen filer var ændret", circled: "testen bestod, men workeren gik i ring og blev stoppet, før den var færdig"};
   return d.tries.map(x => {
     const now = x.state === "now", [cls, txt] = x.state === "ok" ? ["ok", "testen bestod"] : x.state === "bad" ? ["bad", "testen fejlede"] : x.state === "back" ? ["warn", B[x.back] || "testen bestod, men arbejdet blev sendt tilbage"]
+      : x.state === "full" ? ["warn", "et svar blev for langt og skåret over, før noget var gemt. Testen blev ikke kørt"]
       : now && run ? ["now", "i gang"] : ["", "afbrudt, tæller ikke med"];
     const end = x.t1 != null ? x.t1 : now && run && state ? state.now : null, got = d.notes.filter(n => sevBad(n) && n.attempt != null && n.attempt === x.n);
     return `<div class="ttr ${cls}"><div><b>${x.n != null ? "Forsøg " + x.n : now && run ? "Forsøg " + d.attempts : "Forsøg"}</b> ${txt}<small>${x.claude ? "🟠" : x.cloud ? "☁" : "🖥"} kl. ${hhmm(x.t0)}${end != null ? " · " + dur(end - x.t0) : ""}</small></div>` +

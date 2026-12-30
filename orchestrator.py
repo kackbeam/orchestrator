@@ -4809,7 +4809,31 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
     if final.get("timed_out"):
         result += "\n" + timeout_text(final)
         task["_stop_note"] = timeout_note(final["timed_out"])
+    task.pop("_cut_off", None)
+    if cut_off(final):
+        task["_cut_off"] = True   # it never got to say that it was done: see execute_task
+        task["_stop_note"] = cut_off_note(final)
+        result += f"\n(Forsøget sluttede, fordi workerens sidste svar ramte loftet{cut_off_size(final)} og blev skåret over. Workeren var ikke færdig.)"
+        say(f"  ✂ workerens sidste svar ramte loftet{cut_off_size(final)} og blev skåret over: det, den var ved at skrive, er ikke gemt")
     return result
+
+
+def cut_off(final):
+    """Did the attempt end because one answer hit the model's ceiling? dsh then stops, and a half tool call is thrown away."""
+    r = final.get("reason")
+    return isinstance(r, dict) and r.get("kind") == "max-tokens"
+
+
+def cut_off_size(final):
+    n = final.get("last_out")
+    return f" på {n:,} tokens".replace(",", ".") if n else ""
+
+
+def cut_off_note(final):
+    return (f"det forrige forsøg sluttede, fordi ét svar ramte loftet{cut_off_size(final)} og blev skåret over. Tænkningen tæller med. "
+            "Det, svaret var ved at skrive, blev ikke gemt; det, der blev gemt før, ligger i projektet (git status/diff): fortsæt derfra. "
+            "Skriv i små bidder: højst ca. 150 linjer pr. værktøjskald, én eller to funktioner ad gangen. Gem hver bid, før du "
+            "tænker på den næste, og begynd at skrive tidligt i stedet for at samle det hele til ét stort svar til sidst.")
 
 
 def timeout_text(final):
@@ -5376,6 +5400,7 @@ def follow_events(stream, path, final):
                     ctx_max = model_context_size()
                     final["ctx_max"] = ctx_max
                 final["ctx_peak"] = max(final.get("ctx_peak", 0), used)
+                final["last_out"] = u.get("outputTokens") or 0
                 final["steps"] = ev.get("step")
                 ctx = f"  [kontekst {used/1024:.0f}k/{ctx_max/1024:.0f}k = {100*used/ctx_max:.0f}%]"
             elif t == "tool_call":
@@ -7011,6 +7036,14 @@ def execute_task(st, planner, m, task):
                     time.sleep(30)
             continue
         CLOUD_INFRA_STREAK = 0
+        if task.pop("_cut_off", False) and tries(task) < MAX_ATTEMPTS and not has_changes(st, base):
+            # Nothing was saved, so the test can only fail, and on something else than the task. The attempt counts, so a
+            # worker that keeps doing it still ends at the planner, who can split the task.
+            say("  testen springes over: forsøget nåede ikke at gemme noget. Workeren prøver igen og får besked på at skrive i små bidder")
+            task["in_progress"] = False
+            runs[-1].update(t1=round(time.time()), ok=False, back="full")
+            st.save()
+            continue
         ok, test_out = run_test(st, task)
         if ok and (TEST_RECHECK == "always" or (TEST_RECHECK == "auto" and task.get("had_fail"))):
             say("  testen har fejlet før i denne opgave: kører den en gang til for at se, om den er stabil")

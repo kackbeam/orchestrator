@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **✂ An answer that is cut off no longer costs a pointless test.** When one answer hits the model's ceiling (32,768 tokens on Strata, the thinking included), the worker stops and what
+  it was writing is lost. It was never told, so it could do the same again. Now the log says so, and the next attempt is told to write in small pieces and save each one. If nothing
+  at all was saved, the test is skipped, for it can only fail. The attempt still counts, so a worker that keeps doing it ends at the planner.
 - **⚙ New settings reach a task that is under way.** They used to wait for the next task, so a task that failed went on without the reviewer or worker you had just chosen. Now
   the run restarts itself between two attempts too. The next attempt still knows what went wrong, and the worker's unfinished changes stay in the project.
 - **⏱ A review model that has gone silent no longer holds up the run for half an hour.** When a review on OpenCode Go or NVIDIA gives nothing new for 5 minutes, DeepSeek's own API takes it.
