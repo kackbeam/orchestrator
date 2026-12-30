@@ -1942,19 +1942,31 @@ def foreign_commits_text(foreign, limit=40):
                      + (" …" if len(files) > 8 else "") + ")" for h, subj, files in foreign[:limit])
 
 
+DOC_RE = re.compile(r"\.(?:md|txt|rst|pdf|csv|tsv|log|docx?)$|(?:^|/)(?:docs?|manuals?)/", re.I)
+DATA_RE = re.compile(r"\.(?:json|jsonl|ya?ml|xml|toml|lock|svg)$", re.I)
+
+
+def review_rank(path):
+    """The order of a milestone's files in its review: the program first, then tests, data and documents. What there is no
+    room for is left out from the end; in alphabetical order the manuals pushed out the code."""
+    p = norm_path(path)
+    return 3 if DOC_RE.search(p) else 1 if is_test(path) else 2 if DATA_RE.search(p) else 0
+
+
 WHOLE_FILE_MAX, WHOLE_FILES_MAX = 40000, 120000   # characters of one file and of all files in the milestone review
 
 
 def whole_files(st, base, names):
     """The changed files in full, so the reviewer can check a finding against the code around it. The files with
-    the most changed lines first, as many as there is room for. A new file is already whole in the diff."""
+    the most changed lines first (the program before tests and documents), as many as there is room for. A new file is
+    already whole in the diff."""
     changed = []
     for l in git(st.proj, "diff", "--numstat", "--no-renames", "--diff-filter=M", base, "HEAD", check=False).splitlines():
         add, gone, f = (l.split("\t") + ["", ""])[:3]
         if f in names and add.isdigit() and gone.isdigit():      # "-" is a binary file
             changed.append((int(add) + int(gone), f))
     out, left, total = [], [], 0
-    for _, f in sorted(changed, key=lambda x: (-x[0], x[1])):
+    for _, f in sorted(changed, key=lambda x: (review_rank(x[1]), -x[0], x[1])):
         text = git(st.proj, "show", f"HEAD:{f}", check=False)
         if not text or len(text) > WHOLE_FILE_MAX or total + len(text) > WHOLE_FILES_MAX:
             left.append(f)
@@ -1997,6 +2009,7 @@ def review_milestone(st, m):
             f"med som milepælens arbejde" + (f"; {len(foreign_only)} fil(er) kun ændret af dem er "
                                              f"udeladt" if foreign_only else ""))
     parts, total = [], 0
+    names.sort(key=review_rank)      # stable: alphabetical within each kind
     for f in names:
         d = git(st.proj, "diff", "--no-color", "-U3", base, "HEAD", "--", f, check=False)
         if norm_path(f) in foreign_by_file:

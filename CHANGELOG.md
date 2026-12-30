@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **🔎 The milestone review sees the program first.** There is room for a limited amount of changes, and the files came in alphabetical order. In a big milestone the manuals and test
+  data used the room, and the code itself was left out. Now the program comes first, then tests, data and documents, both in the diff and among the files shown in full.
 - **🔎 A local worker no longer turns your reviews off.** Picking a model under **Lokal (dit grafikkort)** in the worker menu also set the cloud to off, and the reviewers in the cloud
   went with it. With a planner in the cloud it now picks **Kun til reviews**: the local model does the tasks, and your reviewers go on. The menu says `med sky-reviews` or
   `uden sky-reviews` at each local model. With a local planner, or when you have turned the cloud off yourself, everything stays on the PC as before.
