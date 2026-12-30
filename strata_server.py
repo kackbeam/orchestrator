@@ -56,9 +56,18 @@ MODELS = {
         "launch": ["--family", "qwen4-35b-a3b", "--model", "compact", "--context", "128k", "--vision", "off",
                    "--tune", "skip", "--set", "STRATA_Q4S_PCIE_TIER=0"],
         "done": "models/qwen4-35b-a3b/Qwen4-35B-A3B-Compact.strata.done",
+        # Som planlægger tænkte den i 24.576 af de 32.768 tokens, og en plan blev skåret af (Strata svarer da 502).
+        # Kun planer får mere plads: som worker ville dsh rydde op i samtalen tidligere, hvis max_tokens var højere.
+        "plan_tokens": 49152,
         "serves": "qwen4-35b-a3b-compact", "context": 131072, "max_tokens": 32768, "params": "35B-A3B", "gb": 27.2},
 }
 _START = threading.Lock()
+
+
+def plan_tokens(model):
+    """Så langt må et svar fra en planlægger være, inklusive det, den tænker."""
+    m = MODELS[model]
+    return m.get("plan_tokens") or m["max_tokens"]
 
 
 def is_strata(model):

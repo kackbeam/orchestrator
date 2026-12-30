@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **📐 Strata Qwen4 35B Compact has more room for a plan.** An answer could be 32,768 tokens with the thinking, and Compact thought for 24,576 of them. A long plan was cut off, and
+  Strata answered `502 Bad Gateway`. As planner it now gets 49,152 tokens. As worker nothing changes, and neither does any other model.
 - **🛑 A task is no longer approved on its test alone when the guard has stopped the worker.** A worker that went round in circles was stopped half-way, but the test only
   looked at older files and passed, so the task was committed as done. Now the worker gets the task back, with a list of the files that are missing, and must
   hold its work up against each requirement. If it is stopped a third time, the planner decides what to do.

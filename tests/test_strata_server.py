@@ -361,6 +361,20 @@ class Planner(Base):
         self.assertEqual((path, d["max_tokens"]), ("/v1/chat/completions", s.MODELS[M]["max_tokens"]))
         self.assertEqual(d["response_format"]["json_schema"]["schema"], self.SCHEMA)
 
+    def test_compact_has_more_room_for_a_plan_but_not_as_worker(self):
+        compact = "strata-qwen4-35b-compact-128k"
+        with mock.patch.object(s, "start", return_value=None), mock.patch.object(s, "loaded", return_value=""), \
+                mock.patch.object(s, "ask", return_value={}) as ask:
+            self.ask(compact)
+        self.assertEqual(ask.call_args[0][2], 49152)
+        self.assertEqual(s.MODELS[compact]["max_tokens"], 32768)    # dsh reads this one for a worker
+        self.assertEqual({m for m in s.MODELS if s.plan_tokens(m) != s.MODELS[m]["max_tokens"]}, {compact})
+
+    def test_the_limit_is_that_of_the_model_that_answers(self):
+        with mock.patch.object(o, "STRATA_BUSY", True):      # a worker has loaded M, so M answers for Compact
+            self.ask("strata-qwen4-35b-compact-128k")
+        self.assertEqual(self.f.calls[0][1]["max_tokens"], s.MODELS[M]["max_tokens"])
+
     def test_the_planners_model_is_started_first(self):
         with mock.patch.object(s, "start", return_value=None) as start, mock.patch.object(s, "ask", return_value={}):
             self.ask(GLIMMER)

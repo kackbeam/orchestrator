@@ -3176,15 +3176,17 @@ def strata_answers():
 def strata_chat(model, body, timeout):
     """A question to a Strata model chosen as local planner. While a worker is on Strata, the model it has loaded
     answers instead: the graphics card holds only one."""
+    answers = model
     if strata_server.loaded() and strata_answers():
         have = strata_server.name_of(strata_server.status())
+        answers = have if have in strata_server.MODELS else model
         if have != model:
             say(f"  ⚡ workeren bruger grafikkortet, så {have} svarer i stedet for {model}")
     else:
         err = strata_server.start(say, model)
         if err:
             raise RuntimeError(f"Strata-planlæggeren kunne ikke startes: {err}")
-    tokens = (body.get("options") or {}).get("num_predict") or strata_server.MODELS[model]["max_tokens"]
+    tokens = (body.get("options") or {}).get("num_predict") or strata_server.plan_tokens(answers)
     if not planner_live_on():
         return strata_server.ask(body["messages"], body.get("format"), tokens, timeout)
     with PlannerLive(model) as live:   # Strata answers in one piece: the live file shows how far it is, then the answer
