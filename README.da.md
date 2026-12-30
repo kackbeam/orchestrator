@@ -343,7 +343,9 @@ På telefonen har siden sit eget dashboard: fanerne ligger i bunden (Hjem, Plan,
   fx 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B; er projektet stoppet, viser de de gemte valg
   til næste start. Midt i bjælken viser en nedtælling, hvor længe workerens forsøg højst må vare, fx ⏳ 113:42 (⏸ mens testen gennemgås, hvor uret står stille; ×2 ved andet forsøg og så videre). Den starter forfra ved hvert forsøg, bliver ravfarvet under 20 min. og rød under 5 min., og et tryk siger, hvor meget tid der er tilbage. På telefonen står mærkerne under **Mere**. Tryk
   på et mærke for at skifte planlægger eller worker; valget gemmes med det samme og bruges fra
-  næste opgave, eller ved næste start når projektet er stoppet. Et ♥ ud for en model gør den til favorit: favoritter står først i alle lister,
+  næste opgave, eller ved næste start når projektet er stoppet. Vælger du en lokal
+  worker-model, bevares sky-reviewene, når planlæggeren kører i skyen, og listen siger, om de
+  følger med; er planlæggeren også lokal, betyder valget, at alt bliver på pc'en. Et ♥ ud for en model gør den til favorit: favoritter står først i alle lister,
   hvor der vælges en model (planlægger, worker, sky, reviewere, listerne under ⚙ og et nyt
   analyseprojekt); de gemmes på pc'en og er fælles for alle projekter. Listen viser hver models
   kontekstvindue og fart fra den seneste hastighedstest, for hver model et 💭-mærke med de

@@ -349,7 +349,10 @@ On a phone the page has a dashboard of its own: the tabs sit at the bottom (Hjem
   second attempt and so on). It starts over at each attempt, turns amber under 20 minutes and
   red under 5 minutes, and a tap says how much time is left. On the phone the pills sit under
   **Mere**. Tap a pill to switch planner or worker; the choice is saved at once and used
-  from the next task, or at the next start when the project is stopped. A ♥ on a model makes it a favourite: favourites stand first in every
+  from the next task, or at the next start when the project is stopped. Choosing a local
+  worker model keeps the cloud reviews when the planner is in the cloud, and the menu says
+  whether they follow; with a local planner too, the choice means that everything stays on
+  the PC. A ♥ on a model makes it a favourite: favourites stand first in every
   list where a model is chosen (planner, worker, cloud, reviewers, the lists under ⚙ and a
   new analysis project); they are saved on the PC and shared by all projects. The list shows each
   model's context window and speed from the latest speed test, for each model a 💭 badge
