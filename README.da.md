@@ -668,7 +668,7 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_CLOUD_PROVIDER` | `deepseek` | Cloud-workerens API: `deepseek`, `nvidia` (NVIDIA NIM), `gemini` (Google Gemini) eller `opencode` (OpenCode Go) |
 | `ORCH_NO_FALLBACK` | | `1`: cloud-workeren skifter ikke fra NVIDIA, Gemini eller OpenCode Go til DeepSeek, når de er nede (eller Go-loftet er nået), en OpenCode Go-planlægger falder ikke tilbage til DeepSeek, og en opgave bliver på en cloud-model, der er for langsom |
 | `ORCH_SLOW_WAIT_S` | 60 | En cloud-model, der venter mindst så mange sekunder med sit første output fire kald i træk, er for langsom: opgaven flyttes til en anden model, og forsøget tæller ikke med. Det kan også være lokal Strata ved kun sky. `0` = aldrig |
-| `ORCH_STALL_S` | 300 | Et cloud-kald, der ikke har givet noget nyt i så mange sekunder, stoppes og spørges igen af live-proxyen; sker det to gange i træk, flyttes opgaven til en anden model. `0` = aldrig |
+| `ORCH_STALL_S` | 300 | Et cloud-kald, der ikke har givet noget nyt i så mange sekunder, stoppes og spørges igen af live-proxyen; sker det to gange i træk, flyttes opgaven til en anden model. Et NVIDIA- eller OpenCode Go-review, der ikke har givet noget nyt så længe, opgives, og DeepSeek tager over. `0` = aldrig |
 | `ORCH_CLOUD_MODEL` | `deepseek-flash` | Cloud-workerens model (ved NVIDIA: `nvidia/nemotron-3.5-super-vl-120b-a12b`, ved Gemini: `gemini-3.8-flash`, ved OpenCode Go: `deepseek-v4.1-flash`) |
 | `ORCH_CLOUD_ONLY` | | `1`: alle opgaver i skyen |
 | `ORCH_CLOUD_MAX` | 4 | ☁-opgaver pr. milepæl |
