@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **🛡 The guard no longer reacts to a comment that says "intet mocking".** It knew "ingen" and "uden", but not "intet", so a worker whose test had passed was told that it
+  looked like cheating. It then changed the comment and ran the whole test again.
+- **🧪 The log counts only the test runs that were run.** When a worker had used its 20 test runs and asked for one more, the refused one was counted too, so the log said 21.
 - **⏩ The tests after the documentation step take less time when one of them fails.** The orchestrator then tries the older texts, up to three rounds. Each round now
   starts with the test that failed, so a round that still fails ends at once instead of repeating the long tests before it. A text is only accepted after every test has passed.
 - **✂ An answer that is cut off no longer costs a pointless test.** When one answer hits the model's ceiling (32,768 tokens on Strata, the thinking included), the worker stops and what
