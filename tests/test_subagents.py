@@ -307,13 +307,15 @@ class Sky(unittest.TestCase):
 class Setup(unittest.TestCase):
     def test_where_the_subagents_run(self):
         cfg = {"provider": "opencode", "label": "OpenCode Go", "base_url": "https://sky.test/zen/v1", "key": "k", "key_env": "K", "cloud_model": "hy4-flash"}
+        said = []
 
         def ask(setting, off=False, **more):
-            with mock.patch.dict(os.environ, {"ORCH_SUBAGENTS": setting}), mock.patch.object(o, "NO_CLOUD", off), mock.patch.object(o, "say"), \
+            with mock.patch.dict(os.environ, {"ORCH_SUBAGENTS": setting}), mock.patch.object(o, "NO_CLOUD", off), mock.patch.object(o, "say", said.append), \
                     mock.patch.object(o, "cloud_config", return_value={**cfg, **more}):
                 return o.helper_route(liveproxy)
         self.assertEqual([ask("1"), ask("0"), ask("cloud", off=True), ask("cloud", key="")], [None] * 4)
         r = ask("cloud")
+        self.assertEqual(said[-1], "Subagenter: samme model som workeren. Er workeren lokal: hy4-flash via OpenCode Go (sky)")
         self.assertEqual((r.host, r.path, r.model, r.key), ("sky.test", "/zen/v1/chat/completions", "hy4-flash", "k"))
         self.assertIn("x-opencode-session", r.headers("abc"))
         with mock.patch.dict(os.environ, {"ORCH_SUBAGENTS": "cloud"}):

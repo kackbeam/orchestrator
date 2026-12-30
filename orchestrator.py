@@ -4497,7 +4497,7 @@ def helper_route(liveproxy):
     pace = None
     if cfg["provider"] == "gemini":
         pace = MINUTE_LIMITS.setdefault(("gemini", cfg["cloud_model"]), liveproxy.MinuteLimit(gemini_refusal))
-    say(f"Subagenter: {cfg['cloud_model']} via {cfg['label']} (sky), når workeren er lokal")
+    say(f"Subagenter: samme model som workeren. Er workeren lokal: {cfg['cloud_model']} via {cfg['label']} (sky)")
     return liveproxy.Route(cfg["base_url"], cfg["cloud_model"], cfg["key"], cfg["label"],
                            headers=functools.partial(provider_headers, cfg["provider"]), pace=pace, stall_s=STALL_S,
                            on_usage=functools.partial(helper_spend, cfg))
