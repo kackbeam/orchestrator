@@ -349,7 +349,7 @@ On a phone the page has a dashboard of its own: the tabs sit at the bottom (Hjem
   second attempt and so on). It starts over at each attempt, turns amber under 20 minutes and
   red under 5 minutes, and a tap says how much time is left. On the phone the pills sit under
   **Mere**. Tap a pill to switch planner or worker; the choice is saved at once and used
-  from the next task, or at the next start when the project is stopped. Choosing a local
+  from the next attempt or task, or at the next start when the project is stopped. Choosing a local
   worker model keeps the cloud reviews when the planner is in the cloud, and the menu says
   whether they follow; with a local planner too, the choice means that everything stays on
   the PC. A ♥ on a model makes it a favourite: favourites stand first in every
@@ -361,9 +361,9 @@ On a phone the page has a dashboard of its own: the tabs sit at the bottom (Hjem
   the worker's speed on its last model call, e.g. ⚡ 42 tok/s – with ≈ in front when it is
   approximate or comes from the speed test. If you choose another worker or model while a run
   is going, a ⏳ badge below the pill shows the chosen one until the run uses it from the next
-  task. Next to the pills is a **☁ Kun sky** (cloud only)
+  attempt or task. Next to the pills is a **☁ Kun sky** (cloud only)
   switch, when Claude is not the worker: it sends every task to the cloud, or back to the
-  local model, and the choice is used from the next task. On the
+  local model, and the choice is used from the next attempt or task. On the
   right of the card are six rings that fill like a gauge: the filled part runs green →
   yellow → red along the ring. That goes for the worker's and the planner's context (faded out when there is
   none), the graphics card's load, its memory (VRAM), system RAM and the graphics
@@ -413,7 +413,7 @@ On a phone the page has a dashboard of its own: the tabs sit at the bottom (Hjem
   the worker can also be chosen with the two pills at the top, also when the project is stopped, and with the
   three buttons at the top of ⚙ (planner, worker and cloud), which open the same picker; unsaved
   changes in the form stay. The presets (Kun lokalt, Standard, Maks kvalitet) set the planner too; Maks kvalitet also sets the planner and worker thinking to max. Under **Mere** in the left menu, **System og forbrug**, **Indstillinger** and **Modeller og test** open each part. Changes take
-  effect from the next task. The **🧪 Model test** and **⚡ Speed test** live here too (see below).
+  effect from the next attempt or task. The **🧪 Model test** and **⚡ Speed test** live here too (see below).
   Under **⚡ Hvor hurtig er modellen nu?**, **⚡ Test nu** measures one chosen model right now (3 runs, tokens per second), says whether it is faster or slower than usual and shows the result per day.
   Under ⚙ Kørsel are the **🧭 Stående instrukser** (standing instructions): fixed rules for the
   planner (e.g. "commit after every milestone") that the milestone review must respect too.

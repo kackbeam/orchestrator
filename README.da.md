@@ -343,7 +343,7 @@ På telefonen har siden sit eget dashboard: fanerne ligger i bunden (Hjem, Plan,
   fx 🧠 Planner DeepSeek → 🛠 Worker Qwen4 35B; er projektet stoppet, viser de de gemte valg
   til næste start. Midt i bjælken viser en nedtælling, hvor længe workerens forsøg højst må vare, fx ⏳ 113:42 (⏸ mens testen gennemgås, hvor uret står stille; ×2 ved andet forsøg og så videre). Den starter forfra ved hvert forsøg, bliver ravfarvet under 20 min. og rød under 5 min., og et tryk siger, hvor meget tid der er tilbage. På telefonen står mærkerne under **Mere**. Tryk
   på et mærke for at skifte planlægger eller worker; valget gemmes med det samme og bruges fra
-  næste opgave, eller ved næste start når projektet er stoppet. Vælger du en lokal
+  næste forsøg eller opgave, eller ved næste start når projektet er stoppet. Vælger du en lokal
   worker-model, bevares sky-reviewene, når planlæggeren kører i skyen, og listen siger, om de
   følger med; er planlæggeren også lokal, betyder valget, at alt bliver på pc'en. Et ♥ ud for en model gør den til favorit: favoritter står først i alle lister,
   hvor der vælges en model (planlægger, worker, sky, reviewere, listerne under ⚙ og et nyt
@@ -354,9 +354,9 @@ På telefonen har siden sit eget dashboard: fanerne ligger i bunden (Hjem, Plan,
   workerens hastighed på det seneste modelkald, fx ⚡ 42 tok/s – med ≈ foran, når den er
   omtrentlig eller kommer fra hastighedstesten. Vælger du en anden worker eller model, mens
   en kørsel er i gang, viser et ⏳-mærke under knappen den valgte, indtil kørslen tager den i
-  brug fra næste opgave. Ved siden af mærkerne står en **☁ Kun sky**-kontakt, når Claude ikke er workeren: den
+  brug fra næste forsøg eller opgave. Ved siden af mærkerne står en **☁ Kun sky**-kontakt, når Claude ikke er workeren: den
   sender alle opgaver til skyen eller tilbage til den lokale model, og valget bruges fra
-  næste opgave. I højre side af kortet
+  næste forsøg eller opgave. I højre side af kortet
   sidder seks ringe, der fyldes som en måler: den udfyldte del skifter grøn → gul → rød langs
   ringen. Det gælder workerens og planlæggerens kontekst (dæmpet når der ingen er), grafikkortets
   belastning, hukommelsen (VRAM), systemets RAM og grafikkortets temperatur (hele ringen ved
@@ -404,7 +404,7 @@ På telefonen har siden sit eget dashboard: fanerne ligger i bunden (Hjem, Plan,
   workeren kan også vælges med de to knapper øverst, også når projektet er stoppet, og med de tre knapper
   øverst på ⚙ (planlægger, worker og sky), som åbner samme vælger; ugemte ændringer i formularen
   bliver stående. Forvalgene (Kun lokalt, Standard, Maks kvalitet) sætter også planlæggeren; Maks kvalitet sætter også Planlægger-tænkning og Worker-tænkning til Maks. Under **Mere** i venstre menu åbner **System og forbrug**, **Indstillinger** og **Modeller og test** hver sin del. Ændringer
-  slår igennem fra næste opgave. Her ligger også **🧪 Modeltest** (se nedenfor) og **⚡ Hastighedstest**.
+  slår igennem fra næste forsøg eller opgave. Her ligger også **🧪 Modeltest** (se nedenfor) og **⚡ Hastighedstest**.
   Under **⚡ Hvor hurtig er modellen nu?** måler **⚡ Test nu** én valgt model lige nu (3 kørsler, tokens pr. sekund), siger om den er hurtigere eller langsommere end normalt og viser resultatet pr. dag.
   Under ⚙ Kørsel ligger **🧭 Stående instrukser**: faste regler til planlæggeren (fx "commit efter
   hver milepæl"), som også milepæls-reviewet skal respektere.
