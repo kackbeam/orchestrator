@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **⚡ Neutrino 2 can be chosen as local model.** It is Inkling 2 Mini compressed to 4.8 GB, so all of it is on the graphics card, with about 9 GB of 16 GB left. In the model test it was about as good as
+  Qwen4 35B Compact on Strata. It is on the list as **Neutrino 2 · 128k**, as worker and planner and in the model test, once its program and model are fetched (see the README). The orchestrator starts
+  its server when it is needed, stops it after 10 minutes without use, and lets it take turns with Strata and Ollama on the graphics card.
 - **⏩ The tests after the documentation step take less time when one of them fails.** The orchestrator then tries the older texts, up to three rounds. Each round now
   starts with the test that failed, so a round that still fails ends at once instead of repeating the long tests before it. A text is only accepted after every test has passed.
 - **✂ An answer that is cut off no longer costs a pointless test.** When one answer hits the model's ceiling (32,768 tokens on Strata, the thinking included), the worker stops and what

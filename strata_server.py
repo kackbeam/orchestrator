@@ -9,11 +9,16 @@ den, og sørger for, at den ene slipper kortet, før den anden tager det:
   release()  før Ollama skal bruge kortet: Strata slipper modellen (ca. 4 s), men serveren bliver stående.
   ask()      et spørgsmål med JSON-svar, når Ollama ikke kan få kortet, fordi workeren bruger Strata.
 
+Neutrino-2 kører på sin egen server (neutrino_server.py), men deler kortet efter de samme regler. Funktionerne her
+gælder derfor den af de to servere, der har en model på kortet. url() og server_name() siger, hvilken en model hører til.
+
 Serveren slipper selv modellen efter IDLE_S uden brug, så intet skal ryddes op, når en kørsel stopper.
 Strata og modellen skal være hentet i forvejen (se README); her hentes intet.
 """
 import json, os, shutil, socket, subprocess, tempfile, threading, time, urllib.error, urllib.request
 from pathlib import Path
+
+import neutrino_server
 
 PORT = int(os.environ.get("ORCH_STRATA_PORT", "8090"))
 URL = f"http://127.0.0.1:{PORT}"
@@ -60,7 +65,11 @@ MODELS = {
         # Kun planer får mere plads: som worker ville dsh rydde op i samtalen tidligere, hvis max_tokens var højere.
         "plan_tokens": 49152,
         "serves": "qwen4-35b-a3b-compact", "context": 131072, "max_tokens": 32768, "params": "35B-A3B", "gb": 27.2},
+    # Sidst: uden et valg tager en langsom sky-models afløser den første på listen.
+    "neutrino-2-128k": {
+        "serves": neutrino_server.SERVES, "context": 131072, "max_tokens": neutrino_server.MAX_TOKENS, "params": "26B", "gb": 4.8},
 }
+NEUTRINO = "neutrino-2-128k"
 _START = threading.Lock()
 
 
@@ -72,6 +81,18 @@ def plan_tokens(model):
 
 def is_strata(model):
     return str(model or "").removesuffix(":latest") in MODELS
+
+
+def is_neutrino(model):
+    return str(model or "").removesuffix(":latest") == NEUTRINO
+
+
+def server_name(model):
+    return "Neutrino" if is_neutrino(model) else "Strata"
+
+
+def url(model):
+    return neutrino_server.url() if is_neutrino(model) else URL
 
 
 def _home():
@@ -86,9 +107,8 @@ def program():
 
 def installed():
     """De modeller, der er hentet og klar til brug."""
-    if not program():
-        return []
-    return [m for m, c in MODELS.items() if (_home() / "Strata-data" / c["done"]).is_file() and _configured(c)]
+    own = [m for m, c in MODELS.items() if "done" in c and (_home() / "Strata-data" / c["done"]).is_file() and _configured(c)] if program() else []
+    return own + ([NEUTRINO] if neutrino_server.installed() else [])
 
 
 def _configured(c):
@@ -108,6 +128,12 @@ def _post(url, body=None, timeout=30):
 
 
 def status():
+    """Status for den server, der har en model på kortet, ellers Stratas, eller None når ingen af dem kører."""
+    st = _strata_status()
+    return st if st and st.get("loaded") else neutrino_server.status() or st
+
+
+def _strata_status():
     """Serverens egen status, eller None når den ikke kører (eller porten er et andet programs)."""
     try:
         # Windows bruger 2 s på at afvise en lukket port; det må websiden ikke vente på.
@@ -129,6 +155,12 @@ def name_of(st):
     return next((m for m, c in MODELS.items() if c["serves"] == own), own)
 
 
+def keep_awake(model):
+    """Mens en worker bruger modellen. Strata henter den selv igen, hvis den nåede at slippe den. Neutrinos server ville
+    være stoppet. Returnerer en funktion, der slipper igen."""
+    return neutrino_server.keep_awake() if is_neutrino(model) else lambda: None
+
+
 def in_use(within=0):
     """Svarer den på noget lige nu, eller gjorde den det for højst `within` sekunder siden?"""
     d = status() or {}
@@ -140,6 +172,8 @@ def in_use(within=0):
 def progress():
     """Hvor langt svaret er: {"phase", "tokens", "speed"}, eller None når det ikke vides. Et svar efter et skema holder
     Strata tilbage, til det er tjekket, så tallene er alt, der kan vises imens."""
+    if is_neutrino(name_of(status())):   # dens server siger det ikke
+        return None
     try:
         with urllib.request.urlopen(URL + "/metrics", timeout=3) as r:
             d = json.loads(r.read()).get("live") or {}
@@ -153,8 +187,11 @@ def progress():
 
 def release(force=False):
     """Slip grafikkortet, så Ollama kan bruge det. Intet sker, når en worker er ved at få svar (medmindre `force`)."""
-    if not loaded() or (in_use() and not force):
+    st = status()
+    if not (st or {}).get("loaded") or (in_use() and not force):
         return False
+    if is_neutrino(name_of(st)):
+        return neutrino_server.stop()
     try:
         _post(URL + "/v1/unload", timeout=60)
         return True
@@ -184,7 +221,7 @@ def free_ollama(say):
         if names:
             time.sleep(1)
     if names:
-        say(f"  ⚠ Ollama slipper ikke {', '.join(names)}, så Strata får mindre plads på grafikkortet og bliver langsommere")
+        say(f"  ⚠ Ollama slipper ikke {', '.join(names)}, så modellen får mindre plads på grafikkortet og bliver langsommere")
 
 
 def start(say, model="strata-qwen4-35b-128k"):
@@ -197,10 +234,21 @@ def start(say, model="strata-qwen4-35b-128k"):
         st = status()
         same = name_of(st) == model
         if st and not same and in_use():
-            return f"Strata er i brug med {name_of(st)}"
+            return f"{server_name(name_of(st))} er i brug med {name_of(st)}"
         if st and same and st.get("loaded"):
             return None
         t0 = time.time()
+        if st and st.get("loaded") and (is_neutrino(model) or is_neutrino(name_of(st))):   # to servere, ét kort
+            if not release():
+                return f"{server_name(name_of(st))} slipper ikke grafikkortet"
+            st = status()
+            same = name_of(st) == model
+        if is_neutrino(model):
+            say("  ⚡ starter Neutrino ...")
+            err = neutrino_server.start()
+            if not err:
+                say(f"  ⚡ Neutrino er klar ({time.time() - t0:.0f} s)")
+            return err
         if st and same:
             try:
                 _post(URL + "/v1/load", timeout=300)
@@ -248,8 +296,11 @@ def ask(messages, schema=None, max_tokens=None, timeout=900):
         body["response_format"] = {"type": "json_schema", "json_schema": {"name": "svar", "schema": schema}}
     if max_tokens:
         body["max_tokens"] = max_tokens
-    d = _post(URL + "/v1/chat/completions", body, timeout)
+    d = _post(url(name_of(status())) + "/v1/chat/completions", body, timeout)
     u, t = d.get("usage") or {}, d.get("timings") or {}   # Strata måler i millisekunder, Ollama i nanosekunder
+    speed = (d.get("fermion_stats") or {}).get("decode_tok_s")   # Neutrino siger kun farten
+    if speed and u.get("completion_tokens"):
+        t = {"predicted_ms": u["completion_tokens"] / speed * 1000}
     return {"message": {"role": "assistant", "content": d["choices"][0]["message"].get("content") or ""},
             "prompt_eval_count": u.get("prompt_tokens"), "eval_count": u.get("completion_tokens"),
             "eval_duration": int((t.get("predicted_ms") or 0) * 1e6), "done": True}

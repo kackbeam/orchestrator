@@ -136,7 +136,8 @@ def unload_model(name):
     for the next job. Failures are only logged: the test result is already saved."""
     import urllib.request
     if strata_server.is_strata(name):
-        say("Strata har sluppet grafikkortet" if strata_server.release() else "Strata slipper selv modellen om lidt")
+        server = strata_server.server_name(name)
+        say(f"{server} har sluppet grafikkortet" if strata_server.release() else f"{server} slipper selv modellen om lidt")
         return
     body = json.dumps({"model": name, "keep_alive": 0}).encode("utf-8")
     req = urllib.request.Request("http://127.0.0.1:11434/api/generate", data=body, method="POST",
