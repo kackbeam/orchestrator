@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **🧠 The planner test is fairer.** A test command with Linux commands that Windows PowerShell cannot run (`grep`, `test -f`, `tail`, `/dev/null`,
+  `if [ ]; then fi`) or that always passes (`echo $?`) no longer counts as usable, and the judge is told the tests run in Windows PowerShell 5.1.
+  A test that runs the plan's tests through a test runner (`python -m unittest`, `pytest`) or after `cd folder` now counts as running a planned file.
+  A planner call that gets no answer (timeout, overload) is shown as "nede, ikke målt" and is left out of the average, instead of counting as 0.
 - **🧪 A task that breaks an older test is sent back at once.** After a task's own test passes, the tests of the milestone's earlier tasks run too.
   If one of them now fails (twice, so a test that only fails now and then does not count), the worker gets the task back with that test's output and is
   told to make both pass, or to update an outdated test to the new behaviour without making it weaker. Before, such a break was only found when the

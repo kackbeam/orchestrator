@@ -240,6 +240,44 @@ class Quiet:
         return _Q()
 
 
+# Linux shell habits that fail in Windows PowerShell 5.1 (tried there), or make a test pass whatever happens
+# (`echo $?` prints True/False and "succeeds"). `&&` is not here: the orchestrator's ps_chain() rewrites it.
+# `mkdir -p` and `cp -r` work in PowerShell, so they are not here either.
+_UNIX_CMD = re.compile(r"(?:^|[;|(]|&&)\s*(grep|tail|head|sed|awk|wc|which|export|touch|timeout|test\s+-[a-z]|"
+                       r"rm\s+-[a-z]*[rf]|ls\s+-[a-z]+|\[\s+-[a-z])\b", re.I)
+_UNIX_BITS = re.compile(r"/dev/null|\becho\s+\$\?|;\s*fi\b", re.I)
+
+
+def unix_only(test):
+    """The Linux-only pieces of a test command, e.g. ['grep', 'echo $?']; [] if it can run in Windows PowerShell."""
+    bare = re.sub(r"'[^']*'|\"[^\"]*\"", "''", test or "")   # a word inside quotes is data, not a command
+    found = [re.sub(r"\s+", " ", m.group(1)).lower() for m in _UNIX_CMD.finditer(bare)]
+    found += [m.group(0).strip("; ").lower() for m in _UNIX_BITS.finditer(bare)]
+    return list(dict.fromkeys(found))
+
+
+# Test runners that find the plan's tests themselves, so the command names no script file.
+_RUNNER_RE = re.compile(r"(?:^|[;&|]\s*)(?:python3?\s+-m\s+(?:unittest|pytest)|pytest|pio\s+(?:run|test)|"
+                        r"npm\s+(?:run\s+)?test|\.?[\\/]?gradlew(?:\.bat)?\s+\S*test|cargo\s+test|dotnet\s+test|"
+                        r"go\s+test)\b", re.I)
+_CD_RE = re.compile(r"(?:^|[;&|]\s*)(?:cd|Set-Location|Push-Location)\s+['\"]?([\w.\\/-]+)", re.I)
+
+
+def runs_planned_file(test, made):
+    """Does the test run something the plan makes? Script paths count from the folder a `cd` moves to; a test
+    runner counts when the plan makes test files for it."""
+    refs = [o.norm_path(x) for x in o.SCRIPT_RE.findall(test or "")]
+    dirs = [o.norm_path(d).rstrip("/") for d in _CD_RE.findall(test or "")]
+    if refs:
+        return all(r in made or any(f"{d}/{r}" in made for d in dirs) for r in refs)
+    return bool(_RUNNER_RE.search(test or "")) and any(o.is_test(f) or "test" in f for f in made)
+
+
+# A planner call that never got an answer says nothing about the plans the model makes.
+_UNREACHABLE_RE = re.compile(r"timed? ?out|connection (?:reset|refused|aborted)|remote end closed|"
+                             r"\b(?:HTTP|Error) ?(?:429|5\d\d)\b|overloaded|DEGRADED|unavailable", re.I)
+
+
 def auto_score(plan, case):
     """Rule checks, 0-100, with the reasons."""
     checks = []
@@ -258,16 +296,15 @@ def auto_score(plan, case):
     share = lambda f: sum(1 for t in tasks if f(t)) / n
     add("Hver opgave lister sine filer", 10, 10 * share(lambda t: t.get("files")))
     add(f"Højst {maxfiles} filer pr. opgave", 10, 10 * share(lambda t: 0 < len(t.get("files") or []) <= maxfiles))
-    bad_test = lambda t: (not t.get("test", "").strip()) or re.search(r"powershell(\.exe)?\s+-c", t.get("test", ""), re.I)
+    bad_test = lambda t: ((not t.get("test", "").strip()) or re.search(r"powershell(\.exe)?\s+-c", t.get("test", ""), re.I)
+                          or unix_only(t.get("test", "")))
+    unix = sorted({u for t in tasks for u in unix_only(t.get("test", ""))})
     add("Hver opgave har en brugbar testkommando", 10, 10 * share(lambda t: not bad_test(t)),
-        "ikke tom og ikke pakket i powershell -Command")
+        "Linux-kommandoer, som Windows PowerShell ikke kan køre: " + ", ".join(unix) if unix
+        else "ikke tom, ikke pakket i powershell -Command og ingen Linux-kommandoer")
     made = {o.norm_path(f) for t in tasks for f in t.get("files") or []} | {o.norm_path(f) for f in case["files"]}
-
-    def test_ok(t):
-        refs = [o.norm_path(x) for x in o.SCRIPT_RE.findall(t.get("test", ""))]
-        return bool(refs) and all(r in made for r in refs)
-    add("Testen kører en fil, som planen laver", 15, 15 * share(test_ok),
-        "testkommandoens script står i en opgaves filer")
+    add("Testen kører en fil, som planen laver", 15, 15 * share(lambda t: runs_planned_file(t.get("test", ""), made)),
+        "testkommandoens script står i en opgaves filer, eller en testkører finder planens tests")
     add("Konkret 'færdig når'", 10, 10 * share(lambda t: len(t.get("done_when", "")) >= 30))
     add("Selvstændige opgavebeskrivelser (300-6000 tegn)", 10,
         10 * share(lambda t: 300 <= len(t.get("prompt", "")) <= 6000))
@@ -296,7 +333,9 @@ opgavens tekst og har få værktøjskald. Vær streng og konsekvent; brug hele s
 - task_size: er hver opgave lille nok til en svag worker (få filer, ét afgrænset stykke arbejde)?
 - self_contained: står alle fakta, formater, stier og konstanter, workeren har brug for, i opgaveteksten?
 - testability: tester hver opgaves test rigtig adfærd (ikke bare at noget findes/kompilerer) og kan
-  den køre uden hardware/netværk der ikke er tilgængeligt?
+  den køre uden hardware/netværk der ikke er tilgængeligt? Testene køres i Windows PowerShell 5.1:
+  Linux-kommandoer (grep, test -f, tail, head, /dev/null, if [ ... ]; then ... fi) virker ikke der,
+  og en test der slutter med `echo $?` består altid; træk hårdt for begge dele.
 - order: bygger opgaverne på hinanden i en rækkefølge der virker?
 comment: 2-4 sætninger på dansk til en ikke-programmør: det bedste og det svageste ved planen."""
 
@@ -360,10 +399,15 @@ def run_planner(args, cases, run_id):
             say(f"  dommer ({j['model']}): {j['total']}/100 · {j['comment']}")
             entry.update(plan=plan, auto=a, checks=checks, judge=j, score=round(0.4 * a + 0.6 * j["total"]))
         except Exception as e:
-            say(f"  ✘ fejlede: {e}")
-            entry.update(error=str(e)[:500], score=0, auto=0)
+            if _UNREACHABLE_RE.search(str(e)):   # no answer: not measured, so it does not count in the average
+                entry.update(down=True, down_reason=str(e)[:300], score=0)
+                say(f"  ⛔ modellen svarede ikke, testen gælder ikke: {e}")
+            else:
+                say(f"  ✘ fejlede: {e}")
+                entry.update(error=str(e)[:500], score=0, auto=0)
         save(entry)
-        say(f"  ★ score {entry['score']}/100")
+        if not entry.get("down"):
+            say(f"  ★ score {entry['score']}/100")
 
 
 # ---------------------------------------------------------------- worker

@@ -92,7 +92,9 @@ flowchart TD
    included every time.
 2. **Approval.** You answer yes, stop, or write corrections, and it plans again. The planner sees its previous proposal and all earlier corrections, and changes only what the correction asks for.
 3. **Execution.** Each task runs in a new worker session with an empty context. With the dsh worker, the worker can send a helper subagent with its own empty context to look something up in many files; a helper can only read and search, with no shell and nothing that writes. Its model calls show in Log and Live with 🧩, and at most one runs at a time locally (up to three in the cloud). Under ⚙ and on the Crew tab (only with the dsh worker) the worker's own subagents have three choices: off (the worker gets no subagent tools and no rule about them), same model (the worker's own model), or ☁ Sky: with a local worker, its subagents run on the chosen cloud worker model, up to three at once, while it works on; the files they read are sent to the cloud, and they fall back to the worker's own model when the cloud is off or does not answer. A worker that has read 8 files the task does not name, without a helper, gets one reminder while it works. It is also told to search large files first and read only the lines it needs. With `ORCH_SCOUT=1` (off by default) the orchestrator sends out a helper itself before a big task (its files hold 50 KB of text or more): it finds the places to change, and its short list goes into the worker's prompt. The scout is only sent out when the worker's model is in the cloud (it must answer after 3 minutes and has 6 minutes in all); with a local model the worker starts at once, though a report that is already made is still used. The scout can be turned on and off under ⚙ and with a switch on the Crew tab (only with the dsh worker).
-4. **Test.** The orchestrator runs the test itself. If it passes, the changes are reviewed
+4. **Test.** The orchestrator runs the test itself. If it passes, the tests of the
+   milestone's earlier tasks run too, so a task that breaks an older test goes back to the
+   worker at once (`ORCH_EARLIER_TESTS=0` turns it off). Then the changes are reviewed
    and committed.
 5. **Failure.** The worker gets a new attempt with the test failure. If it fails again, a
    stronger cloud model can take over, or the planner splits the task, skips it or asks you.
@@ -106,9 +108,11 @@ flowchart TD
    changed in `HANDOVER.md`: the milestone's section, corrected general sections and the next
    steps; all other text stays word for word. Afterwards the
    milestone's whole gate runs again; a test that fails is tried once more before the new
-   text is blamed, so a test that fails only now and then does not cost the new text. If the
-   new text breaks the gate, the old text is put back, and that is noted in the commit
-   message and sent as a push. Then the next milestone is planned.
+   text is blamed, so a test that fails only now and then does not cost the new text. A red
+   test whose command and scripts never mention `analyse.md`, `HANDOVER.md` or `*.md` is
+   not the documentation's fault, so the new text stays. If the new text breaks the gate,
+   the old text is put back, and that is noted in the commit message and sent as a push.
+   Then the next milestone is planned.
 
 All state lives in `<project>/.orch/`. You can stop at any time and continue later where you
 left off.

@@ -91,7 +91,9 @@ flowchart TD
    med hver gang.
 2. **Godkendelse.** Du svarer ja, stop eller skriver rettelser, og så planlægger den igen. Planlæggeren ser sit forrige forslag og alle tidligere rettelser og ændrer kun det, rettelsen beder om.
 3. **Udførelse.** Hver opgave kører i en ny worker-session med tom kontekst. Med dsh-workeren kan workeren sende en hjælper-subagent af sted med sin egen, tomme kontekst til at lede i mange filer; en hjælper kan kun læse og søge, uden shell og uden noget, der skriver. Dens kald vises i Log og Live med 🧩, og der kører højst én ad gangen lokalt (op til tre i skyen). Under ⚙ og på Crew-fanen (kun med dsh-workeren) har workerens egne subagenter tre valg: fra (workeren får slet ikke værktøjerne og ingen regel om dem), samme model (workerens egen model) eller ☁ Sky: med en lokal worker kører dens subagenter på den valgte cloud-worker-model, op til tre ad gangen, mens den selv arbejder videre; de filer, de læser, sendes til skyen, og de falder tilbage til workerens egen model, når skyen er slået fra eller ikke svarer. Har workeren uden en hjælper læst 8 filer, som opgaven ikke nævner, får den én påmindelse, mens den arbejder. Den får også besked på at søge i store filer først og kun læse de linjer, den skal bruge. Med `ORCH_SCOUT=1` (slået fra som standard) sender orchestratoren selv en hjælper ud før en stor opgave (dens filer fylder mindst 50 KB tekst): den finder stederne, der skal rettes, og dens korte oversigt kommer med i workerens prompt. Spejderen sendes kun ud, når workerens model kører i skyen (den skal svare efter 3 minutter og har 6 minutter i alt); med en lokal model går workeren i gang med det samme, men en oversigt, der allerede er lavet, bruges stadig. Spejderen kan slås til og fra under ⚙ og med en kontakt på Crew-fanen (kun med dsh-workeren).
-4. **Test.** Orchestratoren kører selv testen. Består den, bliver ændringerne gennemgået og
+4. **Test.** Orchestratoren kører selv testen. Består den, køres milepælens tidligere
+   opgavers tests også, så en opgave, der ødelægger en ældre test, straks går tilbage til
+   workeren (`ORCH_EARLIER_TESTS=0` slår det fra). Derefter bliver ændringerne gennemgået og
    committet.
 5. **Fejl.** Workeren får et nyt forsøg med testfejlen. Fejler den igen, kan en stærkere
    cloud-model tage over, eller planlæggeren deler opgaven op, springer den over eller
@@ -105,7 +107,9 @@ flowchart TD
    `HANDOVER.md`: milepælens afsnit, rettede generelle afsnit og de næste skridt; resten af
    teksten bliver ord for ord. Bagefter køres hele milepælens gate
    igen; en test, der fejler, køres én gang til, før den nye tekst får skylden, så en test, der
-   kun fejler en gang imellem, ikke koster den nye tekst. Bryder den nye tekst den, lægges den
+   kun fejler en gang imellem, ikke koster den nye tekst. Nævner den røde tests kommando og
+   scripts hverken `analyse.md`, `HANDOVER.md` eller `*.md`, er dokumentationen ikke årsagen,
+   og den nye tekst bliver stående. Bryder den nye tekst den, lægges den
    gamle tilbage, og det står i commit-beskeden og sendes som push. Så planlægges næste milepæl.
 
 Al tilstand ligger i `<projekt>/.orch/`. Du kan stoppe når som helst og fortsætte senere,
