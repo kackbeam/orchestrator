@@ -1,14 +1,13 @@
 # Changelog
 
-## Unreleased
+## What's new in 1.11
 
-- **📜 Auto on the phone also shows the log, for two things only.** When a test runs outside the sandbox, and when the next task starts, it goes to Log.
-  It stays there while the test runs and 10 seconds after the result, and then goes back to Overvejelser or Live. If you chose Log yourself, it stays there.
 - **🤝 The log says so when the subagents are turned off.** A run that starts with them off now has a line of its own about it. Before, it stood only
   inside the long line with all the settings, so it looked as if the worker just did not use them.
 - **🔄 The phone changes tab by itself.** When the screen has not been touched for 10 seconds, Arbejde shows Overvejelser while the worker thinks and
-  Live while it writes or uses a tool. A tab stays for at least 5 seconds. It waits while you have scrolled up, typed something or opened a window, and it never
-  leaves Log or To-do. The new Auto button beside the tabs turns it off, and the phone remembers that. The computer's page is unchanged.
+  Live while it writes or uses a tool. It goes to Log for two things only: a test outside the sandbox (while it runs and 10 seconds after the result), and
+  the start of the next task. A tab stays for at least 5 seconds. It waits while you have scrolled up, typed something or opened a window, and it never leaves
+  To-do, or Log when you chose it yourself. The new Auto button beside the tabs turns it off, and the phone remembers that. The computer's page is unchanged.
 - **💭 Overvejelser has its own tab on the phone.** Under Arbejde there are now four tabs: Log, Live, Overvejelser and To-do. The new one shows what
   the worker is thinking, live. The computer's page is unchanged: there the thoughts are still a column in Live.
 - **✏️ A correction to a proposed milestone no longer throws the rest of the plan away.** The planner got only the text of the correction, not its
