@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **✏️ A correction to a proposed milestone no longer throws the rest of the plan away.** The planner got only the text of the correction, not its
+  own proposal, so it planned from scratch every time, and earlier corrections and good tasks could disappear. Now it gets its proposal and all
+  corrections so far, and is told to change only what the new one asks for.
 - **🧰 See what works in the background.** A new button, "I gang lige nu", opens a window with the programs the orchestrator has started:
   the worker, its commands, Ghidra, tests, model tests and documentation updates, with time, processor use and memory. It says whether each
   one works, waits, or waits for its turn (only one Ghidra runs at a time).

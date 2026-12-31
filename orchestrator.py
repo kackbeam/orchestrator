@@ -6293,11 +6293,25 @@ programs with a window work) and can look at images. It still starts every task 
 context, does no web lookups and never commits. The task size limits above still hold."""
 
 
-def plan_milestone(st, planner, feedback=""):
+def previous_proposal(m, feedback):
+    """The rejected proposal and the user's correction, for the planner. Each call starts with an empty memory: with
+    only the correction it planned from scratch, and earlier corrections and good tasks were lost."""
+    plan = {"title": m.get("title"), "rationale": m.get("rationale"),
+            "tasks": [{k: t[k] for k in TASK_SCHEMA["properties"] if k in t} for t in m.get("tasks") or []]}
+    old = "".join(f"- {x}\n" for x in m.get("feedback") or [])
+    return ("\n# YOUR PREVIOUS PROPOSAL (not approved yet)\n" + json.dumps(plan, ensure_ascii=False, indent=1) + "\n"
+            + (f"\n# THE USER'S EARLIER CORRECTIONS, ALREADY IN THAT PROPOSAL (they still apply)\n{old}" if old else "")
+            + f"\n# FEEDBACK FROM THE USER ON YOUR PREVIOUS PROPOSAL\n{feedback}\n"
+            "\nRevise that proposal: change what the feedback asks for and what follows from it. Return the whole milestone, "
+            "and copy every task and sentence the feedback does not touch unchanged. Plan from scratch only if the feedback "
+            "asks for another milestone.\n")
+
+
+def plan_milestone(st, planner, feedback="", previous=None):
     say(f"Planlægger næste milepæl med {planner.name} ...")
     user = project_context(st)
     if feedback:
-        user += f"\n# FEEDBACK FROM THE USER ON YOUR PREVIOUS PROPOSAL\n{feedback}\n"
+        user += previous_proposal(previous or {}, feedback)
     n = len([m for m in st.data["milestones"] if m["status"] == "done"]) + 1
     user += f"\nPlan the next milestone. Its id prefix is M{n + st.data.get('offset', 0)}."
     streak = repair_streak(st.data["milestones"])
@@ -6338,6 +6352,8 @@ twice are moved to the cloud automatically, so do not mark tasks "cloud" just in
             t["worker"] = "local"
         clouds += t.get("worker") == "cloud"
     m = {"title": plan["title"], "rationale": plan["rationale"], "tasks": plan["tasks"], "status": "proposed"}
+    if feedback:
+        m["feedback"] = [*((previous or {}).get("feedback") or []), feedback]
     wishes_proposed(m, plan.get("wishes"))
     return m
 
@@ -7498,7 +7514,7 @@ def cmd_run(st, planner):
             if a.lower() not in ("j", "ja", "y", "yes", ""):
                 st.data["milestones"].remove(m)
                 st.save()
-                m = plan_milestone(st, planner, feedback=a)
+                m = plan_milestone(st, planner, feedback=a, previous=m)
                 if m is None:
                     goal_reached(st, planner)
                     return
