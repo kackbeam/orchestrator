@@ -5574,6 +5574,38 @@ def ps_chain(test):
     return "; ".join(out)
 
 
+# Linux shell habits that fail in Windows PowerShell 5.1 (tried there), or make a test pass whatever happens
+# (`echo $?` prints True/False and "succeeds"). `&&` is not here: ps_chain() rewrites it. `mkdir -p` and `cp -r` work.
+_UNIX_CMD = re.compile(r"(?:^|[;|(]|&&)\s*(grep|tail|head|sed|awk|wc|which|export|touch|timeout|test\s+-[a-z]|"
+                       r"rm\s+-[a-z]*[rf]|ls\s+-[a-z]+|\[\s+-[a-z])\b", re.I)
+_UNIX_BITS = re.compile(r"/dev/null|\becho\s+\$\?|;\s*fi\b", re.I)
+
+
+def unix_only(test):
+    """The Linux-only pieces of a test command, e.g. ['grep', 'echo $?']; [] if it can run in Windows PowerShell."""
+    bare = re.sub(r"'[^']*'|\"[^\"]*\"", "''", test or "")   # a word inside quotes is data, not a command
+    found = [re.sub(r"\s+", " ", m.group(1)).lower() for m in _UNIX_CMD.finditer(bare)]
+    found += [m.group(0).strip("; ").lower() for m in _UNIX_BITS.finditer(bare)]
+    return list(dict.fromkeys(found))
+
+
+def linux_tests(tasks):
+    """{task id: its Linux-only pieces} for the tasks whose test cannot run in Windows PowerShell."""
+    return {t.get("id", "?"): u for t in tasks or [] if (u := unix_only(t.get("test", "")))}
+
+
+def linux_tests_note(plan, bad):
+    """The planner's own proposal and what is wrong with its tests, so it can fix only that."""
+    tasks = [{k: t[k] for k in TASK_SCHEMA["properties"] if k in t} for t in plan.get("tasks") or []]
+    lines = "".join(f"- {tid}: {', '.join(u)}\n" for tid, u in bad.items())
+    return ("\n\n# YOUR PREVIOUS PROPOSAL\n" + json.dumps({**{k: plan.get(k) for k in ("title", "rationale")}, "tasks": tasks},
+                                                         ensure_ascii=False, indent=1)
+            + "\n\n# ITS TESTS CANNOT RUN\nThe orchestrator runs every test in Windows PowerShell 5.1. These tests use Linux "
+            "commands that do not exist there, or end in `echo $?`, which makes a test pass whatever happens:\n" + lines
+            + "Return the whole milestone again with those tests rewritten as Windows PowerShell 5.1 commands (e.g. Test-Path, "
+            "Select-String, python scripts that exit 1 on failure, `; if ($LASTEXITCODE -ne 0) { exit 1 }`). Change nothing else.\n")
+
+
 def test_script(test):
     """Turn a task's test command into a .ps1 body.
 
@@ -6340,8 +6372,25 @@ debugging across many files or layers, subtle binary/format/protocol reasoning, 
 design that the later tasks build on. Everything else gets "worker": "local". The cloud
 worker has the same tools, sandbox and task-size limits. Tasks the local model fails
 twice are moved to the cloud automatically, so do not mark tasks "cloud" just in case."""
-    plan = pcall(planner, "planlægning af næste milepæl", system, user, plan_schema(), effort="high",
-                 **({"think": PLANNER_EFFORT} if PLANNER_EFFORT in THINK_NAMES else {}))
+    think = {"think": PLANNER_EFFORT} if PLANNER_EFFORT in THINK_NAMES else {}
+    plan = pcall(planner, "planlægning af næste milepæl", system, user, plan_schema(), effort="high", **think)
+    bad = {} if plan["goal_complete"] else linux_tests(plan["tasks"])
+    if bad:   # the prompt forbids them, but some planners write bash anyway; such a test fails in every attempt
+        say(f"  ⚠ {len(bad)} test(e) i planen har Linux-kommandoer, som Windows PowerShell ikke kan køre ("
+            + "; ".join(f"{tid}: {', '.join(u)}" for tid, u in bad.items()) + "). Planlæggeren får planen tilbage én gang.")
+        try:
+            again = pcall(planner, "retter planens tests", system, user + linux_tests_note(plan, bad), plan_schema(),
+                          effort="high", **think)
+        except Exception as e:
+            say(f"  kunne ikke få planen rettet ({_short(str(e), 160)}); den første plan bruges")
+            again = None
+        still = linux_tests(again["tasks"]) if again and not again["goal_complete"] else None
+        if still is not None and len(still) < len(bad):
+            plan = again
+            say("  ✔ testene er rettet" if not still else
+                f"  ⚠ stadig Linux-kommandoer i {', '.join(still)}; de tests vil fejle, til nogen retter dem")
+        elif again:
+            say(f"  ⚠ planlæggeren rettede ikke testene; {', '.join(bad)} vil fejle, til nogen retter dem")
     if plan["goal_complete"] and not any(x.get("status") == "waiting" for x in wishes_load()):
         st.goal_reason = plan.get("rationale")     # for goal_reached()
         return None

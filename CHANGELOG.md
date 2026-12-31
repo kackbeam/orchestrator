@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **🐧 A plan with Linux test commands goes back to the planner once.** Some planners (Nemotron 3 Ultra in the model test) write tests with
+  `grep`, `test -f`, `tail`, `/dev/null` or `echo $?`, which cannot run in Windows PowerShell 5.1 or always pass, so the task fails in every attempt.
+  The orchestrator now sends such a plan back with the list of those tests and uses the answer if it has fewer of them. The log says what happened.
 - **🧠 The planner test is fairer.** A test command with Linux commands that Windows PowerShell cannot run (`grep`, `test -f`, `tail`, `/dev/null`,
   `if [ ]; then fi`) or that always passes (`echo $?`) no longer counts as usable, and the judge is told the tests run in Windows PowerShell 5.1.
   A test that runs the plan's tests through a test runner (`python -m unittest`, `pytest`) or after `cd folder` now counts as running a planned file.

@@ -240,20 +240,9 @@ class Quiet:
         return _Q()
 
 
-# Linux shell habits that fail in Windows PowerShell 5.1 (tried there), or make a test pass whatever happens
-# (`echo $?` prints True/False and "succeeds"). `&&` is not here: the orchestrator's ps_chain() rewrites it.
-# `mkdir -p` and `cp -r` work in PowerShell, so they are not here either.
-_UNIX_CMD = re.compile(r"(?:^|[;|(]|&&)\s*(grep|tail|head|sed|awk|wc|which|export|touch|timeout|test\s+-[a-z]|"
-                       r"rm\s+-[a-z]*[rf]|ls\s+-[a-z]+|\[\s+-[a-z])\b", re.I)
-_UNIX_BITS = re.compile(r"/dev/null|\becho\s+\$\?|;\s*fi\b", re.I)
-
-
 def unix_only(test):
-    """The Linux-only pieces of a test command, e.g. ['grep', 'echo $?']; [] if it can run in Windows PowerShell."""
-    bare = re.sub(r"'[^']*'|\"[^\"]*\"", "''", test or "")   # a word inside quotes is data, not a command
-    found = [re.sub(r"\s+", " ", m.group(1)).lower() for m in _UNIX_CMD.finditer(bare)]
-    found += [m.group(0).strip("; ").lower() for m in _UNIX_BITS.finditer(bare)]
-    return list(dict.fromkeys(found))
+    """The Linux-only pieces of a test command (the orchestrator sends such a plan back to the planner once)."""
+    return o.unix_only(test)
 
 
 # Test runners that find the plan's tests themselves, so the command names no script file.
