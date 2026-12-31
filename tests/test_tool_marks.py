@@ -56,6 +56,10 @@ class ToolMarkTest(unittest.TestCase):
         self.assertEqual(rows, [["🔎", "k-cloud"]] * 6)
         self.assertEqual(self.js("kind(v).c", "✘ test fejlede:", "gate M3.T2: FEJLEDE", "Fejl i planen"), ["k-err"] * 3)   # real ones stay red
 
+    def test_a_missing_file_is_calm(self):
+        self.assertEqual(self.js("(k => [k.i, k.c])(kind(v))", "ℹ filen findes ikke: work\\rea-overview.txt", "ℹ filen findes ikke: src/Error.js"), [["ℹ️", "k-dim"]] * 2)
+        self.assertEqual(self.js("kind(v).c", '✘ værktøj fejlede: {"name": "FsError"}'), ["k-err"])
+
     def test_subagents(self):
         self.assertEqual(self.js("(k => [k.i, k.who || '', k.tag || '', k.t])(kind(v))", "▸ subagent: Find X", "🧩 subagent agent-1 startet: Find X",
                                  "🧩 subagent agent-1 ▸ read: src/a.py", "🧩 subagent kigger færdig (0:12 min): a ▸ b: c", "🧩 subagent agent-1: modelkaldet blev afbrudt"),

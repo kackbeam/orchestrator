@@ -5302,6 +5302,26 @@ def _short(v, n=110):
 TOOL_LINE_MAX = 400
 
 
+def tool_failure(ev, root):
+    """The log line for a tool call that failed. Looking for a file that is not there is everyday work, so it is
+    named and calm (ℹ); everything else stays a red ✘. dsh has one code, FS_NOT_FOUND, for two things:
+    the file is missing, or the worker asked for a line after the last one."""
+    err = ev.get("error") or ev.get("status")
+    if isinstance(err, dict) and err.get("code") == "FS_NOT_FOUND":
+        text = str(ev.get("result") or "")
+        gone = re.match(r'Error: cannot \w+ "(.+)": not found', text)
+        past = re.match(r'Error: offset (\d+) is out of range for "(.+)" \((\d+) lines\)', text)
+        name = gone[1] if gone else past[2] if past else ""
+        base = str(root).rstrip("\\/")
+        if base and name.lower().startswith(base.lower()) and name[len(base):len(base) + 1] in ("\\", "/"):
+            name = name[len(base) + 1:]
+        if gone:
+            return f"ℹ filen findes ikke: {_short(name, TOOL_LINE_MAX)}"
+        if past:
+            return f"ℹ filen har kun {past[3]} linjer (workeren bad om linje {past[1]}): {_short(name, TOOL_LINE_MAX)}"
+    return f"✘ værktøj fejlede: {_short(err)}"
+
+
 def _args_summary(args):
     if isinstance(args, str):
         try:
@@ -5441,7 +5461,7 @@ def follow_events(stream, path, final):
             elif t == "tool_result":
                 bad = ev.get("error") or ev.get("status") not in (None, "completed")
                 if bad:
-                    say(f"    ✘ værktøj fejlede: {_short(ev.get('error') or ev.get('status'))}")
+                    say(f"    {tool_failure(ev, LOOP_STATE.proj if LOOP_STATE else '')}")
             elif t == "text":
                 txt = ev.get("text") or ""
                 if txt.strip():

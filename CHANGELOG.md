@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **ℹ️ A missing file is no longer shown as a red error in the log.** When the worker looks for a file that is not there, the log names
+  the file in a calm grey line. The same goes for reading past the end of a file. Real tool errors stay red.
 - **✨ A 3D look on every tab.** Bubbles, buttons, cards, switches and bars now have light and shadow like the round gauges, on the
   computer and on the phone, and so do the windows that open on top (projects, questions, model choice, wishes, tips). Buttons go
   in when pressed. Nothing has moved or changed size.
