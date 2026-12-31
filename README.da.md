@@ -719,6 +719,7 @@ Den fulde liste står i [BRUG.md](BRUG.md#indstillinger-miljøvariabler). De vig
 | `ORCH_MILESTONE_REVIEWER` | | Hvem gennemgår en færdig milepæl: `provider` eller `provider:model` (fx `claude:opus`, `gemini:model`, `local:model`). Tom = DeepSeek. En valgt cloud-model bruges ikke med `--no-cloud`; en lokal model virker der |
 | `ORCH_FAIL_REVIEWER` | | Hvem gennemgår en fejlet test og en worker, der går i ring: `provider`, `provider:model` eller `off`. Tom = DeepSeek. Ikke en lokal model; en valgt cloud-model bruges ikke med `--no-cloud` |
 | `ORCH_DOC_GATE` | 1 | `0` slår genkørslen af milepælens gate efter dokumentationstrinnet fra |
+| `ORCH_EARLIER_TESTS` | 1 | `0` slår kørslen af milepælens tidligere tests efter hver opgaves egen test fra |
 | `ORCH_WORKER_SCORE` | `claude` | Hvem der giver worker-modellen karakter efter hver milepæl: `claude`, `deepseek`, `0` (fra) eller `provider` / `provider:model` (fx `claude:opus`, `local:qwen4-35b-64k`). Med `--no-cloud` bruges kun en lokal model eller Claude |
 | `ORCH_WORKER_LESSONS` | | `0` slår lærte regler fra: ingen forslag, og godkendte regler bruges ikke i dette projekt |
 | `ORCH_GUARD_AUTO` | til | `0` slår fra, at snyd-vagten selv afgør klare sager; den spørger så dig hver gang |

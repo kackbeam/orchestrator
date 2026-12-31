@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **🧪 A task that breaks an older test is sent back at once.** After a task's own test passes, the tests of the milestone's earlier tasks run too.
+  If one of them now fails (twice, so a test that only fails now and then does not count), the worker gets the task back with that test's output and is
+  told to make both pass, or to update an outdated test to the new behaviour without making it weaker. Before, such a break was only found when the
+  milestone ended, after its review. `ORCH_EARLIER_TESTS=0` turns it off.
+- **📝 The documentation step no longer gets the blame for a test that never reads it.** When the milestone's gate is red after the documentation step,
+  the orchestrator first looks at the red test: if neither its command nor the scripts it names (two levels deep) mention analyse.md, HANDOVER.md or
+  `*.md`, the new text is kept and the gate is reported red for another reason, instead of trying three older texts. A test whose files are unclear is
+  still treated as one that may read them.
+
 ## What's new in 1.11
 
 - **🤝 The log says so when the subagents are turned off.** A run that starts with them off now has a line of its own about it. Before, it stood only

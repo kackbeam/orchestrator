@@ -266,9 +266,9 @@ class SummarizeDocGateTest(unittest.TestCase):
         self.assertIn("Doc-gate: analyse.md urørt", git(self.root, "log", "-1", "--format=%B"))
 
     def flaky(self, fails):
-        """The task's test fails the first `fails` times, whatever the documentation says; counts its runs."""
+        """The task's test reads analyse.md but fails the first `fails` times, whatever it says; counts its runs."""
         (self.root / "check_doc.py").write_text(
-            "import pathlib, sys\np = pathlib.Path('.orch/runs')\nn = int(p.read_text()) + 1 if p.exists() else 1\n"
+            "import pathlib, sys\npathlib.Path('analyse.md').read_text(encoding='utf-8')\np = pathlib.Path('.orch/runs')\nn = int(p.read_text()) + 1 if p.exists() else 1\n"
             f"p.write_text(str(n))\nsys.exit(1 if n <= {fails} else 0)\n", encoding="utf-8")
         return lambda: int((self.root / ".orch" / "runs").read_text())
 
@@ -290,6 +290,18 @@ class SummarizeDocGateTest(unittest.TestCase):
         self.assertIn("RED TEST", told)
         self.assertIn("M1.T1", told)
         self.assertIn("en ny tekst", (self.root / "analyse.md").read_text(encoding="utf-8"))   # not the text's fault
+
+    def test_a_red_test_that_never_reads_the_docs_keeps_the_new_text(self):
+        (self.root / "check_doc.py").write_text(
+            "import pathlib, sys\np = pathlib.Path('.orch/runs')\nn = int(p.read_text()) + 1 if p.exists() else 1\n"
+            "p.write_text(str(n))\nsys.exit(1)\n", encoding="utf-8")
+        _, nt = self.run_summary("## M1 – Test (2026-12-20)\nen ny tekst\n", handover="ny overlevering")
+        self.assertEqual(int((self.root / ".orch" / "runs").read_text()), 2)   # its retry, but no undo rounds
+        self.assertIn("en ny tekst", (self.root / "analyse.md").read_text(encoding="utf-8"))
+        self.assertIn("ny overlevering", (self.root / "HANDOVER.md").read_text(encoding="utf-8"))
+        self.assertFalse(self.m["doc_gate"]["ok"])
+        self.assertIn("dokumentationen er ikke årsagen", self.m["doc_gate"]["note"])
+        nt.assert_called_once()
 
     def gate_of_three(self, red):
         """A gate of A, B and C, where red(id, analyse, handover) says which are red. Returns the order they ran in."""

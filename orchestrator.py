@@ -7098,6 +7098,10 @@ def execute_task(st, planner, m, task):
                             "årsagen, så testen består hver gang. Output fra den fejlede kørsel:\n\n"
                             + out2)
                 say("  ✘ testen er ustabil: bestod én gang og fejlede ved gentagelsen")
+        if ok and EARLIER_TESTS:
+            ok, earlier_note = run_earlier_tests(st, m, task)
+            if not ok:
+                test_out = earlier_note
         circled = task.pop("_circled", False)
         if ok and circled and task.get("circled_backs", 0) >= CIRCLED_MAX:
             ok = False
@@ -7329,6 +7333,107 @@ def doc_gate_tasks(m):
     return out
 
 
+_SCRIPT_RE = re.compile(r"""(?:res://)?[\w.\-/\\:]+\.(?:py|gd|ps1|psm1|js|mjs|cjs|ts|sh|bat|cmd)\b""", re.I)
+_DOC_MENTION_RE = re.compile(r"analyse\.md|handover\.md|\*\.md|\.md['\"]", re.I)
+_SKIP_DIRS = {".git", ".orch", "node_modules", ".godot", "__pycache__", ".venv", "venv"}
+
+
+def test_reads_docs(st, task, depth=2):
+    """Can the documentation step have made this task's test red? False only when the test command names scripts,
+    they are all found in the project, and neither they nor the scripts they name (`depth` levels) mention analyse.md,
+    HANDOVER.md or *.md. Anything unclear (a test runner that searches a folder, a script that is not found, no script
+    at all) counts as True."""
+    proj = Path(st.proj)
+    files = []
+    for root, dirs, names in os.walk(proj):
+        dirs[:] = [d for d in dirs if d not in _SKIP_DIRS]
+        files += [Path(root, n) for n in names]
+    rel = {f: f.relative_to(proj).as_posix().lower() for f in files}
+
+    def find(tok):
+        tok = tok.replace("\\", "/")
+        tok = tok[len("res://"):] if tok.lower().startswith("res://") else tok
+        p = Path(tok)
+        if p.is_absolute():
+            return p if p.is_file() else None
+        want = tok.lstrip("./").lower()
+        hits = [f for f, r in rel.items() if r == want or r.endswith("/" + want)]
+        return hits[0] if len(hits) == 1 else None
+
+    command = str(task.get("test") or "")
+    if _DOC_MENTION_RE.search(command):
+        return True
+    if re.search(r"pytest|unittest|discover|\bnpm\b|\bnpx\b|node\s+--test|go\s+test|cargo|dotnet\s+test", command, re.I):
+        return True   # a runner that finds its own test files in a folder: which files it reads is not known
+    text, seen = command, set()
+    for _ in range(depth):
+        found = []
+        for tok in _SCRIPT_RE.findall(text):
+            f = find(tok)
+            if f is None:
+                return True
+            if f not in seen:
+                seen.add(f)
+                found.append(f)
+        if not seen:
+            return True
+        text = ""
+        for f in found:
+            body = read(f)
+            if _DOC_MENTION_RE.search(body):
+                return True
+            text += body + "\n"
+    return False
+
+
+# Earlier tests: after a task's own test passes, the tests of the milestone's earlier done tasks run too. A task that
+# breaks an older test is sent back at once, instead of the milestone's closing gate finding it (and blaming the
+# documentation). Off with ORCH_EARLIER_TESTS=0.
+EARLIER_TESTS = os.environ.get("ORCH_EARLIER_TESTS", "1") != "0"
+
+
+def earlier_test_tasks(m, task):
+    """The milestone's done tasks before this one that have a test of their own, each test command once."""
+    if not m:
+        return []
+    seen, out = {str(task.get("test") or "").strip()}, []
+    for t in m.get("tasks", []):
+        cmd = str(t.get("test") or "").strip()
+        if t.get("id") == task.get("id") or t.get("status") != "done" or not cmd or cmd in seen:
+            continue
+        seen.add(cmd)
+        out.append(t)
+    return out
+
+
+def run_earlier_tests(st, m, task):
+    """Run the earlier tests; (True, "") when all pass, else (False, a note for the worker). A red test gets one
+    more try, so a test that only fails now and then does not send the task back."""
+    earlier = earlier_test_tasks(m, task)
+    if not earlier:
+        return True, ""
+    say(f"  kører {len(earlier)} tidligere test{'s' if len(earlier) > 1 else ''} i milepælen, så intet gammelt er gået i stykker ...")
+    for t in earlier:
+        tag = f"tidligere-{task['id']}"
+        ok, out = exec_test(st, t, tag, gate_clock(t["id"]))
+        if not ok:
+            ok, out2 = exec_test(st, t, f"{tag}-igen", gate_clock(t["id"]))
+            if ok:
+                say(f"  testen fra {t['id']} fejlede én gang og bestod så: regnes som ustabil, ikke som opgavens fejl")
+                continue
+            out = out2
+            say(f"  ✘ testen fra {t['id']} ({t.get('title', '')[:60]}) fejler nu")
+            say(tail(out, 8, 800))
+            return False, (
+                f"Opgavens egen test bestod, men testen fra en tidligere opgave, {t['id']} ({t.get('title', '')}), "
+                f"fejler nu. Den bestod, da {t['id']} blev committet, så det er sandsynligvis denne opgaves ændringer, "
+                "der har brudt den.\nRet koden, så begge tests består. Er den gamle test forældet, fordi denne opgave "
+                "bevidst ændrer det, den tester, så opdatér den til den nye opførsel, men gør den aldrig svagere og "
+                f"fjern ingen tjek.\nDen tidligere test køres sådan: {t['test']}\nOutput:\n{out}")
+    say("  ✔ de tidligere tests i milepælen består stadig")
+    return True, ""
+
+
 def gate_clock(task_id, every=60):
     """A line in the log once a minute while a test of the gate runs: they are silent, and some take many minutes. Given to
     exec_test as `cancel`, which is asked once a second; it never stops the test."""
@@ -7450,7 +7555,13 @@ def summarize_milestone(st, planner, m):
     if DOC_GATE and doc_gate_tasks(m):
         say("  kører milepælens gate igen efter dokumentationen ...")
         failed = run_doc_gate(st, m, "doktjek", again=True)   # not when undoing: the next text is another try
-        if failed:
+        blind = [t for t in m.get("tasks", []) if t.get("id") in failed and not test_reads_docs(st, t)]
+        if blind:   # the red test never reads the documentation: undoing the new text cannot make it green
+            red = True
+            gate_note = (f"gaten fejler i {', '.join(failed)}, men testen læser hverken analyse.md eller HANDOVER.md, så "
+                         "dokumentationen er ikke årsagen. Den nye tekst er beholdt; se testloggen")
+            say(f"  testen fra {', '.join(failed)} læser ikke dokumentationen: den nye tekst rulles ikke tilbage")
+        elif failed:
             say("  ⚠ dokumentationen brød milepælens gate: prøver at lægge den gamle tekst tilbage")
             # Undo as little as possible: first each file on its own, then both.
             undo = [("analyse.md urørt", old_analyse, handover),

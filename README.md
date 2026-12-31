@@ -727,6 +727,7 @@ important:
 | `ORCH_MILESTONE_REVIEWER` | | Who reviews a finished milestone: `provider` or `provider:model` (e.g. `claude:opus`, `gemini:model`, `local:model`). Empty = DeepSeek. A chosen cloud model is not used with `--no-cloud`; a local model works there |
 | `ORCH_FAIL_REVIEWER` | | Who reviews a failed test and a worker going in circles: `provider`, `provider:model` or `off`. Empty = DeepSeek. Not a local model; a chosen cloud model is not used with `--no-cloud` |
 | `ORCH_DOC_GATE` | 1 | `0` turns off re-running the milestone's gate after the documentation step |
+| `ORCH_EARLIER_TESTS` | 1 | `0` turns off running the milestone's earlier tests after each task's own test |
 | `ORCH_WORKER_SCORE` | `claude` | Who grades the worker model after each milestone: `claude`, `deepseek`, `0` (off), or `provider` / `provider:model` (e.g. `claude:opus`, `local:qwen4-35b-64k`). With `--no-cloud` only a local model or Claude is used |
 | `ORCH_WORKER_LESSONS` | | `0` turns learned rules off: no suggestions, and approved rules are not added in this project |
 | `ORCH_GUARD_AUTO` | on | `0` turns off the cheat guard settling clear cases itself; it then asks you every time |
