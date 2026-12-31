@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **🧰 See what works in the background.** A new button, "I gang lige nu", opens a window with the programs the orchestrator has started:
+  the worker, its commands, Ghidra, tests, model tests and documentation updates, with time, processor use and memory. It says whether each
+  one works, waits, or waits for its turn (only one Ghidra runs at a time).
 - **ℹ️ A missing file is no longer shown as a red error in the log.** When the worker looks for a file that is not there, the log names
   the file in a calm grey line. The same goes for reading past the end of a file. Real tool errors stay red.
 - **✨ A 3D look on every tab.** Bubbles, buttons, cards, switches and bars now have light and shadow like the round gauges, on the

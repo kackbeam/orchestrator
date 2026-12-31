@@ -3707,6 +3707,17 @@ def _route_get(self):
             except OSError:
                 saved = None
             return self._send(200, {"settings": s, "options": settings_options(), "saved": saved})
+        if u.path == "/api/jobs":
+            import jobs
+            roots = {os.getpid(): ""}
+            for _, d in projects(self.orch_default):   # a run started from a terminal is not under the web page
+                run = read_json(d / ".orch" / "RUN.json")
+                if run_alive(run):
+                    roots[int(run["pid"])] = d.name
+            try:
+                return self._send(200, jobs.info(roots))
+            except (OSError, ValueError, subprocess.SubprocessError) as e:
+                return self._send(503, {"error": f"Listen kunne ikke hentes: {e}"[:300]})
         if u.path == "/api/system":
             return self._send(200, system_info())
         if u.path == "/api/bench":
@@ -5217,6 +5228,12 @@ footer #pause{white-space:nowrap;flex:none}
 #tipt,#wisht,#ptipq,#causet{width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);
   background:var(--bg);color:var(--text);resize:vertical;min-height:78px}
 .gbtn{width:100%;padding:11px;border-radius:12px;font-size:15px;font-weight:600}
+.jb{padding:10px 12px;margin:0 0 7px;border-radius:12px;background:#16181d;border:1px solid var(--line)} .jb .jt{display:flex;gap:10px;align-items:flex-start}
+.jb .jt i{flex:none;width:20px;font-style:normal;font-size:17px;line-height:1.3} .jb .jt b{flex:1;min-width:0;font-size:14.5px;line-height:1.4;overflow-wrap:anywhere}
+.jb .js{flex:none;font-size:12px;padding:2px 9px;border-radius:99px;background:#2a2e36;color:var(--dim)} .jb .js.on{background:#1f3a29;color:var(--green)} .jb .js.q{background:#3d3418;color:var(--amber)}
+.jb .jm,.jb details{margin:3px 0 0 30px;font-size:12.5px;color:var(--dim)} .jb summary{cursor:pointer}
+.jb pre{margin:5px 0 0;padding:8px 10px;border-radius:9px;background:#101318;border:1px solid var(--line);font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto}
+#jobsb{white-space:nowrap}
 #tipl h4,.gsec{margin:14px 2px 6px;font-size:13px;color:var(--dim);font-weight:600}
 .ptipbox{margin-bottom:12px}
 .ptipbox .gbtn{margin-top:8px}
@@ -5828,13 +5845,13 @@ button.pri,button.warn,#fbtn button,#crew button,#jump,#note,#other,#plnow,#pjne
 .sw::after,#crewsw u::after,#rulec .rsw u::after,#hpw .sky u::after,.ti.done .ck,#plist .pd,.ptk>i{box-shadow:var(--s-disc)}
 /* the windows that open on top: the window itself, then what is in it. A row in a list is flat until it is the chosen one */
 #pj,#q,#qpick .qb,#gsheet,#msheet{box-shadow:var(--s-win)}
-#qpick .qo .pr,#qprev .pt span,#qtask .id{box-shadow:var(--s-bub)}
+.jb .js,#qpick .qo .pr,#qprev .pt span,#qtask .id{box-shadow:var(--s-bub)}
 .gopt,.gbtn,#gsheet .mh button,#msheet .mh button,#pj h2 button,.ptipbtns button,.tipr button,#wishd .wdb button,#qadv .ask,#qadv .row button,.qin button,.fbp button,.fbf button,.rev .rf button,.rev .rup,.rev .rgo,
 #qpick .qo.cur,.mopt.on,.fbr.on,#toast{box-shadow:var(--s-btn)}
 :is(.gopt,.gbtn,#gsheet .mh button,#msheet .mh button,.tipr button,#wishd .wdb button,#qadv .ask,#qadv .row button,.qin button,.fbp button,.fbf button,.rev .rf button,.rev .rup,.rev .rgo):not(:disabled):active{box-shadow:var(--s-in)}
-.pjr,.tipr,.ptipmsg,#wishd .wd,#qprev,#qtask,#qadv .box,.fb:not(:empty),.upl:not(:empty),#qsent{box-shadow:var(--s-card)}
+.pjr,.jb,.tipr,.ptipmsg,#wishd .wd,#qprev,#qtask,#qadv .box,.fb:not(:empty),.upl:not(:empty),#qsent{box-shadow:var(--s-card)}
 .pjr.cur{box-shadow:inset 3px 0 0 var(--blue),var(--s-card)}
-.rev input[type=text],.rev textarea,.rev select,#ptipq,#causet,.gopt input[type=time],.fcr pre,.df,#qctx pre,.mopt .rd{box-shadow:var(--s-well)}
+.rev input[type=text],.rev textarea,.rev select,#ptipq,#causet,.gopt input[type=time],.fcr pre,.jb pre,.df,#qctx pre,.mopt .rd{box-shadow:var(--s-well)}
 .qgrab{box-shadow:var(--s-tube)}
 /* the menu and the top are the frame around it all */
 #dkside{box-shadow:inset -1px 0 0 rgba(255,255,255,.04),3px 0 12px rgba(0,0,0,.28)} .dk header,.ph header{box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 3px 10px rgba(0,0,0,.28)}
@@ -5885,6 +5902,7 @@ button.pri,button.warn,#fbtn button,#crew button,#jump,#note,#other,#plnow,#pjne
 .ph #fbtn button{margin:0;min-height:52px;padding:6px 4px;border-radius:14px;font-size:13.5px;line-height:1.3;white-space:normal;word-spacing:100vw}   /* the icon always stands over the word */
 .ph #fbtn button.long,.ph #fbtn button.armed{word-spacing:normal} .ph #fbtn .wl{display:inline}
 .ph #fbtn button{position:relative} .ph #fbtn .bd{position:absolute;top:-5px;right:-3px;min-width:19px;height:19px;padding:0 4px;border-radius:10px;background:#e7c84a;color:#1b1e24;font:700 12px/19px system-ui,sans-serif;text-align:center}
+.ph #fbtn #jobsb{grid-column:1/-1;min-height:42px;word-spacing:normal}
 .ph #fbtn #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 .ph #fbtn:has(#kill[style*="none"]){grid-template-columns:repeat(3,minmax(0,1fr))}
 .ph #rep:empty{display:none} .ph .cwp .cwf{height:176px}
@@ -5938,7 +5956,7 @@ button.pri,button.warn,#fbtn button,#crew button,#jump,#note,#other,#plnow,#pjne
 .dk #crew:not([hidden]){flex-direction:column} .dk #crew button{margin:0}
 .dk #fbtn{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .dk #fbtn button{margin:0;padding:10px 6px;font-size:14px;white-space:normal}
-.dk #fbtn:has(#kill[style*="none"]) #pause{grid-column:1 / -1}
+.dk #fbtn:has(#kill[style*="none"]) #pause,.dk #fbtn #jobsb{grid-column:1 / -1}
 .dk #jump{right:18px} .dk #toast{bottom:22px} .dk #qpill{bottom:16px}
 /* the top: the models, the numbers of the task, and what happens now */
 .dk header{padding:11px 16px 12px} .dk header>*{max-width:none}
@@ -6128,7 +6146,7 @@ document.documentElement.classList.toggle("dk", !PH);
       <button class="pri" id="setsave" disabled>Gem</button></div></div></div>
   <button id="jump">↓ nyeste</button>
 </main>
-<footer><div id="foot">–</div><button id="note" type="button" hidden></button><div id="crew" hidden></div><span class="sp"></span><div id="fbtn"><button id="wishb" title="Ønsk en ny funktion: planlæggeren tager den med i næste milepæl">💡 Ønske</button><button id="tipb" title="Send en besked til workeren">📝 Tip</button><button class="warn" id="pause">⏸ Pause</button><button class="warn" id="kill" style="display:none">⛔ Nødstop</button></div></footer>
+<footer><div id="foot">–</div><button id="note" type="button" hidden></button><div id="crew" hidden></div><span class="sp"></span><div id="fbtn"><button id="jobsb" title="Se de programmer, der arbejder i baggrunden, for eksempel Ghidra og test">🧰 I gang lige nu</button><button id="wishb" title="Ønsk en ny funktion: planlæggeren tager den med i næste milepæl">💡 Ønske</button><button id="tipb" title="Send en besked til workeren">📝 Tip</button><button class="warn" id="pause">⏸ Pause</button><button class="warn" id="kill" style="display:none">⛔ Nødstop</button></div></footer>
 <div id="toast"></div>
 <div id="mback"></div>
 <div id="gsheet"><span class="qgrab"></span><div class="mh"><b id="gtitle"></b><button id="gclose">✕</button></div><div id="gbody"></div></div>
@@ -10760,6 +10778,33 @@ function openG(kind, title, html){ gKind = kind; $("#gtitle").textContent = titl
 function closeG(){ $("#gsheet").classList.remove("show"); if (!$("#msheet").classList.contains("show")) $("#mback").classList.remove("show"); gKind = null;
   if (startPick) { const f = startPick; startPick = null; f(null); } }   // closed without a choice
 $("#gclose").onclick = closeG;
+// ---------------------------------------------------------------- 🧰 I gang lige nu: the programs working in the background (jobs.py)
+const jobTime = s => s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} min` : `${(s / 3600).toFixed(1).replace(".", ",")} t`;
+function jobsHtml(d){
+  if (d.error) return `<div class="gnote">${esc(d.error)}</div>`;
+  if (!d.jobs.length) return `<div class="gnote">Der kører ingenting i baggrunden lige nu.</div>`;
+  const groups = new Map();
+  for (const j of d.jobs) { const g = j.project || "Websiden"; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(j); }
+  return `<div class="gnote">Opdateres hvert 3. sekund. „Venter“ er normalt: workeren venter for eksempel på svar fra modellen.</div>` + [...groups].map(([g, l]) =>
+    `<div class="gsec">${esc(g)}</div>` + l.map(j => {
+      const [c, t] = j.queued ? ["q", "venter på tur"] : j.busy == null ? ["", "måler …"] : j.busy ? ["on", "arbejder"] : ["", "venter"];
+      return `<div class="jb"><div class="jt"><i>${j.icon}</i><b>${esc(j.title)}</b><span class="js ${c}">${t}</span></div>` +
+        `<div class="jm">⏱ ${jobTime(j.secs)}${j.cpu == null ? "" : ` · processor ${String(j.cpu).replace(".", ",")} %`} · ${j.mem >= 1e9 ? (j.mem / 1e9).toFixed(1).replace(".", ",") + " GB" : Math.round(j.mem / 1e6) + " MB"} hukommelse</div>` +
+        `<details data-pid="${+j.pid}"><summary>Vis kommandoen</summary><pre>${esc(j.command)}</pre></details></div>`; }).join("")).join("");
+}
+let jobsT = 0;
+async function jobsLoad(){
+  clearTimeout(jobsT); if (gKind !== "jobs") return;
+  if (!document.hidden) {
+    let d; try { const r = await fetch("/api/jobs", {cache: "no-store"}); d = await r.json(); if (!r.ok) throw new Error(d.error || r.status); }
+    catch (e) { d = {error: "Listen kunne ikke hentes. Prøver igen. " + e.message, jobs: []}; }
+    if (gKind !== "jobs") return;
+    const b = $("#gbody"), top = b.scrollTop, open = [...b.querySelectorAll("details[open]")].map(x => x.dataset.pid);
+    b.innerHTML = jobsHtml(d); b.querySelectorAll("details").forEach(x => { x.open = open.includes(x.dataset.pid); }); b.scrollTop = top;
+  }
+  clearTimeout(jobsT); jobsT = setTimeout(jobsLoad, 3000);
+}
+$("#jobsb").onclick = () => { openG("jobs", "🧰 I gang lige nu", `<div class="gnote">Henter …</div>`); jobsLoad(); };
 { const r = sessionStorage.getItem("orchReview"); sessionStorage.removeItem("orchReview"); if (r) reviewOpen(...JSON.parse(r)); }   // "Review og vis" switched to this project
 { const w = sessionStorage.getItem("orchWish"); sessionStorage.removeItem("orchWish"); if (w) { const t = setInterval(() => { if (state) { clearInterval(t); $("#wishb").click(); } }, 200); } }   // a new wish from the 🏁 sheet
 // ---------------------------------------------------------------- 👁 a picture the vision model described
