@@ -69,6 +69,23 @@ class PhoneScript(unittest.TestCase):
                "for (let i = 0; i < 9; i++) phStep(1); phStep(-1); pane = 'reviews'; phStep(-1); console.log(JSON.stringify(went)); process.exit(0);")
         self.assertEqual(self.js("var $; " + run), ["plan", "log", "live", "think", "todo", "crew", "more", "crew", "more"])
 
+    def flips(self, *changes):
+        base = {"on": True, "running": True, "busy": False, "pane": "live", "phase": "think", "idle": 10000, "stayed": 5000, "follow": True}
+        return self.js(f"console.log(JSON.stringify({json.dumps([{**base, **c} for c in changes])}.map(phFlipTo))); process.exit(0);")
+
+    def test_auto_shows_the_thoughts_while_it_thinks_and_live_while_it_works(self):
+        self.assertEqual(self.flips({}, {"pane": "think"}, *({"pane": "think", "phase": p} for p in ("say", "tool", "wait", "prompt", "idle")), {"phase": "say"}),
+                         ["think", "", "live", "live", "live", "", "", ""])
+
+    def test_auto_leaves_the_user_alone(self):
+        self.assertEqual(self.flips({"idle": 9999}, {"stayed": 4999}, {"follow": False}, {"busy": True}, {"on": False}, {"running": False},
+                                    *({"pane": p} for p in ("log", "todo", "home", "plan", "more"))), [""] * 11)
+
+    def test_auto_runs_on_the_phone_only(self):
+        start = PAGE.split("function phStart(){", 1)[1].split("\nif (PH) phStart();", 1)[0]
+        self.assertIn("setInterval(phFlip, 1000);", start)
+        self.assertEqual(PAGE.count("setInterval(phFlip"), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

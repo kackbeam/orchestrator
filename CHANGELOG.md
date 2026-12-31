@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **🔄 The phone changes tab by itself.** When the screen has not been touched for 10 seconds, Arbejde shows Overvejelser while the worker thinks and
+  Live while it writes or uses a tool. A tab stays for at least 5 seconds. It waits while you have scrolled up, typed something or opened a window, and it never
+  leaves Log or To-do. The new Auto button beside the tabs turns it off, and the phone remembers that. The computer's page is unchanged.
 - **💭 Overvejelser has its own tab on the phone.** Under Arbejde there are now four tabs: Log, Live, Overvejelser and To-do. The new one shows what
   the worker is thinking, live. The computer's page is unchanged: there the thoughts are still a column in Live.
 - **✏️ A correction to a proposed milestone no longer throws the rest of the plan away.** The planner got only the text of the correction, not its

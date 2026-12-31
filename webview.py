@@ -5880,6 +5880,7 @@ button.pri,button.warn,#fbtn button,#crew button,#jump,#note,#other,#plnow,#pjne
 #phbar b{font-size:16px} #phbar .bk{padding:7px 13px 7px 10px;border-radius:99px;font-size:14.5px;background:#262b33;margin-right:5px}
 #phbar .sg{flex:1;padding:8px 0;border-radius:10px;border:1px solid transparent;background:none;color:var(--dim);font-size:14px}
 #phbar .sg.on{background:#22303f;border-color:#3d5b7c;color:#fff;font-weight:600} #phbar .sg[data-p="think"]{flex:1.45}
+#phbar .au{flex:none;padding:5px 9px;border-radius:99px;border:1px solid var(--line);background:none;color:var(--dim);font-size:12px} #phbar .au.on{border-color:#2f6b46;color:var(--green)}
 .ph #p-think.on{display:flex;flex-direction:column;overflow:hidden} .ph #p-think #lb-think{display:block;flex:1;height:auto}
 .ph #plnow{flex-wrap:wrap;gap:3px 11px;padding:10px 14px} .ph #plnow span{order:1;flex:1 0 100%;font-size:14.5px}   /* its words get a line of their own */
 /* Hjem */
@@ -11310,13 +11311,36 @@ function phGo(p){
   if (p !== "home" && p !== "more") { document.querySelector(`nav button[data-p="${p}"]`).click(); return; }   // the click ends in phSync()
   ownPane(p); phSync();
 }
+// Auto: a phone that is left alone shows 💭 Overvejelser while the worker thinks and Live while it writes or uses a tool.
+const PH_IDLE = 10000, PH_STAY = 5000;   // ms without a touch before it starts, and the least time a tab stays
+let phTouch = Date.now(), phSince = Date.now(), phLast = "";   // the last touch; when the tab came on, and which one
+const phAutoOn = () => { try { return localStorage.orchPhAuto !== "0"; } catch (e) { return true; } };
+function phFlipTo(o){   // the tab to go to, or "" to stay. Reading the prompt and waiting show nothing new, so they change nothing
+  if (!o.on || !o.running || o.busy || (o.pane !== "live" && o.pane !== "think")) return "";
+  if (o.idle < PH_IDLE || o.stayed < PH_STAY || !o.follow) return "";   // !follow: scrolled up to read
+  const to = o.phase === "think" ? "think" : ["say", "tool", "wait"].includes(o.phase) ? "live" : "";
+  return to === o.pane ? "" : to;
+}
+function phBusy(){   // a window is open, or something is being typed or marked
+  const a = document.activeElement;
+  return !!document.querySelector("#qback.show,#mback.show,#pjback.show,#qpick.on") || !!(a && /^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName)) ||
+    document.visibilityState !== "visible" || !!String(getSelection() || "");
+}
+function phFlip(){
+  const now = Date.now();
+  const to = phFlipTo({on: phAutoOn(), running: !!(state && state.running), busy: phBusy(), pane, phase: lphase, idle: now - phTouch, stayed: now - phSince,
+    follow: pane === "think" ? lfollow.think : lfollow.act});
+  if (to) phGo(to);
+}
 function phSync(){   // the bars follow the tab, also when something else than the bottom bar changed it
   const m = phMain(pane), bar = $("#phbar");
   if (pane in PH_SUB) phWork = pane;
+  if (pane !== phLast) { phLast = pane; phSince = Date.now(); }
   document.body.dataset.ph = pane;
   document.querySelectorAll("#phnav button").forEach(b => { b.classList.toggle("on", b.dataset.p === m); b.setAttribute("aria-current", b.dataset.p === m ? "page" : "false"); });
   bar.hidden = !(pane in PH_SUB || pane in PH_MORE);
-  phPut("#phbar", pane in PH_SUB ? Object.entries(PH_SUB).map(([k, n]) => `<button class="sg${k === pane ? " on" : ""}" data-p="${k}">${n}</button>`).join("") :
+  phPut("#phbar", pane in PH_SUB ? Object.entries(PH_SUB).map(([k, n]) => `<button class="sg${k === pane ? " on" : ""}" data-p="${k}">${n}</button>`).join("") +
+    `<button type="button" class="au${phAutoOn() ? " on" : ""}" aria-pressed="${phAutoOn()}" aria-label="Skift selv mellem Live og Overvejelser">Auto</button>` :
     pane in PH_MORE ? `<button class="bk" data-p="${pane === "docs" && srcFrom || "more"}">‹ ${pane === "docs" && SRC_BACK[srcFrom] || "Mere"}</button><b>${pane === "set" ? PH_SET[$("#set").dataset.g] || PH_MORE.set : PH_MORE[pane]}</b>` : "");
   // the phone's back button: one step in the history stands for "not on Hjem"
   if (pane !== "home" && !phPushed) { phPushed = true; history.pushState({ph: 1}, ""); }
@@ -11422,7 +11446,10 @@ function phStart(){
     if (e.target.id === "phnu" && pane !== "rules") { phGo("rules"); $("#p-rules").scrollTop = 0; return; }   // the number is the suggestions waiting
     if (b.dataset.p === phMain(pane)) { if (pane in PH_MORE) phGo("more"); else if (pane === "plan") $("#plan").classList.remove("read"); $("#p-" + pane).scrollTop = pane === "log" ? 1e9 : 0; }   // a second tap: back to the start of the tab
     else phGo(b.dataset.p); };
-  $("#phbar").onclick = e => { const b = e.target.closest("button"); if (!b) return; if (pane === "docs" && srcFrom) return srcGoBack(); if (b.dataset.p in PH_SUB) phWork = b.dataset.p; phGo(b.dataset.p); };
+  $("#phbar").onclick = e => { const b = e.target.closest("button"); if (!b) return;
+    if (b.classList.contains("au")) { const on = !phAutoOn(); try { localStorage.orchPhAuto = on ? "1" : "0"; } catch (e2) {} phSync();
+      toast(on ? "Auto er slået til: siden skifter selv mellem Live og Overvejelser" : "Auto er slået fra"); return; }
+    if (pane === "docs" && srcFrom) return srcGoBack(); if (b.dataset.p in PH_SUB) phWork = b.dataset.p; phGo(b.dataset.p); };
   $("#p-more").addEventListener("click", e => { const b = e.target.closest(".phl button[data-p]"); if (!b) return; if (b.dataset.g) setGroup(b.dataset.g); phGo(b.dataset.p); $("#p-" + pane).scrollTop = 0; });
   $("#phwake").onclick = () => wakeToggle().then(phDraw); $("#iconhelp").onclick = iconHelp;
   ms.onclick = () => { pPick({k: "m", n: state && state.milestone ? state.milestone.number : 0}); phGo("plan"); };
@@ -11437,6 +11464,9 @@ function phStart(){
   });
   phGo(phWas === "more" || document.querySelector(`nav button[data-p="${phWas}"]`) ? phWas : "home");
   setInterval(phDraw, 1000);
+  ["pointerdown", "touchstart", "touchmove", "wheel", "keydown"].forEach(k => addEventListener(k, () => { phTouch = Date.now(); }, {passive: true, capture: true}));
+  document.addEventListener("visibilitychange", () => { phTouch = Date.now(); });   // picked up again: time to look first
+  setInterval(phFlip, 1000);
 }
 if (PH) phStart();
 PH_MQ.addEventListener("change", () => { if (phIs() !== PH) location.reload(); });
