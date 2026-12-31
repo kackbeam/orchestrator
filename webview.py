@@ -9535,20 +9535,20 @@ function renderTodo(d){
       tdFlip(d.todos, t => TS[t.s] || "open").map(([t]) => tdItem(TS[t.s] || "open", mdl(t.t))).join(""), true);
     badge = done + "/" + d.todos.length;
   }
-  // Skridt above Plan: the step log is the live "what it is doing now", the plan is the slower backbone.
-  if (d.steps && d.steps.length) {
-    const S = d.steps.slice().reverse(), N = 8, hid = todoMoreSteps ? 0 : Math.max(0, S.length - N);
-    const rows = S.slice(0, S.length - hid).map(x => tdItem(x.s, mdl(x.t), null, null, "", "#" + x.c)).join("") +
-      (hid ? `<button class="tdmore" data-more="1">⋯ ${hid} tidligere skridt</button>` : "");
-    h += tdSec("steps", "👣", "Skridt", "", 0, 0, rows, true);
-    if (!badge && !(d.plan && d.plan.items.length)) badge = S.length + " skridt";   // the plan count wins when both are shown
-  }
+  // Plan above Skridt: the user wants the plan first, and the step log under it.
   if (d.plan && d.plan.items.length) {
     const it = d.plan.items, done = it.filter(x => x.s === "done").length, ev = it.some(x => x.s !== "open");
     // no edit backs any point: a plain numbered list (empty boxes would claim nothing was done)
     h += tdSec("plan", "🎯", "Plan fra overvejelserne", "🤖 #" + d.plan.c, done, ev ? it.length : 0,
       tdFlip(it, x => ev ? x.s : "plain").map(([x, i]) => tdItem(ev ? x.s : "plain", mdl(x.t), x.n, x.subs, "p" + d.plan.c + "-" + i)).join(""), !(d.todos && d.todos.length));
     if (!badge) badge = ev ? done + "/" + it.length : it.length + " punkter";
+  }
+  if (d.steps && d.steps.length) {
+    const S = d.steps.slice().reverse(), N = 8, hid = todoMoreSteps ? 0 : Math.max(0, S.length - N);
+    const rows = S.slice(0, S.length - hid).map(x => tdItem(x.s, mdl(x.t), null, null, "", "#" + x.c)).join("") +
+      (hid ? `<button class="tdmore" data-more="1">⋯ ${hid} tidligere skridt</button>` : "");
+    h += tdSec("steps", "👣", "Skridt", "", 0, 0, rows, true);
+    if (!badge && !(d.plan && d.plan.items.length)) badge = S.length + " skridt";   // the plan count wins when both are shown
   }
   if (h && d.plan) h += `<div class="tdnote">👣 Skridtene og planen er udtrukket af overvejelserne og står på modellens sprog, nyeste øverst. Et punkt får flueben, når modellen har rettet i en fil, som punktet nævner.</div>`;
   else if (h && d.steps && d.steps.length) h += `<div class="tdnote">👣 Nyeste øverst, udtrukket af modellens overvejelser ("Let me …") og står på dens sprog.</div>`;

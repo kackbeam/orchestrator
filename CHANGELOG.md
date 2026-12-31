@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **📋 The plan is at the top of To-do.** "Plan fra overvejelserne" and "Skridt" have changed places, on the computer and on the phone.
 - **🤝 The log says which model the subagents use, also with a worker in the cloud.** The line only named the model for a local worker. Now it says that they use the same model as the worker, and which one takes over when the worker is local.
 - **🧪 A model that cannot start no longer gets 0 points in the model test.** When a test was stopped in the middle of an answer, the server needed a moment to let go of the graphics card. The next
   model in the queue was refused and got 0 points in every task within seconds. Now the test tries again for up to 3 minutes. A model that still cannot start is shown as not measured, with the reason.

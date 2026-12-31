@@ -42,6 +42,17 @@ class TodoOrderTest(unittest.TestCase):
         self.assertEqual(self.order([{"t": "a", "s": "done"}, {"t": "b", "s": "done"}, {"t": "c", "s": "done"}]),
                          ["a#0", "b#1", "c#2"])
 
+    def test_the_plan_is_above_the_steps(self):
+        page = check.page_script((ROOT / "webview.py").read_text(encoding="utf-8"))
+        body = page[page.index("const TDRANK = "):page.index('$("#todo").addEventListener("toggle"')]
+        data = {"todos": [{"t": "own", "s": "pending"}], "steps": [{"t": "step", "s": "done", "c": 1}],
+                "plan": {"c": 2, "items": [{"t": "point", "s": "open", "n": 1, "subs": []}]}}
+        code = ("const seen = [], el = {classList: {toggle(){}}}, $ = () => el, state = null, todoMoreSteps = false, todoOpen = {};\n"
+                "const mdl = String, tdItem = () => '', tdSec = k => { seen.push(k); return k; };\n" + body +
+                f"\nrenderTodo({json.dumps(data)}); console.log(JSON.stringify(seen));")
+        r = subprocess.run([NODE, "-"], input=code, capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(json.loads(r.stdout or "null"), ["todos", "plan", "steps"], r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
