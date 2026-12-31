@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **💭 Overvejelser has its own tab on the phone.** Under Arbejde there are now four tabs: Log, Live, Overvejelser and To-do. The new one shows what
+  the worker is thinking, live. The computer's page is unchanged: there the thoughts are still a column in Live.
 - **✏️ A correction to a proposed milestone no longer throws the rest of the plan away.** The planner got only the text of the correction, not its
   own proposal, so it planned from scratch every time, and earlier corrections and good tasks could disappear. Now it gets its proposal and all
   corrections so far, and is told to change only what the new one asks for.

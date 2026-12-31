@@ -5194,7 +5194,8 @@ footer #pause{white-space:nowrap;flex:none}
   #lsplit .grip{display:none}
   #lb-act{grid-column:2;grid-row:2;border-top:0!important;border-radius:0 0 12px 12px}
 }
-/* a phone or a narrow window: Live is 🛠 Handlinger alone, 📋 To-do has its own tab (placeBoxes()), and 💭 Overvejelser is not shown */
+/* a phone or a narrow window: Live is 🛠 Handlinger alone, 📋 To-do has its own tab (placeBoxes()), and 💭 Overvejelser is not shown,
+   except on the phone, where phStart() gives it a tab */
 @media not all and (min-width:1200px){
   #lvsplit{display:none!important}
   #lsplit{cursor:default;touch-action:auto;padding:7px 10px;border-top:0;border-bottom:1px solid var(--line)}
@@ -5878,7 +5879,8 @@ button.pri,button.warn,#fbtn button,#crew button,#jump,#note,#other,#plnow,#pjne
 #phbar[hidden]{display:none}
 #phbar b{font-size:16px} #phbar .bk{padding:7px 13px 7px 10px;border-radius:99px;font-size:14.5px;background:#262b33;margin-right:5px}
 #phbar .sg{flex:1;padding:8px 0;border-radius:10px;border:1px solid transparent;background:none;color:var(--dim);font-size:14px}
-#phbar .sg.on{background:#22303f;border-color:#3d5b7c;color:#fff;font-weight:600}
+#phbar .sg.on{background:#22303f;border-color:#3d5b7c;color:#fff;font-weight:600} #phbar .sg[data-p="think"]{flex:1.45}
+.ph #p-think.on{display:flex;flex-direction:column;overflow:hidden} .ph #p-think #lb-think{display:block;flex:1;height:auto}
 .ph #plnow{flex-wrap:wrap;gap:3px 11px;padding:10px 14px} .ph #plnow span{order:1;flex:1 0 100%;font-size:14.5px}   /* its words get a line of their own */
 /* Hjem */
 #p-home,#p-more{padding:10px 10px 18px}
@@ -9157,7 +9159,7 @@ const DOC_OPEN = docStore("orchDocOpen") || {};   // folder key -> open?; the ro
 const DOC_LAST = "orchDoc" + PAGE_PID;
 // A file name tapped in the log opens here. srcFrom: the tab to go back to.
 let srcWant = null, srcFrom = "", srcTask = null;   // srcTask: the task whose sheet lay over the tab; it opens again on the way back
-const SRC_BACK = {log: "Log", live: "Live", home: "Hjem", plan: "Plan"};
+const SRC_BACK = {log: "Log", live: "Live", think: "Overvejelser", home: "Hjem", plan: "Plan"};
 function srcOpen(path, line){ srcTask = gKind === "task" ? tdSel : null; if (gKind) closeG(); srcFrom = pane in SRC_BACK ? pane : "log"; srcWant = {path, line}; document.querySelector('nav button[data-p="docs"]').click(); }
 function srcGoBack(){ const p = srcFrom || "log"; if (document.documentElement.classList.contains("ph")) phGo(p); else dkGo(p); if (srcTask) openTask(srcTask, true); srcTask = null; }
 async function srcShow(path, line){
@@ -9527,7 +9529,7 @@ $("#orchc").addEventListener("input", e => {
   if (ORCH_RUN_FIELDS.includes(e.target.id)) orchRunChanged(e);
 });
 function updJump(){
-  const off = pane === "live" ? (!lfollow.think || !lfollow.act) : (pane in follow && !follow[pane]);
+  const off = pane === "live" ? (!PH && !lfollow.think || !lfollow.act) : pane === "think" ? !lfollow.think : (pane in follow && !follow[pane]);
   $("#jump").style.display = off ? "block" : "none"; }
 [["think","#lb-think"],["act","#lb-act"]].forEach(([w,id]) => $(id).addEventListener("scroll", e => {
   const b = e.target; lfollow[w] = b.scrollHeight - b.scrollTop - b.clientHeight < 40; updJump();
@@ -9535,7 +9537,8 @@ function updJump(){
 ["log"].forEach(id => $("#p-"+id).addEventListener("scroll", e => {
   const b = e.target; follow[id] = b.scrollHeight - b.scrollTop - b.clientHeight < 40; updJump();
 }));
-// A phone or a narrow window: 📋 To-do has its own tab, and Live shows 🛠 Handlinger only (💭 Overvejelser is hidden by the CSS).
+// A phone or a narrow window: 📋 To-do has its own tab, and Live shows 🛠 Handlinger only (💭 Overvejelser is hidden
+// by the CSS; the phone's own dashboard moves it to a tab).
 // A wide one shows all three side by side in Live.
 const PHONE_MQ = matchMedia("not all and (min-width:1200px)");
 function placeBoxes(){
@@ -9641,7 +9644,7 @@ function todoTick(live){
   if (live && (live.text || live.reset)) todoDirty = true;
   if (pane === (PHONE_MQ.matches ? "todo" : "live")) todoLoad(false);
 }
-$("#jump").onclick = () => { if (pane === "live") { lfollow.think = lfollow.act = true; lscroll(); updJump(); return; }
+$("#jump").onclick = () => { if (pane === "live" || pane === "think") { lfollow.think = lfollow.act = true; lscroll(); updJump(); return; }
   follow[pane] = true; const b = $("#p-"+pane); b.scrollTop = b.scrollHeight; updJump(); };
 // ---------------------------------------------------------------- ⚙ settings
 // kind: seg (buttons), rev (picker for a reviewer, as in the header), dsh/ollama/deepseek (model list), int/num (stepper). "" = standard.
@@ -11291,7 +11294,7 @@ function gantt(m, s){
 // ---------------------------------------------------------------- 📱 the phone's own dashboard
 // Hjem has the status and the buttons; the rest is one tap away at the bottom. The parts are the computer's own elements, moved
 // here, and the tabs are its panes: what draws them does not know the difference. The CSS is under html.ph.
-const PH_SUB = {log: "Log", live: "Live", todo: "To-do"}, PH_MORE = {reviews: "Reviews", rules: "Worker-regler", orch: "Orchestrator", docs: "Dokumentation", set: "Indstillinger"};
+const PH_SUB = {log: "Log", live: "Live", think: "Overvejelser", todo: "To-do"}, PH_MORE = {reviews: "Reviews", rules: "Worker-regler", orch: "Orchestrator", docs: "Dokumentation", set: "Indstillinger"};
 const PH_SET = {run: "Indstillinger", test: "Modeller og test", sys: "System og forbrug"};
 let phWork = "log", phPushed = false, phBackSkip = false, phHtml = {};
 const phMain = p => p in PH_SUB ? "log" : p in PH_MORE ? "more" : p;
@@ -11329,7 +11332,7 @@ function phBack(){   // true when there was something to go back from inside the
   return false;
 }
 function phStep(step){   // swipe
-  const l = ["home", "plan", "log", "live", "todo", "crew", "more"], i = l.indexOf(pane), to = i < 0 ? (step < 0 ? "more" : "") : l[i + step];
+  const l = ["home", "plan", "log", "live", "think", "todo", "crew", "more"], i = l.indexOf(pane), to = i < 0 ? (step < 0 ? "more" : "") : l[i + step];
   if (!to) return;
   if (to in PH_SUB) phWork = to;
   phGo(to);
@@ -11401,6 +11404,9 @@ function phStart(){
   const main = $("main"), home = el(`<div class="pane" id="p-home"></div>`, main);
   el(`<div class="pane" id="p-more"><div id="phmod"><h3>Modeller</h3></div><h3>Se mere</h3><div class="phc phl">` + rows.slice(0, 4).join("") +
     `</div><h3>Indstil</h3><div class="phc phl">` + rows.slice(4).join("") + ICON_ROW + WAKE_ROW + `</div></div>`, main);
+  el(`<div class="pane" id="p-think"></div>`, main).append($("#lb-think"));   // 💭 Overvejelser: a tab here, a column in Live on the computer
+  const tb = el(`<button data-p="think">Overvejelser</button>`, document.querySelector("nav"));
+  tb.onclick = () => { ownPane("think"); tb.classList.add("on"); lscroll(); updJump(); };
   $("#phmod").append($("#hpw"));
   home.append($("#hnow"));
   const ms = el(`<button type="button" class="phc" id="phms"><div class="t" id="phmt"></div><div id="phmr"></div></button>`, home);

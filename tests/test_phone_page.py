@@ -25,9 +25,16 @@ class PhonePage(unittest.TestCase):
 
     def test_the_computer_page_has_none_of_its_parts(self):
         body = PAGE.split("</head><body>", 1)[1].split("<script>", 1)[0]
-        for part in ('id="p-home"', 'id="p-more"', 'id="phnav"', 'id="phbar"'):
+        for part in ('id="p-home"', 'id="p-more"', 'id="p-think"', 'data-p="think"', 'id="phnav"', 'id="phbar"'):
             self.assertNotIn(part, body)
         self.assertIn("\nif (PH) phStart();\n", PAGE)
+
+    def test_the_thoughts_have_a_tab_on_the_phone_and_stay_in_live_on_the_computer(self):
+        live = PAGE.split('id="p-live"', 1)[1].split('id="p-todo"', 1)[0]
+        self.assertIn('id="lb-think"', live)
+        start = PAGE.split("function phStart(){", 1)[1].split("\nif (PH) phStart();", 1)[0]
+        self.assertIn('id="p-think"></div>`, main).append($("#lb-think"))', start)
+        self.assertEqual(PAGE.count('.append($("#lb-think"))'), 1)
 
     def test_three_gauges(self):
         shown = re.search(r"([^\n{}]*)\{display:block\} \.ph #ramg", CSS)[1]
@@ -60,7 +67,7 @@ class PhoneScript(unittest.TestCase):
     def test_a_swipe_goes_to_the_next_tab_and_stops_at_the_ends(self):
         run = ("$ = () => ({classList: {add(){}, remove(){}}}); phGo = p => { went.push(p); pane = p; };"
                "for (let i = 0; i < 9; i++) phStep(1); phStep(-1); pane = 'reviews'; phStep(-1); console.log(JSON.stringify(went)); process.exit(0);")
-        self.assertEqual(self.js("var $; " + run), ["plan", "log", "live", "todo", "crew", "more", "crew", "more"])
+        self.assertEqual(self.js("var $; " + run), ["plan", "log", "live", "think", "todo", "crew", "more", "crew", "more"])
 
 
 if __name__ == "__main__":
