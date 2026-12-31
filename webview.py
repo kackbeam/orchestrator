@@ -7550,7 +7550,7 @@ function verBusy(){   // don't reload under the user's fingers
 }
 function verReload(){
   if (verBusy()) { if (!verAsked) { verAsked = true; toast("✨ Ny version af siden – genindlæses når du er færdig"); } return; }
-  try { sessionStorage.setItem("orchPane", pane); sessionStorage.setItem("orchVer", "1"); } catch (e) {}
+  try { sessionStorage.setItem("orchPane", phLogMine ? "live" : pane); sessionStorage.setItem("orchVer", "1"); } catch (e) {}
   location.reload();
 }
 const ROOT = @@ROOT@@;   // the project folder; stripped from paths so lines stay short
@@ -11312,13 +11312,15 @@ function phGo(p){
   ownPane(p); phSync();
 }
 // Auto: a phone that is left alone shows 💭 Overvejelser while the worker thinks and Live while it writes or uses a tool.
-const PH_IDLE = 10000, PH_STAY = 5000;   // ms without a touch before it starts, and the least time a tab stays
+// Log comes on for two things only: a test outside the sandbox, and the start of the next task.
+const PH_IDLE = 10000, PH_STAY = 5000, PH_LOG = 10000;   // ms without a touch before it starts, the least time a tab stays, and how long Log shows what happened
 let phTouch = Date.now(), phSince = Date.now(), phLast = "";   // the last touch; when the tab came on, and which one
+let phLogMine = false, phLogKey = null, phLogAt = 0;   // Auto itself chose Log, so it may leave it again; the newest line that calls for Log, and when it came
 const phAutoOn = () => { try { return localStorage.orchPhAuto !== "0"; } catch (e) { return true; } };
 function phFlipTo(o){   // the tab to go to, or "" to stay. Reading the prompt and waiting show nothing new, so they change nothing
-  if (!o.on || !o.running || o.busy || (o.pane !== "live" && o.pane !== "think")) return "";
+  if (!o.on || !o.running || o.busy || !(o.pane === "live" || o.pane === "think" || o.pane === "log" && o.mine)) return "";
   if (o.idle < PH_IDLE || o.stayed < PH_STAY || !o.follow) return "";   // !follow: scrolled up to read
-  const to = o.phase === "think" ? "think" : ["say", "tool", "wait"].includes(o.phase) ? "live" : "";
+  const to = o.log ? "log" : o.phase === "think" ? "think" : ["say", "tool", "wait"].includes(o.phase) ? "live" : "";
   return to === o.pane ? "" : to;
 }
 function phBusy(){   // a window is open, or something is being typed or marked
@@ -11326,21 +11328,30 @@ function phBusy(){   // a window is open, or something is being typed or marked
   return !!document.querySelector("#qback.show,#mback.show,#pjback.show,#qpick.on") || !!(a && /^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName)) ||
     document.visibilityState !== "visible" || !!String(getSelection() || "");
 }
+function phLogLine(){   // the newest line about a test outside the sandbox or the start of a task (a new attempt at the same one is not the next task)
+  for (let i = logLines.length - 1; i >= 0; i--)
+    if (/^\[[\d:]+\]\s+(⇄ worker bad om testkørsel|⇄ testen (bestod|fejlede)|test: )|^\[[\d:]+\] ▶ M\d+\.T\d+ .*\(forsøg 1\)/.test(logLines[i])) return logLines[i];
+  return "";
+}
 function phFlip(){
-  const now = Date.now();
+  const now = Date.now(), k = phLogLine();   // most tests take a second or two, so the line itself counts, not only a test that runs now
+  if (k && k !== phLogKey) { if (phLogKey !== null) phLogAt = now; phLogKey = k; }   // null: the page has just opened, and the line is old
   const to = phFlipTo({on: phAutoOn(), running: !!(state && state.running), busy: phBusy(), pane, phase: lphase, idle: now - phTouch, stayed: now - phSince,
-    follow: pane === "think" ? lfollow.think : lfollow.act});
-  if (to) phGo(to);
+    log: !!xpTest() || now - phLogAt < PH_LOG, mine: phLogMine, follow: pane === "log" ? follow.log : pane === "think" ? lfollow.think : lfollow.act});
+  if (!to) return;
+  if (to === "log") follow.log = true; else lfollow[to === "think" ? "think" : "act"] = true;   // it comes for the newest
+  phWork = to;   // phGo("log") means the tab last used under Arbejde
+  phGo(to); phLogMine = to === "log";
 }
 function phSync(){   // the bars follow the tab, also when something else than the bottom bar changed it
   const m = phMain(pane), bar = $("#phbar");
   if (pane in PH_SUB) phWork = pane;
-  if (pane !== phLast) { phLast = pane; phSince = Date.now(); }
+  if (pane !== phLast) { phLast = pane; phSince = Date.now(); phLogMine = false; }
   document.body.dataset.ph = pane;
   document.querySelectorAll("#phnav button").forEach(b => { b.classList.toggle("on", b.dataset.p === m); b.setAttribute("aria-current", b.dataset.p === m ? "page" : "false"); });
   bar.hidden = !(pane in PH_SUB || pane in PH_MORE);
   phPut("#phbar", pane in PH_SUB ? Object.entries(PH_SUB).map(([k, n]) => `<button class="sg${k === pane ? " on" : ""}" data-p="${k}">${n}</button>`).join("") +
-    `<button type="button" class="au${phAutoOn() ? " on" : ""}" aria-pressed="${phAutoOn()}" aria-label="Skift selv mellem Live og Overvejelser">Auto</button>` :
+    `<button type="button" class="au${phAutoOn() ? " on" : ""}" aria-pressed="${phAutoOn()}" aria-label="Skift selv mellem Live, Overvejelser og Log">Auto</button>` :
     pane in PH_MORE ? `<button class="bk" data-p="${pane === "docs" && srcFrom || "more"}">‹ ${pane === "docs" && SRC_BACK[srcFrom] || "Mere"}</button><b>${pane === "set" ? PH_SET[$("#set").dataset.g] || PH_MORE.set : PH_MORE[pane]}</b>` : "");
   // the phone's back button: one step in the history stands for "not on Hjem"
   if (pane !== "home" && !phPushed) { phPushed = true; history.pushState({ph: 1}, ""); }
@@ -11448,8 +11459,8 @@ function phStart(){
     else phGo(b.dataset.p); };
   $("#phbar").onclick = e => { const b = e.target.closest("button"); if (!b) return;
     if (b.classList.contains("au")) { const on = !phAutoOn(); try { localStorage.orchPhAuto = on ? "1" : "0"; } catch (e2) {} phSync();
-      toast(on ? "Auto er slået til: siden skifter selv mellem Live og Overvejelser" : "Auto er slået fra"); return; }
-    if (pane === "docs" && srcFrom) return srcGoBack(); if (b.dataset.p in PH_SUB) phWork = b.dataset.p; phGo(b.dataset.p); };
+      toast(on ? "Auto er slået til: siden skifter selv mellem Live, Overvejelser og Log" : "Auto er slået fra"); return; }
+    if (pane === "docs" && srcFrom) return srcGoBack(); if (b.dataset.p in PH_SUB) phWork = b.dataset.p; phGo(b.dataset.p); phLogMine = false; };
   $("#p-more").addEventListener("click", e => { const b = e.target.closest(".phl button[data-p]"); if (!b) return; if (b.dataset.g) setGroup(b.dataset.g); phGo(b.dataset.p); $("#p-" + pane).scrollTop = 0; });
   $("#phwake").onclick = () => wakeToggle().then(phDraw); $("#iconhelp").onclick = iconHelp;
   ms.onclick = () => { pPick({k: "m", n: state && state.milestone ? state.milestone.number : 0}); phGo("plan"); };

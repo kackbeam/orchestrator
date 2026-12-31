@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **📜 Auto on the phone also shows the log, for two things only.** When a test runs outside the sandbox, and when the next task starts, it goes to Log.
+  It stays there while the test runs and 10 seconds after the result, and then goes back to Overvejelser or Live. If you chose Log yourself, it stays there.
 - **🤝 The log says so when the subagents are turned off.** A run that starts with them off now has a line of its own about it. Before, it stood only
   inside the long line with all the settings, so it looked as if the worker just did not use them.
 - **🔄 The phone changes tab by itself.** When the screen has not been touched for 10 seconds, Arbejde shows Overvejelser while the worker thinks and

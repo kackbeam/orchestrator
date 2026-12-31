@@ -70,7 +70,7 @@ class PhoneScript(unittest.TestCase):
         self.assertEqual(self.js("var $; " + run), ["plan", "log", "live", "think", "todo", "crew", "more", "crew", "more"])
 
     def flips(self, *changes):
-        base = {"on": True, "running": True, "busy": False, "pane": "live", "phase": "think", "idle": 10000, "stayed": 5000, "follow": True}
+        base = {"on": True, "running": True, "busy": False, "pane": "live", "phase": "think", "idle": 10000, "stayed": 5000, "follow": True, "log": False, "mine": False}
         return self.js(f"console.log(JSON.stringify({json.dumps([{**base, **c} for c in changes])}.map(phFlipTo))); process.exit(0);")
 
     def test_auto_shows_the_thoughts_while_it_thinks_and_live_while_it_works(self):
@@ -80,6 +80,29 @@ class PhoneScript(unittest.TestCase):
     def test_auto_leaves_the_user_alone(self):
         self.assertEqual(self.flips({"idle": 9999}, {"stayed": 4999}, {"follow": False}, {"busy": True}, {"on": False}, {"running": False},
                                     *({"pane": p} for p in ("log", "todo", "home", "plan", "more"))), [""] * 11)
+
+    def test_auto_shows_the_log_and_leaves_it_again_only_when_it_chose_it(self):
+        self.assertEqual(self.flips({"log": True}, {"log": True, "pane": "think"}, {"log": True, "pane": "log", "mine": True}, {"pane": "log", "mine": True},
+                                    {"pane": "log", "mine": True, "phase": "wait"}, {"pane": "log", "mine": True, "phase": "prompt"}, {"pane": "log"},
+                                    {"log": True, "pane": "todo"}, {"log": True, "idle": 9999}, {"pane": "log", "mine": True, "follow": False}),
+                         ["log", "log", "", "think", "live", "", "", "", "", ""])
+
+    def test_auto_really_opens_the_log_when_a_test_has_run(self):
+        run = ("const document = {querySelector: s => s.startsWith('nav') ? {click(){ const p = s.match(/data-p=.(\\w+)/)[1]; went.push(p); pane = p; phLogMine = false; }} : null,"
+               " activeElement: null, visibilityState: 'visible'}, localStorage = {}, getSelection = () => '', state = {running: true}, lfollow = {think: true, act: true}, follow = {log: true};"
+               "let lphase = 'think'; const xpTest = () => null, tick = () => { phTouch = phSince = 0; phFlip(); }; pane = 'think'; phWork = 'think';"
+               "logLines = ['[10:00:00]     ⇄ testen bestod']; tick(); logLines.push('[10:01:00]     ⇄ testen fejlede'); tick(); const mine = phLogMine; tick(); phLogAt = 0; tick();"
+               "console.log(JSON.stringify([went, mine])); process.exit(0);")
+        self.assertEqual(self.js(run), [["log", "think"], True])
+
+    def test_only_a_test_and_the_next_task_call_for_the_log(self):
+        yes = ["[10:00:00]     ⇄ worker bad om testkørsel uden sandkasse (#1) · venter på testresultat, op til 30 min", "[10:00:01]     ⇄ testen bestod",
+               "[10:00:01]     ⇄ testen fejlede", "[10:00:02]   test: python tests/test_a.py", "[10:00:03] ▶ M2.T4 Tasterne (forsøg 1) 🛠 dsh · model"]
+        no = ["[10:00:03] ▶ M2.T4 Tasterne (forsøg 2) 🛠 dsh · model", "[10:00:04]     ▸ pwsh: python tests/test_a.py", "[10:00:05]   ☁ review (M2.T3 fejlet test) ...",
+              "[10:00:06]     genbruger workerens beståede testkørsel (bridge1): intet er ændret siden", "[10:00:07] ✔ M2.T3 bestået og committet",
+              "[10:00:08] ▶ Starter Bailey, som stod i kø fra websiden (i et nyt vindue).", "[10:00:09]     » test: jeg venter"]
+        got = self.js(f"const r = {json.dumps(yes + no)}.map(l => {{ logLines = [l]; return phLogLine() !== ''; }}); console.log(JSON.stringify(r)); process.exit(0);")
+        self.assertEqual(got, [True] * len(yes) + [False] * len(no))
 
     def test_auto_runs_on_the_phone_only(self):
         start = PAGE.split("function phStart(){", 1)[1].split("\nif (PH) phStart();", 1)[0]
