@@ -4484,6 +4484,9 @@ def helper_spend(cfg, usage):
 def helper_route(liveproxy):
     """Where a local worker's subagents run with "Sky" on the Crew tab (ORCH_SUBAGENTS=cloud): the chosen cloud model as a
     liveproxy.Route. None = on the worker's own model; always so when the cloud is off."""
+    if not subagents_on():
+        say("Subagenter: slået fra (vælg Samme model eller Sky under 👾 Crew)")
+        return None
     if os.environ.get("ORCH_SUBAGENTS") != "cloud":
         return None
     if NO_CLOUD:

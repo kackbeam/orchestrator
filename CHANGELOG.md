@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **🤝 The log says so when the subagents are turned off.** A run that starts with them off now has a line of its own about it. Before, it stood only
+  inside the long line with all the settings, so it looked as if the worker just did not use them.
 - **🔄 The phone changes tab by itself.** When the screen has not been touched for 10 seconds, Arbejde shows Overvejelser while the worker thinks and
   Live while it writes or uses a tool. A tab stays for at least 5 seconds. It waits while you have scrolled up, typed something or opened a window, and it never
   leaves Log or To-do. The new Auto button beside the tabs turns it off, and the phone remembers that. The computer's page is unchanged.

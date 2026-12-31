@@ -314,6 +314,7 @@ class Setup(unittest.TestCase):
                     mock.patch.object(o, "cloud_config", return_value={**cfg, **more}):
                 return o.helper_route(liveproxy)
         self.assertEqual([ask("1"), ask("0"), ask("cloud", off=True), ask("cloud", key="")], [None] * 4)
+        self.assertEqual([s for s in said if "slået fra (" in s], ["Subagenter: slået fra (vælg Samme model eller Sky under 👾 Crew)"])   # only for "0"
         r = ask("cloud")
         self.assertEqual(said[-1], "Subagenter: samme model som workeren. Er workeren lokal: hy4-flash via OpenCode Go (sky)")
         self.assertEqual((r.host, r.path, r.model, r.key), ("sky.test", "/zen/v1/chat/completions", "hy4-flash", "k"))
