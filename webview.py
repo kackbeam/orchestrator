@@ -4592,7 +4592,7 @@ button.fv:hover{background:#2a303b;color:#ff8fa3} button.fv.on{color:#ff5c77} .f
 #qtask .id{flex:none;font:700 12px ui-monospace,Consolas,monospace;padding:2px 7px;border-radius:6px;background:var(--qi);color:var(--qa)}
 #qtask .tt2{min-width:0;font-size:14px;font-weight:600;line-height:1.35;color:#e6e1d4}
 #qtask .cs{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
-#qtask .cs span{font-size:11.5px;font-weight:400;padding:1px 8px;border-radius:99px;background:#ffffff12;color:#cfc8b6}
+#qtask .cs span{font-size:11.5px;font-weight:400;padding:1px 8px;border-radius:10px;background:#ffffff12;color:#cfc8b6}
 #qinx{font-size:12px;color:#b8b2a2;margin:5px 2px 0} #qinx:empty{display:none}
 .qin #qmic{background:#ffffff14;color:var(--text);display:none} .qin #qmic.ok{display:block}
 .qin #qmic.on{background:#6a2020;color:#fff;animation:pulse 1s ease-in-out infinite}
@@ -5797,6 +5797,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
   --s-btn:inset 0 1px 0 rgba(255,255,255,.2),inset 0 14px 12px -10px rgba(255,255,255,.13),inset 0 -3px 5px -1px rgba(0,0,0,.36),0 3px 7px rgba(0,0,0,.45);
   --s-in:inset 0 2px 5px rgba(0,0,0,.45),0 1px 1px rgba(0,0,0,.3);
   --s-card:inset 0 1px 0 rgba(255,255,255,.08),inset 0 26px 24px -24px rgba(255,255,255,.07),0 4px 11px rgba(0,0,0,.34);
+  --s-win:inset 0 1px 0 rgba(255,255,255,.17),inset 0 44px 40px -34px rgba(255,255,255,.08),inset 0 -1px 0 rgba(255,255,255,.05),0 0 46px rgba(0,0,0,.75);
   --s-well:inset 0 2px 4px rgba(0,0,0,.6),inset 0 -1px 0 rgba(255,255,255,.07);
   --s-tube:inset 0 1px 1px rgba(255,255,255,.5),inset 0 -2px 2px rgba(0,0,0,.35);
   --s-tag:inset 0 1px 0 rgba(255,255,255,.16),inset 0 -2px 2px -1px rgba(0,0,0,.3),0 1px 2px rgba(0,0,0,.35);
@@ -5808,7 +5809,7 @@ footer #pause.go{background:#16351f;border-color:#2f6b3d;color:#7ee2a0}
 /* the small marks in the log (read, grep, 54%): there can be thousands, so one light shadow */
 .k-tool .tag,.k-astep .tag,.turn .th .tl .tag,#hnow .hact .tag,.lr .ctx,.k-task .tid{box-shadow:var(--s-tag)}
 /* buttons: they stand out, and go in when pressed */
-button.pri,button.warn,#fbtn button,#crew button,#jump,#note,#other,#plnow,#pjnew button,.pjr .b button,.fcr button,#qmin,#qpill,#qrecent button,#qbtns button,#qplan,#logbar>button,
+button.pri,button.warn,#fbtn button,#crew button,#jump,#note,#other,#plnow,#pjnew button,.pjr .b button,.fcr button,#qmin,#qpill,#qrecent button,#qbtns button,#logbar>button,
 .dk #revs button,#dkmenu .on,#phbar .bk,#phbar .sg.on,.seg button.on,#logbar .seg button.on,.seg button.on.std,.bseg button.on,.cwb button,#crewsw>button,.opool-r .obtns button,#orchc .oadd button,#orchc .obar button,
 #dtop button,#dfrom,#dback,.ovis button,.rvm button,.rvf button,#revcard button,.mwarm button,.sym .wb button,.pseg button,.ptest button,.brow button,.bmore,.bcase button:not(.bdel),
 .step button,#setbar button,.mpick,.phc#phms,.mredo,.bent summary .bre,#rep button,.micw>.mic,#rulec .radd button,#rulec .lesb button{box-shadow:var(--s-btn)}
@@ -5825,9 +5826,19 @@ button.pri,button.warn,#fbtn button,#crew button,#jump,#note,#other,#plnow,#pjne
 /* what fills a track, and the round knobs and marks */
 #plist u s,.prog>div,.tdbar i,.sybar .t i,#hnow .hwt .wb i,#pinfo .tlb i,.grow .gb{box-shadow:var(--s-tube)}
 .sw::after,#crewsw u::after,#rulec .rsw u::after,#hpw .sky u::after,.ti.done .ck,#plist .pd,.ptk>i{box-shadow:var(--s-disc)}
+/* the windows that open on top: the window itself, then what is in it. A row in a list is flat until it is the chosen one */
+#pj,#q,#qpick .qb,#gsheet,#msheet{box-shadow:var(--s-win)}
+#qpick .qo .pr,#qprev .pt span,#qtask .id{box-shadow:var(--s-bub)}
+.gopt,.gbtn,#gsheet .mh button,#msheet .mh button,#pj h2 button,.ptipbtns button,.tipr button,#wishd .wdb button,#qadv .ask,#qadv .row button,.qin button,.fbp button,.fbf button,.rev .rf button,.rev .rup,.rev .rgo,
+#qpick .qo.cur,.mopt.on,.fbr.on,#toast{box-shadow:var(--s-btn)}
+:is(.gopt,.gbtn,#gsheet .mh button,#msheet .mh button,.tipr button,#wishd .wdb button,#qadv .ask,#qadv .row button,.qin button,.fbp button,.fbf button,.rev .rf button,.rev .rup,.rev .rgo):not(:disabled):active{box-shadow:var(--s-in)}
+.pjr,.tipr,.ptipmsg,#wishd .wd,#qprev,#qtask,#qadv .box,.fb:not(:empty),.upl:not(:empty),#qsent{box-shadow:var(--s-card)}
+.pjr.cur{box-shadow:inset 3px 0 0 var(--blue),var(--s-card)}
+.rev input[type=text],.rev textarea,.rev select,#ptipq,#causet,.gopt input[type=time],.fcr pre,.df,#qctx pre,.mopt .rd{box-shadow:var(--s-well)}
+.qgrab{box-shadow:var(--s-tube)}
 /* the menu and the top are the frame around it all */
 #dkside{box-shadow:inset -1px 0 0 rgba(255,255,255,.04),3px 0 12px rgba(0,0,0,.28)} .dk header,.ph header{box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 3px 10px rgba(0,0,0,.28)}
-@media (forced-colors:active){ :root{--s-bub:none;--s-btn:none;--s-in:none;--s-card:none;--s-well:none;--s-tube:none;--s-tag:none;--s-disc:none} }
+@media (forced-colors:active){ :root{--s-bub:none;--s-btn:none;--s-in:none;--s-card:none;--s-win:none;--s-well:none;--s-tube:none;--s-tag:none;--s-disc:none} }
 /* ================================================================ 📱 the phone's own dashboard
    Everything here is under html.ph, which only a phone gets (the script below), so the computer's page is not touched.
    phStart() moves the status card, gauges, progress bar, crew and buttons into the Hjem tab; the tabs are at the bottom. */

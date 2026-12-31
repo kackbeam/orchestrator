@@ -3,7 +3,8 @@
 ## Unreleased
 
 - **✨ A 3D look on every tab.** Bubbles, buttons, cards, switches and bars now have light and shadow like the round gauges, on the
-  computer and on the phone. Buttons go in when pressed. Nothing has moved or changed size.
+  computer and on the phone, and so do the windows that open on top (projects, questions, model choice, wishes, tips). Buttons go
+  in when pressed. Nothing has moved or changed size.
 - **📋 The plan is at the top of To-do.** "Plan fra overvejelserne" and "Skridt" have changed places, on the computer and on the phone.
 - **🤝 The log says which model the subagents use, also with a worker in the cloud.** The line only named the model for a local worker. Now it says that they use the same model as the worker, and which one takes over when the worker is local.
 - **🧪 A model that cannot start no longer gets 0 points in the model test.** When a test was stopped in the middle of an answer, the server needed a moment to let go of the graphics card. The next
