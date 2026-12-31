@@ -22,11 +22,25 @@ class UnixOnlyTest(unittest.TestCase):
     def test_echo_exit_code_always_passes_and_is_found(self):
         self.assertEqual(bench.unix_only("cd tools; python t.py; echo $?"), ["echo $?"])
 
+    def test_bash_operators_and_linux_root_folders_are_found(self):
+        # Each of these fails in Windows PowerShell 5.1 (tried there), so the whole test fails every time.
+        self.assertEqual(bench.unix_only("cd /workspace && python -m pytest tests/test_cli.py -v"), ["cd /workspace"])
+        self.assertIn("||", bench.unix_only("cd logger && python logger.py 2>&1 || true"))
+        found = bench.unix_only("cd logger && python ../tools/send.py & sleep 2 && python logger.py & P=$!; kill $P")
+        self.assertIn("& (baggrund)", found)
+        self.assertIn("$!", found)
+        self.assertNotIn("sleep", found)   # sleep and kill are PowerShell aliases and work
+
     def test_powershell_tests_are_clean(self):
         for t in ["python -m unittest discover -s tests; if ($LASTEXITCODE -ne 0) { exit 1 }",
                   "Select-String -Path x.txt -Pattern 'grep|tail'",   # words inside quotes are data
                   "mkdir -p logs; python a.py",   # works in PowerShell
-                  "python tools/headless.py && python tools/check.py"]:   # && is rewritten by ps_chain
+                  "python tools/headless.py && python tools/check.py",   # && is rewritten by ps_chain
+                  "& python tools/t.py 2>&1; if ($LASTEXITCODE -ne 0) { exit 1 }",   # call operator, stderr merge
+                  "cd tools; & .\\run.ps1 | Out-Null",
+                  "Start-Sleep 2; Stop-Process -Id $p.Id",
+                  "cd firmware && pio run -e esp32",   # a relative folder
+                  "python -c \"print('a || b & c')\""]:   # operators inside quotes are data
             self.assertEqual(bench.unix_only(t), [], t)
 
 

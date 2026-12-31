@@ -5578,14 +5578,19 @@ def ps_chain(test):
 # (`echo $?` prints True/False and "succeeds"). `&&` is not here: ps_chain() rewrites it. `mkdir -p` and `cp -r` work.
 _UNIX_CMD = re.compile(r"(?:^|[;|(]|&&)\s*(grep|tail|head|sed|awk|wc|which|export|touch|timeout|test\s+-[a-z]|"
                        r"rm\s+-[a-z]*[rf]|ls\s+-[a-z]+|\[\s+-[a-z])\b", re.I)
-_UNIX_BITS = re.compile(r"/dev/null|\becho\s+\$\?|;\s*fi\b", re.I)
+_UNIX_BITS = re.compile(r"/dev/null|\becho\s+\$\?|;\s*fi\b|\|\||\$!|"
+                        r"(?:^|[;|(]|&&)\s*cd\s+/\w[\w./-]*", re.I)   # `||`, `$!`, `cd /workspace` (a Linux root folder)
+# A lone `&` after a command sends it to the background in bash; PowerShell 5.1 refuses to parse it. `& python …` at the
+# start of a command (the call operator), `2>&1` and `&&` are fine. `sleep` and `kill` are PowerShell aliases and work.
+_BACKGROUND_AMP = re.compile(r"[^\s;|&({>]\s*(?<!&)&(?![&\d])")
 
 
 def unix_only(test):
     """The Linux-only pieces of a test command, e.g. ['grep', 'echo $?']; [] if it can run in Windows PowerShell."""
     bare = re.sub(r"'[^']*'|\"[^\"]*\"", "''", test or "")   # a word inside quotes is data, not a command
     found = [re.sub(r"\s+", " ", m.group(1)).lower() for m in _UNIX_CMD.finditer(bare)]
-    found += [m.group(0).strip("; ").lower() for m in _UNIX_BITS.finditer(bare)]
+    found += [re.sub(r"^(?:&&|[;|(])\s*(?=cd\b)", "", m.group(0).strip("; ")).lower() for m in _UNIX_BITS.finditer(bare)]
+    found += ["& (baggrund)"] if _BACKGROUND_AMP.search(bare) else []
     return list(dict.fromkeys(found))
 
 
