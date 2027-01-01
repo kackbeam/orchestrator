@@ -7999,6 +7999,10 @@ async function qpOpen(kind){
       if (ms.length) g("Sky · " + n);
       for (const m of ms) add("☁ " + niceModel(m), {worker: "dsh", cloud: "only", cloud_provider: k, cloud_model: m}, cl === "only" && pr === k && cloudModelOf(st) === m);
     }
+    // Google Antigravity (the `agy` CLI): its own models, signed in with the Antigravity account, not the Gemini API key above.
+    const onA = (st.worker || (lastRun && lastRun.worker)) === "antigravity";
+    g("Antigravity (agy, alle opgaver, egen konto)");
+    add("◆ Antigravity · Gemini Helium", {worker: "antigravity"}, onA, "gratis-planen");
     g("Lokal (dit grafikkort)");
     // A local worker must not turn the cloud reviews off by itself. They stay off when the cloud is turned off, and when the
     // planner is local too: then the choice means that everything stays on this PC.
