@@ -8142,7 +8142,7 @@ def main():
         a.worker = SETTINGS["worker"]
     if SETTINGS.get("cloud") in ("auto", "off", "only", "reviews"):
         a.no_cloud, a.cloud_only = SETTINGS["cloud"] == "off", SETTINGS["cloud"] == "only"
-    if a.worker == "claude":   # every task runs on Claude, also with "Kun sky" left in the settings
+    if a.worker in ("claude", "antigravity"):   # every task runs on that worker, also with "Kun sky" left in the settings
         a.cloud_only = CLOUD_ONLY = False
     if not run_lock.acquire(st.proj):   # before anything is written: the other run may be in this very folder
         say("En anden kørsel er i gang, og kun ét projekt kan køre ad gangen. Stopper.")
