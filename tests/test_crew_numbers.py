@@ -37,6 +37,14 @@ class Numbers(unittest.TestCase):
         self.assertEqual([s[k] for k in ("started", "done", "failed", "reads", "searches", "tokens", "fast")], [1, 1, 0, 1, 1, 1200, 20])
         self.assertEqual([s["last"][k] for k in ("title", "project", "secs", "ok")], ["Find X", "Demo", 20, True])
 
+    def test_the_time_of_the_last_call_is_kept(self):
+        """The Crew tab shows how long ago each one was sent out, also while it is still at work or if it fails."""
+        self.assertIsNone(self.saved("BitCruncher")["called"])
+        with mock.patch.object(crew.time, "time", return_value=1_800_000_000):
+            self.say("agent-1", "startet: Find X")
+        self.assertEqual(self.saved("BitCruncher")["called"], 1_800_000_000)
+        self.assertIsNone(self.saved("J-Rod")["called"])
+
     def test_each_has_its_own_number(self):
         for who in ("Boo", "J-Rod", "Boo", "Boo"):
             with mock.patch.object(crew.random, "choice", lambda free: who):

@@ -5124,6 +5124,7 @@ footer .sp{flex:1}
 .cwp q{font-style:italic;quotes:"»" "«"} .cwp p{margin:0;color:var(--dim)}
 .cwl{height:9px;border-radius:9px;background:#14161a;overflow:hidden} .cwl i{display:block;height:100%;border-radius:9px;background:var(--c)}
 .cwt{font-size:14px} .cwt b{font-size:20px;color:var(--c)}
+.cwa{margin-top:-6px;font-size:12.5px;color:var(--dim)} .cwa b{color:var(--text);font-weight:600} .cwa.on{color:var(--c)}
 .cwp .cwx{font-size:12.5px;color:var(--dim);margin-top:4px}
 .cwn{padding:8px 11px;border-radius:10px;font-size:13.5px;background:color-mix(in srgb,var(--c) 14%,transparent);overflow-wrap:anywhere}
 .cwp dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13.5px} .cwp dt{color:var(--dim)} .cwp dd{margin:0}
@@ -6574,13 +6575,24 @@ function crewOpen(k){   // from a character in the bottom bar or the log
   document.querySelector('nav button[data-p="crew"]').click();
   const c = $("#cw" + k); if (c) c.scrollIntoView({block: "start", behavior: "smooth"});
 }
+function crewAgo(at){   // "42 s", "5 min", "2 t 14 min", "3 dage" since an epoch time in seconds
+  const n = Math.max(0, Math.floor(Date.now() / 1000 - at)), m = Math.floor(n / 60), h = Math.floor(m / 60), d = Math.floor(h / 24);
+  return n < 60 ? `${n} s` : m < 60 ? `${m} min` : h < 24 ? `${h} t${m % 60 ? ` ${m % 60} min` : ""}` : d === 1 ? "1 dag" : `${d} dage`;
+}
+function crewSince(s, now){   // the small timer under the name: at work now, last called, or last used (older numbers have no call time)
+  if (now) return `<div class="cwa on">🟢 På arbejde nu</div>`;
+  const at = s.called || (s.last && s.last.at), what = s.called ? "Sidst kaldt" : "Sidst brugt";
+  if (!at) return `<div class="cwa">⏱ Aldrig kaldt endnu</div>`;
+  const when = new Date(at * 1000).toLocaleString("da-DK", {dateStyle: "medium", timeStyle: "short"});
+  return `<div class="cwa" title="${esc(`${what} ${when}`)}">⏱ ${what} for <b>${crewAgo(at)}</b> siden</div>`;
+}
 function crewCard(p, k){
   const b = CREW[k], s = p.stats, num = n => Number(n || 0).toLocaleString("da-DK"), l = s.last;
   const now = Object.entries(crewOn).find(([, a]) => a.slot === k && !a.done), time = n => n < 60 ? `${n} s` : `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
   const nums = [[num(s.done), "løst"], [num(s.failed), "fejlet"], [num(s.caught), "gange taget på fersk gerning"], [s.fast == null ? "–" : time(s.fast), "hurtigste opgave"],
     [num(s.reads), "filer åbnet"], [num(s.searches), "søgninger"], [num(s.tokens), "tokens skrevet"], [num(s.night), "nattevagter"]];
   return `<section class="cwp b${k}${now ? " on" : ""}${crewHit === k ? " hit" : ""}" id="cw${k}" style="--c:${b.c}"><div class="cwf">${crewSvg(b, b.emoji ? crewHat(p.level) : 0)}</div>` +
-    `<h3>${esc(p.name)}<small>Level ${p.level} · ${esc(p.title)}</small></h3>` +
+    `<h3>${esc(p.name)}<small>Level ${p.level} · ${esc(p.title)}</small></h3>` + crewSince(s, now) +
     `<div class="cwt">Har været på arbejde <b>${num(s.started)}</b> ${s.started === 1 ? "gang" : "gange"}</div>` +
     `<div><div class="cwl"><i style="width:${Math.round(100 * (s.done - p.from) / (p.next - p.from))}%"></i></div><div class="cwx">${p.next - s.done === 1 ? "1 opgave" : `${num(p.next - s.done)} opgaver`} til level ${p.level + 1}</div></div>` +
     (now ? `<div class="cwn">🟢 <b>På arbejde nu:</b> ${esc(now[1].title || crewIs(now[0]).n)}${now[1].tool ? `<br>${esc(now[1].tool.slice(0, 120))}` : ""}</div>` : "") +

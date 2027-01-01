@@ -53,7 +53,7 @@ OWN_BADGE = {
     "Boo": ("🕯️", "Uheldstallet", "Løs 13 opgaver", lambda s: s["done"] >= 13),
 }
 EMPTY = {"started": 0, "done": 0, "failed": 0, "reads": 0, "searches": 0, "tokens": 0, "caught": 0, "night": 0, "trio": 0,
-         "fast": None, "last": None}
+         "fast": None, "last": None, "called": None}   # called: when it was last sent out (epoch seconds)
 
 
 def load(file):
@@ -146,6 +146,7 @@ class Crew:
 
         def change(stats):
             stats[who]["started"] += 1
+            stats[who]["called"] = int(time.time())
             stats[who]["night"] += time.localtime().tm_hour < 5
             if len(team) == len(NAMES):
                 for n in team:

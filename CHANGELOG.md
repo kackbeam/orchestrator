@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **⏱ The Crew tab shows how long ago each of the three was called.** Under the name and level: "Sidst kaldt for 14 min siden",
+  counting on by itself, or "På arbejde nu" while it works. Point at it for the exact time. Before its next call a character shows
+  when it last finished a task ("Sidst brugt"), since the time of the call was not saved until now.
 - **🔢 The live token count of planner and review calls is right.** It counted streamed pieces, and OpenCode Go sends about ten tokens
   a piece, so a review showed "tænker · 6.611 tokens" while the model had written 65,536. It now estimates from the text (about 4
   characters a token), and the line that ends the call uses the model's own count.
