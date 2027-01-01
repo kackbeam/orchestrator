@@ -100,9 +100,19 @@ class Calls(unittest.TestCase):
         body, = self.deepseek("", (OK, "stop"))
         self.assertEqual(("reasoning_effort" in body, body["max_tokens"]), (False, o.DEEPSEEK_MAX_TOKENS))
 
-    def test_a_cut_off_plan_is_asked_for_again_with_the_standard(self):
+    def test_a_cut_off_plan_is_asked_for_again_one_level_lower(self):
         first, second = self.deepseek("max", ('{"tit', "length"), (OK, "stop"))
-        self.assertEqual(("reasoning_effort" in first, "reasoning_effort" in second), (True, False))
+        self.assertEqual((first["reasoning_effort"], second["reasoning_effort"]), ("max", "high"))
+
+    def test_a_cut_off_answer_without_a_level_steps_down_from_the_models_standard(self):
+        # reviews send no level: the same answer was cut off three times in a row before this
+        first, second = self.deepseek("", ('{"tit', "length"), (OK, "stop"))
+        self.assertNotIn("reasoning_effort", first)
+        self.assertEqual(second["reasoning_effort"], "low")   # DeepSeek's standard is high; it has no medium
+
+    def test_a_cut_off_answer_at_the_lowest_level_goes_to_the_standard(self):
+        first, second = self.deepseek("low", ('{"tit', "length"), (OK, "stop"))
+        self.assertEqual((first["reasoning_effort"], "reasoning_effort" in second), ("low", False))
 
     def test_local_model(self):
         answer = {"message": {"content": OK}, "prompt_eval_count": 1, "eval_count": 1}

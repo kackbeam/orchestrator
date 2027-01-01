@@ -11,6 +11,8 @@
   (65,536 tokens) before anything is written, the next attempt at the same task uses one thinking level lower, e.g. low instead of high
   for Nemotron 3.5 Super, and the log says so. The thinking counts in the ceiling, so asking for smaller pieces alone did not help.
   The next task starts at the chosen level again. Thinking is never turned fully off.
+  The planner and the reviews do the same: a cut-off answer is asked for again one level lower, also when no level was chosen
+  (a milestone review on DeepSeek v4.1 Flash was cut off three times in a row, costing about 20 minutes).
 - **🔎 Larger text on the phone's Home tab.** Text, rings and buttons on the Home tab are 12 % larger on phone width. The PC layout is unchanged.
 - **🐧 A plan with Linux test commands goes back to the planner once.** Some planners (Nemotron 3 Ultra in the model test) write tests with
   `grep`, `test -f`, `tail`, `/dev/null` or `echo $?`, which cannot run in Windows PowerShell 5.1 or always pass, so the task fails in every attempt.

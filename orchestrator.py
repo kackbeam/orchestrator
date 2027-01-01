@@ -3665,7 +3665,10 @@ class DeepSeekPlanner:
     def call(self, system, user, schema, effort=None, think=""):
         self.conversation = uuid.uuid4().hex   # the retries below belong to the same one
         self.out_tokens = 0   # what the model wrote in all of them, for the model test's speed
-        level = think_value(think_levels(self.PROVIDER, self.model), self.model, think) if think else None
+        levels = think_levels(self.PROVIDER, self.model)
+        level = think_value(levels, self.model, think) if think else None
+        # the level in use, so a cut-off answer can step it down; an unknown default is taken as high
+        key = pick_think(levels, think) if level else ((think_info(self.PROVIDER, self.model) or ({}, ""))[1] or "high")
         sys_msg = (system + "\n\nAnswer with one JSON object only (no markdown), matching "
                    "this JSON schema exactly:\n" + json.dumps(schema))
         if not self.JSON_MODE:
@@ -3709,9 +3712,7 @@ class DeepSeekPlanner:
             if (out.get("choices") or [{}])[0].get("finish_reason") == "length":
                 say(f"  {self.label} ramte loftet på {body['max_tokens']} output-tokens; svaret er skåret af "
                     "(sæt ORCH_DEEPSEEK_MAX_TOKENS højere)")
-                if level:   # it may have thought until there was no room for the answer
-                    say("  næste forsøg bruger modellens egen standard for tænkning")
-                    level = None
+                level, key = cut_off_level(levels, level, key)   # it may have thought until there was no room for the answer
             try:
                 data = json_object(out["choices"][0]["message"]["content"])
                 if not isinstance(data, dict):
@@ -3727,6 +3728,19 @@ class DeepSeekPlanner:
                 err = str(e)
             say(f"  ugyldigt svar fra {self.label} ({err}), prøver igen")
         raise RuntimeError(f"{self.label} gav ikke gyldig JSON")
+
+
+def cut_off_level(levels, level, key):
+    """(API value, level) for the next try of a cloud call whose answer was cut off at the ceiling: one thinking level lower,
+    since the thinking counts in the ceiling. Without a lower level, a level that was set gives way to the model's own
+    standard (None), and nothing set stays as it is."""
+    low = lower_think(levels, key) if levels else None
+    if low:
+        say(f"  næste forsøg tænker {THINK_NAMES[low]} i stedet for {THINK_NAMES.get(key, key)}")
+        return levels[low], low
+    if level:
+        say("  næste forsøg bruger modellens egen standard for tænkning")
+    return None, key
 
 
 class NvidiaPlanner(DeepSeekPlanner):
