@@ -10736,14 +10736,15 @@ function savedPicks(v, o, run){   // the planner (pl) and its model (plm), the w
   const plm = pl === "deepseek" ? (v.deepseek_model || "deepseek-flash") : pl === "nvidia" ? (v.nvidia_planner_model || "nvidia/nemotron-3.5-super-vl-120b-a12b") : pl === "gemini" ? (v.gemini_planner_model || "gemini-3.8-flash") : pl === "opencode" ? (v.opencode_planner_model || "deepseek-v4.1-flash") : pl === "local" ? (v.local_model || "qwen4-35b-64k") : pl === "claude" ? (v.claude_model || "") : "";
   const cl = v.cloud || (run.cloud_only ? "only" : run.no_cloud ? "off" : "auto");
   // with "kun sky" the local model is not used, so the worker is the cloud model
-  const wm = wk === "claude" ? "claude-" + (v.claude_worker_model || "opus") : cl === "only" ? cloudModelOf(v) : (v.dsh_model || o.dsh_default || "");
+  // Antigravity runs its own model (ORCH_AGY_MODEL, default Gemini Helium (Medium)); the cloud model is not used
+  const wm = wk === "claude" ? "claude-" + (v.claude_worker_model || "opus") : wk === "antigravity" ? "Gemini Helium (Medium)" : cl === "only" ? cloudModelOf(v) : (v.dsh_model || o.dsh_default || "");
   return {pl, plm, wk, wm, cl};
 }
 function statChips(v, o, run){   // planner, worker and cloud as saved: [picker, text] for the buttons at the top of ⚙
   const {pl, plm, wk, wm, cl} = savedPicks(v, o, run);
   const mb = x => ` · <b class="mdl">${esc(mDisp(x))}</b>`;
   return [["planner", `🧠 ${esc(PLN[pl] || pl)}${plm ? mb(plm) : ""}`], ["worker", `🛠 ${esc(wk)}${wm ? mb(wm) : ""}`],
-    ["cloud", wk === "claude" ? (cl === "off" ? "☁ fra" : "☁ kun til reviews") :
+    ["cloud", wk === "claude" || wk === "antigravity" ? (cl === "off" ? "☁ fra" : "☁ kun til reviews") :
       `☁ ${esc({auto: "ved fejl", reviews: "kun til reviews", off: "fra", only: "kun sky"}[cl] || cl)}${cl === "auto" ? mb(cloudModelOf(v)) : ""}${cl === "auto" || cl === "only" ? " · maks " + esc(String(v.cloud_max || 4)) : ""}`]];
 }
 function setStat(){
