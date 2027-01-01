@@ -389,7 +389,8 @@ On a phone the page has a dashboard of its own: the tabs sit at the bottom (Hjem
   is going, a ⏳ badge below the pill shows the chosen one until the run uses it from the next
   attempt or task. Next to the pills is a **☁ Kun sky** (cloud only)
   switch, when Claude is not the worker: it sends every task to the cloud, or back to the
-  local model, and the choice is used from the next attempt or task. On the
+  local model, and the choice is used from the next attempt or task. With Antigravity as the
+  worker a leftover cloud-only setting is ignored, as with Claude. On the
   right of the card are six rings that fill like a gauge: the filled part runs green →
   yellow → red along the ring. That goes for the worker's and the planner's context (faded out when there is
   none), the graphics card's load, its memory (VRAM), system RAM and the graphics
