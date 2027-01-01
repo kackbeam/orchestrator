@@ -3127,6 +3127,9 @@ def planner_live_on():
     return bool(PLANNER_LIVE_DIR) and not os.environ.get("ORCH_NO_LIVE")
 
 
+CHARS_PER_TOKEN = 4   # an estimate for the live count; the model's own count replaces it at the end
+
+
 class PlannerLive:
     """The live file of one planner call: what the model thinks and writes, as it comes. The web
     page shows the newest one. The header is written before the model is asked, so the page can
@@ -3137,6 +3140,7 @@ class PlannerLive:
         self.label, self.model, self.hidden, self.usual = PLANNER_LABEL, model, hidden, None
         self.phase, self.n, self.t0 = None, 0, time.time()
         self.last, self.doing, self.noted = self.t0, None, 0
+        self.chunks = self.chars = 0   # what has streamed, for the token count until the model gives its own
 
     def __enter__(self):
         PLANNER_LIVE_DIR.mkdir(parents=True, exist_ok=True)
@@ -3154,7 +3158,9 @@ class PlannerLive:
             self.phase = kind
         self.f.write(txt)
         self.f.flush()
-        self.n += 1
+        # Some providers send one token a chunk, others about ten (OpenCode Go): about 4 characters make a token
+        self.chunks, self.chars = self.chunks + 1, self.chars + len(txt)
+        self.n = max(self.n, self.chunks, round(self.chars / CHARS_PER_TOKEN))
 
     def progress(self, doing, n, speed):
         """Only the count is known, not the words: a line in the live file now and then shows that it moves."""
@@ -3635,6 +3641,7 @@ class DeepSeekPlanner:
                             continue
                         if ev.get("usage"):
                             usage = ev["usage"]
+                            live.n = usage.get("completion_tokens") or live.n   # the real count for the end line
                         for ch in ev.get("choices") or []:
                             d = ch.get("delta") or {}
                             live.add("tænker", d.get("reasoning_content") or d.get("reasoning"))

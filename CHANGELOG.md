@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **🔢 The live token count of planner and review calls is right.** It counted streamed pieces, and OpenCode Go sends about ten tokens
+  a piece, so a review showed "tænker · 6.611 tokens" while the model had written 65,536. It now estimates from the text (about 4
+  characters a token), and the line that ends the call uses the model's own count.
 - **◆ Google Antigravity as a worker.** `--worker antigravity` (or worker = antigravity in the settings) runs every task with the
   Antigravity CLI (`agy`), like Claude Code does: no sandbox, the task's test is run directly, and the commit is made by the orchestrator.
   The model is `Gemini Helium (Medium)` by default: the free tier on antigravity.google/pricing includes Helium and Hydrogen only

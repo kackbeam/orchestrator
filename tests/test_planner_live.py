@@ -63,6 +63,23 @@ class PlannerLiveTest(unittest.TestCase):
             out = p._chat({"model": "m"})
         self.assertEqual((out["choices"][0]["message"]["content"], out["usage"]), ("{}", {"completion_tokens": 3}))
         self.assertIn("--- tænker ---\ntænk", self.text())
+        self.assertIn("===== slut: 3 tokens", self.text())   # the model's own count, not the chunks
+
+    def test_the_count_follows_the_text_when_chunks_carry_many_tokens(self):
+        # OpenCode Go sent about ten tokens a chunk: 6.6k chunks were counted while the model wrote 65k tokens
+        with orch.PlannerLive("m") as live:
+            for _ in range(10):
+                live.add("tænker", "x" * 40)
+            self.assertEqual(live.n, 100)
+            live.add("skriver", "{")   # one token a chunk still counts one each
+            self.assertEqual(live.n, 100)
+        with orch.PlannerLive("m") as live:
+            for _ in range(5):
+                live.add("tænker", "a")
+            self.assertEqual(live.n, 5)
+            live.progress("tænker", 900, 0)   # a real count from the model server wins
+            live.add("skriver", "ok")
+            self.assertEqual(live.n, 900)
 
     def test_claude_lines(self):
         with orch.PlannerLive("Claude") as live:
