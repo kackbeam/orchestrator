@@ -7203,6 +7203,47 @@ def keep_notes(st, task):
     return keep
 
 
+ROLLED_BACK_DIR = "rolled-back"   # under .orch/: reports of given-up tasks, moved out of findings/
+
+
+def put_away_reports(st, task):
+    """A given-up task's work is stashed, but git leaves the files it ignores, and a project may ignore findings/. Reports
+    the task wrote there stayed and described code that was rolled back: a later task's test compared the APK in release/
+    with the report of a build that no longer existed, and failed the same way in attempt after attempt. Move the ignored
+    files under findings/ written since the task started to .orch/rolled-back/<task>-<time>/, where they can still be read.
+    A missing report makes the next test say so and make it again; a wrong one only sends the worker to fix the test.
+    Returns (folder relative to the project, moved paths)."""
+    since = task.get("started_at")
+    if not since:
+        return "", []
+    found = git(st.proj, "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", "findings", check=False)
+    folder = f".orch/{ROLLED_BACK_DIR}/{task['id']}-{time.strftime('%Y%m%d-%H%M%S')}"
+    moved = []
+    for f in filter(None, found.split("\0")):
+        src = st.proj / f
+        try:
+            if not src.is_file() or src.stat().st_mtime < since - 2:   # older: it does not come from this task
+                continue
+            dst = st.proj / folder / f
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(src, dst)
+            moved.append(f)
+        except OSError as e:   # open in another program: it stays, and the log says so
+            say(f"  ⚠ {f} kunne ikke flyttes væk: {_short(e, 120)}")
+    if moved:
+        say(f"  {len(moved)} rapport(er) i findings/ fra {task['id']} er flyttet til {folder}, så de ikke beskriver kode, der er "
+            f"rullet tilbage: {', '.join(moved[:6])}" + (" ..." if len(moved) > 6 else ""))
+    return folder, moved
+
+
+def reports_moved_note(task, folder, moved):
+    """For the tasks a split makes: where the old reports went, and that they must be made again."""
+    return (f"\n\nBEMÆRK: {len(moved)} rapport(er) i findings/, som {task['id']} skrev, før den blev rullet tilbage, er flyttet til "
+            f"{folder}/ ({', '.join(moved[:8])}{' ...' if len(moved) > 8 else ''}). De beskriver kode, der ikke findes længere. "
+            "Læs dem gerne for at forstå, hvad der gik galt, men lav rapporterne på ny med de scripts, der skriver dem, "
+            "i stedet for at flytte dem tilbage.")
+
+
 CIRCLED_MAX = 2   # attempts in a task that may be sent back because the guard stopped the worker although the test passes
 
 
@@ -7454,10 +7495,13 @@ def execute_task(st, planner, m, task):
             git(st.proj, "stash", "push", "-u", "-m", f"orch: fejlet {task['id']}",
                 *([] if ignored else ["--", ":(exclude).orch"]))
             say("  ucommittede ændringer er gemt med git stash")
+        folder, moved = put_away_reports(st, task)
         if rv["action"] == "split" and rv["new_tasks"]:
             i = m["tasks"].index(task)
             for t in rv["new_tasks"]:
                 t.update(status="pending", attempts=0)
+                if moved:
+                    t["prompt"] = str(t.get("prompt") or "") + reports_moved_note(task, folder, moved)
             task["status"], task["ended_at"] = "failed", time.time()
             task["split_into"] = [t.get("id") for t in rv["new_tasks"]]   # the page shows it as "delt op"
             m["tasks"][i + 1:i + 1] = rv["new_tasks"]

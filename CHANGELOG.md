@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **🧹 A given-up task no longer leaves old reports behind.** When a task is given up, its work is put away with `git stash`,
+  but git leaves files the project ignores. In a project that ignores `findings\`, the task's reports stayed and described code
+  that was rolled back, and a later task failed its test on them again and again. Those reports are now moved to
+  `.orch\rolled-back\<task>-<time>\`, where they can still be read, and the tasks of a split are told to make them again.
 - **⏱ The Crew tab shows how long ago each of the three was called.** Under the name and level: "Sidst kaldt for 14 min siden",
   counting on by itself, or "På arbejde nu" while it works. Point at it for the exact time. Before its next call a character shows
   when it last finished a task ("Sidst brugt"), since the time of the call was not saved until now.

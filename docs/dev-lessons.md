@@ -7,6 +7,11 @@ Why the code is as it is. Read this before changing the worker, the cloud calls,
 - The first real new command from `ready_test()` could run but never pass: 40 checks in one line, one of them that `git status` shows a change in a report under a git-ignored folder, and every one ended in a silent `exit 1`. Five runs of 5-13 minutes failed with no output, and the fail review guessed at ports and clean-up. Now `test_problem()` also asks `git check-ignore` about the paths given to `git diff` and `git status`, and `TEST_COMMAND_RULES` is in all three prompts where the planner writes a test: short, cheap checks first, say what failed.
   The first version said only "do not search a report for a list of words", and the next command then checked just that the report existed, though
   done_when named seven results in it. The rules now say that the test must fail when anything in done_when is missing.
+- A given-up task is put away with `git stash -u`, which leaves files git ignores. A project ignored `findings/`, so the report
+  of an APK built by a failed task stayed while the APK itself was rolled back. The split task's test compared the two and failed
+  three times the same way: the worker kept rewriting the test, though the reports were wrong. `put_away_reports()` now moves the
+  ignored files under `findings/` written since the task started to `.orch/rolled-back/` (by mtime, no snapshot needed), and
+  the split's new tasks are told in their prompt. A missing report makes the next test say so; a wrong one misleads the worker.
 - `settings.json` must be written without a BOM, or it is silently ignored.
 - When patching `orchestrator.py` by script, check that no class or function ends up defined twice (the last copy wins in Python).
 - `subprocess.run(timeout=…)` with captured output waits for child processes on Windows. Use `run_capped()` for commands that may start other programs.
