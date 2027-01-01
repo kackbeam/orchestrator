@@ -69,7 +69,7 @@ flowchart TD
     G[Goal file: mål.md] --> P[Planner<br/>DeepSeek / NVIDIA / Gemini / OpenCode Go / Claude / local]
     P -->|one milestone with 2-8 tasks| A{You approve<br/>or correct}
     A -->|corrections| P
-    A -->|yes| W[Worker<br/>dsh or Claude, fresh context]
+    A -->|yes| W[Worker<br/>dsh, Claude or Antigravity, fresh context]
     W --> T[The orchestrator runs the task's test]
     T -->|fails| R[New attempt with the failure<br/>or escalation to the cloud]
     R --> W
@@ -127,6 +127,7 @@ left off.
 | 🔁 **Retries and escalation** | After 2 local failures, the cloud worker can take over and build on the changes. If Claude Code is installed, Claude can also take over (default after 3 failures, chosen under ⚙). A new attempt gets a handover made from the previous attempt's log (files changed and read, last commands, last words and what is uncommitted), without a model call. |
 | ☁️ **Local, cloud or mixed** | Ollama, [Strata](#strata-as-local-worker) or [Neutrino](#neutrino-as-local-worker) model locally, DeepSeek in the cloud, NVIDIA NIM, Google Gemini or OpenCode Go as cloud worker or planner, or cloud only (`--cloud-only`). If NVIDIA, Gemini or OpenCode Go is down (or the Go limit is reached), the cloud worker switches to DeepSeek for the rest of the run; an OpenCode Go planner also lets DeepSeek plan while its limit is reached. If a cloud model makes the worker wait a minute or more several calls in a row, the task moves to another model that costs nothing extra, then local Strata, and only then paid DeepSeek. A cloud call that gives nothing new for 5 minutes is restarted; when it does so twice in a row, the task moves to another model the same way. A cloud model whose quota is used up (HTTP 429) likewise moves the task to another model from the pool, else DeepSeek, and the attempt does not count. A Gemini worker waits at the limit per minute instead: the live proxy learns the limit from the refusal and spreads the calls. If a cloud answer is cut off at the model's ceiling, the next attempt on that task thinks one step lower (never off); a new task starts at the chosen level. |
 | 🟠 **Claude Code as worker** | Choose Claude (Opus or Haiku) as the worker for every task: it runs on your Claude subscription, with no API cost. DeepSeek is then only used for reviews. If the subscription limit is reached, the run waits; if Claude isn't signed in, it asks you. |
+| ◆ **Antigravity as worker** | Choose Google Antigravity (`agy`) as the worker for every task (`--worker antigravity`): it runs on your Antigravity account on the free tier, without the sandbox, and can run the test itself. The model is `ORCH_AGY_MODEL`, default Gemini Helium (Medium); it has its own group in the worker picker. |
 | 🕵️ **Cheat guard** | Stops if test files are changed without permission, a test is deleted (also one the task lists) or renamed away, turned off or loses all its checks, or diagnostic/mock code shows up. A judge settles the clear cases itself: the model chosen for the guard, else the planner (or Claude when the planner is local); a local judge can only recommend. It commits or sends the change back without waiting for you, and asks you in doubt. When the worker's test passes in the test bridge, the worker is told at once what the guard will react to, once per task and without a model call; the guard before the commit is unchanged. |
 | 🔍 **Review** | New tests are reviewed as soon as they pass, while the worker still has the task in mind, by DeepSeek (with a DeepSeek model of its own if chosen), Claude, NVIDIA, Gemini, OpenCode Go or a local model. A finding the worker did not solve is sent back once more; findings that are new then wait for the milestone review. The test and failure reviews are told the user's messages to the worker. In reverse engineering projects the analysis reports are reviewed against the code too (on in new projects). A model also reviews every finished milestone (DeepSeek by default) and a worker that goes in circles. Each review job can have its own model, chosen under ⚙ → Kontrol or by clicking its line in the header: milestone, failed test (also circles), worker score and the guard's judge. Without a choice everything is as before. A finding only counts as important if it says when the problem happens; the milestone review also gets the changed files in full, as far as there is room, the program first and tests, data and documents last. |
 | 🔧 **New work or repairs** | The Plan tab shows how much of the time went to new work and how much to repairing earlier work. After two repair milestones in a row the planner is told to move the goal forward, and you are warned if it doesn't. |
@@ -170,8 +171,9 @@ left off.
 - **Python 3.12+.** Standard library only; no `pip install`.
 - **Git** on PATH. The project must be a git repo, or becomes one on `init`.
 - **A worker:**
-  - DeepSeek Harness (`dsh`) with a `headless` profile (default), or
-  - Claude Code (`claude`), chosen with `--worker claude` (Opus or Haiku).
+  - DeepSeek Harness (`dsh`) with a `headless` profile (default),
+  - Claude Code (`claude`), chosen with `--worker claude` (Opus or Haiku), or
+  - Google Antigravity (`agy`), chosen with `--worker antigravity` (Gemini Helium by default).
 - **A planner** (at least one):
   - DeepSeek API, with `DEEPSEEK_API_KEY` (default; cheap)
   - NVIDIA NIM, with `NVIDIA_API_KEY` (`--planner nvidia`; Nemotron 3.5 Super by default)
@@ -184,6 +186,7 @@ left off.
   - `GEMINI_API_KEY` if they should run on Google Gemini (make the key in [Google AI Studio](https://aistudio.google.com/api-keys))
   - `OPENCODE_GO_API_KEY` if they should run on OpenCode Go
   - the Claude Code CLI (`claude`) if Claude should be the worker (`--worker claude`), review the tests, or take over on escalation
+  - the Antigravity CLI (`agy`) if Antigravity should be the worker (`--worker antigravity`)
   - [Ollama](https://ollama.com) for local worker models and the vision model
   - `opencv-python-headless` (`pip install`) if the worker should be able to see video with the image tool
   - [Strata](https://github.com/Niko1221/Strata) for a faster local worker or planner (see [Strata as local worker](#strata-as-local-worker))
@@ -321,7 +324,7 @@ There is a short example (in Danish) in [examples/mål-eksempel.md](examples/må
 
 ```powershell
 python orchestrator.py init   <project> --goal-file mål.md [--offset N]
-python orchestrator.py run    <project> [--planner deepseek|nvidia|gemini|opencode|claude|local] [--worker dsh|claude] [--no-cloud | --cloud-only]
+python orchestrator.py run    <project> [--planner deepseek|nvidia|gemini|opencode|claude|local] [--worker dsh|claude|antigravity] [--no-cloud | --cloud-only]
 python orchestrator.py status <project>
 python orchestrator.py pause  <project>
 python orchestrator.py svar   <project> <text>
@@ -431,7 +434,7 @@ On a phone the page has a dashboard of its own: the tabs sit at the bottom (Hjem
 - **Orchestrator:** the image and video model for all projects (**👁 Billeder og video**), the worker timeout, daily DeepSeek budget, milestone, test and report review on/off, max ☁ tasks per milestone, the cloud worker (on / reviews only / off / cloud only; with **Kun til reviews** every task runs on the local model and cloud models still review), the worker thinking level, when Claude takes over as worker after failed attempts, a cloud model pool the orchestrator picks from per cloud task, and the prompt each worker attempt got.
 - **Dokumentation:** a file tree of the project's and the orchestrator's Markdown documentation and wiki copies, with a reader for each file (see [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#dokumentation)).
 - **👾 Crew:** profiles for the three characters – BitCruncher, J-Rod and Boo – with level, title, their own numbers and badges shared across all projects. They play the worker's subagents when it sends some out: while a subagent works, its character stands in the bottom bar. Only for fun and uses no tokens: nothing changes what the run does or what a subagent is told (see [Web View](https://github.com/kackbeam/orchestrator/wiki/Web-View#crew)). With the dsh worker the tab also has switches for the scout before big tasks and for the worker's own subagents (off, the worker gets no subagent tools).
-- **⚙ Settings:** cloud worker, planner (DeepSeek, Claude, NVIDIA, Gemini, OpenCode Go or local), Claude model for the planner, worker (dsh or Claude with Opus or Haiku), models, the planner and worker thinking levels, reviews, the worker score, timeouts and daily budget. The planner and
+- **⚙ Settings:** cloud worker, planner (DeepSeek, Claude, NVIDIA, Gemini, OpenCode Go or local), Claude model for the planner, worker (dsh, Claude with Opus or Haiku, or Antigravity), models, the planner and worker thinking levels, reviews, the worker score, timeouts and daily budget. The planner and
   the worker can also be chosen with the two pills at the top, also when the project is stopped, and with the
   three buttons at the top of ⚙ (planner, worker and cloud), which open the same picker; unsaved
   changes in the form stay. The presets (Kun lokalt, Standard, Maks kvalitet) set the planner too; Maks kvalitet also sets the planner and worker thinking to max. Under **Mere** in the left menu, **System og forbrug**, **Indstillinger** and **Modeller og test** open each part. Changes take
@@ -625,7 +628,8 @@ a short reason, never code.
   ⚙ → Kontrol → Craft Anything til workeren (`ORCH_CRAFT_ANYTHING`).
 - **Milestone review** with a cloud model. The milestone review does not blame the milestone for commits you
   made yourself meanwhile.
-- **Sandbox.** The dsh worker runs in a sandbox. The test bridge only runs the test
+- **Sandbox.** The dsh worker runs in a sandbox. Claude Code and Antigravity workers run
+  without the sandbox and run the task's test themselves. The test bridge only runs the test
   command the planner wrote. The scripts that command starts may be written by the worker, and they
   run outside the sandbox with your user's rights.
 - **It doesn't stop your programs.** A shell command that stops programs by name
@@ -633,7 +637,7 @@ a short reason, never code.
   harness: the live proxy replaces it with a message that the command was blocked, and the log
   says 🛡 blokeret. The worker is told to stop only programs it started itself, by process id;
   with Claude Code as the worker those by-name commands are disallowed.
-- **API keys are not passed to tests** or to Claude as the worker, so they don't end up in a log by
+- **API keys are not passed to tests** or to Claude or Antigravity as the worker, so they don't end up in a log by
   accident. This does not stop hostile code: the keys are still in your Windows user environment.
 - **Secrets stay out of git:** `web-token.txt`, `notify.txt`, `projects.json` and everything
   under `.orch/logs/`.
@@ -696,6 +700,7 @@ important:
 | `ORCH_OPENCODE_PLANNER_MODEL` | `deepseek-v4.1-flash` | The planner's model with `--planner opencode` |
 | `ORCH_CLAUDE_MODEL` | | The planner's model with `--planner claude`, for Claude analysis and for the Claude worker on escalation (worker = dsh): `opus`, `sonnet` or `haiku`. Empty = Claude Code's own default |
 | `ORCH_CLAUDE_WORKER_MODEL` | `opus` | The Claude Code model when `--worker claude`: `opus` or `haiku` |
+| `ORCH_AGY_MODEL` | `Gemini Helium (Medium)` | The model when `--worker antigravity` |
 | `ORCH_CLAUDE_ESCALATE_AFTER` | 3 | After this many failed attempts at one task, the next attempt runs on Claude Code (only with worker = dsh and if `claude` is installed). `0` = never |
 | `ORCH_CLOUD_PROVIDER` | `deepseek` | The cloud worker's API: `deepseek`, `nvidia` (NVIDIA NIM), `gemini` (Google Gemini) or `opencode` (OpenCode Go) |
 | `ORCH_NO_FALLBACK` | | `1`: the cloud worker does not switch from NVIDIA, Gemini or OpenCode Go to DeepSeek when they are down (or the Go limit is reached), an OpenCode Go planner does not fall back to DeepSeek, and a task stays on a cloud model that is too slow |
@@ -762,7 +767,7 @@ page in Google AI Studio.
 ## Limitations
 
 - Built for and tested on Windows.
-- The worker must be DeepSeek Harness or Claude Code. Other agents need an adaptation in
+- The worker must be DeepSeek Harness, Claude Code or Google Antigravity. Other agents need an adaptation in
   `orchestrator.py`.
 - The planner is only as good as the goal file. Vague goals give vague milestones.
 - The cheat guard can raise false alarms, e.g. when the word `fake` is used for deliberately
