@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **⚡ Antigravity's models in the speed test.** The speed test can now measure Gemini Helium, Neon, Carbon and Hydrogen through
+  Antigravity (`agy`, your Google account), next to the Gemini API models, which are a different route with their own key and quota.
+  They are not ticked by default, since each run uses some of the Antigravity quota.
+
 ## What's new in 1.12
 
 - **◆ Choose Antigravity's model in the worker picker.** The Antigravity group now lists Gemini Helium (Medium and High), Neon

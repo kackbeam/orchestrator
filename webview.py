@@ -10,7 +10,7 @@ Access needs the secret key in web-token.txt next to this file: open the printed
 once (…/?k=<key>) and the browser keeps a cookie. Meant for the home network and
 Tailscale; do not forward the port on the router.
 """
-import gzip, hmac, importlib, json, os, re, secrets, socket, subprocess, sys, threading, time
+import gzip, hmac, importlib, json, os, re, secrets, shutil, socket, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -20,7 +20,7 @@ import run_lock
 import strata_server
 if "_LOADED_MTIME" in globals():   # hot reload of the page: take the shared rules and model lists along
     __import__("importlib").reload(orch_common)
-from orch_common import AGY_MODELS, AGY_DEFAULT_MODEL, think_info, ollama_think_levels, migrate_settings, CLOUD_MODELS, go_prices, CLOUD_PRESETS, FREE_PROVIDERS, provider_headers, HIDDEN_LOCAL_MODELS, VISION_MODELS, VISION_CLOUD, cloud_config, model_provider, vision_choice, set_vision_choice, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
+from orch_common import AGY_MODELS, AGY_DEFAULT_MODEL, AGY_SPEED, think_info, ollama_think_levels, migrate_settings, CLOUD_MODELS, go_prices, CLOUD_PRESETS, FREE_PROVIDERS, provider_headers, HIDDEN_LOCAL_MODELS, VISION_MODELS, VISION_CLOUD, cloud_config, model_provider, vision_choice, set_vision_choice, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
 
 HERE = Path(__file__).resolve().parent
 TOKEN_FILE = HERE / "web-token.txt"
@@ -1763,7 +1763,7 @@ def speed_start(body):
     st = read_json(BENCH_DIR / "speed_status.json") or {}
     if st.get("pid") and pid_alive(st.get("pid")):
         return 409, "Hastighedstesten kører allerede"
-    cloud = ["deepseek-flash"] + [m for p in FREE_PROVIDERS for m in CLOUD_MODELS[p]]
+    cloud = ["deepseek-flash"] + [m for p in FREE_PROVIDERS for m in CLOUD_MODELS[p]] + [slug for slug, _ in AGY_SPEED]
     models = [m for m in (body.get("models") or []) if m in cloud]
     local = str(body.get("local") or "")
     if local and not re.fullmatch(r"[\w.:/@-]{1,120}", local):
@@ -2628,7 +2628,7 @@ def settings_options():
     return {"ollama": ollama, "strata": strata, "dsh": dsh, "dsh_default": dsh_default, "deepseek": ds,
             "contexts": model_contexts(), "think": think_options(ollama, ds), "go_prices": go_prices(),
             "cloud_models": {"deepseek": ds or CLOUD_MODELS["deepseek"], **{p: CLOUD_MODELS[p] for p in FREE_PROVIDERS}},
-            "agy_models": AGY_MODELS, "agy_default": AGY_DEFAULT_MODEL,
+            "agy_models": AGY_MODELS, "agy_default": AGY_DEFAULT_MODEL, "agy_speed": AGY_SPEED if shutil.which("agy") else [],
             "info": info, "loaded": loaded, "fit": fit, "vram": round(g.get("memt") or 0, 1)}
 
 
@@ -9948,22 +9948,24 @@ async function loadSpeed(){
   try { const r = await fetch("/api/speed", {cache: "no-store"}); if (r.ok) { speedData = await r.json(); renderSpeed(); } } catch (e) {}
 }
 setInterval(() => { if (pane === "set" && !document.hidden) loadSpeed(); }, 3000);
-const spName = (m, cloud) => m === "deepseek-flash" ? "☁ DeepSeek Flash" : (m.startsWith("gemini-") ? "☁ " : isGo(m) ? "☁ OpenCode Go · " : cloud.includes(m) ? "☁ NVIDIA · " : "🖥 ") + hcap((m.split("/").pop() || m).replace(/-/g, " "));
+const spName = (m, cloud) => m.startsWith("agy-") ? "◆ Antigravity · " + ((((setData || {}).options || {}).agy_speed || []).find(x => x[0] === m) || [0, m])[1] :
+  m === "deepseek-flash" ? "☁ DeepSeek Flash" : (m.startsWith("gemini-") ? "☁ " : isGo(m) ? "☁ OpenCode Go · " : cloud.includes(m) ? "☁ NVIDIA · " : "🖥 ") + hcap((m.split("/").pop() || m).replace(/-/g, " "));
 // ⚡ One model, right now: three runs, compared with what the model usually does.
 function speed1Tick(){ const t = $("#s1t"); if (t && speedData) t.textContent = "⏱ " + mmss(Date.now() / 1000 - speedData.started); }
 setInterval(speed1Tick, 1000);
 function renderSpeed1(){
   const e = $("#speed1"); if (!e || !setData || !speedData) return;
   if (document.activeElement && document.activeElement.id === "s1m") return;   // the list is open
-  const cms = (setData.options || {}).cloud_models || {}, nv = cms.nvidia || [], gm = cms.gemini || [], all = nv.concat(gm, cms.opencode || [], "deepseek-flash");
+  const cms = (setData.options || {}).cloud_models || {}, nv = cms.nvidia || [], gm = cms.gemini || [], ag = ((setData.options || {}).agy_speed || []).map(x => x[0]),
+    all = nv.concat(gm, cms.opencode || [], "deepseek-flash", ag);
   let m = ""; try { m = localStorage.orchSpeed1 || ""; } catch (x) {}
   if (!all.includes(m)) m = all[0];
   const res = speedData.results || [], of = x => res.find(r => r.model === x), nm = x => spName(x, all);
   const num = v => String(Math.round(v * 10) / 10).replace(".", ","), dm = d => `${+d.slice(8, 10)}/${+d.slice(5, 7)}`;
   const run = speedData.running, mine = run && (speedData.models || []).length === 1 && speedData.models[0] === m;
-  const o = x => { const r = of(x), n = r && r.now; return `<option value="${esc(x)}"${x === m ? " selected" : ""}>${esc(nm(x).replace(/^☁ (NVIDIA · |OpenCode Go · )?/, ""))}${n ? n.tps ? ` · sidst ${num(n.tps)} tok/s` : " · svarede ikke sidst" : ""}</option>`; };
+  const o = x => { const r = of(x), n = r && r.now; return `<option value="${esc(x)}"${x === m ? " selected" : ""}>${esc(nm(x).replace(/^(☁ (NVIDIA · |OpenCode Go · )?|◆ Antigravity · )/, ""))}${n ? n.tps ? ` · sidst ${num(n.tps)} tok/s` : " · svarede ikke sidst" : ""}</option>`; };
   let h = `<h4>⚡ Hvor hurtig er modellen nu?</h4><div class="bhint">Sender den samme tekst-opgave 3 gange og måler tokens pr. sekund. Tager typisk under et minut, med en langsom model et par minutter.</div>` +
-    `<div class="s1r"><select id="s1m" aria-label="Model"${mine ? " disabled" : ""}><optgroup label="Gratis (NVIDIA)">${nv.map(o).join("")}</optgroup><optgroup label="Gratis kvote (Google)">${gm.map(o).join("")}</optgroup><optgroup label="Betalt">${o("deepseek-flash")}</optgroup></select>` +
+    `<div class="s1r"><select id="s1m" aria-label="Model"${mine ? " disabled" : ""}><optgroup label="Gratis (NVIDIA)">${nv.map(o).join("")}</optgroup><optgroup label="Gratis kvote (Google)">${gm.map(o).join("")}</optgroup>${ag.length ? `<optgroup label="Antigravity (din Google-konto)">${ag.map(o).join("")}</optgroup>` : ""}<optgroup label="Betalt">${o("deepseek-flash")}</optgroup></select>` +
     (mine ? `<button class="warn" id="s1stop">⛔ Stop</button>` : `<button class="pri" id="s1go"${run ? " disabled" : ""}>⚡ Test nu</button>`) + `</div>`;
   if (mine) {
     const done = (speedData.log || []).filter(l => / #\d+: /.test(l)), tot = speedData.runs || 3;
@@ -9972,7 +9974,7 @@ function renderSpeed1(){
   } else {
     if (run) {
       const ms = speedData.models || [], one = ms.length === 1 && all.includes(ms[0]);
-      h += `<div class="s1run"><i class="spin"></i><span><b>${ms.length === 1 ? `Tester ${esc(nm(ms[0]).replace(/^☁ (NVIDIA · |OpenCode Go · )?/, ""))}` : `Tester ${ms.length} modeller`}</b>` +
+      h += `<div class="s1run"><i class="spin"></i><span><b>${ms.length === 1 ? `Tester ${esc(nm(ms[0]).replace(/^(☁ (NVIDIA · |OpenCode Go · )?|◆ Antigravity · )/, ""))}` : `Tester ${ms.length} modeller`}</b>` +
         `<small>Du kan teste denne model, når den er færdig.</small></span><time id="s1t"></time>${one ? `<button id="s1see">Vis</button>` : ""}</div>`;
     }
     const r = of(m), n = r && r.now;
@@ -10011,9 +10013,9 @@ function renderSpeed(){
   const e = $("#speed"); if (!e || !setData || !speedData) return;
   if (e.contains(document.activeElement) && document.activeElement.tagName === "SELECT") return;
   const cm = (setData.options && setData.options.cloud_models) || {};
-  const cloud = ["deepseek-flash"].concat(cm.nvidia || [], cm.gemini || [], cm.opencode || []);
+  const cloud = ["deepseek-flash"].concat(cm.nvidia || [], cm.gemini || [], cm.opencode || [], ((setData.options || {}).agy_speed || []).map(x => x[0]));
   const ol = ((setData.options && setData.options.ollama) || []).filter(m => !/vl:|vision/i.test(m));
-  if (!speedSel) speedSel = new Set(cloud.filter(m => !m.startsWith("gemini-") && !isGo(m)));   // Gemini's quota is small and Go has a limit: only when chosen
+  if (!speedSel) speedSel = new Set(cloud.filter(m => !m.startsWith("gemini-") && !m.startsWith("agy-") && !isGo(m)));   // Gemini's and Antigravity's quotas are small and Go has a limit: only when chosen
   const run = speedData.running;
   const nm = m => spName(m, cloud), many = run && (speedData.models || []).length > 1;   // a test of one model shows in the card above
   let h = `<details class="bq" id="spdet"${speedOpen || many ? " open" : ""}><summary>⚡ Hastighedstest af flere modeller${run ? " · kører" : ""}</summary>`;

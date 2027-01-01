@@ -60,6 +60,17 @@ AGY_MODELS = [("Gemini Helium (Medium)", "standard, også på gratis-planen"), (
               ("Gemini Carbon (Medium)", "kræver Google AI Pro"), ("Gemini Hydrogen (Medium)", "")]
 AGY_DEFAULT_MODEL = AGY_MODELS[0][0]
 
+
+def agy_slug(name):
+    """A short id for an Antigravity model, used by the speed test, favourites and the picker's speed tag. The default keeps
+    "agy-gemini-helium", its id from before there was a choice. webview.py's agySlug() must give the same."""
+    if name == AGY_DEFAULT_MODEL:
+        return "agy-gemini-helium"
+    return "agy-" + "-".join(name.lower().replace("(", "").replace(")", "").split())
+
+
+AGY_SPEED = [(agy_slug(n), n) for n, _ in AGY_MODELS]   # (id, name) for the speed test
+
 # OpenCode Go: (USD per million tokens in, out, the calls the Go plan lasts for in 5 hours), from
 # opencode.ai/console/go, 2026-12-24. Each model has its own monthly limit, so the token price alone does not tell
 # which is cheapest: the number of calls does.

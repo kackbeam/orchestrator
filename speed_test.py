@@ -3,12 +3,12 @@
 Only measures speed. No tools, no grading. Results: bench/speed_results.jsonl (one line per run),
 summary printed at the end. Run:  python speed_test.py [--runs 3] [--models a,b] [--local]
 """
-import argparse, json, sys, time, urllib.request
+import argparse, json, os, shutil, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from orch_common import cloud_config, provider_headers, CLOUD_MODELS, FREE_PROVIDERS  # noqa: E402
+from orch_common import cloud_config, provider_headers, CLOUD_MODELS, FREE_PROVIDERS, AGY_SPEED  # noqa: E402
 import strata_server  # noqa: E402
 
 RESULTS = HERE / "bench" / "speed_results.jsonl"
@@ -50,6 +50,60 @@ def stream_chat(base, key, model, hidden=False, provider=""):
             "reasoning": bool((usage or {}).get("completion_tokens_details", {}).get("reasoning_tokens"))}
 
 
+AGY_DIR = HERE / "bench" / "agy-speed"   # an empty folder: agy takes the folder it runs in as its workspace
+AGY_TIMEOUT = 180
+
+
+def agy_exe():
+    """The command that starts agy, or None when it is not installed. Tests replace it with a stub."""
+    exe = shutil.which("agy")
+    return [exe] if exe else None
+
+
+def agy_chat(name):
+    """One answer from Google Antigravity's CLI (`agy`) with this model, on the user's Google account. agy streams the text in
+    pieces and ends with its own token count: the written tokens (output minus thinking) over the time from the first piece to
+    the last. The time to the first piece includes agy's start and its thinking."""
+    exe = agy_exe()
+    if not exe:
+        raise RuntimeError("agy findes ikke i PATH (Antigravity er ikke installeret)")
+    AGY_DIR.mkdir(parents=True, exist_ok=True)
+    env = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY")}   # agy uses the Google sign-in, not keys
+    cmd = exe + ["--model", name, "--output-format", "stream-json", "--print-timeout", f"{AGY_TIMEOUT}s",
+                 "-p", "Brug ingen værktøjer. " + PROMPT]
+    t0 = time.time(); first = last = None; chars = 0; result = {}; error = ""
+    p = subprocess.Popen(cmd, cwd=AGY_DIR, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                         text=True, encoding="utf-8", errors="replace")
+    try:
+        for line in p.stdout:
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            su = e.get("step_update") or {}
+            if su.get("step_type") == "agent_response" and su.get("text_delta"):
+                now = time.time()
+                first = first or now
+                last = now
+                chars += len(su["text_delta"])
+            elif e.get("event") == "result":
+                result = e.get("result") or {}
+            elif e.get("event") == "error":
+                error = str((e.get("error") or {}).get("message") if isinstance(e.get("error"), dict) else e.get("error"))
+        p.wait(timeout=30)
+    finally:
+        if p.poll() is None:
+            p.kill()
+        p.stdout.close()
+    if error or (result and result.get("status") not in (None, "SUCCESS")) or not first:
+        raise RuntimeError(error or result.get("error") or f"intet svar fra agy (status {result.get('status') or 'ukendt'})")
+    u = result.get("usage") or {}
+    n = max(0, (u.get("output_tokens") or 0) - (u.get("thinking_tokens") or 0)) or chars // 4
+    gen = last - first
+    return {"t_first": round(first - t0, 2), "gen_s": round(gen, 2), "tokens": n,
+            "tps": round(n / gen, 1) if gen > 0 and n else None, "reasoning": bool(u.get("thinking_tokens"))}
+
+
 def local_chat(model):
     strata_server.release()   # otherwise the model does not fit on the graphics card
     body = json.dumps({"model": model, "stream": False, "options": {"num_predict": MAX_TOKENS},
@@ -73,6 +127,8 @@ def targets(only):
             continue   # no key, so nothing to measure
         for m in CLOUD_MODELS[p]:
             t.append((c["label"], m, lambda m_, m=m, c=c: stream_chat(c["base_url"], c["key"], m, c["provider"] == "gemini", c["provider"])))
+    for slug, name in AGY_SPEED:   # Antigravity: its own models on the Google account (not the Gemini API key above)
+        t.append(("Antigravity", slug, lambda m_, name=name: agy_chat(name)))
     return [x for x in t if not only or x[1] in only]
 
 
