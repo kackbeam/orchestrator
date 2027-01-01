@@ -105,7 +105,7 @@ def set_vision_choice(model):
 
 
 FAVORITES_FILE = Path(__file__).resolve().with_name("model-favorites.json")
-FAVORITE = re.compile(r"(deepseek|claude|nvidia|gemini|opencode|local|local\+sky):[\w./:@+-]{1,120}")
+FAVORITE = re.compile(r"(deepseek|claude|nvidia|gemini|opencode|antigravity|local|local\+sky):[\w./:@+-]{1,120}")
 _FAVORITES_LOCK = threading.Lock()
 
 

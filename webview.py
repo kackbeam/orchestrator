@@ -8022,7 +8022,7 @@ async function qpOpen(kind){
   const starOf = ch => { const m = ch.claude_worker_model ? "claude-" + ch.claude_worker_model : modelOf(ch), t = scoreTxt(wsc, m), x = wsc[String(m).replace(/:latest$/, "")];
     return t ? ` <span class="st" title="Gennemsnit af ${cnt(x.n, "milepæl", "milepæle")} i alle projekter${!x.judged ? ", regnet ud fra tallene" : x.reviewed ? "" : ", uden reviews at bygge på"}">${t}</span>` : ""; };
   const revM = new Map(items.filter(x => rev && x.ch).map(x => [x.ch, x.m]));
-  const modelOf = ch => revM.has(ch) ? revM.get(ch) : ch.local_model || ch.nvidia_planner_model || ch.gemini_planner_model || ch.opencode_planner_model || ch.dsh_model || ch.cloud_model || ch.claude_model || ch.claude_worker_model || (ch.planner === "deepseek" ? st.deepseek_model || "deepseek-flash" : ch.planner === "local" ? st.local_model : ch.cloud_provider === "deepseek" ? "deepseek-flash" : "");
+  const modelOf = ch => revM.has(ch) ? revM.get(ch) : ch.worker === "antigravity" ? "agy-gemini-helium" : ch.local_model || ch.nvidia_planner_model || ch.gemini_planner_model || ch.opencode_planner_model || ch.dsh_model || ch.cloud_model || ch.claude_model || ch.claude_worker_model || (ch.planner === "deepseek" ? st.deepseek_model || "deepseek-flash" : ch.planner === "local" ? st.local_model : ch.cloud_provider === "deepseek" ? "deepseek-flash" : "");
   const local = ch => ch.planner === "local" || ch.local_model || ch.dsh_model || ch.test_reviewer === "local" || Object.values(ch).some(v => /^local:/.test(v));
   const priceOf = ch => { const t = local(ch) ? "" : priceTag(modelOf(ch), o, "pr"); return t ? " " + t : ""; };
   const ctxOf = ch => {   // context window; a local planner runs with 64k, on Strata with the model's own
@@ -8035,7 +8035,7 @@ async function qpOpen(kind){
     const tip = `Hastighedstest ${n.time.slice(0, 16)}` + (n.error ? `: ${n.error}` : "") + (x.usual ? `. Normalt ${Math.round(x.usual)} tok/s` : "");
     return `<em class="${!n.tps ? "bad" : n.tps < 15 ? "slow" : ""}" title="${esc(tip)}">${speedTxt(n)}</em>`;
   };
-  const whoOf = x => rev ? x.who : x.ch.dsh_model ? (x.ch.cloud === "auto" ? "local+sky" : "local") : x.ch.planner || (x.ch.claude_worker_model ? "claude" : x.ch.cloud_provider);
+  const whoOf = x => rev ? x.who : x.ch.worker === "antigravity" ? "antigravity" : x.ch.dsh_model ? (x.ch.cloud === "auto" ? "local+sky" : "local") : x.ch.planner || (x.ch.claude_worker_model ? "claude" : x.ch.cloud_provider);
   for (const x of items) if (x.ch) x.fav = favKey(whoOf(x), modelOf(x.ch));
   const row = (x, i, top) => { const note = x.note || (top && !rev && /^(nvidia|gemini|opencode)$/.test(whoOf(x)) ? PLN[whoOf(x)] : "");   // two providers can have the same model
     return `<div class="fvr"><button class="qo${x.cur ? " cur" : ""}${x.off ? " off" : ""}" data-i="${i}"${x.off ? ' aria-disabled="true"' : ""}><span class="nm">${esc(x.label.replace(/ · \d+k\b/, ""))}${x.cur ? " ✓" : ""}${priceOf(x.ch)}${starOf(x.ch)}${thinkOf(x.ch)}${x.off ? `<span class="why">${esc(x.off)}</span>` : ""}</span><span class="qr">${note ? `<small>${esc(note)}</small>` : ""}${ctxOf(x.ch)}${tag(x.ch) || "<em></em>"}</span></button>${favHeart(x.fav)}</div>`; };

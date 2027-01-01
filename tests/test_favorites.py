@@ -39,6 +39,9 @@ class Saved(unittest.TestCase):
         orch_common.set_favorite("nvidia:z-ai/glm-5.3-flash", False)
         self.assertEqual(orch_common.favorites(), ["local+sky:qwen3.8:27b", "opencode:hy4-flash"])
 
+    def test_antigravity_can_be_a_favorite(self):
+        self.assertEqual(orch_common.set_favorite("antigravity:agy-gemini-helium", True), ["antigravity:agy-gemini-helium"])
+
     def test_only_models_are_saved(self):
         for bad in (None, 7, "", "hy4-flash", "other:x", "local:", "local:<b>", "claude:" + "x" * 200):
             with self.subTest(bad), self.assertRaises(ValueError):

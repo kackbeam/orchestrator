@@ -10,6 +10,8 @@
   The model is `Gemini Helium (Medium)` by default: the free tier on antigravity.google/pricing includes Helium and Hydrogen only
   (Neon and Carbon need a paid AI Pro plan, and `Gemini 3.8 Flash` is not listed). Set `ORCH_AGY_MODEL` to use another. The prompt is read from a file, so long prompts work. Antigravity's free quota is limited and can
   change, so a worker that runs out fails the attempt like any other failure. No quota check before a run.
+  It has its own group in the worker picker and can be a ❤️ favourite. A leftover "Kun sky" setting is ignored with it, as with Claude
+  Code, and the chip at the top of ⚙ shows its own model. Not in the model test.
 - **🧠 A worker that thinks itself past the ceiling thinks less in the next attempt.** When one answer from the cloud worker hits the ceiling
   (65,536 tokens) before anything is written, the next attempt at the same task uses one thinking level lower, e.g. low instead of high
   for Nemotron 3.5 Super, and the log says so. The thinking counts in the ceiling, so asking for smaller pieces alone did not help.
