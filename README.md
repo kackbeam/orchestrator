@@ -680,6 +680,7 @@ In each project:
     ├── NOTICES.json     # important messages shown in the web view
     ├── FINISHED.json    # the planner's word that the goal is reached (not in git)
     ├── FINISH_CHECK.json # the newest 🏁 Færdig-tjek (not in git)
+    ├── rolled-back/     # ignored reports in findings/ from given-up tasks (not in git)
     └── logs/            # prompts, replies, tests, reviews, costs (not in git)
 ```
 

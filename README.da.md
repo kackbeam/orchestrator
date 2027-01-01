@@ -672,6 +672,7 @@ I hvert projekt:
     ├── NOTICES.json     # vigtige beskeder vist på websiden
     ├── FINISHED.json    # planlæggerens ord for, at målet er nået (ikke i git)
     ├── FINISH_CHECK.json # det nyeste 🏁 Færdig-tjek (ikke i git)
+    ├── rolled-back/     # ignorerede rapporter i findings/ fra opgivne opgaver (ikke i git)
     └── logs/            # prompts, svar, tests, reviews, priser (ikke i git)
 ```
 
