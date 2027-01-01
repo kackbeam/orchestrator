@@ -5886,6 +5886,8 @@ button.pri,button.warn,#fbtn button,#crew button,#jump,#note,#other,#plnow,#pjne
 /* Hjem */
 #p-home,#p-more{padding:10px 10px 18px}
 #p-home>*{margin:0 0 10px;max-width:none}
+/* the phone's Home tab reads a little larger: zoom scales text, rings and buttons together, so nothing needs its own size */
+@media (max-width:640px){ #p-home{zoom:1.08} }
 .phc{border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:12px 14px}
 .ph #hnow{padding:13px 14px 12px;border-radius:16px;margin-top:0}
 .ph #hnow .hph{max-width:100%} .ph #hnow #hdo{margin-bottom:12px}
