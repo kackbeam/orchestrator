@@ -17,7 +17,7 @@ import base64, argparse, datetime, fnmatch, functools, json, os, re, shutil, sub
 from pathlib import Path
 import urllib.parse
 import attempt_notes, craft_proxy, crew, image_looks, report_review, run_lock, scout, strata_server
-from orch_common import cloud_config, patch_files, vision_choice, VISION_SMALL, VISION_CLOUD, model_provider, CLOUD_PRESETS, FREE_PROVIDERS, FREE_WORDS, provider_headers, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, think_levels, ollama_think_levels, openai_think, pick_think, migrate_settings, THINK_NAMES, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
+from orch_common import cloud_config, patch_files, vision_choice, VISION_SMALL, VISION_CLOUD, model_provider, CLOUD_PRESETS, FREE_PROVIDERS, FREE_WORDS, provider_headers, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, think_levels, ollama_think_levels, openai_think, pick_think, lower_think, think_info, migrate_settings, THINK_NAMES, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
 
 # ---------------------------------------------------------------- settings from the web page
 # The phone page's ⚙ tab saves <project>/.orch/settings.json. The `run` child reads it here,
@@ -207,6 +207,7 @@ CLOUD_LABEL = "DeepSeek"      # the cloud worker's provider name, set by start_c
 CLOUD_PROVIDER = "deepseek"   # deepseek | nvidia | gemini | opencode (the cloud worker only; planner and reviews have their own choice)
 CLOUD_PATCH = None
 LIVE_CLOUD = None
+CLOUD_THINK = None   # (levels, the level chosen for the run, its request fields) of the cloud worker, set by start_cloud
 # Reviews by the cloud model (plain API calls; the reviewer cannot change the project):
 # the whole milestone's diff before it is documented, and every test a task writes or
 # changes, before the commit. Off with --no-cloud, or one by one with these settings.
@@ -756,7 +757,7 @@ def worker_effort(handed_on=False):
 
 def start_cloud(st, enabled):
     """Check the key, pick the model, start a live proxy to the cloud API, write the overlay."""
-    global CLOUD, CLOUD_MODEL, CLOUD_PATCH, LIVE_CLOUD, CLOUD_LABEL, CLOUD_PROVIDER
+    global CLOUD, CLOUD_MODEL, CLOUD_PATCH, LIVE_CLOUD, CLOUD_LABEL, CLOUD_PROVIDER, CLOUD_THINK
     if WORKER == "claude" or REVIEWS_ONLY:   # Claude or the local model does every task; the cloud only reviews
         if enabled and WORKER != "claude":
             say("Cloud-worker: slået fra. Skyen bruges kun til reviews")
@@ -817,6 +818,8 @@ def start_cloud(st, enabled):
             LIVE_CLOUD.extra = think_fields(level)
         elif level and effort == "off":
             say("  tænkning: niveauet kan kun sættes med live-visningen slået til")
+        CLOUD_THINK = (levels, pick_think(levels, want) if want else (think_info(CLOUD_PROVIDER, CLOUD_MODEL) or ({}, ""))[1],
+                       LIVE_CLOUD.extra if LIVE_CLOUD else None)
         text = liveproxy.make_cloud_patch(user_patch, base, CLOUD_MODEL, tmo, CLOUD_CONTEXT, effort,
                                           key_env=cfg["key_env"], display_name=cfg["label"],
                                           max_tokens=cfg["worker_max_tokens"])
@@ -4735,6 +4738,7 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
     if cloud:
         cmd += ["--patch", str(CLOUD_PATCH)]
         if LIVE_CLOUD:
+            LIVE_CLOUD.extra = cloud_think_fields(task)
             LIVE_CLOUD.reset(log(".live.txt"))
             log(".live.txt").write_text(f"Live: {task['id']} forsøg {n} ☁ {CLOUD_MODEL}\n",
                                         encoding="utf-8")
@@ -4815,13 +4819,41 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
     if final.get("timed_out"):
         result += "\n" + timeout_text(final)
         task["_stop_note"] = timeout_note(final["timed_out"])
+    return result + note_cut_off(task, final)
+
+
+def note_cut_off(task, final):
+    """Mark the task when the attempt ended because an answer was cut off at the ceiling; the text for the result."""
     task.pop("_cut_off", None)
-    if cut_off(final):
-        task["_cut_off"] = True   # it never got to say that it was done: see execute_task
-        task["_stop_note"] = cut_off_note(final)
-        result += f"\n(Forsøget sluttede, fordi workerens sidste svar ramte loftet{cut_off_size(final)} og blev skåret over. Workeren var ikke færdig.)"
-        say(f"  ✂ workerens sidste svar ramte loftet{cut_off_size(final)} og blev skåret over: det, den var ved at skrive, er ikke gemt")
-    return result
+    if not cut_off(final):
+        return ""
+    task["_cut_off"] = True   # it never got to say that it was done: see execute_task
+    task["_cut_offs"] = task.get("_cut_offs", 0) + 1   # each one turns the cloud worker's thinking a step down
+    task["_stop_note"] = cut_off_note(final)
+    say(f"  ✂ workerens sidste svar ramte loftet{cut_off_size(final)} og blev skåret over: det, den var ved at skrive, er ikke gemt")
+    return f"\n(Forsøget sluttede, fordi workerens sidste svar ramte loftet{cut_off_size(final)} og blev skåret over. Workeren var ikke færdig.)"
+
+
+def cut_off_think(task):
+    """The cloud worker's thinking level for this task's next attempt: one step lower for each answer of this task that
+    was cut off, because the thinking counts in the ceiling and fills it before anything is written. (level, fields)
+    or None when the level the run chose stands."""
+    n = task.get("_cut_offs", 0)
+    if not n or not CLOUD_THINK or not LIVE_CLOUD or os.environ.get("ORCH_NO_LIVE"):
+        return None
+    levels, level, _ = CLOUD_THINK
+    low = lower_think(levels, level, n)
+    return (low, think_fields(levels[low])) if low else None
+
+
+def cloud_think_fields(task):
+    """The request fields the live proxy adds to the cloud worker's calls in this attempt (the thinking level)."""
+    down = cut_off_think(task)
+    if not down:
+        return CLOUD_THINK[2] if CLOUD_THINK else LIVE_CLOUD.extra
+    say(f"  tænkning: {THINK_NAMES[down[0]]} i dette forsøg (i stedet for {THINK_NAMES.get(CLOUD_THINK[1], CLOUD_THINK[1])}), "
+        "fordi et svar blev skåret over, mens modellen tænkte")
+    return down[1]
 
 
 def cut_off(final):

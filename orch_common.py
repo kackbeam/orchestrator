@@ -253,6 +253,16 @@ def pick_think(levels, want):
     return min(levels, key=lambda k: (abs(_THINK_ORDER.index(k) - i), -_THINK_ORDER.index(k)))
 
 
+def lower_think(levels, level, steps=1):
+    """The model's level `steps` below `level`, never "off" (a model that does not think at all is a different worker),
+    or the lowest one above "off" when there are fewer steps; None when the model has no lower level to go to."""
+    if level not in _THINK_ORDER:
+        return None
+    below = sorted((k for k in levels if k in _THINK_ORDER and 0 < _THINK_ORDER.index(k) < _THINK_ORDER.index(level)),
+                   key=_THINK_ORDER.index, reverse=True)
+    return below[min(steps, len(below)) - 1] if below and steps > 0 else None
+
+
 # ---------------------------------------------------------------- product work or repairs
 REPAIR_STREAK = 2   # so many repair milestones in a row give a warning
 _REPAIR_TITLE = re.compile(r"^\s*(?:M\d+\s*[–:-]\s*)?(?:ret|rettelser?|hærd)\b", re.I)
