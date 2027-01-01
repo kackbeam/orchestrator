@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **🔎 Larger text on the phone's Home tab.** Text, rings and buttons on the Home tab are 8 % larger on phone width. The PC layout is unchanged.
+- **🔎 Larger text on the phone's Home tab.** Text, rings and buttons on the Home tab are 12 % larger on phone width. The PC layout is unchanged.
 - **🐧 A plan with Linux test commands goes back to the planner once.** Some planners (Nemotron 3 Ultra in the model test) write tests with
   `grep`, `test -f`, `tail`, `/dev/null` or `echo $?`, which cannot run in Windows PowerShell 5.1 or always pass, so the task fails in every attempt.
   The orchestrator now sends such a plan back with the list of those tests and uses the answer if it has fewer of them. The log says what happened.
