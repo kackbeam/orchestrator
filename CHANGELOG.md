@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## What's new in 1.12
 
 - **◆ Choose Antigravity's model in the worker picker.** The Antigravity group now lists Gemini Helium (Medium and High), Neon
   (Medium and High), Carbon and Hydrogen, not only Helium. Neon and Carbon need a paid Google AI Pro plan. The choice is saved as
@@ -19,7 +19,7 @@
 - **◆ Google Antigravity as a worker.** `--worker antigravity` (or worker = antigravity in the settings) runs every task with the
   Antigravity CLI (`agy`), like Claude Code does: no sandbox, the task's test is run directly, and the commit is made by the orchestrator.
   The model is `Gemini Helium (Medium)` by default: the free tier on antigravity.google/pricing includes Helium and Hydrogen only
-  (Neon and Carbon need a paid AI Pro plan, and `Gemini 3.8 Flash` is not listed). Set `ORCH_AGY_MODEL` to use another. The prompt is read from a file, so long prompts work. Antigravity's free quota is limited and can
+  (Neon and Carbon need a paid AI Pro plan, and `Gemini 3.8 Flash` is not listed). Choose another in the worker picker (see above). The prompt is read from a file, so long prompts work. Antigravity's free quota is limited and can
   change, so a worker that runs out fails the attempt like any other failure. No quota check before a run.
   It has its own group in the worker picker and can be a ❤️ favourite. A leftover "Kun sky" setting is ignored with it, as with Claude
   Code, and the chip at the top of ⚙ shows its own model. Not in the model test.
