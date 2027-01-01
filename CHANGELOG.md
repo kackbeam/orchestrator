@@ -4,8 +4,8 @@
 
 - **◆ Google Antigravity as a worker.** `--worker antigravity` (or worker = antigravity in the settings) runs every task with the
   Antigravity CLI (`agy`), like Claude Code does: no sandbox, the task's test is run directly, and the commit is made by the orchestrator.
-  The model is `Gemini Neon (Medium)` by default (the names are the ones `agy` lists on this account; `Gemini 3.8 Flash` is not on it);
-  set `ORCH_AGY_MODEL` to use another. The prompt is read from a file, so long prompts work. Antigravity's free quota is limited and can
+  The model is `Gemini Helium (Medium)` by default: the free tier on antigravity.google/pricing includes Helium and Hydrogen only
+  (Neon and Carbon need a paid AI Pro plan, and `Gemini 3.8 Flash` is not listed). Set `ORCH_AGY_MODEL` to use another. The prompt is read from a file, so long prompts work. Antigravity's free quota is limited and can
   change, so a worker that runs out fails the attempt like any other failure. No quota check before a run.
 - **🧠 A worker that thinks itself past the ceiling thinks less in the next attempt.** When one answer from the cloud worker hits the ceiling
   (65,536 tokens) before anything is written, the next attempt at the same task uses one thinking level lower, e.g. low instead of high

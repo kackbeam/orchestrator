@@ -5120,8 +5120,8 @@ def run_claude_worker(st, task, prompt, log):
 
 # Google Antigravity as the worker for every task (--worker antigravity): its CLI `agy` runs the task without
 # the sandbox, like Claude Code. The model is ORCH_AGY_MODEL; the names are the ones `agy` lists (`agy --model x` with a wrong name
-# prints the list). Gemini Neon (Low) was checked with a real call; Medium is the same family, one step up.
-AGY_DEFAULT_MODEL = "Gemini Neon (Medium)"
+# prints the list). Gemini Helium is the model on Antigravity's free tier; Neon and Carbon need a paid AI Pro plan.
+AGY_DEFAULT_MODEL = "Gemini Helium (Medium)"
 AGY_WORKER_RULES = """
 SÆRLIGT FOR DIG (Antigravity som worker):
 - Du kører uden sandkasse og kan selv køre testen (PowerShell).
