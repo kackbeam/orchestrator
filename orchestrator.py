@@ -5119,8 +5119,9 @@ def run_claude_worker(st, task, prompt, log):
 
 
 # Google Antigravity as the worker for every task (--worker antigravity): its CLI `agy` runs the task without
-# the sandbox, like Claude Code. The model is ORCH_AGY_MODEL, default the one Craft Anything uses.
-AGY_DEFAULT_MODEL = "Gemini 3.8 Flash (Medium)"
+# the sandbox, like Claude Code. The model is ORCH_AGY_MODEL; the names are the ones `agy` lists (`agy --model x` with a wrong name
+# prints the list). Gemini Neon (Low) was checked with a real call; Medium is the same family, one step up.
+AGY_DEFAULT_MODEL = "Gemini Neon (Medium)"
 AGY_WORKER_RULES = """
 SÆRLIGT FOR DIG (Antigravity som worker):
 - Du kører uden sandkasse og kan selv køre testen (PowerShell).
@@ -5202,7 +5203,10 @@ def run_agy_worker(st, task, prompt, log):
                         lf.write(data)
                 elif kind == "tool" and data["state"] == "ACTIVE":
                     inp = data["input"] if isinstance(data["input"], dict) else {}
-                    say(f"    ▸ {_claude_tool_line(data['name'], dict(inp, command=inp.get('CommandLine') or inp.get('command')))}")
+                    # agy's own parameter names: CommandLine for shell, Path/AbsolutePath for files
+                    shown = dict(inp, command=inp.get("CommandLine") or inp.get("command"),
+                                 file_path=inp.get("AbsolutePath") or inp.get("Path") or inp.get("file_path"))
+                    say(f"    ▸ {_claude_tool_line(data['name'], shown)}")
                 elif kind == "result":
                     final.update(data)
                 elif kind == "error":
