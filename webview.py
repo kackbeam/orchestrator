@@ -1368,7 +1368,7 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "claude_model": ("choice", ["", "opus", "sonnet", "haiku"]),
     "planner_effort": ("choice", ["", "off", "low", "medium", "high", "max"]),   # a model without the level gets the nearest
     "claude_escalate": ("choice", ["", "0", "2", "3", "4", "5"]),
-    "worker": ("choice", ["", "dsh", "claude"]),
+    "worker": ("choice", ["", "dsh", "claude", "antigravity"]),
     "claude_worker_model": ("choice", ["", "opus", "haiku"]),   # with worker = claude; "" = opus
     "cloud": ("choice", ["", "auto", "reviews", "off", "only"]),   # "reviews": the worker is local, cloud models review
     "cloud_provider": ("choice", ["", "deepseek", "nvidia", "gemini", "opencode"]),

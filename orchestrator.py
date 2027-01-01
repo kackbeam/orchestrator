@@ -7,7 +7,7 @@ of context: every planner call starts fresh from the files.
 
 Usage:
   python orchestrator.py init   <project> --goal-file goal.md
-  python orchestrator.py run    <project> [--planner deepseek|claude|local] [--worker dsh|claude]
+  python orchestrator.py run    <project> [--planner deepseek|claude|local] [--worker dsh|claude|antigravity]
   python orchestrator.py status <project>
   python orchestrator.py live   <project>   # følg modellens tekst, mens den skriver
   python orchestrator.py notify            # opsæt/test push-beskeder til telefonen (ntfy)
@@ -154,10 +154,10 @@ WORKER = "dsh"  # or "claude"; set from --worker
 # the user's subscription) instead of dsh. 0 = never.
 # Context window of the worker model in k tokens, when no model is chosen: dsh headless runs qwen4-35b-64k.
 # A chosen model has its own, and a cloud-only run the cloud's (worker_ctx_k). Override with ORCH_WORKER_CONTEXT_K.
-WORKER_CONTEXT_K = {"dsh": 64, "claude": 200}
+WORKER_CONTEXT_K = {"dsh": 64, "claude": 200, "antigravity": 200}
 # Task size the planner aims for, per worker: (tool calls, files, timeout in minutes).
 # Bigger tasks on the 256k model also need more time; ORCH_WORKER_TIMEOUT_MIN overrides.
-TASK_SIZE = {"dsh": (30, 5, 150), "claude": (30, 5, 150)}
+TASK_SIZE = {"dsh": (30, 5, 150), "claude": (30, 5, 150), "antigravity": (30, 5, 150)}
 # Claude Code as the worker for every task (--worker claude): opus takes bigger tasks than haiku.
 CLAUDE_WORKER_DEFAULT = "opus"
 CLAUDE_OPUS_TASK_SIZE = (60, 10, 150)
@@ -293,6 +293,8 @@ def worker_model_name():
     """The local model the worker uses (named on the task line, so the web page can keep stats per model)."""
     if WORKER == "claude":
         return claude_worker_label()
+    if WORKER == "antigravity":
+        return agy_worker_label()
     if os.environ.get("ORCH_DSH_MODEL"):
         return os.environ["ORCH_DSH_MODEL"]
     home = Path(os.environ.get("DSH_HOME") or Path.home() / ".dsh")
@@ -4705,6 +4707,10 @@ Test som orchestratoren kører bagefter (PowerShell): {task['test']}
         write_worker_context(st, task, n, "claude", claude_worker_label(), None)
         prompt += worker_lessons_block(claude_worker_label(), task)
         return run_claude_worker(st, task, prompt.replace(bridge_txt, CLAUDE_TEST_TXT), log)
+    if WORKER == "antigravity":
+        write_worker_context(st, task, n, "antigravity", agy_worker_label(), None)
+        prompt += worker_lessons_block(agy_worker_label(), task)
+        return run_agy_worker(st, task, prompt.replace(bridge_txt, CLAUDE_TEST_TXT), log)
     if WORKER == "dsh" and is_cloud(task) and cloud_pool():
         choose_cloud(st)
     if WORKER == "dsh" and task.get("base"):   # not in a model test: the prompts there must stay the same
@@ -5110,6 +5116,134 @@ def run_claude_worker(st, task, prompt, log):
         result += "\n" + timeout_text({"timed_out": timed_out})
         task["_stop_note"] = timeout_note(timed_out)
     return result
+
+
+# Google Antigravity as the worker for every task (--worker antigravity): its CLI `agy` runs the task without
+# the sandbox, like Claude Code. The model is ORCH_AGY_MODEL, default the one Craft Anything uses.
+AGY_DEFAULT_MODEL = "Gemini 3.8 Flash (Medium)"
+AGY_WORKER_RULES = """
+SÆRLIGT FOR DIG (Antigravity som worker):
+- Du kører uden sandkasse og kan selv køre testen (PowerShell).
+- Commit ikke, og rør ikke git-historikken (ingen commit, reset, rebase, checkout eller push).
+  Orchestratoren tester og committer selv bagefter.
+- Arbejd kun i projektmappen. Ingen web-opslag.
+- Svækk aldrig testen for at få den grøn. Find og ret den rigtige årsag."""
+
+
+def agy_worker_model():
+    return os.environ.get("ORCH_AGY_MODEL", "").strip() or AGY_DEFAULT_MODEL
+
+
+def agy_worker_label():
+    return f"antigravity {agy_worker_model()}"
+
+
+def agy_command(prompt_file, model, project):
+    """The `agy` call. The prompt goes in a file: a Windows command line holds only about 32 000 characters,
+    and a worker's prompt can be longer than that."""
+    return [shutil.which("agy") or "agy", "--dangerously-skip-permissions", "--add-dir", str(project),
+            "--model", model, "--output-format", "stream-json", "-p",
+            f"Læs opgaven i filen {prompt_file} (UTF-8) og udfør den, som den står der. Svar til sidst med en kort status."]
+
+
+def agy_event(line):
+    """One stream-json line from agy as (kind, data): text, tool, result, error, or (None, None) for anything else."""
+    try:
+        e = json.loads(line)
+    except ValueError:
+        return None, None
+    if e.get("event") == "step_update":
+        su = e.get("step_update") or {}
+        if su.get("step_type") == "agent_response" and su.get("text_delta"):
+            return "text", su["text_delta"]
+        if su.get("step_type") == "tool":
+            info = su.get("tool_info") or {}
+            return "tool", {"name": su.get("tool_name") or info.get("name") or "", "state": su.get("state") or "",
+                            "input": info.get("parameters") or {}}
+    if e.get("event") == "result":
+        return "result", e.get("result") or {}
+    if e.get("event") == "error":
+        return "error", e.get("error") or (e.get("error") or {}).get("message") or "unknown error"
+    return None, None
+
+
+def run_agy_worker(st, task, prompt, log):
+    """One attempt on Antigravity (agy, stream-json): live tool lines in the log, the final answer as the worker's
+    result. Same log files as the other workers (.live.txt, .events.jsonl, .err.txt, .out.txt)."""
+    n = task.get("attempts", 0)
+    prompt += AGY_WORKER_RULES
+    prompt_file = log(".prompt.txt")
+    prompt_file.write_text(prompt, encoding="utf-8")
+    model = agy_worker_model()
+    if not shutil.which("agy"):
+        return "(intet svar fra Antigravity-worker)\n`agy` findes ikke i PATH. Installér Antigravity eller vælg en anden worker."
+    cmd = agy_command(prompt_file, model, st.proj)
+    live_f = log(".live.txt")
+    live_f.write_text(f"Live: {task['id']} forsøg {n} ◆ Antigravity {model}\n", encoding="utf-8")
+    say(f"    ◆ Antigravity-forsøg {n}: {model}")
+    final, texts, last = {}, [], {"t": time.time()}
+    t0 = time.time()
+    timed_out = 0
+    env = {**env_without_keys(), "PYTHONIOENCODING": "utf-8"}
+    with open(log(".err.txt"), "w", encoding="utf-8") as err, \
+         open(log(".events.jsonl"), "w", encoding="utf-8") as ev:
+        p = subprocess.Popen(cmd, cwd=st.proj, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err,
+                             text=True, encoding="utf-8", errors="replace", env=env)
+
+        def reader():
+            for line in p.stdout:
+                ev.write(line)
+                ev.flush()
+                last["t"] = time.time()
+                kind, data = agy_event(line)
+                if kind == "text":
+                    texts.append(data)
+                    with open(live_f, "a", encoding="utf-8") as lf:
+                        lf.write(data)
+                elif kind == "tool" and data["state"] == "ACTIVE":
+                    inp = data["input"] if isinstance(data["input"], dict) else {}
+                    say(f"    ▸ {_claude_tool_line(data['name'], dict(inp, command=inp.get('CommandLine') or inp.get('command')))}")
+                elif kind == "result":
+                    final.update(data)
+                elif kind == "error":
+                    final.setdefault("error", str(data))
+        th = threading.Thread(target=reader, daemon=True)
+        th.start()
+        beat = t0
+        attempt_clock(log(".clock.json"), t0, worker_timeout_min())
+        try:
+            while p.poll() is None:
+                time.sleep(2)
+                mins = (time.time() - t0) / 60
+                if mins > worker_timeout_min():
+                    kill_tree(p.pid)
+                    say(f"  Antigravity-worker stoppet efter {worker_timeout_min()} min (timeout)")
+                    timed_out = round(mins)
+                    break
+                check_long_task()
+                if time.time() - max(beat, last["t"]) > 120:
+                    beat = time.time()
+                    say(f"  worker arbejder ... {mins:.0f} min")
+        except KeyboardInterrupt:   # Ctrl+C: do not leave agy running on its own
+            kill_tree(p.pid)
+            say("  afbrudt: worker stoppet")
+            raise
+        finally:
+            attempt_clock(log(".clock.json"), t0, worker_timeout_min(), ended=True)
+        th.join(timeout=10)
+        p.stdout.close()
+    reply = str(final.get("response") or "".join(texts))
+    log(".out.txt").write_text(reply, encoding="utf-8")
+    u = final.get("usage") or {}
+    say(f"    ◆ Antigravity: {u.get('input_tokens', '?')} input-tokens, {u.get('output_tokens', '?')} output-tokens, "
+        f"{round(time.time() - t0)} s (gratis-kvote, ingen API-pris)")
+    failed = bool(final.get("error") or final.get("status") == "ERROR" or not reply.strip())
+    if failed:
+        reply += "\n(intet svar fra Antigravity-worker)\n" + str(final.get("error") or "") + "\n" + tail(read(log(".err.txt")), 15, 1500)
+    if timed_out:
+        reply += "\n" + timeout_text({"timed_out": timed_out})
+        task["_stop_note"] = timeout_note(timed_out)
+    return reply
 
 
 def say_agent(text):
@@ -7838,7 +7972,7 @@ def main():
     r = sub.add_parser("run")
     r.add_argument("project")
     r.add_argument("--planner", choices=["claude", "deepseek", "local", "nvidia", "gemini", "opencode"], default="deepseek")
-    r.add_argument("--worker", choices=["dsh", "claude"], default="dsh")
+    r.add_argument("--worker", choices=["dsh", "claude", "antigravity"], default="dsh")
     r.add_argument("--no-cloud", action="store_true",
                    help="kør alle opgaver på den lokale model (ingen DeepSeek-worker)")
     r.add_argument("--cloud-only", action="store_true",
@@ -7979,7 +8113,7 @@ def main():
     ANSWER_DIR = st.dir
     if SETTINGS.get("planner") in ("claude", "deepseek", "local", "nvidia", "gemini", "opencode"):
         a.planner = SETTINGS["planner"]
-    if SETTINGS.get("worker") in ("dsh", "claude"):
+    if SETTINGS.get("worker") in ("dsh", "claude", "antigravity"):
         a.worker = SETTINGS["worker"]
     if SETTINGS.get("cloud") in ("auto", "off", "only", "reviews"):
         a.no_cloud, a.cloud_only = SETTINGS["cloud"] == "off", SETTINGS["cloud"] == "only"
@@ -7997,6 +8131,9 @@ def main():
     say(f"Worker: {WORKER}" + (f" ({claude_worker_label()}, dit abonnement)" if WORKER == "claude" else ""))
     if WORKER == "claude" and not shutil.which("claude"):
         say("Claude Code (claude) er ikke installeret, så den kan ikke bruges som worker. Vælg en anden worker. Stopper.")
+        sys.exit(1)
+    if WORKER == "antigravity" and not shutil.which("agy"):
+        say("Antigravity (agy) er ikke installeret, så den kan ikke bruges som worker. Vælg en anden worker. Stopper.")
         sys.exit(1)
     say("Push-beskeder: " + (notify_target() and "til" or "slået fra (opsæt med 'notify')"))
     exclude_pause_file(st)
