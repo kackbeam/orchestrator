@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## What's new in 1.13
 
 - **⚡ Antigravity's models in the speed test.** The speed test can now measure Gemini Helium, Neon, Carbon and Hydrogen through
   Antigravity (`agy`, your Google account), next to the Gemini API models, which are a different route with their own key and quota.
