@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **◆ Choose Antigravity's model in the worker picker.** The Antigravity group now lists Gemini Helium (Medium and High), Neon
+  (Medium and High), Carbon and Hydrogen, not only Helium. Neon and Carbon need a paid Google AI Pro plan. The choice is saved as
+  `agy_model` (`ORCH_AGY_MODEL`) and used from the next task, like the other worker choices. Claude through Antigravity is not
+  offered: its quota is small, and each call carries about 18,000 tokens of Antigravity's tool definitions.
 - **🧹 A given-up task no longer leaves old reports behind.** When a task is given up, its work is put away with `git stash`,
   but git leaves files the project ignores. In a project that ignores `findings\`, the task's reports stayed and described code
   that was rolled back, and a later task failed its test on them again and again. Those reports are now moved to

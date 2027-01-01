@@ -51,6 +51,14 @@ CLOUD_MODELS = {
     "opencode": ["deepseek-v4.1-flash", "glm-5.3", "glm-5.3-flash", "kimi-k3.1-pro", "hy4-flash", "mimo-v2.6-flash"],
 }
 
+# Google Antigravity (`agy`) as the worker: (the name `agy models` prints, note in the picker). All of them run on the user's
+# Google account with no API price, against two quotas: one for the Gemini models and one for Claude and GPT. Helium is the
+# model of the free tier; Neon and Carbon need a paid Google AI Pro plan (checked 2027-01-01). Claude through Antigravity is left
+# out: its quota is small, and one call takes about 18,000 tokens of tool definitions (two "OK" calls cost 3 % of the week).
+AGY_MODELS = [("Gemini Helium (Medium)", "standard, også på gratis-planen"), ("Gemini Helium (High)", "tænker mere"),
+              ("Gemini Neon (Medium)", "kræver Google AI Pro"), ("Gemini Neon (High)", "kræver Google AI Pro, tænker mere"),
+              ("Gemini Carbon (Medium)", "kræver Google AI Pro"), ("Gemini Hydrogen (Medium)", "")]
+AGY_DEFAULT_MODEL = AGY_MODELS[0][0]
 
 # OpenCode Go: (USD per million tokens in, out, the calls the Go plan lasts for in 5 hours), from
 # opencode.ai/console/go, 2026-12-24. Each model has its own monthly limit, so the token price alone does not tell

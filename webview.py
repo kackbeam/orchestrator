@@ -20,7 +20,7 @@ import run_lock
 import strata_server
 if "_LOADED_MTIME" in globals():   # hot reload of the page: take the shared rules and model lists along
     __import__("importlib").reload(orch_common)
-from orch_common import think_info, ollama_think_levels, migrate_settings, CLOUD_MODELS, go_prices, CLOUD_PRESETS, FREE_PROVIDERS, provider_headers, HIDDEN_LOCAL_MODELS, VISION_MODELS, VISION_CLOUD, cloud_config, model_provider, vision_choice, set_vision_choice, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
+from orch_common import AGY_MODELS, AGY_DEFAULT_MODEL, think_info, ollama_think_levels, migrate_settings, CLOUD_MODELS, go_prices, CLOUD_PRESETS, FREE_PROVIDERS, provider_headers, HIDDEN_LOCAL_MODELS, VISION_MODELS, VISION_CLOUD, cloud_config, model_provider, vision_choice, set_vision_choice, MODEL_CONTEXT_K, PUSH_DEFAULTS, WORKER_RULES, parse_cloud_pool, bench_score, repair_share, repair_streak
 
 HERE = Path(__file__).resolve().parent
 TOKEN_FILE = HERE / "web-token.txt"
@@ -1370,6 +1370,7 @@ SETTINGS_SPEC = {   # key: (kind, choices or (min, max))
     "claude_escalate": ("choice", ["", "0", "2", "3", "4", "5"]),
     "worker": ("choice", ["", "dsh", "claude", "antigravity"]),
     "claude_worker_model": ("choice", ["", "opus", "haiku"]),   # with worker = claude; "" = opus
+    "agy_model": ("choice", ["", *(m for m, _ in AGY_MODELS)]),   # with worker = antigravity; "" = AGY_DEFAULT_MODEL
     "cloud": ("choice", ["", "auto", "reviews", "off", "only"]),   # "reviews": the worker is local, cloud models review
     "cloud_provider": ("choice", ["", "deepseek", "nvidia", "gemini", "opencode"]),
     "dsh_model": ("model", None), "local_model": ("model", None),
@@ -1498,7 +1499,7 @@ def _reviewers(s, run):
              ("fail", chosen("fail_reviewer", reviewer)), ("worker", score), ("guard", guard))]
 
 
-WORKER_KEYS = ("worker", "cloud", "cloud_provider", "cloud_model", "dsh_model", "claude_worker_model")
+WORKER_KEYS = ("worker", "cloud", "cloud_provider", "cloud_model", "dsh_model", "claude_worker_model", "agy_model")
 
 
 def worker_next(orch, run):
@@ -2627,6 +2628,7 @@ def settings_options():
     return {"ollama": ollama, "strata": strata, "dsh": dsh, "dsh_default": dsh_default, "deepseek": ds,
             "contexts": model_contexts(), "think": think_options(ollama, ds), "go_prices": go_prices(),
             "cloud_models": {"deepseek": ds or CLOUD_MODELS["deepseek"], **{p: CLOUD_MODELS[p] for p in FREE_PROVIDERS}},
+            "agy_models": AGY_MODELS, "agy_default": AGY_DEFAULT_MODEL,
             "info": info, "loaded": loaded, "fit": fit, "vram": round(g.get("memt") or 0, 1)}
 
 
@@ -8014,7 +8016,9 @@ async function qpOpen(kind){
     // Google Antigravity (the `agy` CLI): its own models, signed in with the Antigravity account, not the Gemini API key above.
     const onA = (st.worker || (lastRun && lastRun.worker)) === "antigravity";
     g("Antigravity (agy, alle opgaver, egen konto)");
-    add("◆ Antigravity · Gemini Helium", {worker: "antigravity"}, onA, "gratis-planen");
+    const agyOn = st.agy_model || o.agy_default;
+    for (const [m, note] of (o.agy_models || [[o.agy_default || "Gemini Helium (Medium)", ""]]))
+      add("◆ " + m, {worker: "antigravity", agy_model: m === o.agy_default ? "" : m}, onA && agyOn === m, note);
     g("Lokal (dit grafikkort)");
     // A local worker must not turn the cloud reviews off by itself. They stay off when the cloud is turned off, and when the
     // planner is local too: then the choice means that everything stays on this PC.
@@ -8031,10 +8035,15 @@ async function qpOpen(kind){
   const favReady = favLoad();
   let sp = []; try { sp = (await (await fetch("/api/speed", {cache: "no-store"})).json()).results || []; } catch (e) {}
   let wsc = {}; if (kind === "worker") try { const r = await fetch("/api/worker-scores", {cache: "no-store"}); if (r.ok) wsc = await r.json(); } catch (e) {}
-  const starOf = ch => { const m = ch.claude_worker_model ? "claude-" + ch.claude_worker_model : modelOf(ch), t = scoreTxt(wsc, m), x = wsc[String(m).replace(/:latest$/, "")];
+  // Antigravity's model: its name as agy lists it, and a short id for favourites and speed tags ("agy-gemini-helium" for the
+  // default, as before the choice existed, so an old favourite still works)
+  const agyName = ch => ch.agy_model || o.agy_default || "Gemini Helium (Medium)";
+  const agySlug = m => m === (o.agy_default || "Gemini Helium (Medium)") ? "agy-gemini-helium"
+    : "agy-" + m.toLowerCase().replace(/[()]/g, "").trim().replace(/\s+/g, "-");
+  const starOf = ch => { const m = ch.claude_worker_model ? "claude-" + ch.claude_worker_model : ch.worker === "antigravity" ? "antigravity " + agyName(ch) : modelOf(ch), t = scoreTxt(wsc, m), x = wsc[String(m).replace(/:latest$/, "")];
     return t ? ` <span class="st" title="Gennemsnit af ${cnt(x.n, "milepæl", "milepæle")} i alle projekter${!x.judged ? ", regnet ud fra tallene" : x.reviewed ? "" : ", uden reviews at bygge på"}">${t}</span>` : ""; };
   const revM = new Map(items.filter(x => rev && x.ch).map(x => [x.ch, x.m]));
-  const modelOf = ch => revM.has(ch) ? revM.get(ch) : ch.worker === "antigravity" ? "agy-gemini-helium" : ch.local_model || ch.nvidia_planner_model || ch.gemini_planner_model || ch.opencode_planner_model || ch.dsh_model || ch.cloud_model || ch.claude_model || ch.claude_worker_model || (ch.planner === "deepseek" ? st.deepseek_model || "deepseek-flash" : ch.planner === "local" ? st.local_model : ch.cloud_provider === "deepseek" ? "deepseek-flash" : "");
+  const modelOf = ch => revM.has(ch) ? revM.get(ch) : ch.worker === "antigravity" ? agySlug(agyName(ch)) : ch.local_model || ch.nvidia_planner_model || ch.gemini_planner_model || ch.opencode_planner_model || ch.dsh_model || ch.cloud_model || ch.claude_model || ch.claude_worker_model || (ch.planner === "deepseek" ? st.deepseek_model || "deepseek-flash" : ch.planner === "local" ? st.local_model : ch.cloud_provider === "deepseek" ? "deepseek-flash" : "");
   const local = ch => ch.planner === "local" || ch.local_model || ch.dsh_model || ch.test_reviewer === "local" || Object.values(ch).some(v => /^local:/.test(v));
   const priceOf = ch => { const t = local(ch) ? "" : priceTag(modelOf(ch), o, "pr"); return t ? " " + t : ""; };
   const ctxOf = ch => {   // context window; a local planner runs with 64k, on Strata with the model's own
@@ -8251,6 +8260,7 @@ function nextWorker(n){
   if (!n) return "";
   const has = k => n.changed.includes(k);
   if (n.worker === "claude") return has("worker") || has("claude_worker_model") ? "🟠 " + niceModel(n.claude_worker_model || "claude") : "";
+  if (n.worker === "antigravity") return has("worker") || has("agy_model") ? "◆ " + (n.agy_model || "Antigravity") : "";
   const cloud = () => "☁ " + (n.cloud_model ? niceModel(n.cloud_model) : hcap(n.cloud_provider || "deepseek"));
   const local = () => "🖥 " + (n.dsh_model ? niceModel(n.dsh_model) : "Lokal");
   if (n.cloud === "only") return has("cloud") || has("cloud_model") || has("cloud_provider") || has("worker") ? cloud() : "";
@@ -10749,7 +10759,7 @@ function savedPicks(v, o, run){   // the planner (pl) and its model (plm), the w
   const cl = v.cloud || (run.cloud_only ? "only" : run.no_cloud ? "off" : "auto");
   // with "kun sky" the local model is not used, so the worker is the cloud model
   // Antigravity runs its own model (ORCH_AGY_MODEL, default Gemini Helium (Medium)); the cloud model is not used
-  const wm = wk === "claude" ? "claude-" + (v.claude_worker_model || "opus") : wk === "antigravity" ? "Gemini Helium (Medium)" : cl === "only" ? cloudModelOf(v) : (v.dsh_model || o.dsh_default || "");
+  const wm = wk === "claude" ? "claude-" + (v.claude_worker_model || "opus") : wk === "antigravity" ? (v.agy_model || o.agy_default || "Gemini Helium (Medium)") : cl === "only" ? cloudModelOf(v) : (v.dsh_model || o.dsh_default || "");
   return {pl, plm, wk, wm, cl};
 }
 function statChips(v, o, run){   // planner, worker and cloud as saved: [picker, text] for the buttons at the top of ⚙

@@ -17,7 +17,7 @@ import base64, argparse, datetime, fnmatch, functools, json, os, re, shutil, sub
 from pathlib import Path
 import urllib.parse
 import attempt_notes, craft_proxy, crew, image_looks, report_review, run_lock, scout, strata_server
-from orch_common import cloud_config, patch_files, vision_choice, VISION_SMALL, VISION_CLOUD, model_provider, CLOUD_PRESETS, FREE_PROVIDERS, FREE_WORDS, provider_headers, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, think_levels, ollama_think_levels, openai_think, pick_think, lower_think, think_info, migrate_settings, THINK_NAMES, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
+from orch_common import AGY_DEFAULT_MODEL, cloud_config, patch_files, vision_choice, VISION_SMALL, VISION_CLOUD, model_provider, CLOUD_PRESETS, FREE_PROVIDERS, FREE_WORDS, provider_headers, MODEL_CONTEXT_K, WORKER_RULES, parse_cloud_pool, bench_score, think_levels, ollama_think_levels, openai_think, pick_think, lower_think, think_info, migrate_settings, THINK_NAMES, PUSH_DEFAULTS, repair_share, repair_streak, REPAIR_STREAK
 
 # ---------------------------------------------------------------- settings from the web page
 # The phone page's ⚙ tab saves <project>/.orch/settings.json. The `run` child reads it here,
@@ -32,7 +32,7 @@ SETTINGS_ENV = {
     "gemini_planner_model": "ORCH_GEMINI_PLANNER_MODEL", "opencode_planner_model": "ORCH_OPENCODE_PLANNER_MODEL",
     "planner_effort": "ORCH_PLANNER_EFFORT",
     "claude_model": "ORCH_CLAUDE_MODEL", "claude_escalate": "ORCH_CLAUDE_ESCALATE_AFTER",
-    "claude_worker_model": "ORCH_CLAUDE_WORKER_MODEL",
+    "claude_worker_model": "ORCH_CLAUDE_WORKER_MODEL", "agy_model": "ORCH_AGY_MODEL",
     "cloud_max": "ORCH_CLOUD_MAX", "review_milestone": "ORCH_REVIEW_MILESTONE",
     "review_tests": "ORCH_REVIEW_TESTS", "review_reports": "ORCH_REVIEW_REPORTS", "craft_anything": "ORCH_CRAFT_ANYTHING", "scout": "ORCH_SCOUT", "subagents": "ORCH_SUBAGENTS", "auto_cause": "ORCH_AUTO_CAUSE", "worker_timeout_min": "ORCH_WORKER_TIMEOUT_MIN",
     "notify_hours": "ORCH_NOTIFY_HOURS", "vision_model": "ORCH_VISION_MODEL",
@@ -5142,7 +5142,7 @@ def run_claude_worker(st, task, prompt, log):
 # Google Antigravity as the worker for every task (--worker antigravity): its CLI `agy` runs the task without
 # the sandbox, like Claude Code. The model is ORCH_AGY_MODEL; the names are the ones `agy` lists (`agy --model x` with a wrong name
 # prints the list). Gemini Helium is the model on Antigravity's free tier; Neon and Carbon need a paid AI Pro plan.
-AGY_DEFAULT_MODEL = "Gemini Helium (Medium)"
+# AGY_DEFAULT_MODEL comes from orch_common, with the picker's choices (AGY_MODELS)
 AGY_WORKER_RULES = """
 SÆRLIGT FOR DIG (Antigravity som worker):
 - Du kører uden sandkasse og kan selv køre testen (PowerShell).

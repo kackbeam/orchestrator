@@ -77,6 +77,24 @@ class AgyChoice(unittest.TestCase):
         self.assertIsNone(err)
         self.assertEqual(s, {"worker": "antigravity"})
 
+    def test_the_model_can_be_chosen_from_the_list(self):
+        """The worker picker offers the models of orch_common.AGY_MODELS; the choice reaches agy as ORCH_AGY_MODEL."""
+        s, err = webview.clean_settings({"worker": "antigravity", "agy_model": "Gemini Neon (Medium)"})
+        self.assertIsNone(err)
+        self.assertEqual(s["agy_model"], "Gemini Neon (Medium)")
+        self.assertIsNotNone(webview.clean_settings({"agy_model": "Gemini Made Up (Medium)"})[1])
+        self.assertEqual(o.SETTINGS_ENV["agy_model"], "ORCH_AGY_MODEL")
+        self.assertIn("agy_model", webview.WORKER_KEYS)   # a new choice shows as the next worker, and the run restarts with it
+        names = [m for m, _ in webview.AGY_MODELS]
+        self.assertEqual(names[0], o.AGY_DEFAULT_MODEL)
+        self.assertFalse([m for m in names if "Claude" in m])   # its quota is too small for a worker
+
+    def test_the_picker_lists_every_model(self):
+        src = (ROOT / "webview.py").read_text(encoding="utf-8")
+        self.assertIn('"agy_models": AGY_MODELS', src)
+        self.assertIn('add("◆ " + m, {worker: "antigravity", agy_model:', src)
+        self.assertIn('"agy-gemini-helium"', src)   # the old favourite id of the default model still matches
+
     def test_worker_model_name_and_task_size(self):
         with mock.patch.object(o, "WORKER", "antigravity"), mock.patch.dict(os.environ, {"ORCH_AGY_MODEL": ""}):
             self.assertEqual(o.worker_model_name(), "antigravity " + o.AGY_DEFAULT_MODEL)
