@@ -117,10 +117,15 @@ def only_reading(body):
     return json.dumps(d, ensure_ascii=False).encode("utf-8")
 
 
+HELPER_BLOCKS_MAX = 3   # blocked calls before a subagent must answer: one kept trying to run commands for 29 minutes
+
+
 def out_of_time(agent):
-    """Must this subagent's next model call be its answer? Only the scout has limits: a number of calls and a time."""
+    """Must this subagent's next model call be its answer? The scout has limits (a number of calls and a time), and any
+    subagent that keeps calling tools it may not use stops after HELPER_BLOCKS_MAX of them."""
     late = agent.get("answer_after") and agent["t0"] and time.time() - agent["t0"] >= agent["answer_after"]
-    return bool(late or agent.get("max_calls") and agent["calls"] + 1 >= agent["max_calls"])
+    return bool(late or agent.get("max_calls") and agent["calls"] + 1 >= agent["max_calls"]
+                or agent.get("blocked", 0) >= HELPER_BLOCKS_MAX)
 
 
 def must_answer(body):
@@ -812,6 +817,9 @@ class LiveProxy:
             # The whole answer is here: the worker gets it, but not a command that stops programs by name, and a
             # subagent only what reads and searches.
             new = blocked_calls(me["tools"], helper)
+            if agent and new:
+                with self.lock:
+                    agent["blocked"] = agent.get("blocked", 0) + sum(1 for w, _, _ in new.values() if w == "helper")
             for i, (why, _, _) in new.items():
                 command = (f"{me['tools'][i][0]}: " if why == "helper" else "") + tool_about(me["tools"][i][1])
                 with self.lock:

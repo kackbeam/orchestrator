@@ -177,6 +177,18 @@ class Proxy(unittest.TestCase):
         self.assertEqual([(why, who) for _, why, who in blocked], [("helper", "agent-1")] * len(writes))
         self.assertIn("write: x.py", [c for c, _, _ in blocked])
 
+    def test_a_subagent_that_keeps_trying_to_run_commands_must_answer(self):
+        """One kept calling pwsh for 29 minutes although every call was blocked: after a few it must write its answer."""
+        self.p.on_block = lambda *a: None
+        with mock.patch.object(Model, "do_POST", self.calls(("pwsh", {"command": "python check.py"}))):
+            self.p._note_agents({"agent": None, "tools": [["subagent", json.dumps({"prompt": "Find Z"}), (0, "w1")]]})
+            choices = []
+            for _ in range(liveproxy.HELPER_BLOCKS_MAX + 1):
+                self.request({"role": "user", "content": "Find Z"})
+                choices.append(Model.seen[-1].get("tool_choice"))
+        self.assertEqual(choices, [None] * liveproxy.HELPER_BLOCKS_MAX + ["none"])
+        self.assertIn("du har ikke flere værktøjskald", json.dumps(Model.seen[-1], ensure_ascii=False))
+
     def test_the_lock_holds_for_a_subagent_that_is_not_known(self):
         mark = f"<system-reminder>\n{liveproxy.HELPER_MARK}: your permission scope was fixed\n</system-reminder>"
         with mock.patch.object(Model, "do_POST", self.calls(("write", {"file_path": "x.py"}))):

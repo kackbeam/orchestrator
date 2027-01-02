@@ -101,3 +101,11 @@ Why the code is as it is. Read this before changing the worker, the cloud calls,
 - dsh ends the attempt when one answer hits `maxTokens` (`final.reason.kind` = `max-tokens`), and the half tool call is thrown away. A worker read for 2 hours, wrote everything in one answer and saved nothing; the test then failed on something else. `cut_off()` tells the next attempt, and the test is skipped when nothing was saved. Rare: 2 of 876 attempts.
 - A task replaced a placeholder screen, and the test of an earlier task in the same milestone still looked for the placeholder. Only the task's own test ran, so nothing saw it until the milestone's closing gate, after the documentation step. That step then blamed the new HANDOVER.md and tried three older texts, each run ending in the same red test. Now `run_earlier_tests()` runs the milestone's earlier tests after each task's own test, and `test_reads_docs()` keeps the new text when the red test cannot read analyse.md or HANDOVER.md. It answers True for anything unclear (a runner that searches a folder, a script it cannot find), so the undo still runs then. An earlier test that was already red when a task began will send that task back too; the note to the worker says the test may be outdated.
 - 2026-12-31: Nemotron 3 Ultra wrote bash tests (`test -f`, `grep`, `tail`, `if [ ]; then fi`, `echo $?`) in 4-7 of 5-7 tasks although the planner prompt says Windows PowerShell 5.1. Another prompt line would not help, so `plan_milestone()` checks the plan with `unix_only()` and sends it back once (`linux_tests_note()`). `&&` is not on the list (`ps_chain()` rewrites it), nor `mkdir -p` and `cp -r`, which work in PowerShell 5.1 (tried). The model test (`bench.py`) uses the same check.
+
+## A blocked subagent can loop for half an hour
+
+A subagent may only read and search; `liveproxy.blocked_calls()` replaces any other call with a `Write-Output 'BLOKERET…'`
+command. One subagent (asked to check a test) took the message as a hint to try again: 327 blocked calls in 29 minutes,
+in the end calling the block command itself. The worker waited the whole time. Now the proxy counts a subagent's blocked calls,
+and after `HELPER_BLOCKS_MAX` (3) `out_of_time()` is true, so its next request gets `tool_choice: none` and the answer-now note.
+

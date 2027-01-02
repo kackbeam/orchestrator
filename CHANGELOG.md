@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **A subagent that keeps calling blocked tools now stops.** A read-only subagent kept trying to run commands for 29 minutes
+  (over 300 blocked calls). After 3 blocked calls it must now write its answer from what it has read.
+
 ## What's new in 1.13
 
 - **⚡ Antigravity's models in the speed test.** The speed test can now measure Gemini Helium, Neon, Carbon and Hydrogen through
