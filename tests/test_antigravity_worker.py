@@ -6,6 +6,7 @@ Run: python -m unittest tests.test_antigravity_worker
 """
 import json
 import os
+import re
 import sys
 import tempfile
 import textwrap
@@ -101,6 +102,72 @@ class AgyChoice(unittest.TestCase):
             self.assertEqual(o.task_size(), o.TASK_SIZE["antigravity"])
 
 
+def _step(**su):
+    return json.dumps({"event": "step_update", "step_update": su}) + "\n"
+
+
+STEPS_RUN = [
+    _step(step_type="agent_response", state="DONE", step_index=1, duration_seconds=2.0,
+          usage={"input_tokens": 900, "output_tokens": 40, "thinking_tokens": 12}),
+    _step(step_type="tool", state="ACTIVE", step_index=2, tool_name="update_steps",
+          tool_info={"parameters": {"steps": [{"status": "done", "title": "Læs filen"},
+                                              {"status": "in_progress", "title": "Ret fejlen i app.py"}]}}),
+    _step(step_type="tool", state="DONE", step_index=2, tool_name="update_steps", tool_info={"output": "OK"}),
+    _step(step_type="agent_response", state="ACTIVE", step_index=3, text_delta="Jeg retter "),
+    _step(step_type="agent_response", state="DONE", step_index=3, text_delta="app.py.\n", duration_seconds=3.0,
+          usage={"output_tokens": 30}),
+    _step(step_type="tool", state="ACTIVE", step_index=4, tool_name="edit_file",
+          tool_info={"parameters": {"Path": "C:\\p\\app.py"}}),
+    _step(step_type="tool", state="ACTIVE", step_index=5, tool_name="run_command",
+          tool_info={"parameters": {"CommandLine": "pytest -q"}}),
+    _step(step_type="tool", state="ERROR", step_index=5, tool_name="run_command",
+          tool_info={"error": {"type": "TOOL_ERROR", "message": "missing property 'WaitMsBeforeAsync'"}}),
+    _step(step_type="agent_response", state="ACTIVE", step_index=6, text_delta="Færdig."),
+    json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": "Færdig."}}) + "\n",
+]
+
+
+class AgyLiveFile(unittest.TestCase):
+    """agy's steps written in the proxy's live format, read back by the page's own parser."""
+
+    def live(self):
+        a = o.AgyLive("Gemini X")
+        return "Live: M1.T1 forsøg 1\n" + "".join(a.feed(x) for x in STEPS_RUN) + a.finish()
+
+    def test_each_model_step_gets_a_header_and_an_end_line(self):
+        t = self.live()
+        self.assertEqual(len(re.findall(r"^===== modelkald #\d+ kl\. [\d:]+ \(◆ Gemini X\) =====$", t, re.M)), 3)
+        self.assertEqual(len(re.findall(r"^===== slut: ", t, re.M)), 2)   # the last step is cut off by the result
+        self.assertIn("40 tokens, heraf 12 tænke-tokens", t)
+
+    def test_tools_come_before_the_end_line_as_the_proxy_writes_them(self):
+        t = self.live()
+        call2 = t.split("===== modelkald #2")[1].split("===== modelkald #3")[0]
+        self.assertLess(call2.index("--- skriver ---"), call2.index("Jeg retter app.py."))
+        self.assertLess(call2.index("Jeg retter app.py."), call2.index("--- værktøjskald ---"))
+        self.assertLess(call2.index('[edit] {"file_path": "C:\\\\p\\\\app.py"}'), call2.index("===== slut"))
+        self.assertIn('[pwsh] {"command": "pytest -q"}', call2)
+        self.assertIn("⚠ pwsh fejlede: missing property 'WaitMsBeforeAsync'", call2)
+
+    def test_the_todo_tab_reads_the_step_list_and_the_calls(self):
+        p = Path(tempfile.mkdtemp()) / "M1.T1-1.live.txt"
+        p.write_text(self.live(), encoding="utf-8")
+        d = webview.live_todo(p)
+        self.assertEqual(d["calls"], 3)
+        self.assertEqual(d["tools"], 3)
+        self.assertEqual(d["todos"], [{"t": "Læs filen", "s": "completed"}, {"t": "Ret fejlen i app.py", "s": "in_progress"}])
+        self.assertEqual(d["todos_call"], 1)
+
+    def test_a_subagent_is_shown_by_its_role(self):
+        line = o.AgyLive.tool_line("invoke_subagent", {"subagents": [{"role": "Docs Reader", "initial_prompt": "Læs docs/"}]})
+        self.assertEqual(json.loads(line.split(" ", 1)[1]), {"description": "Docs Reader", "prompt": "Læs docs/"})
+        self.assertTrue(line.startswith("[task] "))
+
+    def test_broken_lines_write_nothing(self):
+        a = o.AgyLive("m")
+        self.assertEqual(a.feed("not json\n") + a.feed("[1, 2]\n") + a.feed('{"type": "status"}\n'), "")
+
+
 class AgyRun(unittest.TestCase):
     def run_stub(self, script):
         tmp = Path(tempfile.mkdtemp())
@@ -122,7 +189,10 @@ class AgyRun(unittest.TestCase):
     def test_reply_and_live_text_come_from_the_stream(self):
         reply, task, log = self.run_stub(STUB_OK)
         self.assertEqual(reply, "Færdig.")
-        self.assertIn("Rettede filen.", log(".live.txt").read_text(encoding="utf-8"))
+        live = log(".live.txt").read_text(encoding="utf-8")
+        self.assertIn("Rettede filen.", live)
+        self.assertIn('[pwsh] {"command": "pytest -q"}', live)
+        self.assertIn("===== modelkald #1", live)
         self.assertEqual(log(".out.txt").read_text(encoding="utf-8"), "Færdig.")
         self.assertNotIn("_stop_note", task)
 

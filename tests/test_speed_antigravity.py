@@ -55,8 +55,10 @@ class AgySpeed(unittest.TestCase):
         self.assertIn("agy-gemini-neon-medium", slugs)
 
     def test_the_page_may_start_them(self):
+        bench = Path(tempfile.mkdtemp())   # both, or the real bench\speed.log is emptied
         with mock.patch.object(webview.subprocess, "Popen") as p, \
-             mock.patch.object(webview, "BENCH_DIR", Path(tempfile.mkdtemp())):
+             mock.patch.object(webview, "BENCH_DIR", bench), \
+             mock.patch.object(webview, "SPEED_LOG", bench / "speed.log"):
             p.return_value.pid = 1
             code, _ = webview.speed_start({"models": ["agy-gemini-neon-medium"], "runs": 1})
         self.assertEqual(code, 200)

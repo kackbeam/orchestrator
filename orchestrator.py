@@ -5189,6 +5189,107 @@ def agy_event(line):
     return None, None
 
 
+AGY_TOOL_NAMES = {"run_command": "pwsh", "read_file": "read", "view_file": "read", "edit_file": "edit",
+                  "write_file": "write", "update_steps": "todo_write", "invoke_subagent": "task"}
+
+
+class AgyLive:
+    """Turns agy's stream-json into the live file format the proxy writes, so the Live and To-do tabs read it:
+    a "===== modelkald #N" header per model step, "--- skriver ---" before its text, "--- værktøjskald ---" and
+    one "[tool] {json}" line per tool, and a "===== slut" line. agy sends a model step's usage before its tools run,
+    so the end line waits until the step's tools are written, as the proxy writes them inside the call."""
+
+    def __init__(self, model):
+        self.model, self.calls, self.step, self.said = model, 0, None, False
+        self.tools_mark, self.end = False, None
+
+    def _close(self):
+        out, self.end = self.end or "", None
+        return out
+
+    def _head(self, step):
+        self.calls += 1
+        self.step, self.said, self.tools_mark = step, False, False
+        return self._close() + f"\n\n===== modelkald #{self.calls} kl. {time.strftime('%H:%M:%S')} (◆ {self.model}) =====\n"
+
+    @staticmethod
+    def tool_line(name, params):
+        p = dict(params) if isinstance(params, dict) else {}
+        if name == "update_steps":
+            steps = p.get("steps")
+            if isinstance(steps, str):
+                try:
+                    steps = json.loads(steps)
+                except ValueError:
+                    steps = []
+            if not isinstance(steps, list):
+                steps = []
+            word = {"done": "completed", "skipped": "cancelled"}   # agy's words, in the ones todo_write uses
+            p = {"todos": [{"content": str(s.get("title", "")),
+                            "status": word.get(str(s.get("status")), str(s.get("status") or "pending"))}
+                           for s in steps or [] if isinstance(s, dict)]}
+        elif name == "invoke_subagent":
+            subs = [s for s in p.get("subagents") or [] if isinstance(s, dict)]
+            p = {"description": ", ".join(str(s.get("role") or s.get("type_name") or "subagent") for s in subs),
+                 "prompt": "\n\n".join(str(s.get("initial_prompt", "")) for s in subs)}
+        else:   # agy's own names: CommandLine for the shell, Path/AbsolutePath for files
+            if p.get("CommandLine") is not None:
+                p["command"] = p.pop("CommandLine")
+            fp = p.pop("AbsolutePath", None) or p.pop("Path", None)
+            if fp:
+                p["file_path"] = fp
+        return f"[{AGY_TOOL_NAMES.get(name, name)}] {json.dumps(p, ensure_ascii=False)}\n"
+
+    def feed(self, line):
+        """The text to add to the live file for one line from agy ("" for nothing)."""
+        try:
+            e = json.loads(line)
+        except ValueError:
+            return ""
+        if not isinstance(e, dict):
+            return ""
+        if e.get("event") == "result":
+            return self.finish()
+        su = e.get("step_update") if e.get("event") == "step_update" else None
+        if not isinstance(su, dict):
+            return ""
+        kind, state, idx = su.get("step_type"), su.get("state"), su.get("step_index")
+        out = ""
+        if kind == "agent_response":
+            if idx != self.step or self.step is None:
+                out += self._head(idx)
+            if su.get("text_delta"):
+                if not self.said:
+                    out += "--- skriver ---\n"
+                    self.said = True
+                out += su["text_delta"]
+            u = su.get("usage")
+            if state == "DONE" and isinstance(u, dict):
+                secs = float(su.get("duration_seconds") or 0)
+                think = f", heraf {u['thinking_tokens']} tænke-tokens" if u.get("thinking_tokens") else ""
+                # written after the step's tools, or at the next step or the result
+                self.end = (f"\n===== slut: {u.get('output_tokens', 0)} tokens{think} på {secs / 60:.1f} min =====\n")
+        elif kind in ("tool", "subagent"):
+            name = su.get("tool_name") or (su.get("tool_info") or {}).get("name") or ""
+            info = su.get("tool_info") or su.get("subagent_info") or {}
+            if self.step is None:   # a tool with no model step before it: give it a card of its own
+                out += self._head(None)
+            if state == "ACTIVE":
+                if not self.tools_mark:
+                    out += ("\n" if self.said else "") + "--- værktøjskald ---\n"
+                    self.tools_mark = True
+                out += self.tool_line(name, info.get("parameters") if kind == "tool" else info)
+                out += self._close()
+            elif state == "ERROR":
+                err = info.get("error") or {}
+                msg = err.get("message") if isinstance(err, dict) else str(err)
+                out += f"⚠ {AGY_TOOL_NAMES.get(name, name)} fejlede: {_short(str(msg or '?'), 300)}\n" + self._close()
+        return out
+
+    def finish(self):
+        return self._close()
+
+
 def run_agy_worker(st, task, prompt, log):
     """One attempt on Antigravity (agy, stream-json): live tool lines in the log, the final answer as the worker's
     result. Same log files as the other workers (.live.txt, .events.jsonl, .err.txt, .out.txt)."""
@@ -5204,6 +5305,7 @@ def run_agy_worker(st, task, prompt, log):
     live_f.write_text(f"Live: {task['id']} forsøg {n} ◆ Antigravity {model}\n", encoding="utf-8")
     say(f"    ◆ Antigravity-forsøg {n}: {model}")
     final, texts, last = {}, [], {"t": time.time()}
+    live = AgyLive(model)
     t0 = time.time()
     timed_out = 0
     env = {**env_without_keys(), "PYTHONIOENCODING": "utf-8"}
@@ -5217,11 +5319,13 @@ def run_agy_worker(st, task, prompt, log):
                 ev.write(line)
                 ev.flush()
                 last["t"] = time.time()
+                shown = live.feed(line)
+                if shown:
+                    with open(live_f, "a", encoding="utf-8") as lf:
+                        lf.write(shown)
                 kind, data = agy_event(line)
                 if kind == "text":
                     texts.append(data)
-                    with open(live_f, "a", encoding="utf-8") as lf:
-                        lf.write(data)
                 elif kind == "tool" and data["state"] == "ACTIVE":
                     inp = data["input"] if isinstance(data["input"], dict) else {}
                     # agy's own parameter names: CommandLine for shell, Path/AbsolutePath for files
@@ -5257,6 +5361,10 @@ def run_agy_worker(st, task, prompt, log):
             attempt_clock(log(".clock.json"), t0, worker_timeout_min(), ended=True)
         th.join(timeout=10)
         p.stdout.close()
+    rest = live.finish()
+    if rest:
+        with open(live_f, "a", encoding="utf-8") as lf:
+            lf.write(rest)
     reply = str(final.get("response") or "".join(texts))
     log(".out.txt").write_text(reply, encoding="utf-8")
     u = final.get("usage") or {}

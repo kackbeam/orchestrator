@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **◆ The Live and To-do tabs follow Antigravity while it works.** Before, they showed only its text. Now each model step
+  gets its own card with the commands it runs, the files it reads, edits and writes, subagents it starts, failed tools, and
+  the tokens it used. Antigravity's own step list (`update_steps`) shows in the To-do tab as the worker's list, with ✓ for
+  the steps it has finished. Its reasoning is still not shown: Antigravity does not send it.
 - **A subagent that keeps calling blocked tools now stops.** A read-only subagent kept trying to run commands for 29 minutes
   (over 300 blocked calls). After 3 blocked calls it must now write its answer from what it has read.
 
